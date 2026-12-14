@@ -1,4 +1,4 @@
-"""Linux-port unit tests: YAML shim fallback, plugin_cli timeout retry, non-darwin imsg gating."""
+"""Linux-port unit tests: YAML shim fallback, plugin_cli timeout retry, binding-less reconcile no-op."""
 from __future__ import annotations
 
 import subprocess
@@ -46,7 +46,8 @@ def test_plugin_cli_fails_when_retry_also_times_out(monkeypatch, tmp_path):
     assert timeouts == [120, 300]
 
 
-def test_reconcile_imsg_skips_rpc_on_non_darwin(monkeypatch, tmp_path):
-    monkeypatch.setattr(sender.sys, "platform", "linux")
+def test_reconcile_imsg_without_binding_is_a_noop(tmp_path):
+    # With no iMessage binding present, reconciliation is a no-op on every OS: the code spawns whatever
+    # `imsg_bin` a binding names (macOS `imsg` in production, a fake in tests), so it is not platform-gated.
     out = sender.reconcile_imsg(None, tmp_path, datetime.now(timezone.utc))
     assert out == {"reconciled": 0, "adopted": 0, "refused_service": 0}

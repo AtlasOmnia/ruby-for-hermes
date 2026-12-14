@@ -46,7 +46,6 @@ from __future__ import annotations
 import json
 import logging
 import socket
-import sys
 import urllib.error
 import urllib.request
 from dataclasses import dataclass, field
@@ -505,8 +504,6 @@ def reconcile_imsg(conn, data: Path, now: datetime, *, rpc_factory=None, report=
     ``confirmed`` with its GUID (so an exact reply can bind to it); a late non-iMessage row trips the
     ``wrong_recipient`` stop. Offers keep their state (``unconfirmed`` never returns to the send path)."""
     out = {"reconciled": 0, "adopted": 0, "refused_service": 0}
-    if sys.platform != "darwin" and rpc_factory is None:
-        return out
     try:
         cfg = imsg_binding(paths.profile_home(Path(data)))
     except CredentialsError:

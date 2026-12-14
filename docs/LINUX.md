@@ -73,7 +73,7 @@ RUBY_NO_NETWORK=1 PYTHONPATH=/opt/data/home/.local/lib/python3.14/site-packages 
 ## What does not work on Linux
 
 - **Apple-only collectors & channels**:
-  - **iMessage (`imsgcore`)**: `imsg` is macOS-only. Reconciliation skips spawning `imsg rpc` on non-`darwin`; use Telegram for delivery.
+  - **iMessage (`imsgcore`)**: the real `imsg` tool is macOS-only. Ruby spawns whatever `imsg_bin` the binding names, so reconciliation is unaffected by the host OS — it is a no-op when no iMessage binding exists. Use Telegram for delivery.
   - **Apple Notes (`notes_apple`)**: relies on JXA (`osascript -l JavaScript`). On non-`darwin` it collects nothing and reports coverage error `unsupported_platform`. Use Obsidian (`notes_obsidian`) instead.
   - **Calendar / Reminders helper app (`almanac`)**: the native `Almanac.app` bridge uses `/usr/bin/open` on macOS. On non-`darwin` (unless `almanac.json_dir` is configured for local JSON fixtures) it collects nothing and reports `unsupported_platform`.
 - **Fixed clock**: Ruby's schedule clock is fixed to `America/New_York` (`zoneinfo`).
