@@ -8,12 +8,12 @@ Ruby's own code checks every line before anything could leave the machine.
 A fresh install is **practice mode** with every scheduled job paused: Ruby prepares messages and stores them instead of
 sending them. Choosing Max does not turn on live messages.
 
-Release: `v0.1.0-beta.1` (pre-release beta, macOS only). See [CHANGELOG.md](CHANGELOG.md). License:
+Release: `v0.1.0-beta.1` (beta · macOS host). See [CHANGELOG.md](CHANGELOG.md). License:
 [MIT](LICENSE).
 
 ## Status of this beta
 
-- Platform: macOS with Hermes installed. Other platforms are not supported.
+- [Host requirements](#where-can-i-run-ruby) · [Connect Telegram or iMessage](#connect-your-phone)
 - Tested: the offline, synthetic test suites and the practice-mode commands in [docs/QUICKSTART.md](docs/QUICKSTART.md),
   run against a disposable Hermes home. Real accounts, real models and real messaging were not part of those runs.
 - Time zone: Ruby's schedule clock is fixed to `America/New_York`, whatever the Mac's own time zone. Hours, bands and
@@ -24,7 +24,7 @@ Release: `v0.1.0-beta.1` (pre-release beta, macOS only). See [CHANGELOG.md](CHAN
 You need macOS, a working Hermes install and Python 3.11 or newer. `rubyctl.py` runs under Hermes' own Python (by
 default `~/.hermes/hermes-agent/venv/bin/python`) because it uses Hermes' cron store API and PyYAML; set
 `HERMES_AGENT_DIR` if Hermes lives somewhere else. The Ruby runtime itself uses only the standard library. A local
-llama.cpp-compatible model router, a Telegram bot and your sources are needed only when you go beyond practice.
+llama.cpp-compatible model router, a messaging channel and your sources are needed only when you go beyond practice.
 
 1. Run the demo (about a second, no Hermes profile needed). It runs Ruby's real tick and Daily Rhythm code on three
    invented records with a scripted stand-in for the model; see [demo/README.md](demo/README.md).
@@ -39,6 +39,84 @@ llama.cpp-compatible model router, a Telegram bot and your sources are needed on
 3. Know how to stop it before you start it: [docs/RECOVERY.md](docs/RECOVERY.md).
 4. Optional: install Ruby Controls, the desktop control board used below:
    [controls/README.md](controls/README.md#install--rollback).
+
+## Where can I run Ruby?
+
+**The Mac requirement is for the host running Ruby, not your phone.** You can use Telegram on Windows,
+Android, iPhone or Mac to talk to a bot hosted on a Mac. You don't need Apple Messages for Telegram.
+
+| What you want to do | What you need in this beta |
+| --- | --- |
+| See a sample day without connecting an account | Run the [offline demo](demo/README.md) on a Mac. |
+| Change settings in Hermes Desktop | Install [Ruby Controls](controls/README.md#install--rollback) alongside Ruby. The panel alone doesn't run the assistant. |
+| Run Ruby on Windows | **Native Windows support is in development.** This beta still needs a Mac because [Controls](core/ruby/controls.py) and [Ideas](core/ruby/ideas.py) use Unix file locks (`fcntl`). WSL hasn't been validated. |
+| Receive reminders | Start with Telegram for personal reminders. Work reminders require iMessage and are held without it. |
+
+## Connect your phone
+
+Finish [Quickstart, Part B](docs/QUICKSTART.md) **through step 3** first. Keep jobs paused while you connect.
+**Practice mode is not a mute switch:** the evening **shadow digest** can post a summary of proposed reminders to
+Telegram even in practice mode. Keep that job paused unless you want the summary. A running chat gateway can also reply.
+
+### Telegram: start with a private chat
+
+1. In Telegram, open [@BotFather](https://t.me/BotFather), send `/newbot` and follow the prompts. Use a dedicated
+   bot for Ruby. Open the new bot and press **Start**. Keep its token private; don't paste it into a chat or issue.
+2. Find your numeric Telegram user ID using the [Hermes Telegram guide](https://hermes-agent.nousresearch.com/docs/user-guide/messaging/telegram).
+   For a private one-to-one bot chat, your chat ID is your user ID. Don't use your @username or the bot's ID.
+3. On the Mac, edit `~/.hermes/profiles/ruby/.env` locally, **not** the repository or the default Hermes profile.
+   Add or update these entries, replacing the example values. The home channel is **where Ruby sends**;
+   allowed users are **who can reply**. Keep both limited to you.
+
+   ```dotenv
+   TELEGRAM_BOT_TOKEN=REPLACE_WITH_BOTFATHER_TOKEN
+   TELEGRAM_HOME_CHANNEL=123456789
+   TELEGRAM_ALLOWED_USERS=123456789
+   ```
+
+4. From the repository root, using `HERMES_PY` from the quickstart, run:
+
+   ```sh
+   "$HERMES_PY" core/rubyctl.py status
+   hermes -p ruby gateway status
+   ```
+
+   Check the profile, mode and paused jobs. If no gateway is running for Ruby, run `hermes -p ruby gateway run`
+   in a terminal and leave it open. If one is already running, reload its settings by restarting **only that profile**
+   rather than starting a second copy. Send `/help` to your bot. A reply confirms chat, not scheduled delivery.
+5. **Chat works but no reminders?** That's expected while jobs are paused. Check your model and sources, then
+   follow [Quickstart steps 4–5](docs/QUICKSTART.md) to resume only the jobs you want and separately opt into live
+   reminders. Max alone never enables delivery. See [how to pause or roll back](docs/RECOVERY.md).
+
+### iMessage: separate Mac integration required
+
+**The beta doesn't include the `ruby_imsg` Hermes platform plugin.** If you don't already have that integration,
+use Telegram or stay in practice mode. Installing Controls or signing into Messages alone won't connect Ruby.
+
+If you have the compatible plugin, follow its installation and permissions instructions on the Mac running Ruby.
+Sign in to Messages, confirm the intended one-to-one conversation uses iMessage, and make sure the `imsg` command is
+available to the Ruby process. Run `imsg chats --limit 20 --json` locally to identify the conversation. Don't share
+the output. Verify the exact chat GUID, row ID and sender with the plugin before enabling anything; don't guess them.
+
+Create `~/.hermes/profiles/ruby/imsg.json` (next to `.env`, not in `workspace`). This fictional example starts disabled:
+
+```json
+{
+  "enabled": false,
+  "owner": "ruby",
+  "prefix": "RUBY",
+  "chat_guid": "iMessage;-;+12025550123",
+  "chat_rowid": 42,
+  "allowed_sender": "+12025550123",
+  "plain_owner": false
+}
+```
+
+Replace the three conversation values together. The sender must exactly match the handle in the GUID.
+Only after verifying the recipient, set `enabled` to `true` and reload the Ruby gateway. Reply directly to a Ruby
+message rather than sending a standalone command. An enabled binding makes iMessage primary; this example requests
+no fallback. **Disabled does not mute Telegram** if Telegram is configured. Work messages never fall back to Telegram.
+See the [binding rules](core/ruby/imsgcore/config.py). Neither channel was tested with real accounts for this beta.
 
 ## Choose how closely Ruby follows up
 
