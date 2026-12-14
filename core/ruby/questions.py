@@ -153,8 +153,8 @@ def home_identity(profile_home) -> dict:
     chat = env.get(HOME_CHAT_KEY) or None
     if not chat:
         try:
-            import yaml
-            cfg = yaml.safe_load((home / "config.yaml").read_text()) or {}
+            from .yamlcompat import safe_load
+            cfg = safe_load((home / "config.yaml").read_text()) or {}
             hc = ((cfg.get("platforms") or {}).get("telegram") or {}).get("home_channel") or {}
             chat = str(hc["chat_id"]) if isinstance(hc, dict) and hc.get("chat_id") else None
         except Exception:  # noqa: BLE001 — no / unreadable / malformed config: no home chat

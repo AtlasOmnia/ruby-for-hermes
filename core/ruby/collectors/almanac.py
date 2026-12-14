@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import os
 import subprocess
+import sys
 import uuid
 from pathlib import Path
 from datetime import datetime, timezone
@@ -122,6 +123,8 @@ def make_runner(app: str | None = None, bridge_dir: str | None = None, *, json_d
     def run(request: dict, timeout: float) -> dict:
         if request.get("op") not in READ_ONLY_OPS:
             raise AlmanacError("refused", "Ruby only sends read-only Almanac ops.")
+        if sys.platform != "darwin":
+            raise AlmanacError("unsupported_platform")
         found = app_path(app)
         if found is None:
             raise AlmanacError("not_installed")

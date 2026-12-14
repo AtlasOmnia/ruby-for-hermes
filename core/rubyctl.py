@@ -86,18 +86,42 @@ def _windows() -> bool:
 
 
 def default_hermes_home() -> Path:
-    """The platform default Hermes home (root, not a profile). ``HERMES_HOME`` is deliberately not read: rubyctl
-    takes the *root* home (``--hermes-home``) and a process HERMES_HOME commonly names a profile."""
+    """The platform default Hermes home (root, not a profile). On macOS ``HERMES_HOME`` is deliberately not read:
+    rubyctl takes the *root* home (``--hermes-home``) and a process HERMES_HOME commonly names a profile. On Linux,
+    ``$HERMES_ROOT_HOME`` wins, else ``$HERMES_HOME`` when ``<it>/profiles`` exists (a root home, not a profile)."""
     if _windows():
         local = os.environ.get("LOCALAPPDATA", "").strip()
         return (Path(local) if local else Path.home() / "AppData" / "Local") / "hermes"
+    if not _windows() and sys.platform.startswith("linux"):
+        root = os.environ.get("HERMES_ROOT_HOME", "").strip()
+        if root:
+            return Path(root).expanduser()
+        hh = os.environ.get("HERMES_HOME", "").strip()
+        if hh and (Path(hh).expanduser() / "profiles").is_dir():
+            return Path(hh).expanduser()
     return Path.home() / ".hermes"
 
 
 def agent_dir() -> Path:
     """The Hermes checkout whose cron store API rubyctl uses (``HERMES_AGENT_DIR`` overrides)."""
-    env = os.environ.get("HERMES_AGENT_DIR")
-    return Path(env) if env else default_hermes_home() / "hermes-agent"
+    env = os.environ.get("HERMES_AGENT_DIR", "").strip()
+    if env:
+        return Path(env)
+    cand = default_hermes_home() / "hermes-agent"
+    if cand.is_dir():
+        return cand
+    if not _windows() and sys.platform.startswith("linux"):
+        parent = Path(sys.prefix).parent
+        if (parent / "cron").is_dir():
+            return parent
+        try:
+            import cron
+            cron_parent = Path(cron.__file__).resolve().parent.parent
+            if (cron_parent / "cron").is_dir():
+                return cron_parent
+        except ImportError:
+            pass
+    return cand
 
 
 def venv_exe(agent: Path, name: str) -> Path:
@@ -265,12 +289,16 @@ def hermes_bin() -> str:
 def plugin_cli(profile: Path, verb: str) -> tuple[bool, str]:
     """Supported route: ``hermes plugins enable|disable ruby_feedback`` with HERMES_HOME = the ruby profile."""
     env = {**os.environ, "HERMES_HOME": str(profile)}
-    try:
-        r = subprocess.run([hermes_bin(), "plugins", verb, PLUGIN], capture_output=True, text=True, env=env,
-                           stdin=subprocess.DEVNULL, timeout=120)
-    except (OSError, subprocess.TimeoutExpired) as exc:
-        return False, type(exc).__name__
-    return r.returncode == 0, (r.stdout + r.stderr).strip()[-300:]
+    cmd = [hermes_bin(), "plugins", verb, PLUGIN]
+    for timeout in (120, 300):
+        try:
+            r = subprocess.run(cmd, capture_output=True, text=True, env=env, stdin=subprocess.DEVNULL, timeout=timeout)
+            return r.returncode == 0, (r.stdout + r.stderr).strip()[-300:]
+        except subprocess.TimeoutExpired:
+            continue
+        except OSError as exc:
+            return False, type(exc).__name__
+    return False, "TimeoutExpired"
 
 
 def plugin_lists(P: dict) -> tuple[list, list]:
@@ -278,8 +306,8 @@ def plugin_lists(P: dict) -> tuple[list, list]:
     path = P["config_yaml"]
     if not path.exists():
         return [], []
-    import yaml  # Hermes' venv ships PyYAML; rubyctl runs under it
-    doc = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    from ruby.yamlcompat import safe_load
+    doc = safe_load(path.read_text(encoding="utf-8")) or {}
     plugins = (doc.get("plugins") or {}) if isinstance(doc, dict) else {}
     if not isinstance(plugins, dict):
         return [], []

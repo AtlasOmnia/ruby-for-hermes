@@ -278,10 +278,18 @@ def test_apple_default_runner_enforces_timeout(monkeypatch):
     def fake(cmd, **kw):
         calls.update(kw, cmd=cmd)
         raise subprocess.TimeoutExpired(cmd, kw["timeout"])
+    monkeypatch.setattr(notes_apple.sys, "platform", "darwin")
     monkeypatch.setattr(notes_apple.subprocess, "run", fake)
     res = notes_apple.collect(acfg(timeout_s=3), NOW)
     assert res.coverage["error"] == "timeout" and calls["timeout"] == 3
     assert calls["cmd"][0] == "osascript" and "Notes" in calls["cmd"][4]
+
+
+def test_apple_unsupported_platform_on_non_darwin(monkeypatch):
+    monkeypatch.setattr(notes_apple.sys, "platform", "linux")
+    res = notes_apple.collect(acfg(), NOW)
+    assert res.records == []
+    assert res.coverage == {"source": "notes_apple", "ok": False, "error": "unsupported_platform", "n": 0}
 
 
 def test_apple_script_is_read_only():
