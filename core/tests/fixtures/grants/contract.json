@@ -1,0 +1,417 @@
+{
+ "contract": "ruby-grants/v1",
+ "now": "2026-01-02T15:00:00+00:00",
+ "canonical": {
+  "sort_keys": true,
+  "separators": [
+   ",",
+   ":"
+  ],
+  "ensure_ascii": false,
+  "allow_nan": false,
+  "encoding": "utf-8"
+ },
+ "grant_source": {
+  "chat_id": "424242",
+  "user_ids": [
+   "424242"
+  ]
+ },
+ "cases": [
+  {
+   "name": "ok_hands_reschedule",
+   "request": {
+    "v": 2,
+    "request_id": "r000001-0123456789ab",
+    "action_type": "todoist.reschedule",
+    "params": {
+     "tasks": [
+      {
+       "id": "task-001",
+       "seen": "0123456789abcdef",
+       "due_date": "2026-02-03"
+      }
+     ]
+    },
+    "why_ref": "proposal:1",
+    "origin_lane": "personal",
+    "level": "ask",
+    "created_at": "2026-01-02T14:55:00+00:00",
+    "expires_at": "2026-01-02T20:55:00+00:00",
+    "evidence_sources": [
+     "todoist"
+    ],
+    "taint": "none"
+   },
+   "grant": {
+    "grant_id": "g11111111111111111111111111111111",
+    "request_id": "r000001-0123456789ab",
+    "action_type": "todoist.reschedule",
+    "params_sha256": "a760355dbf5e8ab8d8e3e089186c17b518cd04e978993dd6bfc4af1cbcd9af70",
+    "issued_at": "2026-01-02T14:55:00+00:00",
+    "expires_at": "2026-01-02T16:55:00+00:00",
+    "source": {
+     "chat_id": "424242",
+     "message_id": "901",
+     "user_id": "424242"
+    }
+   },
+   "expect": "ok"
+  },
+  {
+   "name": "ok_calendar_create",
+   "request": {
+    "v": 1,
+    "request_id": "d20260102145500-00000007",
+    "action_type": "calendar.block.create",
+    "params": {
+     "calendar_id": "c_0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef@group.calendar.google.com",
+     "blocks": [
+      {
+       "block_id": "blk-0001-a",
+       "start": "2026-01-02T11:00:00-05:00",
+       "end": "2026-01-02T11:30:00-05:00",
+       "title_ref": "todoist:task-001",
+       "title_policy": "task"
+      }
+     ]
+    },
+    "origin_lane": "personal",
+    "level": "ask",
+    "created_at": "2026-01-02T14:55:00+00:00",
+    "expires_at": "2026-01-02T20:55:00+00:00"
+   },
+   "grant": {
+    "grant_id": "g22222222222222222222222222222222",
+    "request_id": "d20260102145500-00000007",
+    "action_type": "calendar.block.create",
+    "params_sha256": "bdd927980a09e7e82d2a72d4cf47850dfa8c5da0e18fadcc913a08332f3af281",
+    "issued_at": "2026-01-02T14:55:00+00:00",
+    "expires_at": "2026-01-02T16:55:00+00:00",
+    "source": {
+     "chat_id": "424242",
+     "message_id": "901",
+     "user_id": "424242"
+    }
+   },
+   "expect": "ok"
+  },
+  {
+   "name": "params_tampered",
+   "request": {
+    "v": 1,
+    "request_id": "d20260102145500-00000007",
+    "action_type": "calendar.block.create",
+    "params": {
+     "calendar_id": "c_0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef@group.calendar.google.com",
+     "blocks": [
+      {
+       "block_id": "blk-0001-a",
+       "start": "2026-01-02T12:00:00-05:00",
+       "end": "2026-01-02T11:30:00-05:00",
+       "title_ref": "todoist:task-001",
+       "title_policy": "task"
+      }
+     ]
+    },
+    "origin_lane": "personal",
+    "level": "ask",
+    "created_at": "2026-01-02T14:55:00+00:00",
+    "expires_at": "2026-01-02T20:55:00+00:00"
+   },
+   "grant": {
+    "grant_id": "g33333333333333333333333333333333",
+    "request_id": "d20260102145500-00000007",
+    "action_type": "calendar.block.create",
+    "params_sha256": "bdd927980a09e7e82d2a72d4cf47850dfa8c5da0e18fadcc913a08332f3af281",
+    "issued_at": "2026-01-02T14:55:00+00:00",
+    "expires_at": "2026-01-02T16:55:00+00:00",
+    "source": {
+     "chat_id": "424242",
+     "message_id": "901",
+     "user_id": "424242"
+    }
+   },
+   "expect": "grant:mismatch"
+  },
+  {
+   "name": "action_type_differs",
+   "request": {
+    "v": 1,
+    "request_id": "d20260102145500-00000007",
+    "action_type": "calendar.block.move",
+    "params": {
+     "calendar_id": "c_0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef@group.calendar.google.com",
+     "blocks": [
+      {
+       "block_id": "blk-0001-a",
+       "start": "2026-01-02T11:00:00-05:00",
+       "end": "2026-01-02T11:30:00-05:00",
+       "title_ref": "todoist:task-001",
+       "title_policy": "task"
+      }
+     ]
+    },
+    "origin_lane": "personal",
+    "level": "ask",
+    "created_at": "2026-01-02T14:55:00+00:00",
+    "expires_at": "2026-01-02T20:55:00+00:00"
+   },
+   "grant": {
+    "grant_id": "g44444444444444444444444444444444",
+    "request_id": "d20260102145500-00000007",
+    "action_type": "calendar.block.create",
+    "params_sha256": "bdd927980a09e7e82d2a72d4cf47850dfa8c5da0e18fadcc913a08332f3af281",
+    "issued_at": "2026-01-02T14:55:00+00:00",
+    "expires_at": "2026-01-02T16:55:00+00:00",
+    "source": {
+     "chat_id": "424242",
+     "message_id": "901",
+     "user_id": "424242"
+    }
+   },
+   "expect": "grant:mismatch"
+  },
+  {
+   "name": "grant_for_other_request",
+   "request": {
+    "v": 2,
+    "request_id": "r000002-0123456789ab",
+    "action_type": "todoist.reschedule",
+    "params": {
+     "tasks": [
+      {
+       "id": "task-001",
+       "seen": "0123456789abcdef",
+       "due_date": "2026-02-03"
+      }
+     ]
+    },
+    "why_ref": "proposal:1",
+    "origin_lane": "personal",
+    "level": "ask",
+    "created_at": "2026-01-02T14:55:00+00:00",
+    "expires_at": "2026-01-02T20:55:00+00:00",
+    "evidence_sources": [
+     "todoist"
+    ],
+    "taint": "none"
+   },
+   "grant": {
+    "grant_id": "g55555555555555555555555555555555",
+    "request_id": "r000001-0123456789ab",
+    "action_type": "todoist.reschedule",
+    "params_sha256": "a760355dbf5e8ab8d8e3e089186c17b518cd04e978993dd6bfc4af1cbcd9af70",
+    "issued_at": "2026-01-02T14:55:00+00:00",
+    "expires_at": "2026-01-02T16:55:00+00:00",
+    "source": {
+     "chat_id": "424242",
+     "message_id": "901",
+     "user_id": "424242"
+    }
+   },
+   "expect": "no_grant"
+  },
+  {
+   "name": "expired",
+   "request": {
+    "v": 2,
+    "request_id": "r000001-0123456789ab",
+    "action_type": "todoist.reschedule",
+    "params": {
+     "tasks": [
+      {
+       "id": "task-001",
+       "seen": "0123456789abcdef",
+       "due_date": "2026-02-03"
+      }
+     ]
+    },
+    "why_ref": "proposal:1",
+    "origin_lane": "personal",
+    "level": "ask",
+    "created_at": "2026-01-02T14:55:00+00:00",
+    "expires_at": "2026-01-02T20:55:00+00:00",
+    "evidence_sources": [
+     "todoist"
+    ],
+    "taint": "none"
+   },
+   "grant": {
+    "grant_id": "g66666666666666666666666666666666",
+    "request_id": "r000001-0123456789ab",
+    "action_type": "todoist.reschedule",
+    "params_sha256": "a760355dbf5e8ab8d8e3e089186c17b518cd04e978993dd6bfc4af1cbcd9af70",
+    "issued_at": "2026-01-02T13:00:00+00:00",
+    "expires_at": "2026-01-02T15:00:00+00:00",
+    "source": {
+     "chat_id": "424242",
+     "message_id": "901",
+     "user_id": "424242"
+    }
+   },
+   "expect": "grant:expired"
+  },
+  {
+   "name": "ttl_over_two_hours",
+   "request": {
+    "v": 2,
+    "request_id": "r000001-0123456789ab",
+    "action_type": "todoist.reschedule",
+    "params": {
+     "tasks": [
+      {
+       "id": "task-001",
+       "seen": "0123456789abcdef",
+       "due_date": "2026-02-03"
+      }
+     ]
+    },
+    "why_ref": "proposal:1",
+    "origin_lane": "personal",
+    "level": "ask",
+    "created_at": "2026-01-02T14:55:00+00:00",
+    "expires_at": "2026-01-02T20:55:00+00:00",
+    "evidence_sources": [
+     "todoist"
+    ],
+    "taint": "none"
+   },
+   "grant": {
+    "grant_id": "g77777777777777777777777777777777",
+    "request_id": "r000001-0123456789ab",
+    "action_type": "todoist.reschedule",
+    "params_sha256": "a760355dbf5e8ab8d8e3e089186c17b518cd04e978993dd6bfc4af1cbcd9af70",
+    "issued_at": "2026-01-02T14:55:00+00:00",
+    "expires_at": "2026-01-02T17:00:00+00:00",
+    "source": {
+     "chat_id": "424242",
+     "message_id": "901",
+     "user_id": "424242"
+    }
+   },
+   "expect": "grant:malformed"
+  },
+  {
+   "name": "wrong_user",
+   "request": {
+    "v": 2,
+    "request_id": "r000001-0123456789ab",
+    "action_type": "todoist.reschedule",
+    "params": {
+     "tasks": [
+      {
+       "id": "task-001",
+       "seen": "0123456789abcdef",
+       "due_date": "2026-02-03"
+      }
+     ]
+    },
+    "why_ref": "proposal:1",
+    "origin_lane": "personal",
+    "level": "ask",
+    "created_at": "2026-01-02T14:55:00+00:00",
+    "expires_at": "2026-01-02T20:55:00+00:00",
+    "evidence_sources": [
+     "todoist"
+    ],
+    "taint": "none"
+   },
+   "grant": {
+    "grant_id": "g88888888888888888888888888888888",
+    "request_id": "r000001-0123456789ab",
+    "action_type": "todoist.reschedule",
+    "params_sha256": "a760355dbf5e8ab8d8e3e089186c17b518cd04e978993dd6bfc4af1cbcd9af70",
+    "issued_at": "2026-01-02T14:55:00+00:00",
+    "expires_at": "2026-01-02T16:55:00+00:00",
+    "source": {
+     "chat_id": "424242",
+     "message_id": "901",
+     "user_id": "31337"
+    }
+   },
+   "expect": "grant:source"
+  },
+  {
+   "name": "extra_key",
+   "request": {
+    "v": 2,
+    "request_id": "r000001-0123456789ab",
+    "action_type": "todoist.reschedule",
+    "params": {
+     "tasks": [
+      {
+       "id": "task-001",
+       "seen": "0123456789abcdef",
+       "due_date": "2026-02-03"
+      }
+     ]
+    },
+    "why_ref": "proposal:1",
+    "origin_lane": "personal",
+    "level": "ask",
+    "created_at": "2026-01-02T14:55:00+00:00",
+    "expires_at": "2026-01-02T20:55:00+00:00",
+    "evidence_sources": [
+     "todoist"
+    ],
+    "taint": "none"
+   },
+   "grant": {
+    "grant_id": "g99999999999999999999999999999999",
+    "request_id": "r000001-0123456789ab",
+    "action_type": "todoist.reschedule",
+    "params_sha256": "a760355dbf5e8ab8d8e3e089186c17b518cd04e978993dd6bfc4af1cbcd9af70",
+    "issued_at": "2026-01-02T14:55:00+00:00",
+    "expires_at": "2026-01-02T16:55:00+00:00",
+    "source": {
+     "chat_id": "424242",
+     "message_id": "901",
+     "user_id": "424242"
+    },
+    "level": "act"
+   },
+   "expect": "grant:malformed"
+  },
+  {
+   "name": "bad_grant_id",
+   "request": {
+    "v": 2,
+    "request_id": "r000001-0123456789ab",
+    "action_type": "todoist.reschedule",
+    "params": {
+     "tasks": [
+      {
+       "id": "task-001",
+       "seen": "0123456789abcdef",
+       "due_date": "2026-02-03"
+      }
+     ]
+    },
+    "why_ref": "proposal:1",
+    "origin_lane": "personal",
+    "level": "ask",
+    "created_at": "2026-01-02T14:55:00+00:00",
+    "expires_at": "2026-01-02T20:55:00+00:00",
+    "evidence_sources": [
+     "todoist"
+    ],
+    "taint": "none"
+   },
+   "grant": {
+    "grant_id": "not-a-grant-id",
+    "request_id": "r000001-0123456789ab",
+    "action_type": "todoist.reschedule",
+    "params_sha256": "a760355dbf5e8ab8d8e3e089186c17b518cd04e978993dd6bfc4af1cbcd9af70",
+    "issued_at": "2026-01-02T14:55:00+00:00",
+    "expires_at": "2026-01-02T16:55:00+00:00",
+    "source": {
+     "chat_id": "424242",
+     "message_id": "901",
+     "user_id": "424242"
+    }
+   },
+   "expect": "grant:malformed"
+  }
+ ]
+}

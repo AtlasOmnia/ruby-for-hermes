@@ -1,0 +1,1177 @@
+#!/usr/bin/env python3
+"""Ruby Controls v5 bridge (contract ``docs/design/controls-contract-v5.md``): Goals, Ideas, Steering and Activity
+for the Ruby Controls desktop plugin. Installed beside ``ruby_controls.py`` in the Ruby profile's scripts dir and
+called only by the plugin's authenticated backend:
+
+    python ruby_controls_goals.py <describe|status|goals_show|goals_preview|goals_save|steering_preview|steering_save
+                                   |ideas_preview|ideas_save>
+
+One JSON object on stdin and on stdout. Refusals are ``{"ok": false, "code": <fixed code>}`` with exit 0; nothing
+is printed to stderr. This entry is separate from ``ruby_controls.py`` on purpose: the v1-v4 settings document,
+its revision and its commands are untouched.
+
+What it does and does not do:
+* Goals writes go through Ruby's own Goals Slice 1 code (``ruby_goals.run`` with actor ``controls`` = the human,
+  provenance ``told``), so every validator, the WORK rules, the ``controls/goals.json`` switch and the store's write
+  lock apply exactly as for ``rubyctl goals``. A save needs the digest of what was previewed and the goals revision
+  (the newest ``goal_events`` id) the preview was based on.
+* Steering edits the plain-language page ``workspace/PROACTIVE_PREFERENCES.md``. While the switch
+  ``workspace/controls/steering.json`` is on (Controls never sets it), Ruby's check-in and daily rhythm prompts show the
+  page to her local model as bounded user guidance (``ruby.steering``: user message only, never the system prompt; it
+  can only narrow what she says); otherwise it is guidance for Ruby's chat agent only. Saves are CAS-checked by the
+  page's sha and refused with secrets or WORK text.
+* Ideas is the catalog. Without Ruby's routine engine (``ruby/ideas.py``, imported lazily) it is read-only and
+  "Set up" is a chat phrase. With the engine (addendum ``docs/design/controls-contract-v5-ideas.md``) status adds the
+  engine's routines, revision and capabilities, and ``ideas_preview`` / ``ideas_save`` pass one checked op to the
+  engine's ``preview`` / ``commit``; the engine owns scheduling, its revision and its digest. This bridge only checks
+  the op's shape (a routine's description is stored data, never instructions), refuses secrets and protected work
+  text, bounds what the engine returns and never schedules anything itself. A missing or broken engine leaves every
+  other command and the old read-only Ideas view unchanged.
+* Activity reads Hermes' own cron records for this profile, Ruby's tick log, outage record and source coverage
+  (fixed codes and counts only, never raw errors or record content).
+* Every status / preview read of Ruby's store (Goals list / show / revision, the WORK tripwire, Steering use and mutes,
+  Activity) uses one private, WAL-inclusive snapshot per call (``_snapshot`` below); the profile's ``ruby.db`` and its
+  sidecars are never opened by SQLite here, and a store that is, or has a sidecar that is, a link is ``unsafe_path``.
+  Goal writes still go through ``ruby_goals.run_safe`` (Ruby's own write lock and validators).
+Nothing in this file sends, schedules, calls a model or touches the network.
+"""
+from __future__ import annotations
+
+import contextlib
+import hashlib
+import importlib
+import importlib.util
+import io
+import json
+import os
+import re
+import shutil
+import sqlite3
+import stat
+import sys
+import tempfile
+import time
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from ruby import controls, goals, secrets, store  # noqa: E402
+
+try:   # the steering follow-up (``ruby.steering``); a Ruby package without it keeps the v5 behaviour and labels
+    from ruby import steering  # noqa: E402
+except ImportError:  # an older package (test_steering runs this case in a subprocess)
+    steering = None
+
+SCHEMA = "ruby-controls/v5"
+CONTRACT_V5_SHA256 = "1711b4f4408324ce1688d3ee2b3b3b3d5595ac306705f484d6f7ce813f23f28b"
+MAX_STDIN = 16384
+STEERING_FILE = "PROACTIVE_PREFERENCES.md"
+STEERING_MAX = 4000
+STEERING_READ_MAX = 65536
+CRON_MAX_BYTES = 1 << 20
+NOTE_MAX = goals.TEXT_MAX
+CODE_RE = re.compile(r"^[a-z0-9][a-z0-9_:.\-]{0,47}$")
+SOURCE_DARK = timedelta(hours=2)
+TICKS_SHOWN = 12
+MUTES_SHOWN = 20
+
+OPS = {   # op -> (required fields, optional fields)
+    "create": (("title", "category"), ("why", "target", "parent")),
+    "update": (("goal",), ("title", "why", "target", "category", "momentum")),
+    "progress": (("goal", "text"), ()),
+    "note": (("goal", "text"), ()),
+    "milestone_add": (("goal", "title"), ("due",)),
+    "milestone_done": (("goal", "milestone"), ()),
+    "complete": (("goal",), ()),
+    "delete": (("goal",), ()),
+}
+VERB = {"milestone_add": "milestone-add", "milestone_done": "milestone-done"}
+FLAG = {"goal": "--goal", "title": "--title", "category": "--category", "why": "--why", "target": "--target",
+        "parent": "--parent", "momentum": "--momentum", "text": "--text", "due": "--due", "milestone": "--milestone"}
+
+MECHANISM = {
+    "goals": "enforced by Ruby (her goal store validates and writes; Controls only previews and confirms)",
+    "steering": "guidance to Ruby's local model for her check-ins and daily brief, midday check and wrap-up while "
+                "the steering switch (controls/steering.json) is on, and to her chat agent; it can only narrow what "
+                "she says (mutes, thumbs-down drops, caps, hours and every other gate stay enforced in code)"
+    if steering is not None else
+    "guidance to Ruby's chat agent (no Ruby code reads this page yet; mutes and thumbs-down drops are the enforced part)",
+    "ideas": "guidance only: Ruby has no recipe engine yet; set-up happens in chat and every recurring job needs "
+             "your yes naming its schedule",
+}
+IDEAS_ENGINE_MECHANISM = (
+    "Cards marked as routines run on Ruby's own schedule only after you preview and approve the named schedule here; "
+    "each run keeps its result local and shows it in Ideas (no new messages are sent). Other cards are set up in "
+    "chat. A custom routine's description is a recurring check-in you wrote, kept as text, never run as instructions.")
+
+# Ideas: the seed recipes of the Goals + Ideas design (section 5), in Ruby's own words. None is built as code yet,
+# so every card is "chat_only": the plugin shows the phrase to send; nothing is installed or scheduled from here.
+IDEAS = (
+    {"id": "inbox-triage", "title": "Inbox triage", "category": "mail",
+     "one_liner": "Sort recent mail into a short list of what needs you.",
+     "reads": ["mail"], "creates": ["two scans a day", "a note in your brief"],
+     "never_without_yes": ["send", "unsubscribe", "archive", "delete", "click links"]},
+    {"id": "morning-plan", "title": "Morning plan", "category": "planning",
+     "one_liner": "One short plan for the day from your calendar, tasks and goals.",
+     "reads": ["calendar", "todoist", "goals", "mail summary"], "creates": ["one daily message"],
+     "never_without_yes": ["any Todoist or calendar change"]},
+    {"id": "subscription-finder", "title": "Subscription finder", "category": "money",
+     "one_liner": "Find subscriptions and price rises in bill-like mail.",
+     "reads": ["mail (bodies of bill-like mail)", "bills register"],
+     "creates": ["a monthly rescan", "renewal tracking items"],
+     "never_without_yes": ["cancel", "unsubscribe", "contact a provider"]},
+    {"id": "bill-watcher", "title": "Bill and renewal watcher", "category": "money",
+     "one_liner": "Remind you before bills and renewals are due.",
+     "reads": ["bills register", "bill mail"], "creates": ["pre-due reminders"],
+     "never_without_yes": ["pay", "change autopay"]},
+    {"id": "habit-nudge", "title": "Habit nudge", "category": "goals",
+     "one_liner": "At most one timed nudge a day for a goal habit.",
+     "reads": ["goals", "calendar"], "creates": ["at most one nudge a day"], "never_without_yes": []},
+    {"id": "savings-check-in", "title": "Savings check-in", "category": "goals",
+     "one_liner": "Check in on your savings goals using the progress you log with Ruby.",
+     "reads": ["goal log (what you report)"], "creates": ["a recurring check-in"],
+     "never_without_yes": ["move money", "contact a provider"]},
+    {"id": "overnight-report", "title": "Overnight job, breakfast report", "category": "research",
+     "one_liner": "One research run overnight, reported in your morning brief.",
+     "reads": ["your chat request", "web (no work details)"], "creates": ["one overnight run"],
+     "never_without_yes": ["buy", "book", "submit forms"]},
+    {"id": "package-tracking", "title": "Package and flight tracking", "category": "tracking",
+     "one_liner": "Keep an eye on a delivery or flight until it resolves.",
+     "reads": ["mail", "calendar", "web status pages"], "creates": ["a tracking item", "a day-of check"],
+     "never_without_yes": []},
+)
+EMAIL_RULE = ("Never send an email autonomously. Every send requires explicit, per-message approval in the same "
+              "conversation turn.")
+
+# Ideas routines (addendum ``ruby-controls/v5-ideas``): Ruby's engine ``ruby/ideas.py`` exports exactly
+# ``view(home) -> dict``, ``preview(home, op, base_revision) -> dict`` and ``commit(home, op, base_revision, digest)
+# -> dict``. It is imported lazily, so a Ruby package without it (or with a broken one) keeps the read-only Ideas.
+IDEAS_CONTRACT = "ruby-controls/v5-ideas"
+IDEAS_CONTRACT_SHA256 = "2b0a17b817629da4662677cd6aa142775a16d0ae522c30746dffde2686fa50ba"   # docs/design/controls-contract-v5-ideas.md
+IDEAS_ENGINE = "v1"
+IDEAS_OPS = {   # action -> the exact fields (all required, nothing else accepted)
+    "create": ("recipe", "title", "description", "time", "days"),
+    "edit": ("id", "recipe", "title", "description", "time", "days"),
+    "pause": ("id",), "resume": ("id",), "remove": ("id",),
+}
+IDEAS_DAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
+IDEAS_TIME_RE = re.compile(r"^(?:[01][0-9]|2[0-3]):[0-5][0-9]$")
+IDEAS_DAYS_RE = re.compile(r"^(?:daily|weekdays|weekly:(?:mon|tue|wed|thu|fri|sat|sun))$")
+IDEAS_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.:\-]{0,63}$")
+IDEAS_RECIPE_RE = re.compile(r"^[a-z0-9][a-z0-9\-]{0,47}$")
+IDEAS_REV_RE = re.compile(r"^[A-Za-z0-9_.:\-]{1,128}$")
+IDEAS_DIGEST_RE = re.compile(r"^[A-Za-z0-9_.:\-]{16,128}$")
+IDEAS_TITLE_MAX = 200
+IDEAS_DESCRIPTION_MAX = 2000
+IDEAS_RESULT_MAX = 4000
+IDEAS_LAST_RUN_MAX = 64
+IDEAS_CAPABILITY_MAX = 400
+IDEAS_ROUTINES_MAX = 100
+IDEAS_CAPABILITIES_MAX = 64
+IDEAS_EFFECTS_MAX = 24
+IDEAS_EFFECT_MAX = 600
+
+
+class Refusal(Exception):
+    def __init__(self, code: str, **detail):
+        super().__init__(code)
+        self.code, self.detail = code, detail
+
+
+def _now() -> datetime:
+    raw = os.environ.get("RUBY_NOW")
+    if raw:
+        dt = datetime.fromisoformat(raw)
+        if dt.tzinfo is None:
+            raise ValueError("RUBY_NOW must carry a UTC offset")
+        return dt
+    return datetime.now(timezone.utc)
+
+
+def _digest(doc) -> str:
+    return hashlib.sha256(json.dumps(doc, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
+
+def _code(v) -> str | None:
+    return v if isinstance(v, str) and CODE_RE.match(v) else (None if v in (None, "") else "error")
+
+
+# ---------------------------------------------------------------- read-only store access
+# Every status / preview read of Ruby's store (Goals, WORK check, Steering, mutes, Activity) goes through ONE private
+# snapshot per entry call; nothing here opens the profile's ruby.db with SQLite. SQLite's own mode=ro open of an idle
+# WAL database creates ruby.db-wal / -shm, and a writable open checkpoints and removes a committed WAL on close.
+# The snapshot: pin the workspace with O_NOFOLLOW directory fds, require ruby.db and every sidecar to be absent or a
+# plain single-link file, copy ruby.db and its committed WAL through O_NOFOLLOW fds into a fresh 0700 temp dir, and
+# accept it only if the source's identity, size, mtime and ctime are unchanged across the copy (else retry, then
+# ``store_busy``). SQLite recovers the copied WAL (committed frames only) and folds it into the private copy, which is
+# reopened ``immutable`` read-only and unlinked; the source bytes and directory are never touched. A rollback journal,
+# sidecars without a database or a snapshot that keeps changing are refused, never read around.
+
+DB_SIDECARS = ("-wal", "-shm", "-journal")
+SNAPSHOT_MAX_BYTES = 1 << 30
+SNAPSHOT_TRIES = 3
+_O_DIR = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | getattr(os, "O_CLOEXEC", 0)
+_SNAP: dict = {}   # one snapshot per entry call: str(data) -> sqlite3.Connection | None
+
+
+class _Moved(Exception):
+    """The source changed while it was copied."""
+
+
+def _db_names(data: Path) -> tuple[str, ...]:
+    base = store.db_path(data).name
+    return (base, *(base + s for s in DB_SIDECARS))
+
+
+def _db_paths_ok(data: Path) -> bool:
+    """ruby.db and its -wal / -shm / -journal: each absent or a regular, non-symlink, single-link file (a link to a
+    sibling profile's store would otherwise be read, or written, as Ruby's). lstat only: never opens or repairs."""
+    for name in _db_names(data):
+        try:
+            st = (Path(data) / name).lstat()
+        except FileNotFoundError:
+            continue
+        if not stat.S_ISREG(st.st_mode) or st.st_nlink != 1:
+            return False
+    return True
+
+
+def _pin_dir(path: Path) -> int:
+    path = Path(path)
+    if not path.is_absolute() or ".." in path.parts:
+        raise Refusal("unsafe_path")
+    fd = None
+    try:
+        for part in path.parts:
+            nfd = os.open(part, _O_DIR, dir_fd=fd)
+            if fd is not None:
+                os.close(fd)
+            fd = nfd
+    except FileNotFoundError:
+        if fd is not None:
+            os.close(fd)
+        raise Refusal("no_workspace") from None
+    except OSError:
+        if fd is not None:
+            os.close(fd)
+        raise Refusal("unsafe_path") from None
+    assert fd is not None
+    return fd
+
+
+def _ident(st, full: bool):
+    if not stat.S_ISREG(st.st_mode) or st.st_nlink != 1:
+        raise Refusal("unsafe_path")
+    return (st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns) if full else (st.st_dev, st.st_ino)
+
+
+def _stamps(dfd: int, names) -> tuple:
+    """(db, wal, shm, journal). Content stamps for db / wal; identity only for -shm (readers update it)."""
+    out = []
+    for i, name in enumerate(names):
+        try:
+            st = os.stat(name, dir_fd=dfd, follow_symlinks=False)
+        except FileNotFoundError:
+            out.append(None)
+            continue
+        out.append(_ident(st, i < 2))
+    return tuple(out)
+
+
+def _copy(src_dfd: int, name: str, dst_dfd: int, want: tuple) -> None:
+    fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | getattr(os, "O_CLOEXEC", 0), dir_fd=src_dfd)
+    try:
+        if _ident(os.fstat(fd), True) != want:
+            raise _Moved
+        out = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=dst_dfd)
+        try:
+            left = want[2]
+            while True:
+                chunk = os.read(fd, 1 << 20)
+                if not chunk:
+                    break
+                left -= len(chunk)
+                if left < 0:
+                    raise _Moved
+                view = memoryview(chunk)
+                while view:
+                    view = view[os.write(out, view):]
+            if left:
+                raise _Moved
+        finally:
+            os.close(out)
+        if _ident(os.fstat(fd), True) != want:
+            raise _Moved
+    finally:
+        os.close(fd)
+
+
+def _private_dir() -> str:
+    base = os.environ.get("TMPDIR")
+    tmp = tempfile.mkdtemp(prefix="ruby-controls-ro-", dir=base if base and os.path.isabs(base) else None)
+    st = os.lstat(tmp)
+    if not stat.S_ISDIR(st.st_mode) or st.st_uid != os.geteuid() or st.st_mode & 0o077:
+        raise Refusal("store_busy")
+    return tmp
+
+
+def _materialize(copy: Path) -> sqlite3.Connection:
+    """Fold the copied WAL into the private copy (SQLite's own recovery: committed frames only), then reopen it
+    immutable / query-only. Runs only on the private copy."""
+    w = sqlite3.connect(str(copy), timeout=0, isolation_level=None)
+    try:
+        if w.execute("PRAGMA journal_mode = DELETE").fetchone()[0] != "delete":
+            raise Refusal("store_busy")
+    finally:
+        w.close()
+    if any(os.path.lexists(str(copy) + s) for s in DB_SIDECARS):
+        raise Refusal("store_busy")
+    conn = sqlite3.connect(copy.as_uri() + "?mode=ro&immutable=1", uri=True, timeout=0)
+    try:
+        conn.execute("PRAGMA query_only = 1")
+        conn.execute("PRAGMA temp_store = MEMORY")
+        conn.execute("SELECT count(*) FROM sqlite_master").fetchone()
+    except BaseException:
+        conn.close()
+        raise
+    conn.row_factory = sqlite3.Row
+    return conn
+
+
+def _snapshot(data: Path) -> sqlite3.Connection | None:
+    """A private, read-only, WAL-inclusive copy of ``data/ruby.db``; ``None`` when there is no store."""
+    names = _db_names(data)
+    dfd = _pin_dir(data)
+    try:
+        for attempt in range(SNAPSHOT_TRIES):
+            before = _stamps(dfd, names)
+            if before[0] is None:
+                if any(before[1:]):
+                    raise Refusal("store_busy")    # sidecars without a database: never guess
+                return None
+            if before[3] is not None:
+                raise Refusal("store_busy")        # a rollback journal: a write in progress or a crash to recover
+            if before[0][2] + (before[1][2] if before[1] else 0) > SNAPSHOT_MAX_BYTES:
+                raise Refusal("store_busy")
+            tmp = _private_dir()
+            try:
+                tfd = os.open(tmp, _O_DIR)
+                try:
+                    _copy(dfd, names[0], tfd, before[0])
+                    if before[1] is not None:
+                        _copy(dfd, names[1], tfd, before[1])
+                    if _stamps(dfd, names) != before:
+                        raise _Moved
+                finally:
+                    os.close(tfd)
+                return _materialize(Path(tmp) / names[0])   # open before the private files are removed below
+            except _Moved:
+                pass
+            except sqlite3.Error:
+                raise Refusal("store_busy") from None
+            finally:
+                shutil.rmtree(tmp, ignore_errors=True)
+            time.sleep(0.05 * (attempt + 1))
+        raise Refusal("store_busy")
+    finally:
+        os.close(dfd)
+
+
+@contextlib.contextmanager
+def _store(data: Path):
+    """The entry call's shared snapshot connection (or ``None``: no store). Callers never close it."""
+    key = str(data)
+    if key not in _SNAP:
+        if not _db_paths_ok(data):
+            raise Refusal("unsafe_path")
+        _SNAP[key] = _snapshot(data)
+    yield _SNAP[key]
+
+
+def _drop_snapshots() -> None:
+    """After a write (the next read must see it) and at the end of every entry call."""
+    while _SNAP:
+        conn = _SNAP.popitem()[1]
+        if conn is not None:
+            conn.close()
+
+
+def _has(conn, table: str) -> bool:
+    return conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (table,)).fetchone() is not None
+
+
+def goals_revision(data: Path) -> int:
+    with _store(data) as conn:
+        if conn is None:
+            return 0
+        # every goal write leaves a goal_events row, except a progress entry (goal_entries): both ids only grow
+        return sum(int(conn.execute(f"SELECT coalesce(max(id), 0) FROM {t}").fetchone()[0])
+                   for t in ("goal_events", "goal_entries") if _has(conn, t))
+
+
+# ---------------------------------------------------------------- describe
+
+def describe() -> dict:
+    eng, _why = ideas_engine()
+    out = {"schema": SCHEMA, "contract_sha256": CONTRACT_V5_SHA256,
+           "kinds": ["goals", "steering"] + (["ideas"] if eng is not None else []),
+           "read_only": (["ideas", "activity"] if eng is None else ["activity"]),
+           "mechanism": {**MECHANISM, **({"ideas": IDEAS_ENGINE_MECHANISM} if eng is not None else {})},
+           "goals": {"ops": sorted(OPS), "categories": list(goals.CATEGORIES), "momentum": list(goals.MOMENTUM),
+                     "title_max": goals.TITLE_MAX, "why_max": goals.WHY_MAX, "text_max": NOTE_MAX,
+                     "milestone_max": goals.MILESTONE_MAX, "subgoal_levels": 1, "provenance": "told",
+                     "reopen": False, "goal_jobs": False},
+           "steering": {"max_chars": STEERING_MAX, "file": STEERING_FILE},
+           "codes": ["goals_off", "goals_config", "no_store", "store_version", "invalid:op", "invalid:field",
+                     "invalid:goal", "stale_revision", "digest_mismatch", "steering_secret", "work_content",
+                     "invalid:steering", "not_found", "wrong_profile", "unsafe_path"]}
+    if eng is not None:   # only a Ruby whose package carries the engine names the addendum
+        out["ideas_contract"] = {"schema": IDEAS_CONTRACT, "sha256": IDEAS_CONTRACT_SHA256}
+        out["ideas"] = {"engine": IDEAS_ENGINE, "actions": {a: list(f) for a, f in IDEAS_OPS.items()},
+                        "days": ["daily", "weekdays"] + [f"weekly:{d}" for d in IDEAS_DAYS], "time": "HH:MM local",
+                        "title_max": IDEAS_TITLE_MAX, "description_max": IDEAS_DESCRIPTION_MAX}
+        out["codes"] = out["codes"] + ["needs_ideas_engine", "engine_error", "ideas_secret", "invalid:base_revision",
+                                       "invalid:digest"]
+    return out
+
+
+# ---------------------------------------------------------------- goals
+
+def _goals_run(data: Path, argv: list[str]) -> dict:
+    """A goal WRITE through Ruby's own entry (its write lock and validators); the next read takes a new snapshot."""
+    import ruby_goals
+    try:
+        doc, _rc = ruby_goals.run_safe(argv, actor="controls", data=data)
+    finally:
+        _drop_snapshots()
+    return doc
+
+
+def _goals_read(data: Path, verb: str, key: str | None = None) -> dict:
+    """``list`` / ``show`` with Ruby's own goal code (``ruby_goals.run``'s read path: switch, schema, timezone), on
+    the entry's private snapshot and never writable: a status read does not adopt an outside notes edit (it only
+    reports it, as with the switch off); Ruby's next goal write or chat read adopts it."""
+    import ruby_goals
+    with _store(data) as conn:
+        if conn is None:
+            return {"ok": False, "code": "no_store"}
+        try:
+            goals.load_switch(data)
+            if store.schema_version(conn) != store.SCHEMA_VERSION:
+                return {"ok": False, "code": "store_version"}
+            now = _now()
+            ctx = goals.Ctx(conn=conn, data=data, now=now, actor="controls", writable=False,
+                            tz=ruby_goals._tz(data, now))
+            if verb == "list":
+                return {"ok": True, **goals.list_goals(ctx, "all")}
+            return {"ok": True, **goals.show(ctx, key)}
+        except goals.GoalError as exc:
+            return {"ok": False, "code": exc.code}
+        except Refusal:
+            raise
+        except Exception as exc:  # noqa: BLE001 — as ruby_goals.run_safe: a fixed code, never a trace
+            return {"ok": False, "code": f"internal:{type(exc).__name__}"}
+
+
+def goals_view(data: Path) -> dict:
+    try:
+        switch = goals.load_switch(data)
+    except goals.GoalError as exc:
+        switch = exc.code
+    doc = _goals_read(data, "list")
+    out = {"switch": switch, "writable": switch == "on", "revision": goals_revision(data)}
+    if not doc.get("ok"):
+        return {**out, "ok": False, "code": doc.get("code")}
+    rows = doc["goals"]
+    return {**out, "ok": True, "goals": rows, "active": sum(1 for g in rows if g["status"] == "active"),
+            "completed": sum(1 for g in rows if g["status"] == "completed")}
+
+
+def goals_show(data: Path, payload: dict) -> dict:
+    key = payload.get("goal")
+    if not isinstance(key, str) or not key or len(key) > goals.SLUG_MAX:
+        raise Refusal("invalid:goal")
+    doc = _goals_read(data, "show", key)
+    if not doc.get("ok"):
+        raise Refusal(doc.get("code") or "not_found")
+    return {"goal": doc["goal"], "revision": goals_revision(data)}
+
+
+def _clean(v, field: str):
+    if not isinstance(v, (str, int)) or isinstance(v, bool):
+        raise Refusal("invalid:field", field=field)
+    v = str(v).strip()
+    if not v or len(v) > 2000:
+        raise Refusal("invalid:field", field=field)
+    return v
+
+
+def normalize_op(op) -> dict:
+    if not isinstance(op, dict) or op.get("op") not in OPS:
+        raise Refusal("invalid:op")
+    req, opt = OPS[op["op"]]
+    if set(op) - {"op", *req, *opt}:
+        raise Refusal("invalid:field", field=sorted(set(op) - {"op", *req, *opt})[0])
+    out = {"op": op["op"]}
+    for f in req:
+        if op.get(f) in (None, ""):
+            raise Refusal("invalid:field", field=f)
+        out[f] = _clean(op[f], f)
+    for f in opt:
+        if op.get(f) not in (None, ""):
+            out[f] = _clean(op[f], f)
+    if op["op"] == "update" and len(out) == 2:
+        raise Refusal("invalid:field", field="nothing_to_change")
+    try:   # format checks with Ruby's own validators (the save re-validates everything under the write lock)
+        if "title" in out:
+            out["title"] = goals.v_text(out["title"], goals.MILESTONE_MAX) if out["op"] == "milestone_add" \
+                else goals.v_title(out["title"])
+        if "category" in out:
+            out["category"] = goals.v_category(out["category"])
+        if "why" in out:
+            out["why"] = goals.v_why(out["why"])
+        for f in ("target", "due"):
+            if f in out:
+                out[f] = goals.v_date(out[f])
+        if "momentum" in out:
+            out["momentum"] = goals.v_momentum(out["momentum"])
+        if "text" in out:
+            out["text"] = goals.v_text(out["text"])
+    except goals.GoalError as exc:
+        raise Refusal(exc.code) from None
+    if out["op"] == "milestone_done" and not out["milestone"].isdigit():
+        raise Refusal("invalid:field", field="milestone")
+    return out
+
+
+def _argv(n: dict) -> list[str]:
+    argv = [VERB.get(n["op"], n["op"])]
+    for k, v in n.items():
+        if k != "op":
+            argv += [FLAG[k], v]
+    return argv + ["--provenance", "told"]
+
+
+def _effects(data: Path, n: dict) -> list[str]:
+    op = n["op"]
+    if op == "create":
+        bits = [n["category"]] + ([f"by {n['target']}"] if n.get("target") else []) \
+            + ([f"subgoal of {n['parent']}"] if n.get("parent") else [])
+        return [f"Create the goal \u201c{n['title']}\u201d ({', '.join(bits)}) and its notes page.",
+                "Recorded as you said it (provenance: told). Nothing is scheduled."]
+    g = goals_show(data, {"goal": n["goal"]})["goal"]
+    name = f"\u201c{g['title']}\u201d"
+    if op == "update":
+        return [f"Change {name}: " + "; ".join(f"{k} {g.get('target_date' if k == 'target' else k)!r} \u2192 {v!r}"
+                                               for k, v in n.items() if k not in ("op", "goal")) + "."]
+    if op == "progress":
+        return [f"Add a dated progress entry to {name} (you said)."]
+    if op == "note":
+        return [f"Append a dated line to {name}'s notes page (you said)."]
+    if op == "milestone_add":
+        return [f"Add the milestone \u201c{n['title']}\u201d" + (f" due {n['due']}" if n.get("due") else "")
+                + f" to {name}."]
+    if op == "milestone_done":
+        ms = [m for m in g["milestones"] if str(m["id"]) == n["milestone"]]
+        if not ms:
+            raise Refusal("not_found", field="milestone")
+        return [f"Mark the milestone \u201c{ms[0]['title']}\u201d of {name} done (by you)."]
+    if op == "complete":
+        return [f"Mark {name} completed (closed by you). There is no reopen in this version."]
+    subs = g.get("subgoals") or []
+    return [f"Delete {name}" + (f" and its subgoals {', '.join(subs)}" if subs else "") + ".",
+            "Goal-owned jobs: none (Ruby has no goal jobs yet), so nothing else is deleted.",
+            "The notes page stays on disk."]
+
+
+def goals_preview(data: Path, payload: dict) -> dict:
+    n = normalize_op(payload.get("op"))
+    if goals.load_switch(data) != "on":
+        raise Refusal("goals_off")
+    _work_check(data, _now(), "\n".join(n.get(f, "") for f in ("title", "why", "text")))
+    return {"kind": "goals", "normalized": n, "digest": _digest(n), "revision": goals_revision(data),
+            "effects": _effects(data, n)}
+
+
+def goals_save(data: Path, payload: dict) -> dict:
+    n = normalize_op(payload.get("op"))
+    if payload.get("digest") != _digest(n):
+        raise Refusal("digest_mismatch")
+    cur = goals_revision(data)
+    if payload.get("base_revision") != cur:
+        raise Refusal("stale_revision", current_revision=cur)
+    doc = _goals_run(data, _argv(n))
+    if not doc.get("ok"):
+        raise Refusal(doc.get("code") or "internal")
+    res = {k: doc[k] for k in ("line", "lines") if k in doc}
+    slug = (doc.get("goal") or {}).get("slug") if isinstance(doc.get("goal"), dict) else None
+    return {"kind": "goals", "saved": True, "revision": goals_revision(data), **res,
+            **({"goal": slug} if slug else {})}
+
+
+# ---------------------------------------------------------------- steering
+
+def _steering_path(data: Path) -> Path:
+    return Path(data) / STEERING_FILE
+
+
+def _read_steering(data: Path) -> tuple[str | None, str]:
+    p = _steering_path(data)
+    try:
+        st = os.lstat(p)
+    except FileNotFoundError:
+        return None, "absent"
+    if stat.S_ISLNK(st.st_mode) or not stat.S_ISREG(st.st_mode) or st.st_size > STEERING_READ_MAX:
+        raise Refusal("unsafe_path")
+    raw = p.read_bytes()
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError:
+        raise Refusal("invalid:steering") from None
+    return text, hashlib.sha256(raw).hexdigest()
+
+
+def _mutes(data: Path, now: datetime) -> dict:
+    with _store(data) as conn:
+        if conn is None:
+            return {"ok": False, "code": "no_store"}
+        out = {"ok": True, "mutes": [], "mutes_total": 0, "rhythm_mutes": []}
+        if _has(conn, "mutes"):
+            out["mutes_total"] = conn.execute("SELECT count(*) FROM mutes").fetchone()[0]
+            out["mutes"] = [{"kind": _code(r["namespace"]) or "error", "source": _code(r["source"]) or "error",
+                             "muted_at": r["muted_at"]}
+                            for r in conn.execute("SELECT namespace, source, muted_at FROM mutes "
+                                                  "ORDER BY muted_at DESC LIMIT ?", (MUTES_SHOWN,))]
+        if _has(conn, "rhythm_mutes"):
+            out["rhythm_mutes"] = [{"slot": r["slot"], "muted_at": r["muted_at"]} for r in conn.execute(
+                "SELECT slot, muted_at FROM rhythm_mutes WHERE cleared_at IS NULL ORDER BY muted_at DESC")]
+        return out
+
+
+STEERING_UNUSED = {   # ruby.steering.load code -> why Ruby's prompts run as if there were no page (fixed text)
+    "absent": "no page is saved yet", "empty": "the page is empty", "unsafe_path": "the page is not a regular file",
+    "invalid": "the page is not plain text within 4,000 characters", "secret": "the page looks like it holds a secret",
+    "work_text": "the page repeats a protected work item", "too_long": "the page is too long once prepared",
+    "no_store": "Ruby has no store yet", "error": "the page could not be checked",
+}
+
+
+def steering_use(data: Path, now: datetime) -> dict:
+    """Whether Ruby's check-in / daily rhythm prompts would show the page now (``ruby.steering.load``, the same code
+    the tick runs; read-only store), as a fixed code and a plain label. Never the page text. Without the steering
+    module (an older Ruby package) the v5 label, unchanged."""
+    if steering is None:
+        return {"mechanism": MECHANISM["steering"]}
+    sw = steering.switch(data)
+    if sw != "on":
+        why = "the steering switch file is invalid" if sw == "config" else "the steering switch is off"
+        return {"switch": sw, "in_ruby_prompts": False, "use_code": sw,
+                "mechanism": f"Not read by Ruby's check-ins or daily messages ({why}, controls/steering.json): "
+                             f"guidance to her chat agent only. Mutes and thumbs-down drops are the enforced part."}
+    with _store(data) as conn:
+        section, code = steering.load(conn, data, now)
+    if section is not None:
+        return {"switch": sw, "in_ruby_prompts": True, "use_code": "ok",
+                "mechanism": "In use: Ruby's check-ins and daily brief, midday check and wrap-up show this page to "
+                             "her local model as guidance. It can only narrow what she says; mutes, thumbs-down "
+                             "drops, caps, hours, HOLD/STOP and every other gate stay enforced in code."}
+    return {"switch": sw, "in_ruby_prompts": False, "use_code": code,
+            "mechanism": f"Not in use right now ({STEERING_UNUSED.get(code, 'not usable')}): Ruby's check-ins and "
+                         f"daily messages run as if there were no page. Mutes and thumbs-down drops are the enforced "
+                         f"part."}
+
+
+def steering_view(data: Path, now: datetime) -> dict:
+    try:
+        text, sha = _read_steering(data)
+    except Refusal as exc:
+        return {"ok": False, "code": exc.code, "mutes": _mutes(data, now)}
+    return {"ok": True, "exists": text is not None, "text": (text or "")[:STEERING_MAX], "sha": sha,
+            "chars": len(text or ""), "too_long": len(text or "") > STEERING_MAX, "max_chars": STEERING_MAX,
+            **steering_use(data, now), "mutes": _mutes(data, now)}
+
+
+def _work_check(data: Path, now: datetime, text: str) -> None:
+    """The protected-phrase tripwire on the entry's private snapshot (committed WAL rows included). A store at an
+    unexpected schema is still checked (``goals._snapshots`` tolerates a missing table); no store: nothing to echo."""
+    with _store(data) as conn:
+        if conn is None:
+            return   # no store, no protected records to echo
+        try:
+            ctx = goals.Ctx(conn=conn, data=data, now=now, actor="controls", writable=False, tz=ZoneInfo("UTC"))
+            for line in text.splitlines():
+                goals.check_work_text(ctx, line)
+        except goals.GoalError as exc:
+            raise Refusal("work_content" if exc.code.startswith("work") else exc.code) from None
+
+
+def normalize_steering(text, data: Path, now: datetime) -> str:
+    if not isinstance(text, str):
+        raise Refusal("invalid:steering")
+    t = text.replace("\r\n", "\n").replace("\r", "\n")
+    if len(t) > STEERING_MAX or any(ord(c) < 32 and c not in "\n\t" for c in t) or "\x7f" in t:
+        raise Refusal("invalid:steering")
+    t = t.rstrip() + ("\n" if t.strip() else "")
+    if secrets.contains(t):
+        raise Refusal("steering_secret")
+    _work_check(data, now, t)
+    return t
+
+
+def steering_preview(data: Path, payload: dict, now: datetime) -> dict:
+    t = normalize_steering(payload.get("text"), data, now)
+    cur, sha = _read_steering(data)
+    if steering is None:
+        use = MECHANISM["steering"]
+    elif steering.switch(data) == "on":
+        use = ("Ruby's check-ins and daily brief, midday check and wrap-up will show it to her local model as "
+               "guidance (it can only narrow what she says; every gate stays enforced in code)")
+    else:
+        use = ("The steering switch (controls/steering.json) is not on: Ruby's check-ins and daily messages do not "
+               "read it; it is guidance to her chat agent only")
+    return {"kind": "steering", "normalized": t, "digest": _digest({"text": t}), "base_sha": sha,
+            "effects": [f"Save {len(t)} characters to Ruby's steering page "
+                        f"({'replacing' if cur is not None else 'creating'} it).", use + "."]}
+
+
+def steering_save(data: Path, payload: dict, now: datetime) -> dict:
+    t = normalize_steering(payload.get("text"), data, now)
+    if payload.get("digest") != _digest({"text": t}):
+        raise Refusal("digest_mismatch")
+    _cur, sha = _read_steering(data)
+    if payload.get("base_sha") != sha:
+        raise Refusal("stale_revision", current_sha=sha)
+    p = _steering_path(data)
+    tmp = p.with_name(f".{STEERING_FILE}.{os.getpid()}.tmp")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(t)
+            fh.flush()
+            os.fsync(fh.fileno())
+        _c2, sha2 = _read_steering(data)
+        if sha2 != sha:   # changed between the check and the write: never overwrite someone else's edit
+            raise Refusal("stale_revision", current_sha=sha2)
+        os.replace(tmp, p)
+    finally:
+        if tmp.exists():
+            tmp.unlink()
+    return {"kind": "steering", "saved": True, "sha": hashlib.sha256(t.encode()).hexdigest(), "chars": len(t)}
+
+
+# ---------------------------------------------------------------- activity, ideas
+
+def _ideas_paths_ok(home: Path) -> bool:
+    # Independently fence the bridge: status reads Activity before it asks the engine for Ideas.
+    # Missing paths are normal before the first routine. Never create or repair them here.
+    for rel in ("cron", "cron/output", "workspace/ideas", "scripts", "scripts/ruby"):
+        with contextlib.suppress(FileNotFoundError):
+            if not stat.S_ISDIR((home / rel).lstat().st_mode):
+                return False
+    for rel in ("cron/jobs.json", "cron/.jobs.lock", "workspace/ideas/routines.json", "workspace/ideas/results.json",
+                "workspace/ideas/.lock", "scripts/ruby/ideas.py", "scripts/ruby_ideas_run.py"):
+        with contextlib.suppress(FileNotFoundError):
+            st = (home / rel).lstat()
+            if not stat.S_ISREG(st.st_mode) or st.st_nlink != 1:
+                return False
+    return True
+
+
+def _cron_jobs(home: Path) -> dict:
+    unsafe = {"ok": False, "code": "unsafe_path", "jobs": []}
+    # Pin each directory and check the opened file, not a pathname that can change after lstat.
+    if not home.is_absolute() or ".." in home.parts:
+        return unsafe
+    try:
+        with contextlib.ExitStack() as stack:
+            parent = None
+            for part in (*home.parts, "cron"):
+                parent = os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=parent)
+                stack.callback(os.close, parent)
+            fd = os.open("jobs.json", os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=parent)
+            with os.fdopen(fd, "rb") as f:
+                st = os.fstat(fd)
+                if not stat.S_ISREG(st.st_mode) or st.st_nlink != 1 or st.st_size > CRON_MAX_BYTES:
+                    return unsafe
+                raw = f.read(CRON_MAX_BYTES + 1)
+                if len(raw) > CRON_MAX_BYTES:
+                    return unsafe
+    except FileNotFoundError:
+        return {"ok": False, "code": "no_cron_file", "jobs": []}
+    except OSError:
+        return unsafe
+    try:
+        doc = json.loads(raw.decode("utf-8"))
+    except ValueError:
+        return {"ok": False, "code": "cron_unreadable", "jobs": []}
+    rows = doc.get("jobs", []) if isinstance(doc, dict) else []
+    jobs = []
+    for j in rows if isinstance(rows, list) else []:
+        if not isinstance(j, dict):
+            continue
+        streak = j.get("failure_streak") if type(j.get("failure_streak")) is int else 0
+        last = _code(j.get("last_status"))
+        paused = j.get("state") == "paused" or bool(j.get("paused_at")) or j.get("enabled") is False
+        state = "paused" if paused else ("failed" if last == "error" else ("ok" if last in ("ok", "success")
+                                                                             else (last or "not_run")))
+        jobs.append({"name": str(j.get("name") or j.get("id") or "job")[:80], "state": state,
+                     "last_status": last, "failure_streak": streak, "red": streak >= 2,
+                     "last_run_at": j.get("last_run_at") if isinstance(j.get("last_run_at"), str) else None,
+                     "next_run_at": j.get("next_run_at") if isinstance(j.get("next_run_at"), str) else None,
+                     "p0": str(j.get("name") or "").startswith("[ruby-p0]")})
+    return {"ok": True, "jobs": jobs}
+
+
+def _store_activity(data: Path, now: datetime) -> dict:
+    with _store(data) as conn:
+        if conn is None:
+            return {"ticks": {"ok": False, "code": "no_store"}, "inbox": {"state": "unknown", "code": "no_store"},
+                    "model_health": {"state": "unknown", "code": "no_store"}}
+        out = {}
+        if _has(conn, "ticks"):
+            rows = conn.execute("SELECT started_at, decision, outcome, coverage FROM ticks ORDER BY started_at DESC "
+                                "LIMIT 200").fetchall()
+            out["ticks"] = {"ok": True, "recent": [{"at": r["started_at"], "decision": _code(r["decision"]),
+                                                    "outcome": _code(r["outcome"])} for r in rows[:TICKS_SHOWN]]}
+            out["inbox"] = _inbox(rows, now)
+        else:
+            out["ticks"] = {"ok": True, "recent": []}
+            out["inbox"] = {"state": "unknown", "code": "no_ticks"}
+        try:
+            from ruby import outage
+            out["model_health"] = outage.view(conn if _has(conn, "model_outage") else None, now)
+        except Exception as exc:  # noqa: BLE001 — fixed code only
+            out["model_health"] = {"state": "unknown", "code": f"internal:{type(exc).__name__}"}
+        return out
+
+
+def _inbox(rows, now: datetime) -> dict:
+    """The mail source as Ruby's ticks saw it: counts and fixed codes only (the ticks row holds no content)."""
+    last_seen = last_ok = None
+    for r in rows:
+        try:
+            cov = json.loads(r["coverage"]) if r["coverage"] else None
+        except ValueError:
+            continue
+        srcs = cov.get("sources") if isinstance(cov, dict) else None
+        mail = next((s for s in srcs if isinstance(s, dict) and s.get("source") == "mail"), None) \
+            if isinstance(srcs, list) else None
+        if mail is None:
+            continue
+        if last_seen is None:
+            last_seen = {"at": r["started_at"], "ok": bool(mail.get("ok")), "code": _code(mail.get("error")),
+                         "items": mail.get("n") if type(mail.get("n")) is int else None}
+        if mail.get("ok"):
+            last_ok = r["started_at"]
+            break
+    if last_seen is None:
+        return {"state": "not_configured", "code": "mail_not_in_ticks"}
+    dark = last_ok is None or now - datetime.fromisoformat(last_ok) > SOURCE_DARK
+    state = "ok" if last_seen["ok"] and not dark else ("dark" if dark else "failed")
+    return {"state": state, "last_check_at": last_seen["at"], "last_ok_at": last_ok, "code": last_seen["code"],
+            "items": last_seen["items"], "scope": "INBOX, unread or flagged, last 24 h (Ruby's mail reader)"}
+
+
+def activity_view(home: Path, data: Path, now: datetime) -> dict:
+    cron = _cron_jobs(home)
+    act = _store_activity(data, now)
+    red = [j["name"] for j in cron["jobs"] if j["red"]]
+    failing = [j["name"] for j in cron["jobs"] if j["state"] == "failed"]
+    alerts = len(failing) + (1 if act["model_health"].get("state") not in ("ok", None) else 0) \
+        + (1 if act["inbox"].get("state") in ("dark", "failed") else 0)
+    return {"cron": cron, **act, "red_jobs": red, "failing_jobs": failing, "alerts": alerts}
+
+
+def ideas_view(cron: dict, extra: dict | None = None) -> dict:
+    """The catalog and the ``[ruby-p0]`` jobs, as before; with the engine (``extra`` from ``ideas_extra``) also the
+    engine's fields, and only the cards the engine names in ``capabilities`` become activatable routines."""
+    installed = [j for j in cron.get("jobs", []) if j["p0"]]
+    caps = (extra or {}).get("capabilities") if (extra or {}).get("engine") == IDEAS_ENGINE else None
+    catalog = []
+    for i in IDEAS:
+        card = {**i, "availability": "chat_only", "approval": "per item, same conversation turn",
+                "setup_phrase": f"Ruby, set up {i['title'].lower()} for me. Show me first value before "
+                                f"you schedule anything.",
+                **({"invariant": EMAIL_RULE} if "mail" in " ".join(i["reads"]) else {})}
+        if caps and i["id"] in caps:
+            card.update(availability="routine", capability=caps[i["id"]],
+                        approval="preview, then your explicit approval of the named schedule")
+        catalog.append(card)
+    out = {"catalog": catalog, "installed": installed, "engine": "none", "mechanism": MECHANISM["ideas"]}
+    if extra:
+        out.update(extra)
+        if extra.get("engine") == IDEAS_ENGINE:
+            out["mechanism"] = IDEAS_ENGINE_MECHANISM
+    return out
+
+
+# ---------------------------------------------------------------- ideas routines (engine bridge)
+
+@contextlib.contextmanager
+def _quiet():
+    """The engine (and what it imports) must never write to this entry's stdout (one JSON object) or stderr."""
+    sink = io.StringIO()
+    with contextlib.redirect_stdout(sink), contextlib.redirect_stderr(sink):
+        yield
+
+
+def ideas_engine():
+    """``(module, None)`` or ``(None, code)``: ``absent`` (no ``ruby/ideas.py``), ``engine_import`` (it fails to
+    import), ``engine_shape`` (it lacks ``view`` / ``preview`` / ``commit``). Imported lazily, never at load time."""
+    try:
+        with _quiet():
+            if importlib.util.find_spec("ruby.ideas") is None:
+                return None, "absent"
+            mod = importlib.import_module("ruby.ideas")
+    except Exception:  # noqa: BLE001 — a broken engine is a fixed code, never a trace
+        return None, "engine_import"
+    if not all(callable(getattr(mod, f, None)) for f in ("view", "preview", "commit")):
+        return None, "engine_shape"
+    return mod, None
+
+
+def _engine_call(fn, *args) -> dict:
+    try:
+        with _quiet():
+            res = fn(*args)
+    except Exception:  # noqa: BLE001
+        raise Refusal("engine_error") from None
+    if not isinstance(res, dict):
+        raise Refusal("engine_error")
+    return res
+
+
+def _engine_refusal(res: dict) -> Refusal:
+    code = res.get("code")
+    return Refusal(code if isinstance(code, str) and CODE_RE.match(code) else "engine_error")
+
+
+def _plain(v, cap: int, *, empty=False, newlines=False) -> bool:
+    return isinstance(v, str) and (empty or v.strip() != "") and len(v) <= cap \
+        and not any((ord(c) < 32 and not (newlines and c in "\n\t")) or c == "\x7f" for c in v)
+
+
+def _clean_routine(r) -> dict:
+    if not isinstance(r, dict):
+        raise Refusal("engine_shape")
+    if not (isinstance(r.get("id"), str) and IDEAS_ID_RE.match(r["id"])
+            and isinstance(r.get("recipe"), str) and IDEAS_RECIPE_RE.match(r["recipe"])
+            and _plain(r.get("title"), IDEAS_TITLE_MAX)
+            and _plain(r.get("description"), IDEAS_DESCRIPTION_MAX, empty=True, newlines=True)
+            and isinstance(r.get("time"), str) and IDEAS_TIME_RE.match(r["time"])
+            and isinstance(r.get("days"), str) and IDEAS_DAYS_RE.match(r["days"])
+            and type(r.get("enabled")) is bool):
+        raise Refusal("engine_shape")
+    out = {k: r[k] for k in ("id", "recipe", "title", "description", "time", "days", "enabled")}
+    res, run = r.get("last_result"), r.get("last_run")
+    if res is not None:
+        if not isinstance(res, str):
+            raise Refusal("engine_shape")
+        res = "".join(c for c in res if c in "\n\t" or (ord(c) >= 32 and c != "\x7f"))
+        if secrets.contains(res):   # a result is shown on the page: never one that looks like a credential
+            out["last_result"], out["last_result_withheld"] = None, "secret"
+        else:
+            out["last_result"] = res if len(res) <= IDEAS_RESULT_MAX else res[:IDEAS_RESULT_MAX - 1] + "\u2026"
+    if run is not None:
+        if not _plain(run, IDEAS_LAST_RUN_MAX):
+            raise Refusal("engine_shape")
+        out["last_run"] = run
+    return out
+
+
+def _clean_view(got) -> dict:
+    if not isinstance(got, dict) or got.get("engine") != IDEAS_ENGINE:
+        raise Refusal("engine_shape")
+    rev, routines, caps = got.get("revision"), got.get("routines"), got.get("capabilities")
+    if not (isinstance(rev, str) and IDEAS_REV_RE.match(rev)) or not isinstance(routines, list) \
+            or len(routines) > IDEAS_ROUTINES_MAX or not isinstance(caps, dict) or len(caps) > IDEAS_CAPABILITIES_MAX:
+        raise Refusal("engine_shape")
+    for k, v in caps.items():
+        if not (isinstance(k, str) and IDEAS_RECIPE_RE.match(k)) or not _plain(v, IDEAS_CAPABILITY_MAX):
+            raise Refusal("engine_shape")
+    return {"engine": IDEAS_ENGINE, "revision": rev, "routines": [_clean_routine(r) for r in routines],
+            "capabilities": dict(caps)}
+
+
+def ideas_extra(home: Path) -> dict | None:
+    """The engine's extra Ideas fields for status, bounded; ``None`` without an engine (the old view unchanged); an
+    ``unavailable`` marker with a fixed code when it is broken. Read only: ``view`` is the only engine call here."""
+    eng, why = ideas_engine()
+    if eng is None:
+        return None if why == "absent" else {"engine": "unavailable", "engine_code": why}
+    try:
+        got = _engine_call(eng.view, home)
+        if got.get("ok") is False:
+            raise _engine_refusal(got)
+        return _clean_view(got)
+    except Refusal as exc:
+        return {"engine": "unavailable", "engine_code": exc.code}
+
+
+def normalize_ideas_op(op) -> dict:
+    """Shape check only (the engine validates everything again and owns ids, recipes and schedules). Values are
+    passed on unchanged so the engine's digest covers exactly what the person previewed."""
+    if not isinstance(op, dict) or not isinstance(op.get("action"), str) or op["action"] not in IDEAS_OPS:
+        raise Refusal("invalid:op")
+    want = IDEAS_OPS[op["action"]]
+    extra = set(op) - {"action", *want}
+    if extra:
+        raise Refusal("invalid:field", field=sorted(extra)[0])
+    for f in want:
+        if f not in op:
+            raise Refusal("invalid:field", field=f)
+    ok = {"id": lambda v: isinstance(v, str) and IDEAS_ID_RE.match(v),
+          "recipe": lambda v: isinstance(v, str) and IDEAS_RECIPE_RE.match(v),
+          "title": lambda v: _plain(v, IDEAS_TITLE_MAX),
+          "description": lambda v: _plain(v, IDEAS_DESCRIPTION_MAX, empty=True, newlines=True),
+          "time": lambda v: isinstance(v, str) and IDEAS_TIME_RE.match(v),
+          "days": lambda v: isinstance(v, str) and IDEAS_DAYS_RE.match(v)}
+    for f in want:
+        if not ok[f](op[f]):
+            raise Refusal("invalid:field", field=f)
+    return {"action": op["action"], **{f: op[f] for f in want}}
+
+
+def _ideas_base(v) -> str:
+    if not (isinstance(v, str) and IDEAS_REV_RE.match(v)):
+        raise Refusal("invalid:base_revision")
+    return v
+
+
+def _ideas_text_check(data: Path, now: datetime, n: dict) -> None:
+    text = "\n".join(n[f] for f in ("title", "description") if f in n)
+    if text and secrets.contains(text):
+        raise Refusal("ideas_secret")
+    if text:
+        _work_check(data, now, text)
+
+
+def _need_engine():
+    eng, why = ideas_engine()
+    if eng is None:
+        raise Refusal("needs_ideas_engine" if why == "absent" else "engine_error")
+    return eng
+
+
+def ideas_preview(home: Path, data: Path, payload: dict, now: datetime) -> dict:
+    n = normalize_ideas_op(payload.get("op"))
+    base = _ideas_base(payload.get("base_revision"))
+    _ideas_text_check(data, now, n)
+    res = _engine_call(_need_engine().preview, home, n, base)
+    if res.get("ok") is not True:
+        raise _engine_refusal(res)
+    dg, fx = res.get("digest"), res.get("effects")
+    if not (isinstance(dg, str) and IDEAS_DIGEST_RE.match(dg)) or not isinstance(fx, list) or not fx \
+            or len(fx) > IDEAS_EFFECTS_MAX or not all(_plain(e, IDEAS_EFFECT_MAX) for e in fx):
+        raise Refusal("engine_error")   # an approval needs a digest and plain effects to show; never a bare yes
+    return {"kind": "ideas", "ideas_contract_sha256": IDEAS_CONTRACT_SHA256, "normalized": n, "base_revision": base,
+            "digest": dg, "effects": list(fx)}
+
+
+def ideas_save(home: Path, data: Path, payload: dict, now: datetime) -> dict:
+    n = normalize_ideas_op(payload.get("op"))
+    base = _ideas_base(payload.get("base_revision"))
+    dg = payload.get("digest")
+    if not (isinstance(dg, str) and IDEAS_DIGEST_RE.match(dg)):
+        raise Refusal("invalid:digest")
+    _ideas_text_check(data, now, n)
+    res = _engine_call(_need_engine().commit, home, n, base, dg)
+    if res.get("ok") is not True:
+        raise _engine_refusal(res)
+    return {"kind": "ideas", "ideas_contract_sha256": IDEAS_CONTRACT_SHA256, "saved": True}
+
+
+# ---------------------------------------------------------------- entry
+
+def run(cmd: str, payload: dict) -> dict:
+    if cmd == "describe":
+        return {"ok": True, **describe()}
+    home = os.environ.get("HERMES_HOME")
+    if not home:
+        return {"ok": False, "code": "no_workspace"}
+    home = Path(home)
+    data = home / "workspace"
+    if controls.profile_of(data) != "ruby" or home.parent.name != "profiles":
+        return {"ok": False, "code": "wrong_profile"}
+    unsafe = {"ok": False, "code": "unsafe_path"}
+    if not home.is_absolute() or ".." in home.parts:
+        return unsafe
+    try:
+        for path in (*reversed(home.parents), home, data):
+            if not stat.S_ISDIR(path.lstat().st_mode):
+                return unsafe
+        if cmd in ("status", "ideas_preview", "ideas_save") and not _ideas_paths_ok(home):
+            return unsafe
+        # Ruby's own store and its sidecars, for every command, before any reader (or Goals writer) runs.
+        if not _db_paths_ok(data):
+            return unsafe
+    except FileNotFoundError:
+        return {"ok": False, "code": "no_workspace"}
+    except OSError:
+        return unsafe
+    try:
+        return _dispatch(cmd, home, data, payload)
+    finally:
+        _drop_snapshots()
+
+
+def _dispatch(cmd: str, home: Path, data: Path, payload: dict) -> dict:
+    unsafe = {"ok": False, "code": "unsafe_path"}
+    now = _now()
+    if cmd == "status":
+        act = activity_view(home, data, now)
+        if act["cron"].get("code") == "unsafe_path":
+            return unsafe
+        return {"ok": True, "schema": SCHEMA, "now": store.iso(now.astimezone(timezone.utc)),
+                "goals": goals_view(data), "steering": steering_view(data, now),
+                "ideas": ideas_view(act["cron"], ideas_extra(home)), "activity": act}
+    if cmd == "goals_show":
+        return {"ok": True, **goals_show(data, payload)}
+    if cmd == "goals_preview":
+        return {"ok": True, **goals_preview(data, payload)}
+    if cmd == "goals_save":
+        return {"ok": True, **goals_save(data, payload)}
+    if cmd == "steering_preview":
+        return {"ok": True, **steering_preview(data, payload, now)}
+    if cmd == "steering_save":
+        return {"ok": True, **steering_save(data, payload, now)}
+    if cmd == "ideas_preview":
+        return {"ok": True, **ideas_preview(home, data, payload, now)}
+    if cmd == "ideas_save":
+        return {"ok": True, **ideas_save(home, data, payload, now)}
+    return {"ok": False, "code": "unknown_command"}
+
+
+def _out(doc: dict) -> int:
+    sys.stdout.write(json.dumps(doc, sort_keys=True))
+    sys.stdout.flush()
+    return 0
+
+
+def main(argv: list[str]) -> int:
+    if len(argv) != 2:
+        return _out({"ok": False, "code": "usage"})
+    raw = sys.stdin.read(MAX_STDIN + 1)
+    if len(raw) > MAX_STDIN:
+        return _out({"ok": False, "code": "too_large"})
+    try:
+        payload = json.loads(raw) if raw.strip() else {}
+    except json.JSONDecodeError:
+        return _out({"ok": False, "code": "bad_json"})
+    if not isinstance(payload, dict):
+        return _out({"ok": False, "code": "bad_json"})
+    try:
+        return _out(run(argv[1], payload))
+    except Refusal as exc:
+        return _out({"ok": False, "code": exc.code, **exc.detail})
+    except goals.GoalError as exc:
+        return _out({"ok": False, "code": exc.code})
+    except Exception as exc:  # noqa: BLE001 — fixed code only, never a trace or a path
+        return _out({"ok": False, "code": f"internal:{type(exc).__name__}"})
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

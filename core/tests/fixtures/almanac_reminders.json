@@ -1,0 +1,7 @@
+{"ok": true, "total": 5, "reminders": [
+  {"id": "REM-1", "title": "Return library book", "list": "Errands Example", "color": "#FF0000", "due": "2026-11-22", "dueHasTime": false, "notes": "private note text"},
+  {"id": "REM-2", "title": "Call the shop", "list": "Errands Example", "color": "#FF0000", "due": "2026-11-23T16:00:00-05:00", "dueHasTime": true},
+  {"id": "REM-3", "title": "Renew thing", "list": "Work List Example", "color": "#00FF00", "due": "2026-11-24T10:00:00-05:00", "dueHasTime": true},
+  {"id": "REM-4", "title": "Far future", "list": "Errands Example", "color": "#FF0000", "due": "2026-12-20", "dueHasTime": false},
+  {"id": "REM-5", "title": "Someday", "list": "Errands Example", "color": "#FF0000"}
+]}

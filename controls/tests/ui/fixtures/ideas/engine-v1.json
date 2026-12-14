@@ -1,0 +1,33 @@
+{
+  "_note": "CONTRACT DOUBLE (synthetic data): the extra ideas fields Ruby's engine (ruby/ideas.py view()) adds to GET /v5/state, per contract/controls-contract-v5-ideas.md. Merged into tests/ui/fixtures/v5/status.json ideas by the tests.",
+  "engine": "v1",
+  "revision": "r-0007",
+  "capabilities": {
+    "morning-plan": "Each run writes a short plan prompt from your active Ruby goals and shows it here. It does not read your calendar or tasks.",
+    "habit-nudge": "Each run writes a one-line check-in on your goal habits and shows it here. Ruby sends no message.",
+    "savings-check-in": "Each run sums up what you have told Ruby about your savings goals and shows it here. Ruby reads no bank data.",
+    "custom": "Each run shows your own words back to you here as a check-in prompt. Ruby does not act on them."
+  },
+  "routines": [
+    {
+      "id": "rt-morning-1",
+      "recipe": "morning-plan",
+      "title": "Morning plan",
+      "description": "Keep it to three things.",
+      "time": "07:30",
+      "days": "weekdays",
+      "enabled": true,
+      "last_result": "Today, from your goals:\n1. Run a 10k \u2014 next milestone \u201cRun 5k twice\u201d is due 2027-01-15.\n2. Emergency fund \u2014 no update in 12 days; worth a quick note?",
+      "last_run": "2026-12-12T12:30:00+00:00"
+    },
+    {
+      "id": "rt-custom-2",
+      "recipe": "custom",
+      "title": "Sunday reflection",
+      "description": "Ask me how my week went and what I want to focus on next week.",
+      "time": "18:00",
+      "days": "weekly:sun",
+      "enabled": false
+    }
+  ]
+}

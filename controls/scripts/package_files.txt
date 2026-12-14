@@ -1,0 +1,14 @@
+plugin.yaml
+__init__.py
+README.md
+CHANGELOG.md
+LICENSE
+contract/controls-contract-v1.md
+contract/controls-contract-v2.md
+contract/controls-contract-v3.md
+contract/controls-contract-v4.md
+dashboard/manifest.json
+dashboard/plugin_api.py
+desktop/plugin.js
+contract/controls-contract-v5.md
+contract/controls-contract-v5-ideas.md

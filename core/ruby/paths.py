@@ -1,0 +1,200 @@
+"""Runtime paths and config.
+
+Data dir precedence: ``RUBY_DATA`` (tests) > ``$HERMES_HOME/workspace`` > ``~/.hermes/profiles/ruby/workspace``.
+Under Hermes cron the tick runs in the ``ruby`` profile, so ``HERMES_HOME`` is the profile home
+(``<root>/profiles/ruby``) and the data dir is ``<root>/profiles/ruby/workspace``. The profile home (where the
+profile's ``.env`` lives) is always the data dir's parent.
+
+Mode (S5; practice by default). A **fresh** ``rubyctl install`` writes ``config.json`` itself
+(:func:`install_config`): ``shadow`` (practice), stamped ``mode_set_by: install-default`` plus ``installed_on``
+(local date, drives the first-day guard); only the explicit ``install --live`` opt-in writes ``pilot`` at the
+``week1`` ramp (``install --shadow`` states the default explicitly). An existing
+``config.json`` is never rewritten by install or upgrade, and a data dir with **no** ``config.json`` (a legacy install)
+still loads as ``shadow`` — nobody's mode is flipped silently. ``pilot`` is accepted only when ``config.json`` carries
+the stamp written by rubyctl (:func:`set_mode` / :func:`install_config`: ``mode_set_by`` / ``mode_set_at`` /
+``mode_set_via``); every switch is also appended to ``mode-history.jsonl``. The ``RUBY_MODE`` env override can only
+*downgrade* to shadow. Automatic safety switches (``ruby.safety``) go through :func:`set_mode` too.
+"""
+from __future__ import annotations
+
+import json
+import os
+import tempfile
+from datetime import date, datetime
+from pathlib import Path
+
+MODES = ("shadow", "pilot")
+RAMPS = ("week1", "ceiling")
+DEFAULT_CONFIG = {"mode": "shadow", "ramp": "week1"}  # no config.json at all (legacy install): practice mode
+# What a fresh `rubyctl install` writes: practice (shadow) mode. Live (pilot at the week-1 ramp) is an explicit opt-in
+# (`rubyctl install --live`, or `rubyctl mode pilot` later); nothing is ever sent before that choice.
+INSTALL_DEFAULT = {"mode": "shadow", "ramp": "week1"}
+INSTALL_LIVE = {"mode": "pilot", "ramp": "week1"}
+INSTALL_DEFAULT_BY = "install-default"
+INSTALL_SHADOW_BY = "install --shadow"
+INSTALL_LIVE_BY = "install --live"
+
+DB_NAME = "ruby.db"
+# Everything Ruby owns inside the (shared) profile workspace; uninstall archives exactly these.
+STATE_NAMES = ("ruby.db", "ruby.db-wal", "ruby.db-shm", "metrics", "HOLD", "GPU_LEASE", "config.json", "collectors.json",
+               "scan.json", "router.json", "judge.json", "digest.json", "asks.json", "dream.json",
+               "mode-history.jsonl", "bench", "ideas", "manifest.json", "upgrade-backups")
+# Files earlier versions wrote that current code no longer reads; uninstall still archives them when present
+# (0.12.0's optional behaviour config ``acting.json``, removed in 0.12.1).
+LEGACY_STATE_NAMES = ("acting.json",)
+MODE_STAMP = ("mode_set_by", "mode_set_at", "mode_set_via")
+
+
+class ConfigError(ValueError):
+    pass
+
+
+def data_dir() -> Path:
+    env = os.environ.get("RUBY_DATA")
+    if env:
+        return Path(env).expanduser()
+    home = os.environ.get("HERMES_HOME")
+    if home:
+        return Path(home).expanduser() / "workspace"
+    return Path.home() / ".hermes" / "profiles" / "ruby" / "workspace"
+
+
+def profile_home(d: Path | None = None) -> Path:
+    """The Hermes profile home that owns the data dir (its ``.env`` holds the bot token)."""
+    return Path(d if d is not None else data_dir()).expanduser().parent
+
+
+def hold_path(d: Path) -> Path:
+    return d / "HOLD"
+
+
+def gpu_lease_path(d: Path) -> Path:
+    env = os.environ.get("RUBY_GPU_LEASE")
+    return Path(env).expanduser() if env else d / "GPU_LEASE"
+
+
+def db_path(d: Path) -> Path:
+    return d / DB_NAME
+
+
+def metrics_path(d: Path) -> Path:
+    return d / "metrics" / "daily.json"
+
+
+def _read_config(d: Path) -> dict:
+    path = d / "config.json"
+    if not path.exists():
+        return {}
+    try:
+        raw = json.loads(path.read_text())
+    except (OSError, json.JSONDecodeError) as exc:
+        raise ConfigError(f"config.json unreadable: {exc}") from exc
+    if not isinstance(raw, dict):
+        raise ConfigError("config.json must be an object")
+    return raw
+
+
+def load_config(d: Path) -> dict:
+    """``config.json`` in the data dir (optional) with a downgrade-only ``RUBY_MODE`` env override. Raises
+    ConfigError; ``pilot`` without the ``rubyctl mode`` stamp is refused (fail closed)."""
+    cfg = dict(DEFAULT_CONFIG)
+    raw = _read_config(d)
+    cfg.update({k: raw[k] for k in ("mode", "ramp") if k in raw})
+    if cfg["mode"] not in MODES:
+        raise ConfigError(f"mode must be one of {MODES}: {cfg['mode']!r}")
+    if cfg["ramp"] not in RAMPS:
+        raise ConfigError(f"ramp must be one of {RAMPS}: {cfg['ramp']!r}")
+    if cfg["mode"] == "pilot" and not (raw.get("mode_set_via") == "rubyctl" and raw.get("mode_set_by")
+                                       and raw.get("mode_set_at")):
+        raise ConfigError("pilot mode must be set with `rubyctl mode pilot`")
+    env = os.environ.get("RUBY_MODE")
+    if env:
+        if env != "shadow":
+            raise ConfigError("RUBY_MODE may only force shadow")
+        cfg["mode"] = "shadow"
+    cfg.update({k: raw[k] for k in MODE_STAMP if k in raw})
+    if "installed_on" in raw:
+        cfg["installed_on"] = _check_day(raw["installed_on"])
+    return cfg
+
+
+def _check_day(value) -> str:
+    try:
+        if isinstance(value, str) and len(value) == 10:
+            return date.fromisoformat(value).isoformat()
+    except ValueError:
+        pass
+    raise ConfigError(f"installed_on must be a YYYY-MM-DD date: {value!r}")
+
+
+def _write_config(d: Path, raw: dict) -> None:
+    fd, tmp = tempfile.mkstemp(prefix=".config.json.", dir=str(d))
+    with os.fdopen(fd, "w") as fh:
+        json.dump(raw, fh, indent=1, sort_keys=True)
+    os.replace(tmp, d / "config.json")
+
+
+def _history(d: Path, entry: dict) -> None:
+    with open(d / "mode-history.jsonl", "a") as fh:
+        fh.write(json.dumps(entry) + "\n")
+
+
+def install_config(d: Path, *, shadow: bool = False, live: bool = False, now: datetime) -> tuple[str, dict]:
+    """Fresh install only: write ``config.json`` = practice / shadow mode (``install-default``; ``install --shadow``
+    says the same explicitly) or, only with ``live``, pilot at the week-1 ramp (``install --live``, an explicit
+    opt-in), plus ``installed_on`` (local date). An existing ``config.json`` is kept byte for byte, whatever its
+    mode, and returned as ``("kept", raw)``; a new one returns ``("written", raw)``."""
+    if now.tzinfo is None:
+        raise ValueError("naive datetime")
+    if shadow and live:
+        raise ValueError("shadow and live are exclusive")
+    d = Path(d)
+    d.mkdir(parents=True, exist_ok=True)
+    if (d / "config.json").exists():
+        return "kept", _read_config(d)
+    from .schedule import to_local
+    at = now.isoformat(timespec="seconds")
+    by = INSTALL_LIVE_BY if live else INSTALL_SHADOW_BY if shadow else INSTALL_DEFAULT_BY
+    raw = {**(INSTALL_LIVE if live else INSTALL_DEFAULT), "mode_set_by": by,
+           "mode_set_at": at, "mode_set_via": "rubyctl", "installed_on": to_local(now).date().isoformat()}
+    _write_config(d, raw)
+    _history(d, {"at": at, "mode": raw["mode"], "by": by, "via": "rubyctl install"})
+    return "written", raw
+
+
+def set_mode(d: Path, mode: str, *, by: str, now: datetime) -> dict:
+    """The only supported mode switch (``rubyctl mode``): records who/when in ``config.json`` (atomic) and appends
+    the change to ``mode-history.jsonl``. Other config keys are kept."""
+    if mode not in MODES:
+        raise ConfigError(f"mode must be one of {MODES}: {mode!r}")
+    if not str(by or "").strip():
+        raise ConfigError("mode change needs a non-empty 'by'")
+    if now.tzinfo is None:
+        raise ValueError("naive datetime")
+    d = Path(d)
+    d.mkdir(parents=True, exist_ok=True)
+    raw = _read_config(d)
+    at = now.isoformat(timespec="seconds")
+    raw.update(mode=mode, mode_set_by=str(by).strip(), mode_set_at=at, mode_set_via="rubyctl")
+    raw.setdefault("ramp", DEFAULT_CONFIG["ramp"])
+    _write_config(d, raw)
+    _history(d, {"at": at, "mode": mode, "by": raw["mode_set_by"], "via": "rubyctl"})
+    return raw
+
+
+def set_ramp(d: Path, ramp: str, *, by: str, now: datetime) -> dict:
+    """Set the delivery ramp, recording who/when atomically and appending history."""
+    if ramp not in RAMPS:
+        raise ConfigError(f"ramp must be one of {RAMPS}: {ramp!r}")
+    if not str(by or "").strip():
+        raise ConfigError("ramp change needs a non-empty 'by'")
+    if now.tzinfo is None:
+        raise ValueError("naive datetime")
+    d = Path(d)
+    d.mkdir(parents=True, exist_ok=True)
+    raw = _read_config(d)
+    at = now.isoformat(timespec="seconds")
+    raw.update(ramp=ramp, ramp_set_by=str(by).strip(), ramp_set_at=at, ramp_set_via="rubyctl")
+    _write_config(d, raw)
+    _history(d, {"at": at, "ramp": ramp, "by": raw["ramp_set_by"], "via": "rubyctl"})
+    return raw

@@ -1,0 +1,214 @@
+"""Collector config ``collectors.json`` (in the Ruby data dir), schema ``ruby-collectors/v1``.
+
+Generic: no calendar/account/project names, coordinates or paths are defaulted. A source section that is
+absent (or ``"enabled": false``) is not collected. Unmapped calendars/projects/lists/accounts fall to the
+strictest lane (``work``) unless ``unmapped_lane`` says otherwise. Until R6 that made a missing mapping only *more*
+restricted (WORK texts were pointer-only). Since R6 (owner, 2026-12-04, confirmed 2026-12-05) WORK-lane texts may be
+worded plainly, content and names included, so an unmapped source's records can appear in texts like any WORK record
+(iMessage only); the WORK lane still means: no questions, no proposed actions, no Telegram fallback.
+See ``config/collectors.example.json``.
+"""
+from __future__ import annotations
+
+import copy
+import json
+from pathlib import Path
+import re
+from urllib.parse import urlsplit
+
+from .base import IGNORE, LANES, STRICT_LANE
+
+LABEL_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 &-]{0,23}$")  # = ruby.validate.LABEL_RE (S13 lane_labels seam)
+
+SCHEMA = "ruby-collectors/v1"
+FILE_NAME = "collectors.json"
+SOURCES = ("calendar", "travel", "todoist", "reminders", "weather", "bills", "mail")
+
+DEFAULT_TIMEOUTS = {"default": 20, "calendar": 35, "travel": 30, "todoist": 20, "reminders": 35, "weather": 20,
+                    "bills": 5, "mail": 10, "notes_obsidian": 10, "notes_apple": 30}
+NOTES_KINDS = {"obsidian": "notes_obsidian", "apple": "notes_apple"}  # ``notes.<kind>`` -> snapshot source
+
+DEFAULTS = {
+    "calendar": {"lanes": {}, "accounts": {}, "unmapped_lane": STRICT_LANE, "horizon_h": 24, "limit": 300},
+    "travel": {"budget_s": 25, "max_events": 8,
+               "osrm": {"enabled": True, "lanes": ["personal", "business"], "home_coords": None, "coord_decimals": 2,
+                        "mode": "driving"}},
+    "todoist": {"projects": {}, "unmapped_lane": STRICT_LANE, "horizon_h": 48, "env_var": "TODOIST_API_KEY",
+                "limit": 100},
+    "reminders": {"lists": {}, "unmapped_lane": STRICT_LANE, "horizon_h": 48, "limit": 100},
+    "weather": {"lat": None, "lon": None, "hours": 24, "block_h": 3},
+    "bills": {"path": None, "horizon_days": 7, "overdue_days": 14, "limit": 50},
+    "mail": {"accounts": {}, "unmapped_lane": STRICT_LANE, "since_h": 24, "limit": 200,
+             "bodies": {"enabled": True, "per_message_chars": 2000, "total_chars": 20000, "max_messages": 50}},
+    # Notes (S7). Configured as ``notes: {obsidian: {...}, apple: {...}}``; parsed into flat per-source sections.
+    # Ticks read ``since_h`` within the tick timeout (``timeouts_s``); the twice-daily learned-profile scan (S9) reads
+    # ``scan_since_h`` (30 days) with its own ``scan_limit`` / ``scan_total_chars`` and a larger ``scan_timeout_s``.
+    "notes_obsidian": {"vault": None, "folders": {}, "unmapped_lane": STRICT_LANE, "exclude": [".obsidian/*", ".trash/*"],
+                       "since_h": 24, "recent": 10, "limit": 50, "per_note_chars": 1500, "total_chars": 12000,
+                       "max_file_bytes": 512000, "scan_since_h": 720, "scan_limit": 200, "scan_total_chars": 120000,
+                       "scan_timeout_s": 30},
+    "notes_apple": {"folders": {}, "unmapped_lane": STRICT_LANE, "exclude_folders": ["Recently Deleted"],
+                    "since_h": 24, "recent": 10, "limit": 50, "per_note_chars": 1500, "total_chars": 12000,
+                    "scan_since_h": 720, "scan_limit": 200, "scan_total_chars": 120000, "scan_timeout_s": 150},
+}
+NOTES_INTS = ("recent", "limit", "per_note_chars", "total_chars", "max_file_bytes", "scan_limit", "scan_total_chars")
+MAPPING_KEYS = {"calendar": ("lanes", "accounts"), "todoist": ("projects",), "reminders": ("lists",),
+                "mail": ("accounts",), "notes_obsidian": ("folders",), "notes_apple": ("folders",)}
+
+
+class ConfigError(ValueError):
+    pass
+
+
+def _absolute_path(key: str, value) -> str:
+    if not isinstance(value, str) or not value or not Path(value).is_absolute():
+        raise ConfigError(f"{key} must be an absolute path")
+    return value
+
+
+def _loopback_url(key: str, value, *, trailing_slash: bool = False) -> str:
+    message = f"{key} must be an absolute loopback http(s) URL"
+    if (not isinstance(value, str) or not value or value != value.strip() or "\\" in value
+            or any(char.isspace() or ord(char) < 32 or ord(char) == 127 for char in value)):
+        raise ConfigError(message)
+    try:
+        parts = urlsplit(value)
+        host = parts.hostname
+        parts.port  # Validate port syntax and range.
+    except ValueError as exc:
+        raise ConfigError(message) from exc
+    if (parts.scheme.lower() not in ("http", "https") or not parts.netloc or host is None
+            or host.casefold() not in ("127.0.0.1", "::1", "localhost")
+            or parts.username is not None or parts.password is not None or parts.query or parts.fragment):
+        raise ConfigError(message)
+    if trailing_slash:
+        return value.rstrip("/") + "/"
+    return value
+
+
+def _merge(default: dict, given: dict) -> dict:
+    out = copy.deepcopy(default)
+    for k, v in given.items():
+        if isinstance(v, dict) and isinstance(out.get(k), dict) and k not in ("lanes", "accounts", "projects",
+                                                                                "lists", "folders"):
+            out[k] = _merge(out[k], v)
+        else:
+            out[k] = v
+    return out
+
+
+def parse(doc) -> dict:
+    if not isinstance(doc, dict):
+        raise ConfigError("collectors config must be an object")
+    if doc.get("schema", SCHEMA) != SCHEMA:
+        raise ConfigError(f"schema must be {SCHEMA}")
+    cfg: dict = {"schema": SCHEMA}
+    timeouts = doc.get("timeouts_s", {})
+    if not isinstance(timeouts, dict) or not all(isinstance(v, (int, float)) and v > 0 for v in timeouts.values()):
+        raise ConfigError("timeouts_s must map source -> positive seconds")
+    cfg["timeouts_s"] = {**DEFAULT_TIMEOUTS, **timeouts}
+    alm = doc.get("almanac", {})
+    if not isinstance(alm, dict):
+        raise ConfigError("almanac must be an object")
+    if "command" in alm:
+        raise ConfigError("almanac.command is not supported; use almanac.json_dir")
+    cfg["almanac"] = {"app": alm.get("app"), "bridge_dir": alm.get("bridge_dir")}
+    if "json_dir" in alm:
+        cfg["almanac"]["json_dir"] = _absolute_path("almanac.json_dir", alm["json_dir"])
+    labels = doc.get("lane_labels", {})
+    if not isinstance(labels, dict) or set(labels) - {"work"}:
+        raise ConfigError("lane_labels must be an object with only pointer lanes (work)")
+    for lane, label in labels.items():
+        if not isinstance(label, str) or not LABEL_RE.match(label):
+            raise ConfigError(f"lane_labels.{lane} must be 1-24 letters, digits, spaces, '&' or '-'")
+    cfg["lane_labels"] = dict(labels)
+    sections = {s: doc[s] for s in SOURCES if s in doc}
+    if "notes" in doc:
+        nd = doc["notes"]
+        if not isinstance(nd, dict):
+            raise ConfigError("notes must be an object")
+        unknown = {k for k in nd if not k.startswith("_")} - set(NOTES_KINDS) - {"enabled"}
+        if unknown:
+            raise ConfigError(f"notes: unknown kinds {sorted(unknown)} (expected {sorted(NOTES_KINDS)})")
+        for kind, source in NOTES_KINDS.items():
+            if kind in nd and nd.get("enabled", True) is not False:
+                sections[source] = nd[kind]
+    for source, given in sections.items():
+        if not isinstance(given, dict):
+            raise ConfigError(f"{source} must be an object")
+        sec = _merge(DEFAULTS[source], {k: v for k, v in given.items() if not k.startswith("_")})
+        if source == "todoist" and "base_url" in given:
+            sec["base_url"] = _loopback_url("todoist.base_url", given["base_url"], trailing_slash=True)
+        if source == "weather" and "base_url" in given:
+            sec["base_url"] = _loopback_url("weather.base_url", given["base_url"])
+        if source == "mail":
+            for key in ("mail_home", "accounts_db"):
+                if key in given:
+                    sec[key] = _absolute_path(f"mail.{key}", given[key])
+        for key in MAPPING_KEYS.get(source, ()):
+            mapping = sec.get(key)
+            if not isinstance(mapping, dict):
+                raise ConfigError(f"{source}.{key} must be an object")
+            bad = {k: v for k, v in mapping.items() if v not in (*LANES, IGNORE)}
+            if bad:
+                raise ConfigError(f"{source}.{key}: lanes must be one of {LANES + (IGNORE,)}")
+        if "unmapped_lane" in sec and sec["unmapped_lane"] not in (*LANES, IGNORE):
+            raise ConfigError(f"{source}.unmapped_lane must be one of {LANES + (IGNORE,)}")
+        if source == "travel":
+            osrm = sec["osrm"]
+            if not set(osrm.get("lanes", [])) <= set(LANES):
+                raise ConfigError("travel.osrm.lanes must be lanes")
+            hc = osrm.get("home_coords")
+            if hc is not None and not (isinstance(hc, dict) and _is_num(hc.get("lat")) and _is_num(hc.get("lon"))):
+                raise ConfigError("travel.osrm.home_coords must be {lat, lon} or null")
+        if source in NOTES_KINDS.values():
+            _check_notes(source, sec)
+        if source == "weather":
+            for k in ("lat", "lon"):
+                if sec[k] is not None and not _is_num(sec[k]):
+                    raise ConfigError(f"weather.{k} must be a number or null")
+        cfg[source] = sec
+    return cfg
+
+
+def _check_notes(source: str, sec: dict) -> None:
+    for k in ("since_h", "scan_since_h"):
+        if not _is_num(sec[k]) or sec[k] <= 0:
+            raise ConfigError(f"{source}.{k} must be a positive number")
+    for k in NOTES_INTS:
+        if k in sec and (isinstance(sec[k], bool) or not isinstance(sec[k], int) or sec[k] < 0):
+            raise ConfigError(f"{source}.{k} must be a non-negative integer")
+    for k in ("exclude", "exclude_folders"):
+        if k in sec and not (isinstance(sec[k], list) and all(isinstance(x, str) for x in sec[k])):
+            raise ConfigError(f"{source}.{k} must be a list of strings")
+    if source == "notes_obsidian" and sec.get("enabled", True) is not False:
+        if not isinstance(sec.get("vault"), str) or not sec["vault"].strip():
+            raise ConfigError("notes.obsidian.vault must be the vault root path")
+    for k in ("timeout_s", "scan_timeout_s"):
+        if k in sec and (not _is_num(sec[k]) or sec[k] <= 0):
+            raise ConfigError(f"{source}.{k} must be positive seconds")
+
+
+def _is_num(v) -> bool:
+    return isinstance(v, (int, float)) and not isinstance(v, bool)
+
+
+def path(data_dir: Path) -> Path:
+    return data_dir / FILE_NAME
+
+
+def load(data_dir: Path) -> dict | None:
+    """``None`` when no collectors.json exists (S1 behaviour); ConfigError when it is invalid."""
+    p = path(data_dir)
+    if not p.exists():
+        return None
+    try:
+        doc = json.loads(p.read_text())
+    except (OSError, json.JSONDecodeError) as exc:
+        raise ConfigError("collectors.json unreadable") from exc
+    return parse(doc)
+
+
+def enabled(cfg: dict, source: str) -> bool:
+    sec = cfg.get(source)
+    return isinstance(sec, dict) and sec.get("enabled", True) is not False

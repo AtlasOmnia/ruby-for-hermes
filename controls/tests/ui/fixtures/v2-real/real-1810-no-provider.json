@@ -1,0 +1,206 @@
+{
+ "behavior": {
+  "code": "no_provider",
+  "next_checkin": {
+   "at": null,
+   "due_at": null,
+   "kind": null,
+   "state": "unknown"
+  },
+  "promises": {
+   "items": [],
+   "open": null,
+   "state": "unknown"
+  },
+  "schema": "ruby-controls-behavior/v1",
+  "suppression": {
+   "last": [],
+   "state": "unknown"
+  }
+ },
+ "counters": {
+  "boost": true,
+  "counted_hour": 1,
+  "counted_today": 7,
+  "day_cap": 16,
+  "hour_cap": 4,
+  "reserved_today": {
+   "plan": 1
+  },
+  "support": {
+   "checkin": 4,
+   "conversation": 0,
+   "reset": 1
+  }
+ },
+ "dnd_active": false,
+ "effective": {
+  "applied": {
+   "busy_suppression": false,
+   "checks": {
+    "evening": 60,
+    "weekday": 30,
+    "weekend": 90
+   },
+   "checks_level": "current",
+   "dnd": {
+    "enabled": false,
+    "timezone": "America/New_York",
+    "weekday": null,
+    "weekend": null
+   },
+   "follow_through": {
+    "dismissed_stay_dismissed": false,
+    "no_reply_followup": true,
+    "one_thing": false,
+    "starting_help": false,
+    "tone": "default",
+    "transition_reminders": true
+   },
+   "nudges": {
+    "gap_min": 20,
+    "hour": 4,
+    "weekday": 16,
+    "weekend": 8
+   },
+   "nudges_level": "current",
+   "override": null,
+   "override_expired": false,
+   "support_budget": {
+    "expires_at": "2026-11-23T19:30:00-05:00",
+    "level": "max",
+    "state": "active"
+   }
+  },
+  "busy_until": null,
+  "code": null,
+  "observed_at": "2026-11-23T18:00:00-05:00",
+  "profile": "ruby",
+  "revision": 1,
+  "ruby_version": "0.18.2",
+  "schema": "ruby-controls-effective/v1",
+  "settings_digest": "a8d97fd7037a835a7a610846bbd18bf81dab094895f9c7d9535601ce674dd9ac",
+  "source_state": "ok",
+  "tick_id": "6f5bdbf2944c404eb037a96e242ddaae"
+ },
+ "hold": {
+  "held": false
+ },
+ "loaded": true,
+ "next_check": "2026-11-23T18:30:00-05:00",
+ "next_checkin": null,
+ "next_checkin_state": "unknown",
+ "now": "2026-11-23T18:10:00-05:00",
+ "override": {
+  "active": false,
+  "expired": false,
+  "expires_at": null,
+  "level": null
+ },
+ "pending": false,
+ "permissions": {
+  "actions": {
+   "levels": {
+    "todoist.reschedule": "practice",
+    "todoist.set_priority": "practice"
+   },
+   "state": "ok"
+  },
+  "editable_here": false,
+  "mode": {
+   "mode": "pilot",
+   "ramp": "week1",
+   "state": "ok"
+  },
+  "note": "Controls change how often Ruby checks in and texts. They never change what Ruby may read or do: sources, grants and action levels stay exactly as configured with rubyctl.",
+  "sources": {
+   "configured": [
+    "bills",
+    "calendar",
+    "mail",
+    "reminders",
+    "todoist",
+    "travel",
+    "weather"
+   ],
+   "state": "ok"
+  }
+ },
+ "profile": "ruby",
+ "revision": 1,
+ "settings": {
+  "busy_suppression": false,
+  "digest": "a8d97fd7037a835a7a610846bbd18bf81dab094895f9c7d9535601ce674dd9ac",
+  "dnd": {
+   "enabled": false,
+   "timezone": "America/New_York",
+   "weekday": null,
+   "weekend": null
+  },
+  "follow_through": {
+   "dismissed_stay_dismissed": false,
+   "no_reply_followup": true,
+   "one_thing": false,
+   "starting_help": false,
+   "tone": "default",
+   "transition_reminders": true
+  },
+  "override": null,
+  "profile": "ruby",
+  "revision": 1,
+  "saved_at": "2026-11-23T11:30:00-05:00",
+  "saved_via": "controls-ui",
+  "schema": "ruby-controls/v2",
+  "support": {
+   "checks": "current",
+   "nudges": "current",
+   "preset": "current"
+  },
+  "support_boost": {
+   "expires_at": "2026-11-23T19:30:00-05:00",
+   "level": "max",
+   "set_at": "2026-11-23T11:30:00-05:00"
+  }
+ },
+ "settings_code": null,
+ "settings_state": "ok",
+ "support_budget": {
+  "checks_change": false,
+  "effective": {
+   "active": true,
+   "level": "max",
+   "nudges": {
+    "gap_min": 20,
+    "hour": 4,
+    "weekday": 16,
+    "weekend": 8
+   }
+  },
+  "expires_at": "2026-11-23T19:30:00-05:00",
+  "hard_ceiling": {
+   "min_gap_min": 20,
+   "per_hour": 4,
+   "weekday": 18,
+   "weekend": 9
+  },
+  "permissions_change": false,
+  "quiet_override": false,
+  "restored_at": null,
+  "restores_to": {
+   "nudges": {
+    "gap_min": 30,
+    "hour": 3,
+    "weekday": 12,
+    "weekend": 6
+   },
+   "nudges_level": "current"
+  },
+  "saved": {
+   "expires_at": "2026-11-23T19:30:00-05:00",
+   "level": "max",
+   "set_at": "2026-11-23T11:30:00-05:00"
+  },
+  "schema": "ruby-support-budget/v1",
+  "state": "active"
+ }
+}

@@ -1,0 +1,497 @@
+{
+ "$id": "ruby-controls/v4",
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "additionalProperties": false,
+ "properties": {
+  "follow_through": {
+   "additionalProperties": false,
+   "properties": {
+    "check_in_style": {
+     "enum": [
+      "adaptive",
+      "conversational",
+      "quick_replies"
+     ]
+    },
+    "dismissed_stay_dismissed": {
+     "type": "boolean"
+    },
+    "no_reply_followup": {
+     "type": "boolean"
+    },
+    "one_thing": {
+     "type": "boolean"
+    },
+    "starting_help": {
+     "type": "boolean"
+    },
+    "timings": {
+     "additionalProperties": false,
+     "properties": {
+      "one_thing_window_min": {
+       "maximum": 720,
+       "minimum": 30,
+       "multipleOf": 30,
+       "type": "integer"
+      },
+      "reminder_after_min": {
+       "maximum": 240,
+       "minimum": 15,
+       "multipleOf": 15,
+       "type": "integer"
+      }
+     },
+     "type": "object"
+    },
+    "tone": {
+     "enum": [
+      "default",
+      "brief",
+      "direct",
+      "gentle"
+     ]
+    },
+    "transition_reminders": {
+     "type": "boolean"
+    }
+   },
+   "type": "object"
+  },
+  "hours": {
+   "additionalProperties": false,
+   "properties": {
+    "busy_suppression": {
+     "type": "boolean"
+    },
+    "days": {
+     "additionalProperties": false,
+     "properties": {
+      "fri": {
+       "oneOf": [
+        {
+         "const": "off"
+        },
+        {
+         "additionalProperties": false,
+         "properties": {
+          "end": {
+           "pattern": "^(([01][0-9]|2[0-3]):(00|30)|24:00)$",
+           "type": "string"
+          },
+          "start": {
+           "pattern": "^([01][0-9]|2[0-3]):(00|30)$",
+           "type": "string"
+          }
+         },
+         "required": [
+          "start",
+          "end"
+         ],
+         "type": "object"
+        }
+       ]
+      },
+      "mon": {
+       "oneOf": [
+        {
+         "const": "off"
+        },
+        {
+         "additionalProperties": false,
+         "properties": {
+          "end": {
+           "pattern": "^(([01][0-9]|2[0-3]):(00|30)|24:00)$",
+           "type": "string"
+          },
+          "start": {
+           "pattern": "^([01][0-9]|2[0-3]):(00|30)$",
+           "type": "string"
+          }
+         },
+         "required": [
+          "start",
+          "end"
+         ],
+         "type": "object"
+        }
+       ]
+      },
+      "sat": {
+       "oneOf": [
+        {
+         "const": "off"
+        },
+        {
+         "additionalProperties": false,
+         "properties": {
+          "end": {
+           "pattern": "^(([01][0-9]|2[0-3]):(00|30)|24:00)$",
+           "type": "string"
+          },
+          "start": {
+           "pattern": "^([01][0-9]|2[0-3]):(00|30)$",
+           "type": "string"
+          }
+         },
+         "required": [
+          "start",
+          "end"
+         ],
+         "type": "object"
+        }
+       ]
+      },
+      "sun": {
+       "oneOf": [
+        {
+         "const": "off"
+        },
+        {
+         "additionalProperties": false,
+         "properties": {
+          "end": {
+           "pattern": "^(([01][0-9]|2[0-3]):(00|30)|24:00)$",
+           "type": "string"
+          },
+          "start": {
+           "pattern": "^([01][0-9]|2[0-3]):(00|30)$",
+           "type": "string"
+          }
+         },
+         "required": [
+          "start",
+          "end"
+         ],
+         "type": "object"
+        }
+       ]
+      },
+      "thu": {
+       "oneOf": [
+        {
+         "const": "off"
+        },
+        {
+         "additionalProperties": false,
+         "properties": {
+          "end": {
+           "pattern": "^(([01][0-9]|2[0-3]):(00|30)|24:00)$",
+           "type": "string"
+          },
+          "start": {
+           "pattern": "^([01][0-9]|2[0-3]):(00|30)$",
+           "type": "string"
+          }
+         },
+         "required": [
+          "start",
+          "end"
+         ],
+         "type": "object"
+        }
+       ]
+      },
+      "tue": {
+       "oneOf": [
+        {
+         "const": "off"
+        },
+        {
+         "additionalProperties": false,
+         "properties": {
+          "end": {
+           "pattern": "^(([01][0-9]|2[0-3]):(00|30)|24:00)$",
+           "type": "string"
+          },
+          "start": {
+           "pattern": "^([01][0-9]|2[0-3]):(00|30)$",
+           "type": "string"
+          }
+         },
+         "required": [
+          "start",
+          "end"
+         ],
+         "type": "object"
+        }
+       ]
+      },
+      "wed": {
+       "oneOf": [
+        {
+         "const": "off"
+        },
+        {
+         "additionalProperties": false,
+         "properties": {
+          "end": {
+           "pattern": "^(([01][0-9]|2[0-3]):(00|30)|24:00)$",
+           "type": "string"
+          },
+          "start": {
+           "pattern": "^([01][0-9]|2[0-3]):(00|30)$",
+           "type": "string"
+          }
+         },
+         "required": [
+          "start",
+          "end"
+         ],
+         "type": "object"
+        }
+       ]
+      }
+     },
+     "required": [
+      "mon",
+      "tue",
+      "wed",
+      "thu",
+      "fri",
+      "sat",
+      "sun"
+     ],
+     "type": "object"
+    },
+    "evening_from": {
+     "pattern": "^([01][0-9]|2[0-3]):(00|30)$",
+     "type": "string"
+    },
+    "quiet_extra": {
+     "items": {
+      "additionalProperties": false,
+      "properties": {
+       "days": {
+        "items": {
+         "enum": [
+          "mon",
+          "tue",
+          "wed",
+          "thu",
+          "fri",
+          "sat",
+          "sun"
+         ]
+        },
+        "maxItems": 7,
+        "minItems": 1,
+        "type": "array",
+        "uniqueItems": true
+       },
+       "end": {
+        "pattern": "^([01][0-9]|2[0-3]):(00|30)$",
+        "type": "string"
+       },
+       "start": {
+        "pattern": "^([01][0-9]|2[0-3]):(00|30)$",
+        "type": "string"
+       }
+      },
+      "required": [
+       "days",
+       "start",
+       "end"
+      ],
+      "type": "object"
+     },
+     "maxItems": 8,
+     "type": "array"
+    },
+    "timezone": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "timezone",
+    "days",
+    "evening_from",
+    "quiet_extra",
+    "busy_suppression"
+   ],
+   "type": "object"
+  },
+  "intensity": {
+   "additionalProperties": false,
+   "properties": {
+    "custom": {
+     "oneOf": [
+      {
+       "type": "null"
+      },
+      {
+       "additionalProperties": false,
+       "properties": {
+        "checks": {
+         "enum": [
+          "current",
+          "quiet",
+          "balanced",
+          "active",
+          "close"
+         ]
+        },
+        "nudges": {
+         "enum": [
+          "current",
+          "quiet",
+          "balanced",
+          "active",
+          "close"
+         ]
+        }
+       },
+       "required": [
+        "checks",
+        "nudges"
+       ],
+       "type": "object"
+      }
+     ]
+    },
+    "default": {
+     "enum": [
+      "current",
+      "quiet",
+      "balanced",
+      "active",
+      "close",
+      "max",
+      "custom"
+     ]
+    },
+    "schedule": {
+     "items": {
+      "additionalProperties": false,
+      "properties": {
+       "days": {
+        "items": {
+         "enum": [
+          "mon",
+          "tue",
+          "wed",
+          "thu",
+          "fri",
+          "sat",
+          "sun"
+         ]
+        },
+        "maxItems": 7,
+        "minItems": 1,
+        "type": "array",
+        "uniqueItems": true
+       },
+       "end": {
+        "pattern": "^(([01][0-9]|2[0-3]):(00|30)|24:00)$",
+        "type": "string"
+       },
+       "level": {
+        "enum": [
+         "off",
+         "quiet",
+         "balanced",
+         "active",
+         "close",
+         "max"
+        ]
+       },
+       "start": {
+        "pattern": "^([01][0-9]|2[0-3]):(00|30)$",
+        "type": "string"
+       }
+      },
+      "required": [
+       "days",
+       "start",
+       "end",
+       "level"
+      ],
+      "type": "object"
+     },
+     "maxItems": 48,
+     "type": "array"
+    }
+   },
+   "required": [
+    "default",
+    "schedule",
+    "custom"
+   ],
+   "type": "object"
+  },
+  "override": {
+   "oneOf": [
+    {
+     "type": "null"
+    },
+    {
+     "additionalProperties": false,
+     "properties": {
+      "expires_at": {
+       "maxLength": 40,
+       "type": "string"
+      },
+      "level": {
+       "enum": [
+        "quiet",
+        "balanced",
+        "active",
+        "close",
+        "max"
+       ]
+      },
+      "set_at": {
+       "maxLength": 40,
+       "type": "string"
+      }
+     },
+     "required": [
+      "level",
+      "set_at",
+      "expires_at"
+     ],
+     "type": "object"
+    }
+   ]
+  },
+  "profile": {
+   "type": "string"
+  },
+  "revision": {
+   "minimum": 1,
+   "type": "integer"
+  },
+  "saved_at": {
+   "type": [
+    "string",
+    "null"
+   ]
+  },
+  "saved_via": {
+   "type": [
+    "string",
+    "null"
+   ]
+  },
+  "schema": {
+   "const": "ruby-controls/v4"
+  }
+ },
+ "required": [
+  "schema",
+  "profile",
+  "intensity",
+  "override",
+  "hours",
+  "follow_through"
+ ],
+ "title": "Ruby Controls settings v4",
+ "type": "object",
+ "x-rules-in-code": [
+  "start < end, at least 30 min, per day",
+  "schedule rules inside each listed day's hours, no overlap",
+  "timezone == Ruby's clock zone in this release",
+  "override 15 min..24 h, starts now, ends in the future",
+  "anything above close needs the previewed digest",
+  "no save below the stored schema without allow_downgrade"
+ ]
+}

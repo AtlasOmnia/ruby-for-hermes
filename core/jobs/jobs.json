@@ -1,0 +1,38 @@
+{
+  "tag": "[ruby]",
+  "profile": "ruby",
+  "failure_deliver": null,
+  "schedule_note": "Controls v4 (P1.4): the tick fires */30 all day on Ruby's clock (timezone America/New_York is passed to every job) and ruby/tick.py exits at the hours gate before any lease, store or tick row when the fire is outside the user's hours (v1-v3 settings: the legacy 08:00-23:00 grid, identical to the old */30 8-22); every send is also checked at the send floor (caps.global_claim). ruby/schedule.py decides band and whether the slot is due. catch_up=false: missed fires are never replayed. The shadow digest job fires */30 19-22 (evening band); ruby/digest.py posts once per local day at digest.json time (default 21:00), shadow mode only; a v4 save refuses hours that would leave a configured digest or rhythm time outside them. The dream job fires */30 0-8,22-23 (overnight grid); ruby/dream.py runs once per night inside dream.json's window (default 23:30-07:00) and, with v4 settings, only while Ruby's hours are closed and the gap between end and next start is long enough; it never sends anything.",
+  "jobs": [
+    {
+      "key": "tick",
+      "name": "[ruby] Tick",
+      "schedule": "*/30 * * * *",
+      "script": "ruby_tick.py",
+      "enabled_toolsets": [],
+      "deliver": "local",
+      "no_agent": true,
+      "timezone": "America/New_York"
+    },
+    {
+      "key": "digest",
+      "name": "[ruby] Shadow digest",
+      "schedule": "*/30 19-22 * * *",
+      "script": "ruby_digest.py",
+      "enabled_toolsets": [],
+      "deliver": "local",
+      "no_agent": true,
+      "timezone": "America/New_York"
+    },
+    {
+      "key": "dream",
+      "name": "[ruby] Dream",
+      "schedule": "*/30 0-8,22-23 * * *",
+      "script": "ruby_dream.py",
+      "enabled_toolsets": [],
+      "deliver": "local",
+      "no_agent": true,
+      "timezone": "America/New_York"
+    }
+  ]
+}

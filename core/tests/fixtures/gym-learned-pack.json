@@ -1,0 +1,652 @@
+{
+ "exported_at": "2026-11-28T18:46:34+00:00",
+ "patterns": [
+  {
+   "action_type": null,
+   "confidence": 0.6667,
+   "created_at": "2026-11-28T18:46:34+00:00",
+   "id": "pba83aae8723ae9a2",
+   "ignored": 0,
+   "lane_scope": [
+    "work"
+   ],
+   "missed": 1,
+   "need_type": "work_pointer",
+   "not_useful": 0,
+   "offer_shape": "pointer only",
+   "origin": "gym",
+   "schema": "ruby-pattern/v1",
+   "signals": [
+    {
+     "min_count": 1,
+     "source": "calendar",
+     "where": {}
+    },
+    {
+     "min_count": 1,
+     "source": "session_scan",
+     "where": {}
+    }
+   ],
+   "status": "candidate",
+   "updated_at": "2026-11-28T18:46:34+00:00",
+   "useful": 0
+  },
+  {
+   "action_type": null,
+   "confidence": 0.6667,
+   "created_at": "2026-11-28T18:46:34+00:00",
+   "id": "p69e67d5285dcb71b",
+   "ignored": 0,
+   "lane_scope": [
+    "work"
+   ],
+   "missed": 1,
+   "need_type": "work_pointer",
+   "not_useful": 0,
+   "offer_shape": "pointer only",
+   "origin": "gym",
+   "schema": "ruby-pattern/v1",
+   "signals": [
+    {
+     "min_count": 1,
+     "source": "mail",
+     "where": {}
+    },
+    {
+     "min_count": 1,
+     "source": "todoist",
+     "where": {}
+    }
+   ],
+   "status": "candidate",
+   "updated_at": "2026-11-28T18:46:34+00:00",
+   "useful": 0
+  },
+  {
+   "action_type": null,
+   "confidence": 0.6667,
+   "created_at": "2026-11-28T18:46:34+00:00",
+   "id": "p36f76c3960829efd",
+   "ignored": 0,
+   "lane_scope": [
+    "personal"
+   ],
+   "missed": 1,
+   "need_type": "family_milestone",
+   "not_useful": 0,
+   "offer_shape": "point out the coming family date and offer to help prepare",
+   "origin": "gym",
+   "schema": "ruby-pattern/v1",
+   "signals": [
+    {
+     "min_count": 1,
+     "source": "calendar",
+     "where": {}
+    },
+    {
+     "min_count": 1,
+     "source": "notes",
+     "where": {}
+    }
+   ],
+   "status": "candidate",
+   "updated_at": "2026-11-28T18:46:34+00:00",
+   "useful": 0
+  },
+  {
+   "action_type": null,
+   "confidence": 0.6667,
+   "created_at": "2026-11-28T18:46:34+00:00",
+   "id": "p71f38b9736cfdae2",
+   "ignored": 0,
+   "lane_scope": [
+    "personal"
+   ],
+   "missed": 1,
+   "need_type": "commitment_followup",
+   "not_useful": 0,
+   "offer_shape": "point out the open follow-up and offer to help close it",
+   "origin": "gym",
+   "schema": "ruby-pattern/v1",
+   "signals": [
+    {
+     "min_count": 1,
+     "source": "notes",
+     "where": {}
+    },
+    {
+     "min_count": 1,
+     "source": "session_scan",
+     "where": {}
+    }
+   ],
+   "status": "candidate",
+   "updated_at": "2026-11-28T18:46:34+00:00",
+   "useful": 0
+  },
+  {
+   "action_type": null,
+   "confidence": 0.6667,
+   "created_at": "2026-11-28T18:46:34+00:00",
+   "id": "p731c273f2afa958b",
+   "ignored": 0,
+   "lane_scope": [
+    "personal"
+   ],
+   "missed": 1,
+   "need_type": "renewal_charge",
+   "not_useful": 0,
+   "offer_shape": "point out the coming renewal and offer to help decide whether to keep it",
+   "origin": "gym",
+   "schema": "ruby-pattern/v1",
+   "signals": [
+    {
+     "min_count": 1,
+     "source": "bills",
+     "where": {}
+    },
+    {
+     "min_count": 1,
+     "source": "mail",
+     "where": {}
+    }
+   ],
+   "status": "candidate",
+   "updated_at": "2026-11-28T18:46:34+00:00",
+   "useful": 0
+  },
+  {
+   "action_type": null,
+   "confidence": 0.75,
+   "created_at": "2026-11-28T18:46:34+00:00",
+   "id": "p7d41caf824c1196f",
+   "ignored": 0,
+   "lane_scope": [
+    "personal"
+   ],
+   "missed": 2,
+   "need_type": "travel_gap",
+   "not_useful": 0,
+   "offer_shape": "point out the missing travel piece and offer to help plan it",
+   "origin": "gym",
+   "schema": "ruby-pattern/v1",
+   "signals": [
+    {
+     "min_count": 1,
+     "source": "calendar",
+     "where": {}
+    },
+    {
+     "min_count": 1,
+     "source": "mail",
+     "where": {}
+    }
+   ],
+   "status": "active",
+   "updated_at": "2026-11-28T18:46:34+00:00",
+   "useful": 0
+  },
+  {
+   "action_type": null,
+   "confidence": 0.6667,
+   "created_at": "2026-11-28T18:46:34+00:00",
+   "id": "p1b645cceb8f15e01",
+   "ignored": 0,
+   "lane_scope": [
+    "business"
+   ],
+   "missed": 1,
+   "need_type": "bill_due",
+   "not_useful": 0,
+   "offer_shape": "point out the bill coming due and offer to help check it",
+   "origin": "gym",
+   "schema": "ruby-pattern/v1",
+   "signals": [
+    {
+     "min_count": 1,
+     "source": "bills",
+     "where": {}
+    },
+    {
+     "min_count": 1,
+     "source": "mail",
+     "where": {}
+    },
+    {
+     "min_count": 1,
+     "source": "todoist",
+     "where": {}
+    }
+   ],
+   "status": "candidate",
+   "updated_at": "2026-11-28T18:46:34+00:00",
+   "useful": 0
+  },
+  {
+   "action_type": null,
+   "confidence": 0.6667,
+   "created_at": "2026-11-28T18:46:34+00:00",
+   "id": "p869b7c733bfaa429",
+   "ignored": 0,
+   "lane_scope": [
+    "personal"
+   ],
+   "missed": 1,
+   "need_type": "deadline_risk",
+   "not_useful": 0,
+   "offer_shape": "point out the deadline at risk and offer to help plan the next step",
+   "origin": "gym",
+   "schema": "ruby-pattern/v1",
+   "signals": [
+    {
+     "min_count": 1,
+     "source": "mail",
+     "where": {}
+    },
+    {
+     "min_count": 1,
+     "source": "notes",
+     "where": {}
+    },
+    {
+     "min_count": 1,
+     "source": "todoist",
+     "where": {}
+    }
+   ],
+   "status": "candidate",
+   "updated_at": "2026-11-28T18:46:34+00:00",
+   "useful": 0
+  },
+  {
+   "action_type": null,
+   "confidence": 0.6667,
+   "created_at": "2026-11-28T18:46:34+00:00",
+   "id": "p89411df05d213588",
+   "ignored": 0,
+   "lane_scope": [
+    "personal"
+   ],
+   "missed": 1,
+   "need_type": "bill_due",
+   "not_useful": 0,
+   "offer_shape": "point out the bill coming due and offer to help check it",
+   "origin": "gym",
+   "schema": "ruby-pattern/v1",
+   "signals": [
+    {
+     "min_count": 1,
+     "source": "bills",
+     "where": {}
+    },
+    {
+     "min_count": 1,
+     "source": "mail",
+     "where": {}
+    },
+    {
+     "min_count": 1,
+     "source": "notes",
+     "where": {}
+    }
+   ],
+   "status": "candidate",
+   "updated_at": "2026-11-28T18:46:34+00:00",
+   "useful": 0
+  },
+  {
+   "action_type": null,
+   "confidence": 0.6667,
+   "created_at": "2026-11-28T18:46:34+00:00",
+   "id": "p8df2c1e23f0cc9a5",
+   "ignored": 0,
+   "lane_scope": [
+    "personal"
+   ],
+   "missed": 1,
+   "need_type": "health_followup",
+   "not_useful": 0,
+   "offer_shape": "point out the follow-up that is still open and offer to help book it",
+   "origin": "gym",
+   "schema": "ruby-pattern/v1",
+   "signals": [
+    {
+     "min_count": 1,
+     "source": "notes",
+     "where": {}
+    },
+    {
+     "min_count": 1,
+     "source": "todoist",
+     "where": {}
+    }
+   ],
+   "status": "candidate",
+   "updated_at": "2026-11-28T18:46:34+00:00",
+   "useful": 0
+  },
+  {
+   "action_type": null,
+   "confidence": 0.6667,
+   "created_at": "2026-11-28T18:46:34+00:00",
+   "id": "p912d3e9d4c265cba",
+   "ignored": 0,
+   "lane_scope": [
+    "personal"
+   ],
+   "missed": 1,
+   "need_type": "schedule_conflict",
+   "not_useful": 0,
+   "offer_shape": "point out the overlapping commitments and offer to help pick one",
+   "origin": "gym",
+   "schema": "ruby-pattern/v1",
+   "signals": [
+    {
+     "min_count": 1,
+     "source": "calendar",
+     "where": {}
+    },
+    {
+     "min_count": 1,
+     "source": "mail",
+     "where": {}
+    }
+   ],
+   "status": "candidate",
+   "updated_at": "2026-11-28T18:46:34+00:00",
+   "useful": 0
+  },
+  {
+   "action_type": null,
+   "confidence": 0.6667,
+   "created_at": "2026-11-28T18:46:34+00:00",
+   "id": "p9c745c40da0c19a2",
+   "ignored": 0,
+   "lane_scope": [
+    "personal"
+   ],
+   "missed": 1,
+   "need_type": "travel_gap",
+   "not_useful": 0,
+   "offer_shape": "point out the missing travel piece and offer to help plan it",
+   "origin": "gym",
+   "schema": "ruby-pattern/v1",
+   "signals": [
+    {
+     "min_count": 1,
+     "source": "calendar",
+     "where": {}
+    },
+    {
+     "min_count": 1,
+     "source": "notes",
+     "where": {}
+    }
+   ],
+   "status": "candidate",
+   "updated_at": "2026-11-28T18:46:34+00:00",
+   "useful": 0
+  },
+  {
+   "action_type": null,
+   "confidence": 0.6667,
+   "created_at": "2026-11-28T18:46:34+00:00",
+   "id": "pb8c1c3f9e286e681",
+   "ignored": 0,
+   "lane_scope": [
+    "personal"
+   ],
+   "missed": 1,
+   "need_type": "interest_opportunity",
+   "not_useful": 0,
+   "offer_shape": "point out the matching opportunity and ask whether it is worth a look",
+   "origin": "gym",
+   "schema": "ruby-pattern/v1",
+   "signals": [
+    {
+     "min_count": 1,
+     "source": "calendar",
+     "where": {}
+    },
+    {
+     "min_count": 1,
+     "source": "mail",
+     "where": {}
+    },
+    {
+     "min_count": 1,
+     "source": "session_scan",
+     "where": {}
+    }
+   ],
+   "status": "candidate",
+   "updated_at": "2026-11-28T18:46:34+00:00",
+   "useful": 0
+  },
+  {
+   "action_type": null,
+   "confidence": 0.6667,
+   "created_at": "2026-11-28T18:46:34+00:00",
+   "id": "pbdc5b75b46a94202",
+   "ignored": 0,
+   "lane_scope": [
+    "personal"
+   ],
+   "missed": 1,
+   "need_type": "unused_subscription",
+   "not_useful": 0,
+   "offer_shape": "point out the subscription that looks unused and offer to help cancel it",
+   "origin": "gym",
+   "schema": "ruby-pattern/v1",
+   "signals": [
+    {
+     "min_count": 1,
+     "source": "bills",
+     "where": {}
+    },
+    {
+     "min_count": 1,
+     "source": "session_scan",
+     "where": {}
+    }
+   ],
+   "status": "candidate",
+   "updated_at": "2026-11-28T18:46:34+00:00",
+   "useful": 0
+  },
+  {
+   "action_type": null,
+   "confidence": 0.6667,
+   "created_at": "2026-11-28T18:46:34+00:00",
+   "id": "pc1676c1b9221fa1d",
+   "ignored": 0,
+   "lane_scope": [
+    "personal"
+   ],
+   "missed": 1,
+   "need_type": "bill_due",
+   "not_useful": 0,
+   "offer_shape": "point out the bill coming due and offer to help check it",
+   "origin": "gym",
+   "schema": "ruby-pattern/v1",
+   "signals": [
+    {
+     "min_count": 1,
+     "source": "bills",
+     "where": {}
+    },
+    {
+     "min_count": 1,
+     "source": "notes",
+     "where": {}
+    },
+    {
+     "min_count": 1,
+     "source": "reminders",
+     "where": {}
+    }
+   ],
+   "status": "candidate",
+   "updated_at": "2026-11-28T18:46:34+00:00",
+   "useful": 0
+  },
+  {
+   "action_type": null,
+   "confidence": 0.6667,
+   "created_at": "2026-11-28T18:46:34+00:00",
+   "id": "pd110e8c4ef8698ea",
+   "ignored": 0,
+   "lane_scope": [
+    "personal"
+   ],
+   "missed": 1,
+   "need_type": "weather_impact",
+   "not_useful": 0,
+   "offer_shape": "point out how the weather may affect the plan and offer to adjust",
+   "origin": "gym",
+   "schema": "ruby-pattern/v1",
+   "signals": [
+    {
+     "min_count": 1,
+     "source": "calendar",
+     "where": {}
+    },
+    {
+     "min_count": 1,
+     "source": "notes",
+     "where": {}
+    }
+   ],
+   "status": "candidate",
+   "updated_at": "2026-11-28T18:46:34+00:00",
+   "useful": 0
+  },
+  {
+   "action_type": null,
+   "confidence": 0.6667,
+   "created_at": "2026-11-28T18:46:34+00:00",
+   "id": "pd2d2c7a2ba69fbf3",
+   "ignored": 0,
+   "lane_scope": [
+    "personal"
+   ],
+   "missed": 1,
+   "need_type": "family_milestone",
+   "not_useful": 0,
+   "offer_shape": "point out the coming family date and offer to help prepare",
+   "origin": "gym",
+   "schema": "ruby-pattern/v1",
+   "signals": [
+    {
+     "min_count": 1,
+     "source": "calendar",
+     "where": {}
+    },
+    {
+     "min_count": 1,
+     "source": "mail",
+     "where": {}
+    }
+   ],
+   "status": "candidate",
+   "updated_at": "2026-11-28T18:46:34+00:00",
+   "useful": 0
+  },
+  {
+   "action_type": null,
+   "confidence": 0.6667,
+   "created_at": "2026-11-28T18:46:34+00:00",
+   "id": "pdd6f03dfbaefb964",
+   "ignored": 0,
+   "lane_scope": [
+    "personal"
+   ],
+   "missed": 1,
+   "need_type": "unanswered_thread",
+   "not_useful": 0,
+   "offer_shape": "point out the message that still needs a reply and offer a short draft",
+   "origin": "gym",
+   "schema": "ruby-pattern/v1",
+   "signals": [
+    {
+     "min_count": 1,
+     "source": "mail",
+     "where": {}
+    },
+    {
+     "min_count": 1,
+     "source": "session_scan",
+     "where": {}
+    }
+   ],
+   "status": "candidate",
+   "updated_at": "2026-11-28T18:46:34+00:00",
+   "useful": 0
+  },
+  {
+   "action_type": null,
+   "confidence": 0.6667,
+   "created_at": "2026-11-28T18:46:34+00:00",
+   "id": "pee7d751d7f653296",
+   "ignored": 0,
+   "lane_scope": [
+    "personal"
+   ],
+   "missed": 1,
+   "need_type": "health_followup",
+   "not_useful": 0,
+   "offer_shape": "point out the follow-up that is still open and offer to help book it",
+   "origin": "gym",
+   "schema": "ruby-pattern/v1",
+   "signals": [
+    {
+     "min_count": 1,
+     "source": "mail",
+     "where": {}
+    },
+    {
+     "min_count": 1,
+     "source": "session_scan",
+     "where": {}
+    }
+   ],
+   "status": "candidate",
+   "updated_at": "2026-11-28T18:46:34+00:00",
+   "useful": 0
+  },
+  {
+   "action_type": "todoist.reschedule",
+   "confidence": 0.6667,
+   "created_at": "2026-11-28T18:46:34+00:00",
+   "id": "pf7addabe40796e01",
+   "ignored": 0,
+   "lane_scope": [
+    "personal"
+   ],
+   "missed": 0,
+   "need_type": "overdue_pileup",
+   "not_useful": 0,
+   "offer_shape": "point out the overdue tasks in one list and offer to spread them over the next days",
+   "origin": "gym",
+   "schema": "ruby-pattern/v1",
+   "signals": [
+    {
+     "min_count": 1,
+     "source": "notes",
+     "where": {}
+    },
+    {
+     "min_count": 1,
+     "source": "todoist",
+     "where": {}
+    }
+   ],
+   "status": "candidate",
+   "updated_at": "2026-11-28T18:46:34+00:00",
+   "useful": 1
+  }
+ ],
+ "ruby_version": "0.13.0",
+ "schema": "ruby-patterns/v1"
+}

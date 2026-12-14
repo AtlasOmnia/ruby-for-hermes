@@ -1,0 +1,17 @@
+{
+  "tag": "[ruby-hands]",
+  "profile": "ruby-hands",
+  "failure_deliver": null,
+  "schedule_note": "Every minute during Ruby's bands (08:00-22:59 local); no-agent script, no model; catch_up=false.",
+  "jobs": [
+    {
+      "key": "poll",
+      "name": "[ruby-hands] Poll",
+      "schedule": "* 8-22 * * *",
+      "script": "ruby_hands.py",
+      "enabled_toolsets": [],
+      "deliver": "local",
+      "no_agent": true
+    }
+  ]
+}

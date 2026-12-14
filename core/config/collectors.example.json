@@ -1,0 +1,50 @@
+{
+  "schema": "ruby-collectors/v1",
+  "_comment": "Generic example. Copy to <ruby data dir>/collectors.json and replace the example names. Lanes: personal | business | work | ignore. Anything unmapped falls to unmapped_lane (default work = strictest output policy). Remove a section, or set \"enabled\": false, to stop collecting it.",
+  "timeouts_s": {"default": 20, "calendar": 35, "travel": 30, "todoist": 20, "reminders": 35, "weather": 20, "bills": 5, "mail": 10, "notes_obsidian": 10, "notes_apple": 30},
+  "almanac": {"app": null, "bridge_dir": null},
+  "calendar": {
+    "lanes": {"Example Personal Calendar": "personal", "Example Business Calendar": "business", "Example Work Calendar": "work", "Example Task Mirror": "ignore"},
+    "accounts": {},
+    "unmapped_lane": "work",
+    "horizon_h": 24
+  },
+  "travel": {
+    "budget_s": 25,
+    "max_events": 8,
+    "osrm": {"enabled": true, "lanes": ["personal", "business"], "home_coords": null, "coord_decimals": 2, "mode": "driving"}
+  },
+  "todoist": {
+    "projects": {"Example Business Project": "business", "Example Work Project": "work"},
+    "unmapped_lane": "work",
+    "horizon_h": 48,
+    "env_var": "TODOIST_API_KEY"
+  },
+  "reminders": {"lists": {"Example List": "personal"}, "unmapped_lane": "work", "horizon_h": 48},
+  "weather": {"lat": null, "lon": null, "hours": 24, "block_h": 3},
+  "bills": {"path": null, "horizon_days": 7, "overdue_days": 14},
+  "mail": {
+    "accounts": {"Example Personal Account": "personal", "Example Business Account": "business", "Example Work Account": "work"},
+    "unmapped_lane": "work",
+    "since_h": 24,
+    "bodies": {"enabled": true, "per_message_chars": 2000, "total_chars": 20000, "max_messages": 50}
+  },
+  "notes": {
+    "_comment": "Optional. Obsidian: vault root + vault-relative folder -> lane (longest prefix wins; \"/\" = notes in the vault root only). Apple Notes: folder (or \"Account/Folder\") -> lane, read-only via osascript; needs the macOS Automation permission for Notes. Unmapped folders fall to unmapped_lane. Bodies are capped, untrusted and never persisted. Ticks read since_h (24 h; Obsidian may use 720); the twice-daily learned-profile scan (scan.json memory.notes) reads scan_since_h (720 h = 30 days) with scan_limit, scan_total_chars and a larger scan_timeout_s (Apple Notes took ~92 s for ~85 notes over 30 days).",
+    "obsidian": {
+      "vault": "~/path/to/ExampleVault",
+      "folders": {"Example Personal": "personal", "Example Business": "business", "Example Work": "work", "Example Archive": "ignore"},
+      "unmapped_lane": "work",
+      "exclude": [".obsidian/*", ".trash/*", "Templates/*"],
+      "since_h": 24, "recent": 10, "limit": 50, "per_note_chars": 1500, "total_chars": 12000, "max_file_bytes": 512000,
+      "scan_since_h": 720, "scan_limit": 200, "scan_total_chars": 120000, "scan_timeout_s": 30
+    },
+    "apple": {
+      "folders": {"Example Folder": "personal", "Example Account/Example Work Folder": "work"},
+      "unmapped_lane": "work",
+      "exclude_folders": ["Recently Deleted"],
+      "since_h": 24, "recent": 10, "limit": 50, "per_note_chars": 1500, "total_chars": 12000,
+      "scan_since_h": 720, "scan_limit": 200, "scan_total_chars": 120000, "scan_timeout_s": 150
+    }
+  }
+}

@@ -1,0 +1,612 @@
+"""No-agent Hands runner: validate, budget, drift-check, execute, journal, and answer."""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import re
+import stat
+import secrets
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+from . import authority, log, protocol, queue, todoist
+
+DEFAULT_BUDGETS = protocol.DEFAULT_BUDGETS
+_ENV_KEY = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+
+
+class ConfigError(ValueError):
+    """Hands configuration is malformed or contains unsupported keys."""
+
+
+def _read_local_text(path, max_bytes=256 * 1024) -> str | None:
+    """Read one bounded regular file without following a profile-path symlink."""
+    try:
+        fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) |
+                     getattr(os, "O_NONBLOCK", 0))
+        try:
+            if not stat.S_ISREG(os.fstat(fd).st_mode):
+                return None
+            chunks = []
+            remaining = max_bytes + 1
+            while remaining:
+                block = os.read(fd, min(8192, remaining))
+                if not block:
+                    break
+                chunks.append(block)
+                remaining -= len(block)
+            data = b"".join(chunks)
+        finally:
+            os.close(fd)
+        if len(data) > max_bytes:
+            return None
+        return data.decode("utf-8")
+    except (OSError, UnicodeDecodeError):
+        return None
+
+
+def data_dir() -> Path:
+    """Resolve only the dedicated Hands data directory, never Ruby's workspace."""
+    explicit = os.environ.get("HANDS_DATA")
+    if explicit:
+        return Path(explicit).expanduser()
+    hermes_home = os.environ.get("HERMES_HOME")
+    if hermes_home:
+        return Path(hermes_home).expanduser() / "workspace"
+    return Path.home() / ".hermes" / "profiles" / "ruby-hands" / "workspace"
+
+
+def queue_root(data) -> Path:
+    return Path(data) / "queue"
+
+
+def _nonnegative_int(value) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool) and value >= 0
+
+
+def load_config(data) -> dict:
+    """Read the small optional Hands config and reject every unknown setting."""
+    path = Path(data) / "hands.json"
+    try:
+        path.lstat()
+    except FileNotFoundError:
+        raw = {}
+    except OSError as exc:
+        raise ConfigError("invalid Hands configuration") from exc
+    else:
+        text = _read_local_text(path)
+        if text is None:
+            raise ConfigError("invalid Hands configuration")
+        try:
+            raw = json.loads(text)
+        except json.JSONDecodeError as exc:
+            raise ConfigError("invalid Hands configuration") from exc
+    if not isinstance(raw, dict) or set(raw) - {"todoist_base_url", "budgets", "ruby_workspace", "grant_source"}:
+        raise ConfigError("unknown Hands configuration key")
+    control = raw.get("ruby_workspace")
+    if control is not None and (not isinstance(control, str) or not os.path.isabs(control)):
+        raise ConfigError("ruby_workspace must be an absolute path")
+    source = raw.get("grant_source")
+    if source is not None:
+        items = source if isinstance(source, list) else [source]
+        if not items or len(items) > authority.MAX_SOURCES:
+            raise ConfigError("grant_source must be {chat_id, user_ids} of Telegram ids")
+        for item in items:
+            users = item.get("user_ids") if isinstance(item, dict) else None
+            if (not isinstance(item, dict) or set(item) != {"chat_id", "user_ids"} or
+                    not authority.id_ok(item.get("chat_id")) or
+                    not isinstance(users, list) or not users or len(users) > 8 or
+                    not all(authority.id_ok(u) and u.startswith("imsg:") == item["chat_id"].startswith("imsg:")
+                            for u in users)):
+                raise ConfigError("grant_source must be {chat_id, user_ids} of Telegram ids or imsg pointers")
+    base_url = raw.get("todoist_base_url", todoist.DEFAULT_BASE)
+    try:
+        base_url = todoist.check_base_url(base_url)
+    except (TypeError, ValueError) as exc:
+        raise ConfigError("invalid Todoist base URL") from exc
+    supplied = raw.get("budgets", {})
+    if not isinstance(supplied, dict) or set(supplied) - set(protocol.ALLOWLIST):
+        raise ConfigError("unknown budget action type")
+    budgets = {name: dict(values) for name, values in DEFAULT_BUDGETS.items()}
+    for action_type, values in supplied.items():
+        if not isinstance(values, dict) or set(values) - {"tasks_per_day", "requests_per_day"}:
+            raise ConfigError("unknown budget key")
+        merged = dict(budgets[action_type])
+        for key, value in values.items():
+            if not _nonnegative_int(value):
+                raise ConfigError("budget values must be non-negative integers")
+            merged[key] = value
+        budgets[action_type] = merged
+    # S17: Ruby's control dir (HOLD / STOP): explicit, else the sibling profile <root>/profiles/ruby/workspace
+    control_dir = Path(control) if control else Path(data).expanduser().absolute().parent.parent / "ruby" / "workspace"
+    return {"todoist_base_url": base_url, "budgets": budgets, "control_dir": control_dir,
+            "queue_root": queue_root(data), "grant_source": source}
+
+
+def _env_value(value: str) -> str:
+    value = value.strip()
+    if value.startswith(("'", '\"')):
+        quote = value[0]
+        end = value.find(quote, 1)
+        if end >= 0:
+            return value[1:end]
+    return value.split("#", 1)[0].strip()
+
+
+def read_token(data) -> str | None:
+    """Read the token from the process environment or the profile-local .env file."""
+    token = os.environ.get("TODOIST_API_TOKEN")
+    if token:
+        return token
+    path = Path(data).parent / ".env"
+    text = _read_local_text(path, max_bytes=1024 * 1024)
+    if text is None:
+        return None
+    lines = text.splitlines()
+    for line in lines:
+        line = line.strip()
+        if not line or line.startswith("#"):
+            continue
+        if line.startswith("export "):
+            line = line[7:].lstrip()
+        if "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        key = key.strip()
+        if _ENV_KEY.fullmatch(key) and key == "TODOIST_API_TOKEN":
+            parsed = _env_value(value)
+            return parsed or None
+    return None
+
+
+def _unsafe_data_dir(data: Path) -> bool:
+    resolved = data.resolve()
+    ruby_db = resolved / ("ruby" + ".db")
+    return resolved.parent.name == "ruby" or ruby_db.exists() or ruby_db.is_symlink()
+
+
+def _now_value(now=None) -> datetime:
+    if now is None:
+        override = os.environ.get("HANDS_NOW") or os.environ.get("RUBY_NOW")
+        if override:
+            try:
+                now = datetime.fromisoformat(override[:-1] + "+00:00" if override.endswith("Z") else override)
+            except ValueError as exc:
+                raise ValueError("invalid Hands time override") from exc
+        else:
+            now = datetime.now(timezone.utc)
+    if not isinstance(now, datetime) or now.tzinfo is None or now.utcoffset() is None:
+        raise ValueError("aware datetime required")
+    return now
+
+
+def _utc_iso(value: datetime) -> str:
+    return value.astimezone(timezone.utc).isoformat(timespec="seconds")
+
+
+def _created_at(doc, now) -> datetime:
+    value = doc.get("created_at") if isinstance(doc, dict) else None
+    try:
+        parsed = datetime.fromisoformat(value[:-1] + "+00:00" if isinstance(value, str) and value.endswith("Z") else value)
+        if parsed.tzinfo is not None and parsed.utcoffset() is not None:
+            return parsed
+    except (TypeError, ValueError):
+        pass
+    return now
+
+
+def _safe_request_id(doc) -> str:
+    value = doc.get("request_id") if isinstance(doc, dict) else None
+    if isinstance(value, str) and protocol.REQUEST_ID_RE.fullmatch(value):
+        return value
+    try:
+        encoded = json.dumps(doc, sort_keys=True, ensure_ascii=False, separators=(",", ":"), default=str)
+    except (TypeError, ValueError):
+        encoded = type(doc).__name__
+    return "invalid_" + hashlib.sha256(encoded.encode("utf-8", "replace")).hexdigest()[:16]
+
+
+def _safe_fields(doc):
+    if not isinstance(doc, dict):
+        return "unknown", None, None, None
+    action = doc.get("action_type")
+    if action in (*protocol.ALLOWLIST, protocol.UNDO):
+        pass
+    elif isinstance(action, str):
+        reason = protocol.never_reason(action)
+        action = f"never.{reason}" if reason else "unknown"
+    else:
+        action = "unknown"
+    level = doc.get("level") if doc.get("level") in protocol.LEVELS else None
+    lane = doc.get("origin_lane") if doc.get("origin_lane") in (*protocol.ORIGIN_LANES, "work") else None
+    why_ref = doc.get("why_ref")
+    if not isinstance(why_ref, str) or protocol.WHY_REF_RE.fullmatch(why_ref) is None:
+        why_ref = None
+    return action, level, lane, why_ref
+
+
+def _task_count(doc) -> int:
+    if not isinstance(doc, dict):
+        return 0
+    params = doc.get("params")
+    tasks = params.get("tasks") if isinstance(params, dict) else None
+    return len(tasks) if isinstance(tasks, list) else 0
+
+
+def _response(rid, status, code, now, *, ok=False, result_ref=None, undo_token=None,
+              undo_expires_at=None, counts=None):
+    return protocol.response(rid, status=status, code=code, ok=ok, result_ref=result_ref,
+                             undo_token=undo_token, undo_expires_at=undo_expires_at,
+                             counts=counts, now=now)
+
+
+def _record_terminal(conn, doc, rid, status, code, now, *, counts=None, response_doc=None):
+    action, level, lane, why_ref = _safe_fields(doc)
+    created = _created_at(doc, now)
+    response_doc = response_doc or _response(rid, status, code, now, counts=counts)
+    log.record_terminal(
+        conn, request_id=rid, action_type=action, level=level, origin_lane=lane, why_ref=why_ref,
+        status=status, code=code, task_count=_task_count(doc), created_at=created,
+        finished_at=now, response=response_doc,
+    )
+    return response_doc
+
+
+def _stored_response(row, rid, now):
+    try:
+        value = json.loads(row["response"]) if row["response"] else None
+    except (TypeError, json.JSONDecodeError):
+        value = None
+    if isinstance(value, dict):
+        return value
+    return _response(rid, "failed", "interrupted", now)
+
+
+def _error_code(exc) -> str:
+    if isinstance(exc, todoist.AdapterError):
+        return exc.code
+    if isinstance(exc, (TimeoutError,)):
+        return "timeout"
+    return f"error:{type(exc).__name__}"
+
+
+def _adapter(factory, config):
+    return factory(config)
+
+
+def _valid_task_count(doc) -> int:
+    return _task_count(doc)
+
+
+def _log_started(conn, doc, rid, inverse, now, undo_expires_at=None):
+    action, level, lane, why_ref = _safe_fields(doc)
+    log.insert_started(conn, request_id=rid, action_type=action, level=level, origin_lane=lane,
+                       why_ref=why_ref, task_count=_task_count(doc),
+                       created_at=_created_at(doc, now), inverse=inverse,
+                       undo_expires_at=undo_expires_at)
+
+
+def _finish(conn, rid, status, code, now, response_doc, *, inverse=None,
+            undo_token=None, undo_expires_at=None):
+    log.finish(conn, rid, status=status, code=code, finished_at=now,
+               response=response_doc, inverse=inverse, undo_token=undo_token,
+               undo_expires_at=undo_expires_at)
+
+
+def _restore_matches(task, body) -> bool:
+    if "priority" in body:
+        return task.get("priority") == body["priority"]
+    due = task.get("due")
+    if body.get("due_string", "").lower() == "no date":
+        return due is None
+    if "due_datetime" in body:
+        return isinstance(due, dict) and due.get("datetime") == body["due_datetime"]
+    if "due_date" in body:
+        return isinstance(due, dict) and str(due.get("date", ""))[:10] == body["due_date"]
+    if "due_string" in body:
+        return isinstance(due, dict) and due.get("is_recurring") is True and due.get("string") == body["due_string"]
+    return False
+
+
+def _terminal_existing(conn, rid, now):
+    row = log.get_by_request(conn, rid)
+    if row is None:
+        return None
+    if row["status"] == "started":
+        response_doc = _response(rid, "failed", "interrupted", now)
+        log.mark_interrupted(conn, rid, now, response_doc)
+        return response_doc
+    return _stored_response(row, rid, now)
+
+
+def _do_undo(conn, doc, rid, now, factory, config):
+    token = doc["params"]["undo_token"]
+    original = log.get_by_token(conn, token)
+    if original is None:
+        return _record_terminal(conn, doc, rid, "refused", "undo_unknown", now)
+    if original["status"] == "undone":
+        return _record_terminal(conn, doc, rid, "refused", "undo_done", now)
+    if original["status"] != "executed" or not original["undo_expires_at"]:
+        return _record_terminal(conn, doc, rid, "refused", "undo_unknown", now)
+    expiry = datetime.fromisoformat(original["undo_expires_at"])
+    requested = _created_at(doc, now)
+    if requested > expiry or now > expiry + timedelta(hours=12):
+        return _record_terminal(conn, doc, rid, "refused", "undo_expired", now)
+    try:
+        inverse = json.loads(original["inverse"] or "[]")
+    except (TypeError, json.JSONDecodeError):
+        inverse = []
+    if not isinstance(inverse, list) or not inverse:
+        return _record_terminal(conn, doc, rid, "refused", "undo_unknown", now)
+    try:
+        adapter = _adapter(factory, config)
+        fresh = [adapter.get_task(item["id"]) for item in inverse]
+    except Exception as exc:
+        code = _error_code(exc)
+        return _record_terminal(conn, doc, rid, "failed", code, now,
+                                counts={"tasks": len(inverse)})
+    drifted = sum(
+        1 for item, task in zip(inverse, fresh)
+        if not item.get("after_fp") or protocol.fingerprint(task) != item["after_fp"]
+    )
+    if drifted:
+        return _record_terminal(conn, doc, rid, "refused", "undo_drift", now,
+                                counts={"tasks": len(inverse), "drifted": drifted})
+    _log_started(conn, doc, rid, [], now)
+    written = 0
+    failure = None
+    for item in reversed(inverse):
+        body = item["body"]
+        try:
+            restored = adapter.update_task(item["id"], body)
+            if not _restore_matches(restored, body):
+                failure = "write_mismatch"
+                break
+            written += 1
+        except Exception as exc:
+            failure = _error_code(exc)
+            break
+    if failure:
+        code = "partial_restored" if written else failure
+        response_doc = _response(rid, "failed", code, now,
+                                 counts={"tasks": len(inverse), "written": written})
+        _finish(conn, rid, "failed", code, now, response_doc)
+        return response_doc
+    response_doc = _response(rid, "undone", "undone", now, ok=True,
+                              result_ref=f"todoist:{len(inverse)}",
+                              counts={"tasks": len(inverse), "written": len(inverse)})
+    _finish(conn, rid, "executed", "undone", now, response_doc)
+    log.mark_undone(conn, original["request_id"], rid, now)
+    return response_doc
+
+
+def _do_action(conn, doc, rid, now, factory, config):
+    tasks = doc["params"]["tasks"]
+    action_type = doc["action_type"]
+    try:
+        adapter = _adapter(factory, config)
+        fresh = [adapter.get_task(item["id"]) for item in tasks]
+    except Exception as exc:
+        return _record_terminal(conn, doc, rid, "failed", _error_code(exc), now,
+                                counts={"tasks": len(tasks)})
+    drifted = sum(
+        1 for item, current in zip(tasks, fresh)
+        if current.get("id") != item["id"] or protocol.fingerprint(current) != item["seen"] or
+        bool(current.get("checked")) or bool(current.get("is_completed"))
+    )
+    if drifted:
+        return _record_terminal(conn, doc, rid, "refused", "drift", now,
+                                counts={"tasks": len(tasks), "drifted": drifted})
+    # S18 FR06 r1: never write a due date past the task's fresh deadline (the fingerprint above binds the deadline the
+    # user saw; this also covers a request that was not built against one). Unknown stays the caller's refusal.
+    if action_type == "todoist.reschedule" and any(
+            protocol.deadline_of(current)[0] == "date" and item["due_date"] > protocol.deadline_of(current)[1]
+            for item, current in zip(tasks, fresh)):
+        return _record_terminal(conn, doc, rid, "refused", "past_deadline", now, counts={"tasks": len(tasks)})
+    if authority.hold_state(config.get("control_dir"), now)[0]:   # HOLD re-check right before the first write
+        return _record_terminal(conn, doc, rid, "refused", "held", now, counts={"tasks": len(tasks)})
+
+    inverse = []
+    for item, current in zip(tasks, fresh):
+        body = (todoist.restore_due_body(current) if action_type == "todoist.reschedule"
+                else todoist.priority_body(current.get("priority")))
+        inverse.append({"id": item["id"], "body": body, "after_fp": None})
+    created = _created_at(doc, now)
+    undo_expires_at = created + timedelta(seconds=protocol.UNDO_WINDOW_S)
+    _log_started(conn, doc, rid, inverse, now, undo_expires_at)
+
+    written = 0
+    attempted = []
+    failure = None
+    for index, (item, before) in enumerate(zip(tasks, fresh)):
+        task_id = item["id"]
+        if index and authority.hold_state(config.get("control_dir"), now)[0]:   # HOLD mid-batch: stop, roll back
+            failure = "held"
+            break
+        attempted.append(index)
+        try:
+            if action_type == "todoist.reschedule":
+                body = todoist.reschedule_body(before, item["due_date"])
+                expected = item["due_date"]
+                kind = "reschedule"
+            else:
+                body = todoist.priority_body(item["priority"])
+                expected = item["priority"]
+                kind = "set_priority"
+            after = adapter.update_task(task_id, body)
+            inverse[index]["after_fp"] = protocol.fingerprint(after)
+            log.update_inverse(conn, rid, inverse)
+            failure = todoist.check_written(before, after, kind, expected)
+            if failure is None and kind == "reschedule" and protocol.deadline_of(after) != protocol.deadline_of(before):
+                # Todoist has no conditional update: a deadline edit can land between the fresh read and this write.
+                # The provider's answer reveals it; roll back and fail instead of keeping an unconsented date.
+                failure = "deadline_changed"
+            if failure:
+                break
+            written += 1
+        except Exception as exc:
+            failure = _error_code(exc)
+            break
+
+    if failure:
+        rollback_failed = False
+        for index in reversed(attempted):
+            try:
+                restored = adapter.update_task(inverse[index]["id"], inverse[index]["body"])
+                if not _restore_matches(restored, inverse[index]["body"]):
+                    rollback_failed = True
+            except Exception:
+                rollback_failed = True
+        code = "partial_restored" if rollback_failed else failure
+        response_doc = _response(rid, "failed", code, now,
+                                 counts={"tasks": len(tasks), "written": written})
+        _finish(conn, rid, "failed", code, now, response_doc, inverse=inverse)
+        return response_doc
+
+    undo_token = secrets.token_urlsafe(24)
+    expiry_iso = _utc_iso(undo_expires_at)
+    response_doc = _response(rid, "executed", "ok", now, ok=True,
+                             result_ref=f"todoist:{len(tasks)}", undo_token=undo_token,
+                             undo_expires_at=expiry_iso,
+                             counts={"tasks": len(tasks), "written": len(tasks)})
+    _finish(conn, rid, "executed", "ok", now, response_doc, inverse=inverse,
+            undo_token=undo_token, undo_expires_at=undo_expires_at)
+    return response_doc
+
+
+def process(conn, doc, *, now, adapter_factory, config) -> dict:
+    """Process one request exactly once; started rows are interrupted, never retried."""
+    now = _now_value(now)
+    rid = _safe_request_id(doc)
+    existing = _terminal_existing(conn, rid, now)
+    if existing is not None:
+        return existing
+    control = config.get("control_dir")
+    is_undo = isinstance(doc, dict) and doc.get("action_type") == protocol.UNDO
+    counts0 = {"tasks": _task_count(doc)} if _task_count(doc) else {}
+    if not is_undo:   # S17: per-item HOLD before validation; undo of executor-owned records is always allowed
+        held, _why = authority.hold_state(control, now)
+        if held:
+            return _record_terminal(conn, doc, rid, "refused", "held", now, counts=counts0)
+    valid, code = protocol.validate_request(doc, now)
+    if not valid:
+        return _record_terminal(conn, doc, rid, "rejected", code, now, counts=counts0)
+    action_type = doc["action_type"]
+    tasks_count = _task_count(doc)
+    stop = authority.read_stop(control) if control is not None else None
+    if not is_undo and stop is not None and _created_at(doc, now) <= stop["at"]:
+        return _record_terminal(conn, doc, rid, "refused", "stopped", now, counts=counts0)
+    if action_type != protocol.UNDO:
+        since = _utc_iso(now - timedelta(hours=24))
+        budgets = config["budgets"][action_type]
+        used_requests, used_tasks = log.budget_used(conn, action_type, since)
+        if (used_requests + 1 > budgets["requests_per_day"] or
+                used_tasks + tasks_count > budgets["tasks_per_day"]):
+            return _record_terminal(conn, doc, rid, "rejected", "budget", now,
+                                    counts={"tasks": tasks_count})
+    if not config.get("token"):
+        return _record_terminal(conn, doc, rid, "failed", "no_token", now,
+                                counts={"tasks": tasks_count} if tasks_count else {})
+    if action_type == protocol.UNDO:
+        return _do_undo(conn, doc, rid, now, adapter_factory, config)
+    # S17: the executor is the authority — never the request's ``level``. No standing policy exists for Todoist,
+    # so every write needs the user's exact, unexpired, single-use grant (consumed atomically here).
+    ok, gcode = authority.authorize(config.get("queue_root"), doc, now, source_cfg=config.get("grant_source"),
+                                    stop=stop)
+    if not ok:
+        return _record_terminal(conn, doc, rid, "refused", gcode, now, counts=counts0)
+    return _do_action(conn, doc, rid, now, adapter_factory, config)
+
+
+def _readable_rejection(conn, request_id, code, now):
+    existing = _terminal_existing(conn, request_id, now)
+    if existing is not None:
+        return existing
+    doc = {"request_id": request_id, "action_type": "unknown", "params": {}}
+    return _record_terminal(conn, doc, request_id, "rejected", code, now)
+
+
+def run_once(*, now=None, data=None, adapter_factory=None, transport=None) -> dict:
+    """Claim, process, answer, and finish each pending request without printing."""
+    now = _now_value(now)
+    directory = Path(data).expanduser() if data is not None else data_dir()
+    if _unsafe_data_dir(directory):
+        return {"refused": "not_hands_profile"}
+    root = queue_root(directory)
+    queue.ensure(root)
+    conn = log.open_log(directory)
+    try:
+        try:
+            config = load_config(directory)
+        except ConfigError:
+            return {"failed": 1}
+        config["token"] = read_token(directory)
+        factory = adapter_factory or (
+            lambda cfg: todoist.Adapter(cfg["todoist_base_url"], cfg.get("token"), transport=transport)
+        )
+        counts: dict[str, int] = {}
+        _void_on_stop(conn, directory, root, config, now, counts)
+        for path, request_id in queue.claim(root):
+            if protocol.REQUEST_ID_RE.fullmatch(request_id) is None:
+                queue.finish(root, path)
+                continue
+            doc = queue.load(path)
+            if doc is None:
+                response_doc = _readable_rejection(conn, request_id, "schema:unreadable", now)
+            elif doc.get("request_id") != request_id:
+                response_doc = _readable_rejection(conn, request_id, "schema:request_id", now)
+            else:
+                response_doc = process(conn, doc, now=now, adapter_factory=factory, config=config)
+            queue.write_response(root, request_id, response_doc)
+            code = response_doc.get("code")
+            queue.finish(root, path, "held" if code == "held" else "voided" if code == "stopped" else "done")
+            status = response_doc.get("status")
+            if isinstance(status, str):
+                counts[status] = counts.get(status, 0) + 1
+        queue.prune(root, now)
+        return counts
+    finally:
+        conn.close()
+
+
+def _void_on_stop(conn, data: Path, root: Path, config: dict, now, counts: dict) -> None:
+    """S17: a new STOP marker (by ``stop_id``) voids every pending non-undo request in ``incoming/`` (response
+    ``refused: stopped``) and every pending grant, once. Later work is checked against the STOP time anyway."""
+    control = config.get("control_dir")
+    stop = authority.read_stop(control) if control is not None else None
+    if stop is None:
+        return
+    seen_path = Path(data) / "stop.seen"
+    if (_read_local_text(seen_path, 128) or "").strip() == stop["stop_id"]:
+        return
+    incoming = root / "incoming"
+    for name in sorted(os.listdir(incoming)):
+        if name.startswith(".") or not name.endswith(".json"):
+            continue
+        path = incoming / name
+        doc = queue.load(path)
+        if isinstance(doc, dict) and doc.get("action_type") == protocol.UNDO:
+            continue                                   # undo is always allowed
+        rid = path.stem
+        if protocol.REQUEST_ID_RE.fullmatch(rid) is None:
+            continue
+        existing = _terminal_existing(conn, rid, now)
+        response_doc = existing or _record_terminal(conn, doc if isinstance(doc, dict) else {"request_id": rid},
+                                                    rid, "refused", "stopped", now)
+        queue.write_response(root, rid, response_doc)
+        queue.finish(root, path, "voided")
+        counts["refused"] = counts.get("refused", 0) + 1
+    authority.void_grants(root)
+    temp = Path(data) / f".stop.seen.{secrets.token_hex(4)}"
+    temp.write_text(stop["stop_id"] + "\n", encoding="utf-8")
+    os.replace(temp, seen_path)
+
+
+def main() -> int:
+    """Run one silent cron tick; failures return non-zero without exposing payloads."""
+    try:
+        run_once()
+    except Exception:
+        return 1
+    return 0

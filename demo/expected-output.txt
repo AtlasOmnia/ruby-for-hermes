@@ -1,0 +1,17 @@
+Ruby synthetic morning-brief demo (offline, practice mode)
+mode: shadow (set by install-default); rhythm: shadow
+tick at 2026-11-23T08:00:00-05:00: decision=model_silent rhythm_slot=brief rhythm_outcome=shadow
+rhythm run: slot=brief mode=shadow outcome=shadow items_proposed=3 items_shown=2
+dropped by validator: completed_action_claim=1
+--- prepared brief (stored, not sent) ---
+[R1] Morning brief
+• Your library card renewal is due today.
+• The water bill is due today and is not on autopay.
+--- shadow digest preview (composed, not sent) ---
+rhythm: [shadow] [R1] rhythm brief 08:00 · Morning brief · Your library card renewal is due today. · The water bill is due today and is not on autopay.
+model_silent: [shadow] silent sample · weekday 08:00 · model silent · woke on first_run · 3 records
+--- checks ---
+messages sent: 0
+scripted model answers: 2 (ruby_judgment, ruby_rhythm)
+action-claim line in brief: no
+DEMO OK

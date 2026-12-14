@@ -1,0 +1,35 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Ruby Controls — Ideas render check</title>
+<script type="importmap">{"imports":{"react":"/vendor/react.mjs","react/jsx-runtime":"/vendor/jsx-runtime.mjs",
+"react-dom/client":"/vendor/react-dom-client.mjs","@hermes/plugin-sdk":"/sdk.mjs"}}</script>
+<link rel="stylesheet" href="/host.css">
+<style>html,body{margin:0;background:var(--ui-bg-editor);height:auto!important;min-height:100%;overflow:auto!important}</style>
+</head><body><div id="root"></div>
+<script type="module">
+// Same theme seeding as scripts/harness/index.html (host applyTheme mapping for the default `nous` preset).
+const p = new URLSearchParams(location.search)
+const dark = p.get('theme') !== 'light'
+const { THEME_PRESET_PALETTES } = await import('/vendor/theme-presets.mjs')
+const pal = THEME_PRESET_PALETTES.nous
+const c = dark ? pal.darkColors : pal.colors
+const root = document.documentElement
+root.classList.toggle('dark', dark)
+root.style.colorScheme = dark ? 'dark' : 'light'
+const mid = c.midground || c.ring
+const vars = { '--theme-foreground': c.foreground, '--theme-primary': c.primary, '--theme-secondary': c.secondary,
+  '--theme-accent-soft': c.accent, '--theme-midground': mid, '--theme-warm': c.primary,
+  '--theme-background-seed': c.background, '--theme-sidebar-seed': c.sidebarBackground || c.background,
+  '--theme-card-seed': c.card, '--theme-elevated-seed': c.popover, '--theme-bubble-seed': c.userBubble || c.popover,
+  '--theme-mix-chrome': dark ? '74%' : '92%', '--theme-mix-sidebar': '100%', '--theme-mix-card': dark ? '38%' : '22%',
+  '--theme-mix-elevated': dark ? '46%' : '28%', '--theme-mix-bubble': dark ? '46%' : '0%',
+  '--dt-border': c.border, '--dt-input': c.input, '--dt-ring': c.ring, '--dt-muted': c.muted, '--dt-destructive': c.destructive }
+for (const [k, v] of Object.entries(vars)) root.style.setProperty(k, v)
+const { createRoot } = await import('react-dom/client')
+const { makeCtx } = await import('@hermes/plugin-sdk')
+const mod = await import('/plugin.js')
+const ctx = makeCtx(mod.default.id)
+mod.default.register(ctx)
+const route = ctx.registered.find((x) => x.area === 'routes')
+createRoot(document.getElementById('root')).render(route.render())
+window.__rcReady = true
+</script></body></html>

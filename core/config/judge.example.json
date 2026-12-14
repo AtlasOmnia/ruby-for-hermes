@@ -1,0 +1,29 @@
+{
+ "schema": "ruby-judge/v1",
+ "_comment": "Generic example (optional file). Copy to <ruby data dir>/judge.json. Judgment runs when collectors.json and router.json exist; this file only tunes it. deadlines_s = §8 wait-for-busy deadline per band (must end >= 60 s before that band's next tick). home_address / employee_names are extra strings the output validator always rejects (generic street-address and shift-record checks run regardless). bench_path defaults to <data dir>/bench/labelled.jsonl — keep labelled sets in the workspace, never in the repo. pattern_hints 0-8 / pattern_hint_chars 200-4000 = learned-pattern hints (spec §16). cooldown_days 0-30 (default 3, 0 = off) = per-topic cooldown after an offer unless a cited record changes materially; mute_days 0-90 (default 14, 0 = off) = how long a 👎 / 'too much' mutes that topic (spec §7). deferrals (spec §17, S14): \"observe\" (default; counts only, judgment input unchanged) or \"hint\" (a tracked task moved later >= deferral_min 1-20 times, last within deferral_recent_days 1-90, carries deferrals: N unless the generic cooldown / mute holds it). snapshot_chars 2000-200000 = record budget, shared fairly by source (S14.1); profile_chars 1000-60000 (default 6000) = learned-profile budget: answered facts first, then relevance to the records shown, then confidence x recency; WORK / local_only facts only in the weekday band (S14.1). offline_grace_s 0-300 (default 90, 0 = skip on the first failed poll) = how long a tick re-polls an offline router before recording skipped_offline, always inside deadlines_s (spec §8, S14.3). thread_days 0-14 (default 7, 0 = off) / thread_chars 0-6000 (default 1500, reserved from snapshot_chars) = the YOUR EARLIER MESSAGES block: what Ruby already sent about a record shown, the reaction / reply and what changed since; max_followups_per_day 1-10 (default 2) = follow-ups per topic per local day (spec §7, S14.4).",
+ "enabled": true,
+ "max_silence_h": 3,
+ "rejudge_after_s": 300,
+ "deadlines_s": {
+  "weekday": 1500,
+  "evening": 3000,
+  "weekend": 4800
+ },
+ "snapshot_chars": 48000,
+ "profile_chars": 6000,
+ "home_address": [],
+ "employee_names": [],
+ "bench_path": null,
+ "bench_runs": 5,
+ "pattern_hints": 3,
+ "pattern_hint_chars": 900,
+ "cooldown_days": 3,
+ "mute_days": 14,
+ "deferrals": "observe",
+ "deferral_min": 3,
+ "deferral_recent_days": 21,
+ "offline_grace_s": 90,
+ "thread_days": 7,
+ "thread_chars": 1500,
+ "max_followups_per_day": 2
+}

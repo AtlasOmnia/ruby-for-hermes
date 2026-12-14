@@ -1,0 +1,454 @@
+{
+ "_meta": {
+  "note": "pre-S15 (no rhythm layer) interrupt behaviour of the invented equivalence world; re-record only by running the same driver against git archive d467ecc",
+  "recorded_with": "tests/interrupt_world.py run_world(data, None)",
+  "ruby_commit": "d467ecc483ca16e4a61a6ecd5614a05340f0ba00",
+  "ruby_version": "0.14.5"
+ },
+ "judge_calls": 9,
+ "offers": [
+  "Your library card renewal is due today.",
+  "The office job quote follow-up is due today.",
+  "The drill return is due tomorrow.",
+  "Watering the garden beds is due today.",
+  "Mailing the birthday card is due today.",
+  "Calling the plumber is due today.",
+  "Your dentist checkup is at 3 PM today.",
+  "Booking the vet visit is due today.",
+  "The dry cleaning pickup is due today."
+ ],
+ "rhythm_texts": [],
+ "sent": [
+  "[H1] Your library card renewal is due today.\n\nNew here: I'm Ruby, and I text only when something needs you. React 👍 if a text helps, 👎 if it doesn't, or reply \"too much\" to it if I'm texting too often. I adjust from that.",
+  "[H2] The office job quote follow-up is due today.",
+  "[H3] The drill return is due tomorrow.",
+  "[H4] Watering the garden beds is due today.",
+  "[H5] Mailing the birthday card is due today.",
+  "[H6] Calling the plumber is due today.",
+  "[H7] Your dentist checkup is at 3 PM today.",
+  "[H8] Booking the vet visit is due today.",
+  "[H9] The dry cleaning pickup is due today."
+ ],
+ "ticks": [
+  [
+   "2026-11-23 07:00",
+   "gated_off_band",
+   "overnight",
+   "silent",
+   null
+  ],
+  [
+   "2026-11-23 07:30",
+   "gated_off_band",
+   "overnight",
+   "silent",
+   null
+  ],
+  [
+   "2026-11-23 08:00",
+   "offer",
+   "sent",
+   "sent",
+   "todoist:1"
+  ],
+  [
+   "2026-11-23 08:30",
+   "gated_silent",
+   "no_change",
+   "silent",
+   null
+  ],
+  [
+   "2026-11-23 09:00",
+   "gated_silent",
+   "no_change",
+   "silent",
+   null
+  ],
+  [
+   "2026-11-23 09:30",
+   "gated_silent",
+   "no_change",
+   "silent",
+   null
+  ],
+  [
+   "2026-11-23 10:00",
+   "offer",
+   "sent",
+   "sent",
+   "todoist:3"
+  ],
+  [
+   "2026-11-23 10:30",
+   "gated_silent",
+   "no_change",
+   "silent",
+   null
+  ],
+  [
+   "2026-11-23 11:00",
+   "gated_silent",
+   "no_change",
+   "silent",
+   null
+  ],
+  [
+   "2026-11-23 11:30",
+   "offer",
+   "sent",
+   "sent",
+   "todoist:2"
+  ],
+  [
+   "2026-11-23 12:00",
+   "gated_silent",
+   "no_change",
+   "silent",
+   null
+  ],
+  [
+   "2026-11-23 12:30",
+   "gated_silent",
+   "no_change",
+   "silent",
+   null
+  ],
+  [
+   "2026-11-23 13:00",
+   "gated_silent",
+   "no_change",
+   "silent",
+   null
+  ],
+  [
+   "2026-11-23 13:30",
+   "gated_silent",
+   "no_change",
+   "silent",
+   null
+  ],
+  [
+   "2026-11-23 14:00",
+   "gated_silent",
+   "no_change",
+   "silent",
+   null
+  ],
+  [
+   "2026-11-23 14:30",
+   "offer",
+   "sent",
+   "sent",
+   "todoist:7"
+  ],
+  [
+   "2026-11-23 15:00",
+   "gated_silent",
+   "no_change",
+   "silent",
+   null
+  ],
+  [
+   "2026-11-23 15:30",
+   "gated_silent",
+   "no_change",
+   "silent",
+   null
+  ],
+  [
+   "2026-11-23 16:00",
+   "gated_silent",
+   "no_change",
+   "silent",
+   null
+  ],
+  [
+   "2026-11-23 16:30",
+   "gated_silent",
+   "no_change",
+   "silent",
+   null
+  ],
+  [
+   "2026-11-24 07:00",
+   "gated_off_band",
+   "overnight",
+   "silent",
+   null
+  ],
+  [
+   "2026-11-24 07:30",
+   "gated_off_band",
+   "overnight",
+   "silent",
+   null
+  ],
+  [
+   "2026-11-24 08:00",
+   "offer",
+   "sent",
+   "sent",
+   "todoist:8"
+  ],
+  [
+   "2026-11-24 08:30",
+   "gated_silent",
+   "no_change",
+   "silent",
+   null
+  ],
+  [
+   "2026-11-24 09:00",
+   "gated_silent",
+   "no_change",
+   "silent",
+   null
+  ],
+  [
+   "2026-11-24 09:30",
+   "gated_silent",
+   "no_change",
+   "silent",
+   null
+  ],
+  [
+   "2026-11-24 10:00",
+   "gated_silent",
+   "no_change",
+   "silent",
+   null
+  ],
+  [
+   "2026-11-24 10:30",
+   "gated_silent",
+   "no_change",
+   "silent",
+   null
+  ],
+  [
+   "2026-11-24 11:00",
+   "gated_silent",
+   "no_change",
+   "silent",
+   null
+  ],
+  [
+   "2026-11-24 11:30",
+   "gated_silent",
+   "no_change",
+   "silent",
+   null
+  ],
+  [
+   "2026-11-24 12:00",
+   "gated_silent",
+   "no_change",
+   "silent",
+   null
+  ],
+  [
+   "2026-11-24 12:30",
+   "gated_silent",
+   "no_change",
+   "silent",
+   null
+  ],
+  [
+   "2026-11-24 13:00",
+   "offer",
+   "sent",
+   "sent",
+   "todoist:4"
+  ],
+  [
+   "2026-11-24 13:30",
+   "gated_silent",
+   "no_change",
+   "silent",
+   null
+  ],
+  [
+   "2026-11-24 14:00",
+   "offer",
+   "sent",
+   "sent",
+   "cal:dent"
+  ],
+  [
+   "2026-11-24 14:30",
+   "gated_silent",
+   "no_change",
+   "silent",
+   null
+  ],
+  [
+   "2026-11-24 15:00",
+   "gated_silent",
+   "no_change",
+   "silent",
+   null
+  ],
+  [
+   "2026-11-24 15:30",
+   "gated_silent",
+   "no_change",
+   "silent",
+   null
+  ],
+  [
+   "2026-11-24 16:00",
+   "gated_silent",
+   "no_change",
+   "silent",
+   null
+  ],
+  [
+   "2026-11-24 16:30",
+   "gated_silent",
+   "no_change",
+   "silent",
+   null
+  ],
+  [
+   "2026-11-28 07:00",
+   "gated_off_band",
+   "overnight",
+   "silent",
+   null
+  ],
+  [
+   "2026-11-28 07:30",
+   "gated_off_band",
+   "overnight",
+   "silent",
+   null
+  ],
+  [
+   "2026-11-28 08:00",
+   "gated_off_band",
+   "overnight",
+   "silent",
+   null
+  ],
+  [
+   "2026-11-28 08:30",
+   "gated_off_band",
+   "overnight",
+   "silent",
+   null
+  ],
+  [
+   "2026-11-28 09:00",
+   "offer",
+   "sent",
+   "sent",
+   "todoist:5"
+  ],
+  [
+   "2026-11-28 09:30",
+   "interval_not_due",
+   "slot_already_ran",
+   "silent",
+   null
+  ],
+  [
+   "2026-11-28 10:00",
+   "interval_not_due",
+   "slot_already_ran",
+   "silent",
+   null
+  ],
+  [
+   "2026-11-28 10:30",
+   "gated_silent",
+   "no_change",
+   "silent",
+   null
+  ],
+  [
+   "2026-11-28 11:00",
+   "interval_not_due",
+   "slot_already_ran",
+   "silent",
+   null
+  ],
+  [
+   "2026-11-28 11:30",
+   "interval_not_due",
+   "slot_already_ran",
+   "silent",
+   null
+  ],
+  [
+   "2026-11-28 12:00",
+   "offer",
+   "sent",
+   "sent",
+   "todoist:6"
+  ],
+  [
+   "2026-11-28 12:30",
+   "interval_not_due",
+   "slot_already_ran",
+   "silent",
+   null
+  ],
+  [
+   "2026-11-28 13:00",
+   "interval_not_due",
+   "slot_already_ran",
+   "silent",
+   null
+  ],
+  [
+   "2026-11-28 13:30",
+   "gated_silent",
+   "no_change",
+   "silent",
+   null
+  ],
+  [
+   "2026-11-28 14:00",
+   "interval_not_due",
+   "slot_already_ran",
+   "silent",
+   null
+  ],
+  [
+   "2026-11-28 14:30",
+   "interval_not_due",
+   "slot_already_ran",
+   "silent",
+   null
+  ],
+  [
+   "2026-11-28 15:00",
+   "gated_silent",
+   "no_change",
+   "silent",
+   null
+  ],
+  [
+   "2026-11-28 15:30",
+   "interval_not_due",
+   "slot_already_ran",
+   "silent",
+   null
+  ],
+  [
+   "2026-11-28 16:00",
+   "interval_not_due",
+   "slot_already_ran",
+   "silent",
+   null
+  ],
+  [
+   "2026-11-28 16:30",
+   "gated_silent",
+   "no_change",
+   "silent",
+   null
+  ]
+ ]
+}

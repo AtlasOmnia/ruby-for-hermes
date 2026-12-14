@@ -1,0 +1,3 @@
+Ruby controls.status documents recorded from Ruby's fixed synthetic Max scenario (the core test world tests/max_world.py):
+17:00, 18:10 (check-ins 4 of 4), 19:45 (Max ended 19:30), and 18:10 with the behavior provider absent (no_provider) /
+raising (provider_error). Synthetic data only; codes and ISO times only.

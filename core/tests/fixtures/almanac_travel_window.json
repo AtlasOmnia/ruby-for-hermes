@@ -1,0 +1,8 @@
+{"ok": true, "start": "2026-11-23T09:00:00-05:00", "end": "2026-11-24T09:00:00-05:00", "total": 2, "truncated": false,
+ "items": [
+  {"event": {"id": "EVT-A1", "occurrence": "2026-11-23T10:00:00-05:00", "title": "Site walk", "start": "2026-11-23T10:00:00-05:00"},
+   "travel": {"minutes": 27, "transport": "driving", "origin_kind": "home", "origin_label": "home",
+              "depart_by": "2026-11-23T09:33:00-05:00", "source": "apple_maps", "cached": false}},
+  {"event": {"id": "EVT-P1", "occurrence": "2026-11-23T12:30:00-05:00", "title": "Lunch with friend", "start": "2026-11-23T12:30:00-05:00"},
+   "travel": null, "reason": "eta_error", "detail": "Apple Maps didn't answer within 15 s."}
+ ]}

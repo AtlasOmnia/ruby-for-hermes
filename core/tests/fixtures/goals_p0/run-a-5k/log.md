@@ -1,0 +1,2 @@
+- 2026-12-09 (told): First run in a year, 12 minutes walk/run.
+- 2026-12-11 (inferred): Calendar shows the Saturday run block kept.
