@@ -1,4 +1,4 @@
-# Ruby Controls (plugin 0.5.0, part of Ruby for Hermes v0.1.0-beta.2)
+# Ruby Controls (plugin 0.5.1, unreleased)
 
 A Hermes unified plugin: a desktop control board for the **Ruby** profile (support intensity, temporary change,
 quiet hours, busy-meeting hold, follow-through preferences, Pause / Stop for today / Resume, plus Goals, Ideas,
@@ -102,6 +102,26 @@ All suites use synthetic data only and run offline (`RUBY_NO_NETWORK=1`).
   `HERMES_CORE` = the Hermes checkout (default `~/.hermes/hermes-agent`), `HERMES_TEST_PY` = an interpreter with its
   test dependencies (default its venv). `RC_RUBY_WORKTREE=1` takes the Ruby entries from the candidate's working
   tree instead of its git `HEAD`.
+  - `<ruby-candidate>` is Ruby's `core/` directory (it holds `ruby/`, `ruby_tick.py` and `ruby_controls.py`), not
+    the repository root. Given the root, the copy prints `tar: ruby: Cannot stat`, the run carries on with an empty
+    Ruby profile and the `ruby` launch profile fails.
+  - Without `RC_RUBY_WORKTREE=1` the entries come from the candidate's committed `HEAD`, so uncommitted changes are
+    not tested.
+  - `<new-synthetic-root>` must not exist yet, must be outside `~/.hermes` and must be a physical path: no symbolic
+    link anywhere in it. The backend refuses a Ruby profile home under a linked directory (`unsafe_path`), which is
+    the intended scope check. On macOS `/tmp` and `/var` (and so the default `$TMPDIR`) are links into `/private`, so
+    a root there fails most tests with `unsafe_path`. Resolve the directory with `pwd -P` first.
+  - From the repository root, with a new root next to the checkout (remove it afterwards):
+
+    ```
+    ROOT="$(cd .. && pwd -P)/ruby-controls-backend.$$"
+    RC_RUBY_WORKTREE=1 sh controls/scripts/run_backend_tests.sh "$PWD/core" "$ROOT"
+    ```
+
+    The script exits 0 only when both launch profiles pass. Each test runs in one of them and is skipped in the
+    other (`needs launch profile ...`), so many skips are expected: almost every test runs under `ruby` and is
+    skipped under `assistant`, and the few `assistant` tests are skipped under `ruby`. Judge the run by the exit
+    status and the absence of failures and errors, not by matching pass or skip counts.
 * `scripts/run_ui_tests.sh` — node:test + jsdom + the host Desktop's React 19 (read only from `HERMES_CORE`);
   fixtures from the real Ruby entry (`scripts/make_ui_fixtures*.sh`).
 * `scripts/harness/` and `tests/ui/render/` — disposable real-host smoke and render harnesses (not shipped),

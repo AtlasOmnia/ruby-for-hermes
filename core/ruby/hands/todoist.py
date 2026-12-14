@@ -1,15 +1,23 @@
-"""Minimal Todoist REST adapter with loopback-only HTTP support for offline tests."""
+"""Minimal Todoist REST adapter with loopback-only HTTP support for offline tests.
+
+The default transport sends the Bearer token the way ``ruby.outbound_http`` does, but stays stdlib-only because this
+package is installed alone into the ruby-hands profile: one direct ``http.client`` connection to the URL's own host
+(never an environment / system proxy), verified TLS for https, and no redirect is followed, so a 3xx comes back as
+``http_<status>``. A response over :data:`MAX_RESPONSE_BYTES` is ``bad_response``, never truncated."""
 from __future__ import annotations
 
+import http.client
 import json
 import re
 import socket
+import ssl
 import urllib.error
 import urllib.parse
-import urllib.request
 from urllib.parse import urlsplit
 
 DEFAULT_BASE = "https://api.todoist.com/api/v1/"
+MAX_RESPONSE_BYTES = 4_000_000
+_TLS: ssl.SSLContext | None = None
 
 
 class AdapterError(RuntimeError):
@@ -37,12 +45,32 @@ def check_base_url(url: str) -> str:
 
 
 def _http_transport(method, url, headers, body, timeout):
-    request = urllib.request.Request(url, data=body, headers=headers, method=method)
+    global _TLS
+    parts = urlsplit(url)
+    scheme = parts.scheme.lower()
+    if scheme not in ("http", "https") or not parts.hostname or "@" in parts.netloc:
+        raise ValueError("invalid Todoist URL")
+    port = parts.port or (443 if scheme == "https" else 80)
     try:
-        with urllib.request.urlopen(request, timeout=timeout) as response:
-            return response.status, response.read()
-    except urllib.error.HTTPError as exc:
-        return exc.code, exc.read()
+        if scheme == "https":
+            _TLS = _TLS or ssl.create_default_context()
+            conn = http.client.HTTPSConnection(parts.hostname, port, timeout=timeout, context=_TLS)
+        else:
+            conn = http.client.HTTPConnection(parts.hostname, port, timeout=timeout)
+        try:
+            conn.request(method, (parts.path or "/") + (f"?{parts.query}" if parts.query else ""), body=body,
+                         headers=headers)
+            response = conn.getresponse()
+            status, raw = int(response.status), response.read(MAX_RESPONSE_BYTES + 1)
+        finally:
+            conn.close()
+    except http.client.HTTPException:
+        raise
+    except OSError as exc:  # the stdlib client's old shape: URLError, a timeout as its reason
+        raise urllib.error.URLError(exc) from exc
+    if len(raw) > MAX_RESPONSE_BYTES:
+        raise AdapterError("bad_response")
+    return status, raw
 
 
 class Adapter:

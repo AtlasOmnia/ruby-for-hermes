@@ -11,6 +11,7 @@ from datetime import timedelta
 
 import pytest
 
+from child_env import privacy_gaps
 from dayplan_helpers import blocks, events, q, run, t
 from s17_helpers import USER
 from send_helpers import CHAT, FakeTelegram
@@ -66,7 +67,7 @@ def test_go_reply_issues_one_exact_grant_per_request(data_dir, queues):
         assert g["source"] == {"chat_id": CHAT, "message_id": "901", "user_id": USER}
         issued, expires = (authority.parse_ts(g[k]) for k in ("issued_at", "expires_at"))
         assert issued == t(8, 5) and expires - issued <= timedelta(hours=2) and expires <= t(0, 0, day=24)
-        assert (calq / "grants" / f"{g['grant_id']}.json").stat().st_mode & 0o777 == 0o600
+        assert privacy_gaps(calq / "grants" / f"{g['grant_id']}.json", 0o600) == []
     assert go(data_dir, plan_msg(data_dir), t(8, 6))["accepted"] is False      # a second go changes nothing
     assert len(incoming(calq)) == 3 and len(grants(calq)) == 3
 
@@ -171,7 +172,7 @@ def test_ticks_never_issue_grants_and_reply_driven_requests_do(data_dir, queues)
 def test_only_agent_free_modules_call_the_grant_writer():
     from pathlib import Path
     root = Path(__file__).resolve().parents[1] / "ruby"
-    callers = sorted(str(p.relative_to(root)) for p in root.rglob("*.py")
+    callers = sorted(p.relative_to(root).as_posix() for p in root.rglob("*.py")
                      if "write_grant(" in p.read_text(encoding="utf-8"))
     assert callers == ["hands/authority.py", "issuer.py"]
 

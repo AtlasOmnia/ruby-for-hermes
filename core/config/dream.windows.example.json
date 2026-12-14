@@ -1,0 +1,25 @@
+{
+  "schema": "ruby-dream/v1",
+  "_comment": "Windows copy of dream.example.json: identical except that an external stage command must start with a drive-absolute path (C:\\...), not a POSIX one such as /usr/bin/env. Optional. Every key has a built-in default; with no dream.json the dream cycle runs with exactly these values and no external stages. Copy to the data dir as dream.json only to change something.",
+  "enabled": true,
+  "window": {"start": "23:30", "end": "07:00"},
+  "start_wait_s": 1500,
+  "max_fire_s": 3000,
+  "poll_interval_s": 30,
+  "retry_interval_s": 3600,
+  "stages": {
+    "replay": {"enabled": true, "time_s": 120},
+    "consolidate": {"enabled": true, "time_s": 120},
+    "observe": {"enabled": true, "time_s": 60},
+    "connect": {"enabled": true, "time_s": 900, "tokens": 12000},
+    "prepare": {"enabled": true, "time_s": 120}
+  },
+  "consolidate": {"merge_similarity": 0.8, "strengthen_step": 0.05, "max_confidence": 0.99, "decay_after_days": 30,
+                  "decay_step": 0.1, "retire_below": 0.2, "thumbs_down_retire": 2, "review_days": 30},
+  "connect": {"calendar_days": 7, "max_candidates": 5, "candidate_ttl_days": 3, "max_inputs": 60},
+  "prepare": {"queue_size": 50, "usefulness_days": 14},
+  "observe": {"max_snapshots": 2000, "grace_days": 1, "sweep_min": 10, "forget_days": 90},
+  "external_stages": [
+    {"name": "example-deep-pass", "command": ["C:\\Windows\\System32\\cmd.exe", "/d", "/c", "exit 0"], "timeout_s": 1800, "max_runs_per_night": 1}
+  ]
+}

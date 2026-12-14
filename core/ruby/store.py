@@ -6,11 +6,13 @@ compare as text and never depend on the local offset.
 from __future__ import annotations
 
 import json
+import os
 import sqlite3
+import stat
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from .paths import db_path
+from .paths import LEGACY_STATE_NAMES, STATE_NAMES, db_path
 from .schedule import to_utc
 
 LANES = ("personal", "business", "work")
@@ -1419,11 +1421,75 @@ def migrate(conn: sqlite3.Connection) -> int:
     return schema_version(conn)
 
 
+def _private(data_dir: Path) -> None:
+    """Owner-only workspace (0700) and ``ruby.db``/``-wal``/``-shm`` (0600) whatever the umask (POSIX).
+
+    Only group/other (and file execute) bits are ever removed, and only on what is Ruby's own:
+
+    - The directory is tightened only when it is a real directory (not a symlink) owned by this user whose entries
+      are all Ruby state names (``paths.STATE_NAMES`` and its legacy names), as in a fresh or Hermes-pre-created
+      (empty) workspace. A pre-existing user directory holding anything else keeps its mode. The chmod goes through a
+      descriptor checked against ``lstat`` (same device and inode), so a symlink swapped in for the path is never
+      followed.
+    - The DB files are tightened only when the directory is writable by its owner alone (nobody else can swap the
+      entries), and each is a regular file owned by this user with a single hard link. The chmod is relative to the
+      directory descriptor and does not follow symlinks; where that is unsupported the file is left alone.
+
+    The DB files are never opened here: closing any descriptor on them would drop this process's SQLite POSIX locks.
+    SQLite creates the WAL and SHM with the database file's mode, so a private DB keeps them private."""
+    if os.name != "posix":
+        return
+    try:
+        fd = os.open(data_dir, os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
+    except OSError:
+        return
+    try:
+        dst = os.fstat(fd)
+        if dst.st_uid != os.getuid():
+            return
+        try:
+            lst = os.lstat(data_dir)
+        except OSError:
+            lst = None
+        if (lst is not None and stat.S_ISDIR(lst.st_mode) and (lst.st_dev, lst.st_ino) == (dst.st_dev, dst.st_ino)
+                and set(os.listdir(fd)) <= set(STATE_NAMES) | set(LEGACY_STATE_NAMES)):
+            current = stat.S_IMODE(dst.st_mode)
+            if current & ~0o700:
+                os.fchmod(fd, current & 0o700)
+            dst = os.fstat(fd)
+        if dst.st_mode & 0o022:  # others could replace an entry between the check and the chmod
+            return
+        name = db_path(data_dir).name
+        for entry in (name, f"{name}-wal", f"{name}-shm"):
+            try:
+                st = os.stat(entry, dir_fd=fd, follow_symlinks=False)
+            except FileNotFoundError:
+                continue
+            if not stat.S_ISREG(st.st_mode) or st.st_uid != os.getuid() or st.st_nlink != 1:
+                continue
+            current = stat.S_IMODE(st.st_mode)
+            if current & ~0o600:
+                try:
+                    os.chmod(entry, current & 0o600, dir_fd=fd, follow_symlinks=False)
+                except (NotImplementedError, OSError):
+                    continue
+    finally:
+        os.close(fd)
+
+
 def open_store(data_dir: Path) -> sqlite3.Connection:
-    data_dir.mkdir(parents=True, exist_ok=True)
-    conn = connect(db_path(data_dir))
+    data_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
+    path = db_path(data_dir)
+    if os.name == "posix":
+        try:  # create the DB 0600 before SQLite does (SQLite would use 0644 under umask 022)
+            os.close(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600))
+        except FileExistsError:
+            pass
+    _private(data_dir)
+    conn = connect(path)
     conn.execute("PRAGMA journal_mode = WAL")
     migrate(conn)
+    _private(data_dir)
     return conn
 
 
@@ -1432,6 +1498,7 @@ def open_existing(data_dir: Path) -> sqlite3.Connection | None:
     path = db_path(data_dir)
     if not path.exists():
         return None
+    _private(data_dir)
     conn = connect(path)
     if schema_version(conn) != SCHEMA_VERSION:
         conn.close()

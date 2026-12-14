@@ -165,7 +165,8 @@ def check(pa, *, refs: dict, item: dict, today: date, used: dict | None = None) 
 # ---------- generic wording (counts and dates only, never task text) ----------
 
 def _day(d: str) -> str:
-    return date.fromisoformat(d).strftime("%a %b %-d")
+    day = date.fromisoformat(d)
+    return f"{day.strftime('%a %b')} {day.day}"  # no "%-d": the Windows CRT rejects the "-" flag
 
 
 def _span(plan: list) -> str:

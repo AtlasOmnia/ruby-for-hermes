@@ -83,6 +83,7 @@ CONFLICT_CONFIRM = {
     "already": "That question was already answered. Nothing changed.",
     "expired": "That question expired. Nothing was removed.",
     "held": "Ruby is on hold. Nothing was removed; reply remove again after resume.",
+    "retry": "{k} of those blocks could not be removed right now. Reply remove again to retry.",
 }
 # S17: the user's authenticated reply (grant source) while its effects are being applied; ticks never set it
 _SOURCE: contextvars.ContextVar = contextvars.ContextVar("ruby_dayplan_grant_source", default=None)
@@ -1280,28 +1281,50 @@ def _conflict_reply(conn, ev, text, now: datetime, source: dict | None) -> dict 
         offered = []
     rows = [conn.execute("SELECT * FROM day_blocks WHERE block_id = ? AND plan_id = ?", (bid, plan["plan_id"]))
             .fetchone() for bid in offered]
-    if not offered or any(r is None or r["state"] != "planned" or r["check_event_id"] != ev["id"]
-                          or not _conflict_pending(r) for r in rows) \
+    done = {r["block_id"] for r in rows if r is not None and _removed_for(conn, ev, r)}   # an earlier, partly failed
+    if not offered or any(r is None or (r["block_id"] not in done and (                    # reply already removed these
+            r["state"] != "planned" or r["check_event_id"] != ev["id"] or not _conflict_pending(r))) for r in rows) \
             or not ev["plan_sha"] or _offer_sha(_offer_of(rows)) != ev["plan_sha"]:
         return {**out, "reason": "changed", "confirm": CONFLICT_CONFIRM["changed"]}
-    conn.execute("UPDATE day_events SET reply = ?, replied_at = ? WHERE id = ?", (decision, store.iso(now), ev["id"]))
+    pending = [r for r in rows if r["block_id"] not in done]
     reset = {"checked_at": None, "check_event_id": None, "check_kind": None}
     if decision == "keep":
-        for b in rows:
+        _answered(conn, ev, decision, now)
+        for b in pending:
             _set_block(conn, b, now, state="left", **reset)
         return {**out, "confirm": CONFLICT_CONFIRM["kept"]}
     token = _SOURCE.set(source)
-    n = 0
+    n = failed = 0
     try:
-        for b in rows:
+        for b in pending:
             eid = _request(conn, plan, b, "calendar.block.remove", now, reason="conflict")
             got = conn.execute("SELECT outcome FROM day_events WHERE id = ?", (eid,)).fetchone()["outcome"]
             if not live_plan or got == "requested":
                 _set_block(conn, b, now, state="dropped", **reset)
                 n += 1
+            else:
+                failed += 1           # blocked / skipped: the block stays pending on this question
     finally:
         _SOURCE.reset(token)
+    if failed:   # the reply is not consumed: the same exact ``remove`` may be sent again and acts on what is left
+        return {**out, "removed": n, "reason": "retry", "confirm": CONFLICT_CONFIRM["retry"].format(k=failed)}
+    _answered(conn, ev, decision, now)
     return {**out, "removed": n, "confirm": CONFLICT_CONFIRM["removed"].format(n=n)}
+
+
+def _answered(conn, ev, decision: str, now: datetime) -> None:
+    """Close a conflict question (``already`` from then on): only once its decision has fully taken effect."""
+    conn.execute("UPDATE day_events SET reply = ?, replied_at = ? WHERE id = ?", (decision, store.iso(now), ev["id"]))
+
+
+def _removed_for(conn, ev, b) -> bool:
+    """True when block ``b`` was already removed by a reply to conflict question ``ev`` (a dropped block with a
+    requested conflict ``calendar.block.remove`` recorded after the question): a retry never removes it twice."""
+    if b["state"] != "dropped":
+        return False
+    return conn.execute("SELECT 1 FROM day_events WHERE kind = 'request' AND action = 'calendar.block.remove' AND "
+                        "reason = 'conflict' AND outcome = 'requested' AND block_id = ? AND plan_id = ? AND id > ?",
+                        (b["block_id"], ev["plan_id"], ev["id"])).fetchone() is not None
 
 
 # ---------- tick entry ----------
@@ -1492,8 +1515,10 @@ def record_reply(conn, *, action_id, reply, now: datetime) -> dict | None:
         return None if out is None or out.get("reason") else {"kind": f"conflict:{out['conflict']}"}
     if ev is None or ev["ping_kind"] not in QUESTIONS or ev["reply"] is not None:
         return None
-    b = conn.execute("SELECT * FROM day_blocks WHERE block_id = ?", (ev["block_id"],)).fetchone()
     plan = conn.execute("SELECT * FROM day_plans WHERE plan_id = ?", (ev["plan_id"],)).fetchone()
+    if not _same_day(plan, now):     # #1.2: a reply to an earlier day's question changes nothing, not even a marker
+        return None
+    b = conn.execute("SELECT * FROM day_blocks WHERE block_id = ?", (ev["block_id"],)).fetchone()
     if b is None or plan is None or b["state"] != "planned" or b["check_event_id"] != eid:
         conn.execute("UPDATE day_events SET reply = ?, replied_at = ? WHERE id = ?", (str(reply), store.iso(now), eid))
         return None
@@ -1629,6 +1654,11 @@ def _on_reply_inner(conn, ev, text, now: datetime) -> dict | None:
         reply = REPLY_WORDS.get(word)
     if reply is None:
         return _natural(conn, ev, text, now)        # natural replies (``replies``): legacy words never reach here
+    plan = conn.execute("SELECT * FROM day_plans WHERE plan_id = ?", (ev["plan_id"],)).fetchone()
+    if not _same_day(plan, now):
+        # #1.2: a word (or alias) on an earlier local day's nudge / check / shape question changes nothing anywhere
+        out = {"target": "dayplan", "event": ev["id"], "kind": "stale"}
+        return out if _SOURCE.get() is None else {**out, "confirm": replies.ACK["already"]}
     if reply == "done" and ev["reply"] == replies.ACK_REPLY:
         return _done_after_ack(conn, ev, now)       # "still working on it" earlier, now done (new state only)
     if ev["ping_kind"] in QUESTIONS:
@@ -1639,7 +1669,6 @@ def _on_reply_inner(conn, ev, text, now: datetime) -> dict | None:
         return {"target": "dayplan", "event": ev["id"], "kind": "stale"}
     conn.execute("UPDATE day_events SET reply = ?, replied_at = ? WHERE id = ?", (reply, store.iso(now), ev["id"]))
     b = conn.execute("SELECT * FROM day_blocks WHERE block_id = ?", (ev["block_id"],)).fetchone()
-    plan = conn.execute("SELECT * FROM day_plans WHERE plan_id = ?", (ev["plan_id"],)).fetchone()
     if b is None or plan is None or b["state"] != "planned":
         return {"target": "dayplan", "event": ev["id"], "kind": "stale"}
     snap_events = [placer.Busy(start=_dt(a), end=_dt(z)) for a, z in json.loads(plan["busy"] or "[]")]
@@ -1655,6 +1684,11 @@ def _on_reply_inner(conn, ev, text, now: datetime) -> dict | None:
 # Ruby's own store; a clarification makes no task / calendar / to-do request (on an end check it marks the check
 # asked in Ruby's store, see ``_loop``). Every answer is a short code-built confirmation (no model turn,
 # no task title, no invented time or duration). Nothing here ever applies a plan (go) or removes a conflict block.
+
+def _same_day(plan, now: datetime) -> bool:
+    """#1.2: replies act only on the plan's own local calendar day (``to_local``: DST-aware, midnight exclusive)."""
+    return plan is not None and to_local(now).date().isoformat() == plan["local_date"]
+
 
 def _natural_open(conn, ev, now: datetime):
     """(plan, block, open): ``open`` = the message's question is still the block's current, unanswered one, on
@@ -1738,7 +1772,7 @@ def _done_after_ack(conn, ev, now: datetime) -> dict:
     if _SOURCE.get() is None:
         return {**out, "kind": "stale"}           # as before: no grant source, nothing changes, no confirmation
     if b is None or plan is None or ev["ping_kind"] != "end_check" or later or b["state"] != "left" \
-            or b["done_at"] is not None:
+            or b["done_at"] is not None or not _same_day(plan, now):
         return {**out, "kind": "stale", "confirm": replies.ACK["already"]}
     conn.execute("UPDATE day_events SET reply = ?, replied_at = ? WHERE id = ?", ("done", store.iso(now), ev["id"]))
     _done(conn, plan, b, now)

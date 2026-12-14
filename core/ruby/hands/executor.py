@@ -21,10 +21,9 @@ class ConfigError(ValueError):
 
 
 def _read_local_text(path, max_bytes=256 * 1024) -> str | None:
-    """Read one bounded regular file without following a profile-path symlink."""
+    """Read one bounded regular file without following a profile-path symlink (Windows: any reparse point)."""
     try:
-        fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) |
-                     getattr(os, "O_NONBLOCK", 0))
+        fd = authority.open_nofollow(path, os.O_RDONLY | getattr(os, "O_NONBLOCK", 0))
         try:
             if not stat.S_ISREG(os.fstat(fd).st_mode):
                 return None
@@ -90,7 +89,7 @@ def load_config(data) -> dict:
     source = raw.get("grant_source")
     if source is not None:
         items = source if isinstance(source, list) else [source]
-        if not items or len(items) > authority.MAX_SOURCES:
+        if not items or len(items) > authority.MAX_GRANT_SOURCES:
             raise ConfigError("grant_source must be {chat_id, user_ids} of Telegram ids")
         for item in items:
             users = item.get("user_ids") if isinstance(item, dict) else None
@@ -381,7 +380,21 @@ def _do_undo(conn, doc, rid, now, factory, config):
     return response_doc
 
 
-def _do_action(conn, doc, rid, now, factory, config):
+def _write_halt(config, doc, now, stop) -> str | None:
+    """``held`` / ``stopped`` when the next external write must not happen: HOLD (or an unreadable STOP), or a valid
+    STOP that was not there at authorization (new ``stop_id``) or that covers this request (created at or before it).
+    Checked before the first write and before every later write of a batch, not only at authorization."""
+    control = config.get("control_dir")
+    if authority.hold_state(control, now)[0]:
+        return "held"
+    current = authority.read_stop(control) if control is not None else None
+    if current is not None and (stop is None or current["stop_id"] != stop["stop_id"] or
+                                _created_at(doc, now) <= current["at"]):
+        return "stopped"
+    return None
+
+
+def _do_action(conn, doc, rid, now, factory, config, stop=None):
     tasks = doc["params"]["tasks"]
     action_type = doc["action_type"]
     try:
@@ -404,8 +417,9 @@ def _do_action(conn, doc, rid, now, factory, config):
             protocol.deadline_of(current)[0] == "date" and item["due_date"] > protocol.deadline_of(current)[1]
             for item, current in zip(tasks, fresh)):
         return _record_terminal(conn, doc, rid, "refused", "past_deadline", now, counts={"tasks": len(tasks)})
-    if authority.hold_state(config.get("control_dir"), now)[0]:   # HOLD re-check right before the first write
-        return _record_terminal(conn, doc, rid, "refused", "held", now, counts={"tasks": len(tasks)})
+    halt = _write_halt(config, doc, now, stop)             # HOLD / new STOP re-check right before the first write
+    if halt:
+        return _record_terminal(conn, doc, rid, "refused", halt, now, counts={"tasks": len(tasks)})
 
     inverse = []
     for item, current in zip(tasks, fresh):
@@ -421,8 +435,9 @@ def _do_action(conn, doc, rid, now, factory, config):
     failure = None
     for index, (item, before) in enumerate(zip(tasks, fresh)):
         task_id = item["id"]
-        if index and authority.hold_state(config.get("control_dir"), now)[0]:   # HOLD mid-batch: stop, roll back
-            failure = "held"
+        halt = _write_halt(config, doc, now, stop) if index else None   # HOLD / STOP mid-batch: stop, roll back
+        if halt:
+            failure = halt
             break
         attempted.append(index)
         try:
@@ -516,7 +531,7 @@ def process(conn, doc, *, now, adapter_factory, config) -> dict:
                                     stop=stop)
     if not ok:
         return _record_terminal(conn, doc, rid, "refused", gcode, now, counts=counts0)
-    return _do_action(conn, doc, rid, now, adapter_factory, config)
+    return _do_action(conn, doc, rid, now, adapter_factory, config, stop)
 
 
 def _readable_rejection(conn, request_id, code, now):
@@ -546,25 +561,31 @@ def run_once(*, now=None, data=None, adapter_factory=None, transport=None) -> di
             lambda cfg: todoist.Adapter(cfg["todoist_base_url"], cfg.get("token"), transport=transport)
         )
         counts: dict[str, int] = {}
-        _void_on_stop(conn, directory, root, config, now, counts)
-        for path, request_id in queue.claim(root):
-            if protocol.REQUEST_ID_RE.fullmatch(request_id) is None:
-                queue.finish(root, path)
-                continue
-            doc = queue.load(path)
-            if doc is None:
-                response_doc = _readable_rejection(conn, request_id, "schema:unreadable", now)
-            elif doc.get("request_id") != request_id:
-                response_doc = _readable_rejection(conn, request_id, "schema:request_id", now)
-            else:
-                response_doc = process(conn, doc, now=now, adapter_factory=factory, config=config)
-            queue.write_response(root, request_id, response_doc)
-            code = response_doc.get("code")
-            queue.finish(root, path, "held" if code == "held" else "voided" if code == "stopped" else "done")
-            status = response_doc.get("status")
-            if isinstance(status, str):
-                counts[status] = counts.get(status, 0) + 1
-        queue.prune(root, now)
+        # One runner at a time: an overlapping tick must neither claim nor "recover" (interrupt) work a live runner
+        # holds in processing/. A crashed runner's lock dies with it; its leftovers are recovered here, and process()
+        # answers them from the journal (terminal = stored answer, started = interrupted) without replaying a write.
+        with queue.runner_lock(root) as owner:
+            if not owner:
+                return {"busy": 1}
+            _void_on_stop(conn, directory, root, config, now, counts)
+            for path, request_id in queue.claim(root):
+                if protocol.REQUEST_ID_RE.fullmatch(request_id) is None:
+                    queue.finish(root, path)
+                    continue
+                doc = queue.load(path)
+                if doc is None:
+                    response_doc = _readable_rejection(conn, request_id, "schema:unreadable", now)
+                elif doc.get("request_id") != request_id:
+                    response_doc = _readable_rejection(conn, request_id, "schema:request_id", now)
+                else:
+                    response_doc = process(conn, doc, now=now, adapter_factory=factory, config=config)
+                queue.write_response(root, request_id, response_doc)
+                code = response_doc.get("code")
+                queue.finish(root, path, "held" if code == "held" else "voided" if code == "stopped" else "done")
+                status = response_doc.get("status")
+                if isinstance(status, str):
+                    counts[status] = counts.get(status, 0) + 1
+            queue.prune(root, now)
         return counts
     finally:
         conn.close()

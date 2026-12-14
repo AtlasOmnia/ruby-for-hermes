@@ -350,6 +350,79 @@ def cron_api(profile: Path):
     return cj
 
 
+# The cron.jobs calls rubyctl makes itself, on top of the Ideas interface (``ruby.ideas.CRON_INTERFACE``), in the same
+# (positional count, keyword names) form: ``_create_job`` and the reschedule readback.
+RUBYCTL_CRON_CALLS = {
+    "create_job": [0, ["prompt", "schedule", "name", "deliver", "script", "enabled_toolsets", "no_agent",
+                       "failure_deliver", "catch_up", "timezone", "paused", "paused_reason"]],
+    "get_job": [1, []],
+}
+
+
+def hermes_incompatibility(P: dict) -> str | None:
+    """``None`` when this Hermes' ``cron.jobs`` offers every function Ruby uses with a call shape Ruby supports
+    (signatures are read, nothing is called); else the reason (``"Hermes at <dir>: it lacks …"``), naming what is
+    wrong and what to do. Run before any install, upgrade or reschedule write, and by status / verify."""
+    from ruby import ideas
+    try:
+        cj = cron_api(P["profile"])
+    except Exception as exc:  # noqa: BLE001 — any import failure: no supported cron store API to vouch for
+        return (f"Hermes at {agent_dir()}: cron.jobs cannot be imported ({type(exc).__name__}). "
+                "Nothing was changed. Install a Hermes version Ruby supports or update Ruby.")
+    cap = ideas.cron_capability(cj)
+    missing, bad = list(cap["missing"]), list(cap["incompatible"])
+    for name, call in RUBYCTL_CRON_CALLS.items():
+        fn = getattr(cj, name, None)
+        if not callable(fn):
+            missing += [name] if name not in missing else []
+        elif not ideas._binds(fn, call) and name not in bad:
+            bad.append(name)
+    if not missing and not bad:
+        return None
+    what = []
+    if missing:
+        what.append("lacks " + ", ".join(f"cron.jobs.{n}" for n in missing))
+    if bad:
+        what.append("has a call signature Ruby does not support for " + ", ".join(f"cron.jobs.{n}" for n in bad))
+    return (f"Hermes at {agent_dir()}: it " + " and ".join(what) + ". Nothing was changed. "
+            "Install a Hermes version Ruby supports or update Ruby.")
+
+
+def _linked_below_profile(P: dict, path: Path) -> bool:
+    """Any component from the profile down to *path* (inclusive) is a symlink or junction."""
+    cur = P["profile"]
+    for part in path.relative_to(P["profile"]).parts:
+        cur = cur / part
+        if _is_link(cur):
+            return True
+    return False
+
+
+def _manifest_entry_problem(P: dict, f) -> str | None:
+    """Why a manifest file entry is not a plain path Ruby installed (absolute, no ``..``, inside ``scripts/`` or
+    ``plugins/ruby_feedback/``, no link below the profile), or ``None``."""
+    p = Path(f) if isinstance(f, str) else None
+    if (p is None or not p.is_absolute() or ".." in p.parts
+            or not any(root in p.parents for root in (P["scripts"], P["plugin_dir"]))):
+        return f"manifest file entry outside the Ruby profile: {f}"
+    if _linked_below_profile(P, p):
+        return f"manifest file entry goes through a link: {f}"
+    return None
+
+
+def tree_problems(P: dict, manifest: dict | None = None) -> list[str]:
+    """Fail closed before any install / upgrade / uninstall write: every installed file lands in the profile's own
+    ``scripts/`` or ``plugins/ruby_feedback/`` through real directories (no link anywhere below the profile), and every
+    manifest file entry is such a plain path. Read-only."""
+    out = [f"target path goes through a link: {dst}" for dst in targets(P) if _linked_below_profile(P, Path(dst))]
+    if manifest is None:
+        return out
+    files = manifest.get("files")
+    if not isinstance(files, dict):
+        return out + ["manifest file list is not a mapping"]
+    return out + [why for why in (_manifest_entry_problem(P, f) for f in files) if why]
+
+
 def repo_commit() -> str:
     try:
         rev = subprocess.run(["git", "-C", str(REPO), "rev-parse", "HEAD"], capture_output=True, text=True,
@@ -446,13 +519,17 @@ def install(home: Path, dry: bool, shadow: bool = False, live: bool = False, act
     if not P["profile"].is_dir():
         print(f"REFUSED: profile {PROFILE!r} does not exist at {P['profile']} (create the profile first)")
         return 2
+    reason = hermes_incompatibility(P)
+    if reason:
+        print(f"REFUSED: incompatible {reason}")
+        return 2
     if P["manifest"].exists():
         print(f"REFUSED: already installed (manifest {P['manifest']}). Use upgrade, or uninstall first.")
         return 2
-    problems = []
+    problems = tree_problems(P)
     for dst_s, src in targets(P).items():
         dst = Path(dst_s)
-        if dst.exists() and sha(dst) != sha(src):
+        if dst.exists() and not _linked_below_profile(P, dst) and sha(dst) != sha(src):
             problems.append(f"file exists and differs: {dst}")
     if P["root_plugin"].exists():
         problems.append(f"{PLUGIN} is installed in the root plugins dir ({P['root_plugin']}); it must be ruby-only")
@@ -524,8 +601,10 @@ def verify_installed(home: Path, cj=None) -> int:
     m = json.loads(P["manifest"].read_text(encoding="utf-8"))
     want_jobs = {j["key"]: j for j in spec()["jobs"]}
     cj = cj or cron_api(P["profile"])
-    bad = []
+    bad = tree_problems(P, m)
     for f, h in m["files"].items():
+        if _manifest_entry_problem(P, f):
+            continue   # never read through an escaping or linked entry; reported above
         if not Path(f).exists() or sha(Path(f)) != h:
             bad.append(f"file missing/changed: {f}")
     expected_files = set(targets(P))
@@ -601,6 +680,10 @@ def reschedule(home: Path, dry: bool) -> int:
     P = paths(home)
     if not _scheduler_safe(P):
         return 2
+    reason = hermes_incompatibility(P)
+    if reason:
+        print(f"REFUSED: incompatible {reason}")
+        return 2
     S = spec()
     manifest = json.loads(P["manifest"].read_text(encoding="utf-8"))
     cj = cron_api(P["profile"])
@@ -646,7 +729,15 @@ def upgrade(home: Path, dry: bool, force: bool) -> int:
     if not P["manifest"].exists():
         print("REFUSED: upgrade requires an existing manifest-based install")
         return 2
+    reason = hermes_incompatibility(P)
+    if reason:
+        print(f"REFUSED: incompatible {reason}")
+        return 2
     manifest = json.loads(P["manifest"].read_text(encoding="utf-8"))
+    unsafe = tree_problems(P, manifest)
+    if unsafe:
+        print("REFUSED (nothing was changed):\n  " + "\n  ".join(unsafe))
+        return 2
     current = targets(P)
     conflicts, actions = [], []
     for dst_s, src in current.items():
@@ -746,6 +837,13 @@ def uninstall(home: Path, dry: bool) -> int:
         return 2
     from ruby import ideas
     try:
+        # Fail closed before the Ideas lock, a job, the plugin CLI or a file is touched: nothing outside the profile's
+        # own scripts / plugin dirs is ever removed, restored or pruned through a manifest entry or a link.
+        unsafe = tree_problems(P, json.loads(P["manifest"].read_text(encoding="utf-8"))
+                               if P["manifest"].exists() else None)
+        if unsafe:
+            print("REFUSED (nothing was changed):\n  " + "\n  ".join(unsafe))
+            return 2
         if ideas.load_registry(P["data"]).get("pending") is not None:
             print("REFUSED: interrupted Ideas operation; reconcile before uninstall")
             return 2
@@ -1796,6 +1894,16 @@ def deferrals_cmd(data: Path, rest: list[str], as_json: bool, titles: bool) -> i
     return 0
 
 
+def _redirected_home(home: Path) -> str | None:
+    """The refusal line when the absolute *home* resolves elsewhere (a symlink or junction on the way), else None."""
+    if home.resolve() == home:
+        return None
+    detail = ""
+    if _windows():   # junctions, symlinks, subst drives and 8.3 short names (ABCDEF~1) all resolve away
+        detail = f" ({home} resolves to {home.resolve()})"
+    return "REFUSED: redirected Hermes home" + detail
+
+
 def goals_cmd(argv: list[str]) -> int:
     """Goals Slice 1 for the operator: the same verbs as ``ruby_goals.py`` (actor ``controls``: the human, so every
     write is ``told``) plus ``import [--apply]`` of P0 goal folders (dry run by default). Never creates or migrates the
@@ -1817,7 +1925,11 @@ def goals_cmd(argv: list[str]) -> int:
         else:
             rest.append(t)
         i += 1
-    home = Path(opts["--hermes-home"] or default_hermes_home()).expanduser().resolve()
+    home = Path(opts["--hermes-home"] or default_hermes_home()).expanduser().absolute()
+    if not opts["--data-dir"] and (refusal := _redirected_home(home)):   # the store would come from the home
+        print(refusal)
+        return 2
+    home = home.resolve()
     data = Path(opts["--data-dir"]).expanduser() if opts["--data-dir"] else paths(home)["data"]
     doc, _rc = ruby_goals.run_safe(rest, actor="controls", data=data)
     if as_json:
@@ -1878,11 +1990,12 @@ def main() -> int:
     if a.shadow and a.live:
         ap.error("--shadow and --live are exclusive")
     home = Path(a.hermes_home).expanduser().absolute()
-    if a.cmd in ("install", "upgrade", "reschedule", "uninstall", "status", "verify") and home.resolve() != home:
-        detail = ""
-        if _windows():   # junctions, symlinks, subst drives and 8.3 short names (ABCDEF~1) all resolve away
-            detail = f" ({home} resolves to {home.resolve()})"
-        print("REFUSED: redirected Hermes home" + detail)
+    # Installer, scheduler and hands commands refuse a redirected --hermes-home (``hands undo`` only when its queue
+    # comes from the home, i.e. without --data-dir); ``goals`` checks in goals_cmd. hold / unhold are unchanged.
+    home_bound = ("install", "upgrade", "reschedule", "uninstall", "status", "verify", "hands")
+    if (a.cmd in home_bound and not (a.cmd == "hands" and a.rest[:1] == ["undo"] and a.data_dir)
+            and (refusal := _redirected_home(home))):
+        print(refusal)
         return 2
     home = home.resolve()
     P = paths(home)
@@ -1936,6 +2049,10 @@ def main() -> int:
         return uninstall(home, a.dry_run)
     if a.cmd in ("status", "verify"):
         if not _scheduler_safe(P):
+            return 1
+        reason = hermes_incompatibility(P)
+        if reason:
+            print(f"INCOMPATIBLE {reason}")
             return 1
         if not P["manifest"].exists():
             print("not installed")

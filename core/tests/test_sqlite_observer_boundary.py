@@ -7,6 +7,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 from ruby.runtime_status import open_readonly
+from observer_probe import CONFINEMENT_ONLY_ON_DARWIN, DARWIN
 
 
 def fingerprint(root):
@@ -57,6 +58,7 @@ class ObserverBoundaryTests(unittest.TestCase):
                 conn.close()
         self.assertEqual(fingerprint(self.root), closed[0])
 
+    @unittest.skipUnless(DARWIN, CONFINEMENT_ONLY_ON_DARWIN)
     def test_stable_wal_reads_uncheckpointed_commit_and_pins_snapshot(self):
         before = fingerprint(self.root)
         conn = open_readonly(self.path)
@@ -79,6 +81,7 @@ class ObserverBoundaryTests(unittest.TestCase):
         finally:
             conn.close()
 
+    @unittest.skipUnless(DARWIN, CONFINEMENT_ONLY_ON_DARWIN)
     def test_last_writer_close_after_reader_open_does_not_change_snapshot(self):
         conn = open_readonly(self.path)
         assert conn is not None
@@ -109,6 +112,7 @@ class ObserverBoundaryTests(unittest.TestCase):
             open_readonly(self.path)
         self.assertEqual(fingerprint(self.root), before)
 
+    @unittest.skipUnless(DARWIN, CONFINEMENT_ONLY_ON_DARWIN)
     def test_rollback_journal_reads_and_denies_all_sql_writes(self):
         self.writer.close()
         db = self.root / 'rollback.db'
@@ -117,9 +121,10 @@ class ObserverBoundaryTests(unittest.TestCase):
         writer.execute('INSERT INTO sample VALUES (42)')
         writer.commit()
         before = fingerprint(self.root)
-        conn = open_readonly(db)
-        assert conn is not None
-        try:
+        conn = None
+        try:  # the writer is closed even if the open fails, so teardown can remove the file on Windows
+            conn = open_readonly(db)
+            assert conn is not None
             self.assertEqual(conn.execute('SELECT n FROM sample').fetchone()[0], 42)
             for sql in ['CREATE TABLE forbidden(n)', 'UPDATE sample SET n=0', 'PRAGMA journal_mode=WAL',
                         "ATTACH DATABASE ':memory:' AS other", 'VACUUM', 'PRAGMA query_only=OFF']:
@@ -127,10 +132,12 @@ class ObserverBoundaryTests(unittest.TestCase):
                     conn.execute(sql)
             self.assertEqual(fingerprint(self.root), before)
         finally:
-            conn.close()
+            if conn is not None:
+                conn.close()
             writer.close()
         self.assertEqual(fingerprint(self.root), before)
 
+    @unittest.skipUnless(DARWIN, CONFINEMENT_ONLY_ON_DARWIN)
     def test_typed_rows_names_rowids_and_schema_metadata_are_preserved(self):
         before = fingerprint(self.root)
         conn = open_readonly(self.path)
@@ -146,6 +153,7 @@ class ObserverBoundaryTests(unittest.TestCase):
             conn.close()
         self.assertEqual(fingerprint(self.root), before)
 
+    @unittest.skipUnless(DARWIN, CONFINEMENT_ONLY_ON_DARWIN)
     def test_query_instruction_and_output_limits_fail_closed(self):
         before = fingerprint(self.root)
         for sql in ["SELECT zeroblob(10000000)",
@@ -159,6 +167,7 @@ class ObserverBoundaryTests(unittest.TestCase):
                 conn.close()
             self.assertEqual(fingerprint(self.root), before)
 
+    @unittest.skipUnless(DARWIN, CONFINEMENT_ONLY_ON_DARWIN)
     def test_worker_lifetime_is_bounded_and_close_reaps_it(self):
         import time
         before = fingerprint(self.root)

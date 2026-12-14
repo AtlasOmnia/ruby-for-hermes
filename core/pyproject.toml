@@ -1,7 +1,7 @@
 [project]
 name = "ruby"
 version = "0.1.0"
-description = "Local-first proactive assistant for Hermes (stdlib only)"
+description = "Local-first proactive assistant for Hermes (stdlib runtime; rubyctl and look-up questions use Hermes' PyYAML)"
 requires-python = ">=3.11"
 license = "MIT"
 license-files = ["LICENSE"]

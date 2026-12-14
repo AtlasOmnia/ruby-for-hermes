@@ -29,7 +29,7 @@ py -3.14 -m venv .ruby-demo
 .\.ruby-demo\Scripts\python.exe demo\windows_smoke.py
 ```
 
-Look for **SMOKE OK**. The test prepares a sample morning brief and checks how Ruby handles Telegram replies using fictional data. No Mac, WSL, bot token or Hermes account is needed. Installing `tzdata` requires a download; the test itself runs offline.
+Look for **SMOKE OK**. The test prepares a sample morning brief and checks how Ruby handles Telegram replies using fictional data. No Mac, WSL, bot token or Hermes account is needed. Installing `tzdata` requires a download; the test itself runs offline. The `.ruby-demo` folder is ignored by git; delete it when you are done.
 
 [Windows practice setup and limitations](docs/WINDOWS.md) · [Ruby Controls backend](controls/README.md#native-windows-backend-port-preview)
 
@@ -37,8 +37,10 @@ Look for **SMOKE OK**. The test prepares a sample morning brief and checks how R
 
 You need macOS, a working Hermes install and Python 3.11 or newer. `rubyctl.py` runs under Hermes' own Python (by
 default `~/.hermes/hermes-agent/venv/bin/python`) because it uses Hermes' cron store API and PyYAML; set
-`HERMES_AGENT_DIR` if Hermes lives somewhere else. On macOS the Ruby runtime uses the standard library. A local
-llama.cpp-compatible model router, a messaging channel and your sources are needed only when you go beyond practice.
+`HERMES_AGENT_DIR` if Hermes lives somewhere else. The Ruby runtime itself uses the standard library; look-up-only
+questions to other profiles also need that PyYAML (see [core/README.md](core/README.md)). A local llama.cpp model
+router, a messaging channel and your sources are needed only when you go beyond practice; see
+[what this beta does not connect to](#what-this-beta-does-not-connect-to) first.
 
 1. Run the demo (about a second, no Hermes profile needed). It runs Ruby's real tick and Daily Rhythm code on three
    invented records with a scripted stand-in for the model; see [demo/README.md](demo/README.md).
@@ -100,6 +102,9 @@ Telegram even in practice mode. Keep that job paused unless you want the summary
    Check the profile, mode and paused jobs. If no gateway is running for Ruby, run `hermes -p ruby gateway run`
    in a terminal and leave it open. If one is already running, reload its settings by restarting **only that profile**
    rather than starting a second copy. Send `/help` to your bot. A reply confirms chat, not scheduled delivery.
+   A few replies are handled by Ruby's code instead of the chat: `stop`, `stop today`, `pause 2h`, `resume`, `go`
+   as a reply to one of Ruby's offers or plans, and `done` or `skip` as a reply to a check-in. They get one fixed
+   confirmation and no chat answer ([details](SECURITY.md#what-ruby-is-designed-to-do)).
 5. **Chat works but no reminders?** That's expected while jobs are paused. Check your model and sources, then
    follow [Quickstart steps 4–5](docs/QUICKSTART.md) to resume only the jobs you want and separately opt into live
    reminders. Max alone never enables delivery. See [how to pause or roll back](docs/RECOVERY.md).
@@ -240,6 +245,22 @@ messages keep their length limits, so ask in chat for a longer explanation.
 - The optional executor profile `ruby-hands` (`core/handsctl.py`), and Ruby Controls inside a running Hermes desktop
   app.
 
+## What this beta does not connect to
+
+These are gaps, not plans; none is promised for a later release. Details in [core/README.md](core/README.md).
+
+- **Google accounts.** There is no Gmail, Google Calendar or Google Contacts connector and no Google sign-in. Mail
+  is read from Apple Mail's local index only, and there is no contacts source. A Google account added to Apple Mail
+  or Apple Calendar was not tested.
+- **Ollama, LM Studio and other OpenAI-compatible model servers.** Ruby's model client expects a llama.cpp router
+  (`GET /models`, `GET /slots`, `POST /v1/chat/completions`). Other runtimes were not tested; with the default
+  settings Ruby reports them `offline`. Without any model Ruby still runs in practice mode and records no-model
+  ticks.
+- **Calendar, Reminders and Apple Maps travel times.** These need Almanac, a separate macOS helper app that is not
+  in this repository or distributed with Ruby; there is nothing here to build it from. Without it, leave the
+  `calendar`, `reminders` and `travel` sections out of `collectors.json`. If a calendar section is configured but
+  Almanac is missing, every tick is skipped.
+
 ## Repository layout
 
 ```
@@ -247,7 +268,7 @@ core/        Ruby itself: the `ruby` Python package, rubyctl.py (install / statu
              cron entry scripts, the ruby_feedback Hermes plugin, example configs, tests
 controls/    Ruby Controls: an optional Hermes desktop plugin (control board + authenticated backend)
 demo/        An offline, synthetic morning-brief demo (sends nothing)
-docs/        QUICKSTART.md, RECOVERY.md and the screenshots above
+docs/        QUICKSTART.md, RECOVERY.md, WINDOWS.md and the screenshots above
 ```
 
 Component documentation: [core/README.md](core/README.md) and [controls/README.md](controls/README.md).

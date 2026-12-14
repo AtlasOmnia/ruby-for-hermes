@@ -77,7 +77,7 @@ def _case(doc, n: int) -> dict:
 
 def load_cases(path: Path) -> list[dict]:
     cases, seen = [], set()
-    for n, line in enumerate(Path(path).read_text().splitlines(), 1):
+    for n, line in enumerate(Path(path).read_text(encoding="utf-8").splitlines(), 1):
         if not line.strip() or line.lstrip().startswith("//"):
             continue
         try:

@@ -1,6 +1,7 @@
 """Atomic file-drop queue; Ruby may enqueue only into pre-created Hands directories."""
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import secrets
@@ -8,9 +9,16 @@ import stat
 from datetime import datetime
 from pathlib import Path
 
-from . import protocol
+from . import authority, protocol
+
+try:                                  # stdlib only: the executor runs from its own profile without Ruby's sources
+    import fcntl
+except ImportError:                   # Windows
+    fcntl = None
+    import msvcrt
 
 MAX_FILE_BYTES = 64 * 1024
+RUNNER_LOCK = ".runner.lock"          # dot-name: claim / prune never treat it as queue work
 _DIRS = ("incoming", "processing", "done", "responses", "held", "voided", "grants", "grants/used", "grants/voided")
 FINISH_AREAS = ("done", "held", "voided")
 
@@ -20,11 +28,7 @@ class QueueUnavailable(RuntimeError):
 
 
 def _real_dir(path: Path) -> bool:
-    try:
-        mode = path.lstat().st_mode
-    except OSError:
-        return False
-    return stat.S_ISDIR(mode)
+    return authority._real_dir(path)
 
 
 def ensure(root) -> None:
@@ -108,9 +112,7 @@ def _regular_bounded(path: Path, max_bytes=MAX_FILE_BYTES) -> bytes | None:
         info = path.lstat()
         if not stat.S_ISREG(info.st_mode) or info.st_size > max_bytes:
             return None
-        flags = (os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) |
-                 getattr(os, "O_NONBLOCK", 0))
-        fd = os.open(path, flags)
+        fd = authority.open_nofollow(path, os.O_RDONLY | getattr(os, "O_NONBLOCK", 0))
         try:
             opened = os.fstat(fd)
             if not stat.S_ISREG(opened.st_mode) or opened.st_size > max_bytes:
@@ -145,8 +147,47 @@ def read_response(root, request_id: str) -> dict | None:
     return value if isinstance(value, dict) and value.get("request_id") == request_id else None
 
 
+@contextlib.contextmanager
+def runner_lock(root):
+    """Exclusive, non-blocking cross-process runner lock on ``<root>/.runner.lock`` (POSIX ``flock``, Windows
+    ``msvcrt.locking`` of byte 0). Yields True when this runner owns the queue, False when another runner does.
+    Hold it from :func:`claim` until every claimed file is finished: a file in ``processing/`` is then either this
+    runner's own or a crashed runner's (the OS drops a dead process's lock), never a live runner's."""
+    path = Path(root) / RUNNER_LOCK
+    try:
+        fd = authority.open_nofollow(path, os.O_RDWR | os.O_CREAT, 0o600)   # Windows: never through a reparse point
+    except OSError as exc:
+        raise QueueUnavailable("runner lock unavailable") from exc
+    held = False
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise QueueUnavailable("runner lock is not a regular file")
+        try:
+            if fcntl is not None:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            else:
+                os.lseek(fd, 0, os.SEEK_SET)
+                msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+            held = True
+        except OSError:
+            held = False
+        yield held
+    finally:
+        if held:
+            try:
+                if fcntl is not None:
+                    fcntl.flock(fd, fcntl.LOCK_UN)
+                else:
+                    os.lseek(fd, 0, os.SEEK_SET)
+                    msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
+            except OSError:
+                pass
+        os.close(fd)
+
+
 def claim(root) -> list[tuple[Path, str]]:
-    """Recover processing files, then atomically move incoming regular files."""
+    """Recover processing files, then atomically move incoming regular files. Callers that may overlap (cron ticks)
+    hold :func:`runner_lock` across claim, process and finish, so recovery only ever adopts crashed work."""
     root = Path(root)
     processing = root / "processing"
     incoming = root / "incoming"

@@ -16,7 +16,9 @@ Invented data only.
 from __future__ import annotations
 
 import hashlib
+import importlib.util
 import json
+import os
 import subprocess
 import sys
 import threading
@@ -35,6 +37,12 @@ SAT = (2026, 11, 28)
 # kept byte-for-byte under ``tests/fixtures/legacy/`` and pinned by SHA-256 so it cannot drift.
 LEGACY = REPO / "tests" / "fixtures" / "legacy"
 LEGACY_V1 = ("controls_v1.py", "7bbe0d1a44db44c34bfdd6dbe0da419a4c97ef4aec914e6540b8ccac423c37b2")
+
+# The pinned historical reader imports ``fcntl`` at module level and opens files with ``os.O_NOFOLLOW``; that release
+# could never load on Windows, so no older Windows runtime exists to roll back to. Where it cannot load, the rollback
+# read is not run and the refusal to load is asserted instead (pinned bytes, ModuleNotFoundError, nothing written).
+LEGACY_LOADABLE = importlib.util.find_spec("fcntl") is not None and hasattr(os, "O_NOFOLLOW")
+LEGACY_POSIX_ONLY = "pinned historical controls.py imports fcntl and uses os.O_NOFOLLOW; it never ran on this platform"
 
 
 def _legacy_controls(monkeypatch, name, sha256):
@@ -309,6 +317,7 @@ def test_v1_save_over_boost_restores(data, conn):
     assert controls.status(data, now + timedelta(minutes=6))["support_budget"]["state"] == "none"
 
 
+@pytest.mark.skipif(not LEGACY_LOADABLE, reason=LEGACY_POSIX_ONLY)
 def test_old_runtime_reading_a_v2_file_fails_closed_to_current(data, monkeypatch):
     """Rollback: a v1-only Ruby treats a v2 file as invalid -> current behaviour (never more permissive)."""
     now = et(*MON, 9)
@@ -319,6 +328,18 @@ def test_old_runtime_reading_a_v2_file_fails_closed_to_current(data, monkeypatch
     eff = old.effective(data, now + timedelta(minutes=5))
     assert eff.source_state == "invalid" and eff.code in ("unknown_field", "invalid:schema")
     assert eff.nudges == old.NUDGES["current"] == {"weekday": 12, "weekend": 6, "hour": 3, "gap_min": 30}
+
+
+@pytest.mark.skipif(LEGACY_LOADABLE, reason="the rollback read itself runs on this platform")
+def test_old_runtime_cannot_load_where_it_never_ran_and_writes_nothing(data, monkeypatch):
+    """Where the pinned historical reader cannot load (Windows: no fcntl) it reads nothing and writes nothing."""
+    now = et(*MON, 9)
+    _save(data, _v2(_boost(now), "quiet"), now)
+    before = {p.relative_to(data).as_posix(): p.read_bytes() for p in sorted(data.rglob("*")) if p.is_file()}
+    with pytest.raises(ModuleNotFoundError) as exc:
+        _legacy_controls(monkeypatch, *LEGACY_V1)
+    assert exc.value.name == "fcntl"
+    assert {p.relative_to(data).as_posix(): p.read_bytes() for p in sorted(data.rglob("*")) if p.is_file()} == before
 
 
 # ---------- STOP / HOLD precedence ----------

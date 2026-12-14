@@ -340,7 +340,7 @@ def export_bench(conn, path: Path) -> dict:
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(prefix=f".{path.name}.", dir=str(path.parent))
-    with os.fdopen(fd, "w") as fh:
+    with os.fdopen(fd, "w", encoding="utf-8") as fh:  # ensure_ascii=False lines: never the locale codec
         fh.write("// Shadow-digest labels exported by Ruby (real snapshot content: workspace only, never the repo)\n")
         fh.write("".join(x + "\n" for x in lines))
     os.replace(tmp, path)

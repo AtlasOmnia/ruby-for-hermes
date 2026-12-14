@@ -10,6 +10,7 @@ import ast
 import json
 import os
 import subprocess
+from child_env import bridge_env
 import sys
 from datetime import timedelta
 
@@ -70,7 +71,7 @@ def switch(d, mode="on", **extra):
 def bridge(d, cmd, payload=None):
     env = {"HERMES_HOME": str(d.parent), "PATH": "/usr/bin:/bin", "LANG": "C.UTF-8", "RUBY_NOW": NOW_UTC}
     p = subprocess.run([sys.executable, "-I", "-B", str(REPO / "ruby_controls_goals.py"), cmd],
-                       input=json.dumps(payload or {}), capture_output=True, text=True, env=env, timeout=60)
+                       input=json.dumps(payload or {}), capture_output=True, text=True, env=bridge_env(env), timeout=60)
     assert p.returncode == 0 and p.stderr == "", p.stderr
     return json.loads(p.stdout)
 
@@ -376,7 +377,7 @@ def test_bridge_on_a_ruby_package_without_the_follow_up_keeps_the_v5_answers(ws,
 
     def call(cmd, payload=None):
         p = subprocess.run([sys.executable, "-I", "-B", str(pkg / "ruby_controls_goals.py"), cmd],
-                           input=json.dumps(payload or {}), capture_output=True, text=True, env=env, timeout=60)
+                           input=json.dumps(payload or {}), capture_output=True, text=True, env=bridge_env(env), timeout=60)
         assert p.returncode == 0 and p.stderr == "", p.stderr
         return json.loads(p.stdout)
     old = "guidance to Ruby's chat agent (no Ruby code reads this page yet; mutes and thumbs-down drops are the " \

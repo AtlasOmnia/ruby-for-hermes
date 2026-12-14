@@ -68,11 +68,11 @@ def test_no_triage_module_or_call_path():
     # store module and nothing in ruby/, plugins, scripts, config, jobs or rubyctl.py refers to it, so the S10
     # acting-triage behaviour stays gone and no tick, job or plugin can reach the dry run.
     dry_run = REPO / "ruby" / "mail_triage.py"
-    hits = [str(p.relative_to(REPO)) for p in code if p != dry_run and re.search(r"triage", p.read_text(), re.I)]
+    hits = [str(p.relative_to(REPO)) for p in code if p != dry_run and re.search(r"triage", p.read_text(encoding="utf-8"), re.I)]
     assert hits == []
     if dry_run.exists():
         mods = set()
-        for node in ast.walk(ast.parse(dry_run.read_text())):
+        for node in ast.walk(ast.parse(dry_run.read_text(encoding="utf-8"))):
             if isinstance(node, ast.ImportFrom):
                 mods.add(node.module or "")
                 mods.update(a.name for a in node.names)
@@ -429,7 +429,7 @@ def test_dream_connect_action_is_stored_and_never_executed_overnight(pilot, qroo
 
 def test_dream_module_never_imports_acting_or_hands():
     names = set()
-    for node in ast.walk(ast.parse((REPO / "ruby" / "dream.py").read_text())):
+    for node in ast.walk(ast.parse((REPO / "ruby" / "dream.py").read_text(encoding="utf-8"))):
         if isinstance(node, ast.Import):
             names |= {a.name.split(".")[-1] for a in node.names}
         elif isinstance(node, ast.ImportFrom):

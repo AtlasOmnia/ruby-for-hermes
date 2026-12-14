@@ -111,7 +111,7 @@ def test_day_driver_reschedule_proposal_is_todoist_evidence():
     # S17 R6: the reschedule proposal carries the block's own collector provenance (a clean Todoist task is
     # ["todoist"]; a task holding a mail link stays external — behaviour in test_s17_r6) instead of a constant
     from pathlib import Path
-    src = (Path(__file__).resolve().parents[1] / "ruby" / "dayplan" / "driver.py").read_text()
+    src = (Path(__file__).resolve().parents[1] / "ruby" / "dayplan" / "driver.py").read_text(encoding="utf-8")
     assert 'evidence_sources=block_evidence(b)' in src and 'evidence_sources=["todoist"]' not in src
 
 

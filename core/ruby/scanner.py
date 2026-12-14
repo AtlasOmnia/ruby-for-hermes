@@ -1,9 +1,13 @@
 """Read-only session-store scanner (spec §4 session-scan rule, §7b self-ingestion rule).
 
-Reads the Hermes session stores of the four source profiles (``default``, ``business``, ``work``, ``work-email``) with
-``mode=ro`` (``immutable`` is never set, so live WAL writers are respected), ``query_only`` and a short busy
-timeout. Nothing here calls a model or writes anywhere; :mod:`ruby.extract` owns the model call and the
-watermark commit.
+Reads the Hermes session stores of the four source profiles (``default``, ``business``, ``work``, ``work-email``)
+strictly read-only (``immutable`` is never set, so live WAL writers are respected). A WAL store (WAL header, or a
+``-wal``/``-shm`` beside it) is never opened in-process: in-process ``mode=ro`` still maps and writes its ``-shm``
+(and creates one when missing), so it is read only through the approved observer (:mod:`ruby.sqlite_observer`,
+``SQLITE-OBSERVER.md``) with one confined worker per statement (:class:`ObservedConnection`). A WAL without its SHM,
+an unsupported platform or a denied sandbox is a refusal (``sqlite3.OperationalError``), never stale or DB-only
+rows. A rollback-journal store is opened in-process with ``mode=ro``, ``query_only`` and a short busy timeout.
+Nothing here calls a model or writes anywhere; :mod:`ruby.extract` owns the model call and the watermark commit.
 
 Selection (derived from the proactive-lab scanner, configurable in ``scan.json``):
 - user-facing sources only (default ``local, tui, gui, desktop, telegram, api_server``); Telegram DMs only;
@@ -34,7 +38,9 @@ Excerpt text lives in memory only; it is never persisted.
 from __future__ import annotations
 
 import copy
+import itertools
 import json
+import os
 import re
 import sqlite3
 from datetime import datetime, timedelta
@@ -43,6 +49,7 @@ from urllib.parse import quote
 
 from .schedule import to_local
 from . import hours as _h
+from .sqlite_observer import ReadOnlyConnection
 
 SCHEMA = "ruby-scan/v1"
 FILE_NAME = "scan.json"
@@ -322,7 +329,76 @@ def sanitize(text: str) -> str:
     return text.replace("```", "'''").strip()
 
 
-def connect_ro(path: Path, busy_timeout_ms: int = 2000) -> sqlite3.Connection:
+def is_wal_store(path) -> bool:
+    """WAL header (write/read version 2) or a ``-wal``/``-shm`` beside the file: SQLite would map or create its SHM.
+    Classification only (reads the 100-byte header); the observer is the read boundary."""
+    if os.path.lexists(f"{path}-wal") or os.path.lexists(f"{path}-shm"):
+        return True
+    try:
+        with open(path, "rb") as f:
+            header = f.read(100)
+    except OSError:
+        return False
+    return header[:16] == b"SQLite format 3\0" and header[18:20] == b"\x02\x02"
+
+
+class _Rows:
+    """A fully fetched result (cursor surface the store readers use)."""
+
+    def __init__(self, rows: list, description):
+        self._rows = iter(rows)
+        self.description = description
+        self.rowcount = -1
+
+    def fetchone(self):
+        return next(self._rows, None)
+
+    def fetchmany(self, size: int = 1) -> list:
+        return list(itertools.islice(self._rows, size))
+
+    def fetchall(self) -> list:
+        return list(self._rows)
+
+    def __iter__(self):
+        return self._rows
+
+
+class ObservedConnection:
+    """A source store read only through :class:`ruby.sqlite_observer.ReadOnlyConnection`, never opened in-process.
+
+    One write-denied worker per statement: each statement sees the latest committed state (as the in-process
+    autocommit reader did, so before/after comparisons still see concurrent changes) and the observer's lifetime and
+    limits bound one statement, not the caller's whole run. Opening probes the store, so a refusal surfaces at open.
+    Every refusal, limit or read error is a ``sqlite3.Error``; callers report unavailable, never empty data.
+    """
+
+    def __init__(self, path):
+        self._path = Path(path)
+        self._closed = False
+        self.row_factory = None
+        self.execute("SELECT 1 FROM sqlite_master LIMIT 1")
+
+    def execute(self, sql: str, parameters=()) -> _Rows:
+        if self._closed:
+            raise sqlite3.ProgrammingError("Cannot operate on a closed database.")
+        conn = ReadOnlyConnection(self._path)
+        try:
+            conn.row_factory = self.row_factory
+            cur = conn.execute(sql, parameters)
+            return _Rows(cur.fetchall(), cur.description)
+        finally:
+            conn.close()
+
+    def close(self) -> None:
+        self._closed = True
+
+
+def connect_ro(path: Path, busy_timeout_ms: int = 2000):
+    """Read-only connection to a source store: :class:`ObservedConnection` for a WAL store, else in-process ``mode=ro``."""
+    if is_wal_store(path):
+        conn = ObservedConnection(path)
+        conn.row_factory = sqlite3.Row
+        return conn
     uri = f"file:{quote(str(path), safe='/')}?mode=ro"
     conn = sqlite3.connect(uri, uri=True, timeout=busy_timeout_ms / 1000)
     conn.row_factory = sqlite3.Row

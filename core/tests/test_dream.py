@@ -6,9 +6,13 @@ Every record here is invented; router I/O goes through ``FakeTransport``; time i
 from __future__ import annotations
 
 import json
+import ntpath
+import os
+import posixpath
 import sqlite3
 import subprocess
 import sys
+import time
 from datetime import timedelta
 from pathlib import Path
 
@@ -138,12 +142,14 @@ def test_zero_setup_run_completes_without_any_config(data_dir):
     ({"bogus": 1}, "unknown"),
     ({"external_stages": [{"name": "deep", "command": "python x.py", "timeout_s": 60}]}, "command"),
     ({"external_stages": [{"name": "deep", "command": ["relative/bin"], "timeout_s": 60}]}, "absolute"),
-    ({"external_stages": [{"name": "deep", "command": ["/bin/echo"], "timeout_s": 60, "max_runs_per_night": 2}]},
+    ({"external_stages": [{"name": "deep", "command": [r"\Windows\cmd.exe"], "timeout_s": 60}]}, "absolute"),
+    ({"external_stages": [{"name": "deep", "command": ["C:cmd.exe"], "timeout_s": 60}]}, "absolute"),
+    ({"external_stages": [{"name": "deep", "command": [sys.executable], "timeout_s": 60, "max_runs_per_night": 2}]},
      "max_runs_per_night"),
-    ({"external_stages": [{"name": "Bad Name", "command": ["/bin/echo"], "timeout_s": 60}]}, "name"),
-    ({"external_stages": [{"name": "a", "command": ["/bin/echo"], "timeout_s": 60},
-                          {"name": "a", "command": ["/bin/echo"], "timeout_s": 60}]}, "duplicate"),
-    ({"external_stages": [{"name": "a", "command": ["/bin/echo"], "timeout_s": 0}]}, "timeout_s"),
+    ({"external_stages": [{"name": "Bad Name", "command": [sys.executable], "timeout_s": 60}]}, "name"),
+    ({"external_stages": [{"name": "a", "command": [sys.executable], "timeout_s": 60},
+                          {"name": "a", "command": [sys.executable], "timeout_s": 60}]}, "duplicate"),
+    ({"external_stages": [{"name": "a", "command": [sys.executable], "timeout_s": 0}]}, "timeout_s"),
     ({"stages": {"connect": {"tokens": -1}}}, "tokens"),
 ])
 def test_config_validation(data_dir, doc, needle):
@@ -153,8 +159,8 @@ def test_config_validation(data_dir, doc, needle):
 
 def test_external_stage_example_parses(data_dir):
     cfg = dream.parse_config({"schema": "ruby-dream/v1", "external_stages": [
-        {"name": "deep-pass", "command": ["/usr/bin/env", "true"], "timeout_s": 600}]})
-    assert cfg["external_stages"] == [{"name": "deep-pass", "command": ["/usr/bin/env", "true"], "timeout_s": 600,
+        {"name": "deep-pass", "command": [sys.executable, "-c", "pass"], "timeout_s": 600}]})
+    assert cfg["external_stages"] == [{"name": "deep-pass", "command": [sys.executable, "-c", "pass"], "timeout_s": 600,
                                        "max_runs_per_night": 1}]
 
 
@@ -669,6 +675,138 @@ def test_external_stages_isolated_and_record_exit_code_and_duration_only(data_di
     assert st["ext:slow"]["duration_ms"] < 15000
 
 
+_HEARTBEAT = """
+import sys, time
+end = time.monotonic() + 20          # self-bounded: a child that escaped cleanup still stops on its own
+while time.monotonic() < end:
+    with open(sys.argv[1], "a") as f:
+        f.write("x")
+    time.sleep(0.05)
+"""
+
+
+def _spawns_heartbeat_child(then):
+    """Stage code: start a grandchild that appends to argv[1] every 50 ms, wait until it has written, then ``then``."""
+    return (f"import os, subprocess, sys, time\n"
+            f"subprocess.Popen([sys.executable, '-c', {_HEARTBEAT!r}, sys.argv[1]])\n"
+            f"end = time.monotonic() + 10\n"
+            f"while time.monotonic() < end and not os.path.exists(sys.argv[1]):\n"
+            f"    time.sleep(0.02)\n"
+            f"{then}\n")
+
+
+def _heartbeat_stopped(path) -> bool:
+    time.sleep(0.5)                   # let a write that was in flight at the kill land
+    size = path.stat().st_size
+    time.sleep(1.0)
+    return path.stat().st_size == size
+
+
+def test_external_stage_timeout_kills_the_stage_and_its_children(tmp_path):
+    hb = tmp_path / "heartbeat"
+    argv = [sys.executable, "-c", _spawns_heartbeat_child("time.sleep(30)"), str(hb)]
+    t = time.monotonic()
+    assert dream.subprocess_runner(argv, 4.0, dict(os.environ), str(tmp_path)) == (None, True, None)
+    assert time.monotonic() - t < 15
+    assert hb.stat().st_size > 0, "the stage never started its child"
+    assert _heartbeat_stopped(hb), "a child of the timed-out stage is still running"
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows job object only: POSIX leaves a finished stage's "
+                    "children running, as before")
+def test_windows_finished_stage_leaves_no_child_running(tmp_path):
+    hb = tmp_path / "heartbeat"
+    argv = [sys.executable, "-c", _spawns_heartbeat_child("sys.exit(0)"), str(hb)]
+    assert dream.subprocess_runner(argv, 30.0, dict(os.environ), str(tmp_path)) == (0, False, None)
+    assert hb.stat().st_size > 0, "the stage never started its child"
+    assert _heartbeat_stopped(hb), "a child of the finished stage is still running"
+
+
+class FakeWinProc:
+    def __init__(self, calls, waits, argv, **kw):
+        self.calls, self.waits, self.pid, self._handle = calls, list(waits), 4242, 777
+        calls.append(("popen", argv, kw))
+
+    def wait(self, timeout=None):
+        self.calls.append(("wait", timeout))
+        nxt = self.waits.pop(0)
+        if nxt == "timeout":
+            raise subprocess.TimeoutExpired("stage", timeout)
+        return nxt
+
+    def kill(self):
+        self.calls.append(("kill",))
+
+
+class FakeWin32:
+    """Records the job-object calls :func:`dream.subprocess_runner` makes on Windows."""
+    def __init__(self, calls, fail=None):
+        self.calls, self.fail = calls, fail
+
+    def _call(self, name, *args):
+        self.calls.append((name, *args))
+        if name == self.fail:
+            raise OSError(5, "Access is denied")
+
+    def create_job(self):
+        self._call("create_job")
+        return "JOB"
+
+    def assign(self, job, process):
+        self._call("assign", job, process)
+
+    def resume(self, process):
+        self._call("resume", process)
+
+    def terminate(self, job):
+        self._call("terminate", job)
+
+    def close(self, job):
+        self._call("close", job)
+
+
+def _fake_windows(monkeypatch, waits, fail=None):
+    calls = []
+    monkeypatch.setattr(dream, "_WINDOWS", True)
+    monkeypatch.setattr(dream, "_win32", FakeWin32(calls, fail))
+    monkeypatch.setattr(dream.subprocess, "Popen", lambda argv, **kw: FakeWinProc(calls, waits, argv, **kw))
+    monkeypatch.delattr(dream.signal, "SIGKILL", raising=False)     # as on Windows
+    monkeypatch.delattr(dream.os, "killpg", raising=False)
+    return calls
+
+
+def test_windows_timeout_terminates_the_stage_job_without_posix_signals(monkeypatch):
+    calls = _fake_windows(monkeypatch, ["timeout", 1])
+    assert dream.subprocess_runner(["C:\\stage.exe"], 2.0, {"A": "1"}, "C:\\data") == (None, True, None)
+    popen = calls[1]
+    assert popen[:2] == ("popen", ["C:\\stage.exe"])
+    assert popen[2]["creationflags"] == 0x00000004 | 0x00000200     # CREATE_SUSPENDED | CREATE_NEW_PROCESS_GROUP
+    assert popen[2]["stdin"] == popen[2]["stdout"] == popen[2]["stderr"] == subprocess.DEVNULL
+    assert popen[2]["env"] == {"A": "1"} and popen[2]["cwd"] == "C:\\data" and popen[2]["close_fds"] is True
+    assert "start_new_session" not in popen[2]
+    assert calls[:1] + calls[2:] == [("create_job",), ("assign", "JOB", 777), ("resume", 777), ("wait", 2.0),
+                                     ("terminate", "JOB"), ("wait", 5), ("close", "JOB")]
+
+
+def test_windows_finished_stage_closes_its_job(monkeypatch):
+    calls = _fake_windows(monkeypatch, [3])
+    assert dream.subprocess_runner(["C:\\stage.exe"], 2.0, {}, "C:\\data") == (3, False, None)
+    assert [c[0] for c in calls] == ["create_job", "popen", "assign", "resume", "wait", "close"]
+
+
+@pytest.mark.parametrize("fail,steps", [("assign", ["assign"]), ("resume", ["assign", "resume"])])
+def test_windows_stage_that_cannot_be_owned_never_runs(monkeypatch, fail, steps):
+    calls = _fake_windows(monkeypatch, [1], fail=fail)
+    assert dream.subprocess_runner(["C:\\stage.exe"], 2.0, {}, "C:\\data") == (None, False, "spawn_error")
+    assert [c[0] for c in calls] == ["create_job", "popen", *steps, "kill", "wait", "close"]
+
+
+def test_windows_job_setup_failure_spawns_nothing(monkeypatch):
+    calls = _fake_windows(monkeypatch, [], fail="create_job")
+    assert dream.subprocess_runner(["C:\\stage.exe"], 2.0, {}, "C:\\data") == (None, False, "spawn_error")
+    assert calls == [("create_job",)]
+
+
 def test_external_stage_runs_at_most_once_per_night(data_dir, tmp_path):
     marker = tmp_path / "runs.txt"
     write_cfg(data_dir, {"external_stages": [_ext("once", f"open({str(marker)!r}, 'a').write('x')")]})
@@ -859,9 +997,27 @@ def test_cron_entry_is_silent(data_dir, tmp_path):
     assert conn.execute("SELECT status FROM dream_runs").fetchone()[0] == "done"
 
 
+EXAMPLE = REPO / "config" / "dream.example.json"
+WINDOWS_EXAMPLE = REPO / "config" / "dream.windows.example.json"
+
+
 def test_example_config_parses():
-    cfg = dream.parse_config(json.loads((REPO / "config" / "dream.example.json").read_text()))
+    example = WINDOWS_EXAMPLE if sys.platform == "win32" else EXAMPLE
+    cfg = dream.parse_config(json.loads(example.read_text(encoding="utf-8")))
     defaults = dream.parse_config({})
     assert {k: v for k, v in cfg.items() if k != "external_stages"} == \
         {k: v for k, v in defaults.items() if k != "external_stages"}
     assert [e["name"] for e in cfg["external_stages"]] == ["example-deep-pass"]
+
+
+def test_windows_example_config_differs_only_in_its_absolute_command():
+    mac, win = (json.loads(p.read_text(encoding="utf-8")) for p in (EXAMPLE, WINDOWS_EXAMPLE))
+    rest = lambda doc: {k: v for k, v in doc.items() if k not in ("_comment", "external_stages")}  # noqa: E731
+    assert rest(win) == rest(mac)
+    strip = lambda doc: [{k: v for k, v in e.items() if k != "command"} for e in doc["external_stages"]]  # noqa: E731
+    assert strip(win) == strip(mac)
+    assert posixpath.isabs(mac["external_stages"][0]["command"][0])
+    assert ntpath.isabs(win["external_stages"][0]["command"][0])
+    if sys.platform != "win32":     # each example is only valid on its own platform: no command is accepted blindly
+        with pytest.raises(dream.ConfigError, match="absolute"):
+            dream.parse_config(win)

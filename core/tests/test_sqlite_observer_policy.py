@@ -10,9 +10,11 @@ import sys
 import pytest
 
 from ruby import sqlite_observer as observer
-from observer_probe import literals, probe_command, setxattr, stdlib_root, worker_closure
+from observer_probe import (CONFINEMENT_ONLY_ON_DARWIN, DARWIN, literals, probe_command, setxattr, stdlib_root,
+                            worker_closure)
 
 REPO = Path(__file__).resolve().parents[1]
+darwin_only = pytest.mark.skipif(not DARWIN, reason=CONFINEMENT_ONLY_ON_DARWIN)
 
 
 def marker_db(directory):
@@ -28,6 +30,7 @@ def marker_db(directory):
     return db, w
 
 
+@darwin_only
 def test_policy_is_literal_only_with_expected_directory_set(tmp_path):
     db, w = marker_db(tmp_path / 'fixture')
     try:
@@ -62,6 +65,7 @@ def test_policy_is_literal_only_with_expected_directory_set(tmp_path):
                 or Path(sys.base_prefix).resolve() in Path(p).parents), p
 
 
+@darwin_only
 def test_closure_table_equals_traced_worker_imports_on_this_interpreter(tmp_path):
     db, w = marker_db(tmp_path / 'trace')
     try:
@@ -98,6 +102,7 @@ print(json.dumps({
 '''
 
 
+@darwin_only
 def test_xattr_resource_fork_and_listing_denied_with_positive_controls(tmp_path):
     db, w = marker_db(tmp_path / 'fixture')
     private = tmp_path / 'fixture' / 'private-decoy'
@@ -121,6 +126,7 @@ def test_xattr_resource_fork_and_listing_denied_with_positive_controls(tmp_path)
         assert r[key] in ([False, 1], [False, 13]), (key, r)
 
 
+@darwin_only
 def test_production_policy_without_xattr_rule_is_what_leaked(tmp_path):
     # Positive control for the rule itself: the same probe without the xattr deny reads the secret.
     db, w = marker_db(tmp_path / 'fixture')
@@ -158,7 +164,10 @@ def test_origin_outside_stdlib_or_symlinked_fails_closed(tmp_path, monkeypatch):
     monkeypatch.setitem(observer._WORKER_STDLIB, key, list(observer._WORKER_STDLIB[key]) + ['../escape.py'])
     with pytest.raises(ValueError, match='observer_runtime_unpinned'):
         observer._runtime_files()
-    with pytest.raises(sqlite3.OperationalError, match='observer_unavailable'):
+    # darwin reaches the unpinned runtime and refuses it; every other platform refuses earlier, before any runtime
+    # file is listed or a worker is launched. Either way the exact refusal code is asserted.
+    refused = 'observer_unavailable' if DARWIN else 'observer_confinement_unavailable'
+    with pytest.raises(sqlite3.OperationalError, match=f'^{refused}$'):
         observer.ReadOnlyConnection(db)
     fake = tmp_path / 'fake-stdlib'
     (fake / 'json').mkdir(parents=True)
@@ -191,6 +200,7 @@ def test_symlinked_pyvenv_cfg_is_refused_regular_cfg_is_granted(tmp_path, monkey
     assert str(cfg) in files and str(target) not in files
 
 
+@darwin_only
 def test_non_ascii_path_reads_and_quote_characters_are_refused(tmp_path):
     db, w = marker_db(tmp_path / 'n\u00e4me \u65e5\u672c')
     try:
@@ -229,6 +239,7 @@ except sqlite3.OperationalError as exc:
 '''
 
 
+@darwin_only
 def test_nested_host_read_only_connection_is_unavailable_with_unnested_control(tmp_path):
     db = tmp_path / 'approved.db'
     c = sqlite3.connect(db); c.execute('create table t(n)'); c.execute('insert into t values (5)'); c.commit(); c.close()

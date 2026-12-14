@@ -40,7 +40,12 @@ const REASON_LABEL = { quiet: 'quiet hours', held: 'paused or held', controls_dn
   checkin_day_cap: 'check-in limit for today', conversation_window: 'outside the reply window',
   conversation_hour_cap: 'conversation hourly limit', conversation_day_cap: 'conversation daily limit',
   unknown_channel: 'unknown channel' }
+// Fail-closed backend refusals (dashboard/plugin_api.py) that can reach any write: the same plain words everywhere.
+const TOPOLOGY_TEXT = 'This review was made by a different dashboard process (the dashboard restarted, or it runs more than one worker). Nothing was changed. Reload the page and review again; if it keeps happening, run the dashboard as a single process.'
+const CONTRACT_TEXT = 'Ruby and Ruby Controls no longer agree on the controls contract. Nothing was changed. Update Ruby or Ruby Controls so they match, then reload the page.'
 const CODE_TEXT = {
+  unsupported_topology: () => `${TOPOLOGY_TEXT} (unsupported_topology)`,
+  contract_mismatch: () => `${CONTRACT_TEXT} (contract_mismatch)`,
   digest_required: () => 'Ruby needs the previewed version before it saves Max support (digest_required). Review again.',
   'invalid:support_boost': (desc) => {
     const sb = (desc && desc.support_budget) || {}
@@ -519,6 +524,9 @@ function backTo(sb) {
   return `back to ${LABEL[r.nudges_level] || r.nudges_level} (${r.nudges.weekday} per weekday, ${r.nudges.weekend} per weekend day, ${r.nudges.hour} per hour)`
 }
 
+// The settings revision a preview is based on (same rule as review()).
+const settingsRevision = (st) => (typeof st.revision === 'number' ? st.revision : (st.settings ? st.settings.revision : 0))
+
 // Current budget is independent of effective.json (the last tick's historical acknowledgement).
 // Never fill an absent/invalid runtime budget with describe defaults or stale tick values.
 function currentBudget(st) {
@@ -677,6 +685,15 @@ export function ControlsPage({ ctx }) {
     setConflict(null)
   }
 
+  // An open Confirm save is bound to the revision it was reviewed on: a poll that brings another one withdraws it.
+  const curRev = view.phase === 'ready' && view.status ? settingsRevision(view.status) : null
+  useEffect(() => {
+    if (confirm && curRev !== null && curRev !== confirm.base_revision) {
+      setConfirm(null)
+      setMsg({ tone: 'warn', text: `Ruby\u2019s settings changed since you reviewed them (now rev ${curRev}). Nothing was saved; your draft is kept. Review again.` })
+    }
+  }, [curRev])
+
   const review = async () => {
     if (!draft || view.phase !== 'ready') return
     let settings
@@ -762,7 +779,7 @@ export function ControlsPage({ ctx }) {
       await load(false)
     } catch (err) {
       if (!alive(t)) return
-      setMsg({ tone: 'bad', text: `Not done: ${parseRestError(err).code}` })
+      setMsg({ tone: 'bad', text: `Not done: ${errText(parseRestError(err).code, view.describe)}` })
     } finally {
       if (alive(t)) setBusy(false)
     }
@@ -1120,7 +1137,9 @@ const V4_CODE_TEXT = {
   field_drop: 'this page would drop your saved check-in style. Reload the page.',
   'invalid:check_in_style': 'Ruby does not know that check-in style. Reload the page.',
   digest_required: 'Ruby needs the previewed version before it saves anything above Close. Review again.',
-  stale_revision: 'the settings changed since this page loaded. Reload and try again.'
+  stale_revision: 'the settings changed since this page loaded. Reload and try again.',
+  unsupported_topology: TOPOLOGY_TEXT,
+  contract_mismatch: CONTRACT_TEXT
 }
 
 export const isV4 = (desc) => !!(desc && desc.schema === SCHEMA_V4 && desc.level_table && Array.isArray(desc.strip_levels))
@@ -1405,6 +1424,7 @@ export function V4Board({ ctx, desc, st, reload }) {
   const [draft, setDraft] = useState(() => v4DraftFrom(st, desc))
   const [dirty, setDirty] = useState(false)
   const [confirm, setConfirm] = useState(null)
+  const [ask, setAsk] = useState(null)         // { action, hours, hold }: Stop for today / Pause / Resume waiting for Confirm
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState(null)
   const [pauseH, setPauseH] = useState(1)
@@ -1424,6 +1444,21 @@ export function V4Board({ ctx, desc, st, reload }) {
   const err = (x) => `${x.code}${V4_CODE_TEXT[x.code] ? ' \u2014 ' + V4_CODE_TEXT[x.code] : ''}${x.conflicts ? ' (' + x.conflicts.join(', ') + ')' : ''}`
   const v = st.v4 || null
   const base = typeof st.revision === 'number' ? st.revision : (st.settings ? st.settings.revision : 0)
+  // An open Confirm is bound to the revision it was reviewed on, and an open Stop/Pause/Resume question to the hold
+  // state it was asked on: a poll that brings another one withdraws it (fail closed; the draft is kept).
+  useEffect(() => {
+    if (confirm && confirm.base_revision !== base) {
+      setConfirm(null)
+      setMsg({ tone: 'warn', text: `Ruby\u2019s settings changed since you reviewed them (now rev ${base}). Nothing was saved; your changes are kept. Review again.` })
+    }
+  }, [base])
+  const holdKey = JSON.stringify(st.hold || null)
+  useEffect(() => {
+    if (ask && ask.hold !== holdKey) {
+      setAsk(null)
+      setMsg({ tone: 'warn', text: 'Ruby\u2019s pause state changed since you asked. Nothing was done; choose again.' })
+    }
+  }, [holdKey])
 
   const review = async () => {
     if (draft.upgradeRefused) return
@@ -1458,6 +1493,7 @@ export function V4Board({ ctx, desc, st, reload }) {
     } finally { if (live.current) setBusy(false) }
   }
   const runControl = async (action, hours) => {
+    setAsk(null)
     setBusy(true)
     try {
       const body = { target_profile: TARGET, action, ...(action === 'pause' ? { hours } : {}) }
@@ -1470,7 +1506,7 @@ export function V4Board({ ctx, desc, st, reload }) {
       setMsg({ tone: r.outcome === 'refused' || r.outcome === 'hold_kept' ? 'warn' : 'ok', text })
       await reload(false)
     } catch (ex) {
-      if (live.current) setMsg({ tone: 'bad', text: `Not done: ${parseRestError(ex).code}` })
+      if (live.current) setMsg({ tone: 'bad', text: `Not done: ${err(parseRestError(ex))}` })
     } finally { if (live.current) setBusy(false) }
   }
 
@@ -1600,11 +1636,16 @@ export function V4Board({ ctx, desc, st, reload }) {
     msg ? e('div', { className: 'rc-msg', 'data-tone': msg.tone, role: 'status' }, msg.text) : null,
     d.upgrading && !d.upgradeRefused ? e('div', { className: 'rc-msg', 'data-tone': 'warn' }, 'Your current settings are shown in the new layout, as Ruby itself converts them (Do-not-disturb times and a running temporary level included). Saving here stores them in the new format (Ruby previews it first).') : null,
     d.upgradeRefused ? e('div', { className: 'rc-msg', 'data-tone': 'bad', 'data-upgrade-refused': d.upgradeRefused }, `Ruby cannot move your current settings to the new format from this page (${d.upgradeRefused}), so nothing can be saved here. Use the installer's settings step (apply_v4.py --migrate-only) instead. What you see is only an approximation of your current settings.`) : null,
-    e('div', { className: 'rc-row', 'aria-label': 'Pause' },
+    e('div', { className: 'rc-row', 'aria-label': 'Pause' }, ...(ask ? [
+      e('span', null, { pause: `Pause Ruby for ${ask.hours} h?`, stop_today: 'Stop Ruby for the rest of today and cancel pending asks?', resume: 'Resume Ruby now?' }[ask.action]),
+      e('button', { type: 'button', 'data-kind': ask.action === 'stop_today' ? 'danger' : 'primary', disabled: busy, onClick: () => runControl(ask.action, ask.hours) },
+        { pause: 'Confirm pause', stop_today: 'Confirm stop', resume: 'Confirm resume' }[ask.action]),
+      e('button', { type: 'button', disabled: busy, onClick: () => setAsk(null) }, 'Cancel')
+    ] : [
       sel({ name: 'pause-hours', value: String(pauseH), disabled: busy, onChange: (ev) => setPauseH(Number(ev.target.value)) }, (desc.pause_hours ? Array.from({ length: desc.pause_hours[1] - desc.pause_hours[0] + 1 }, (_, i) => i + desc.pause_hours[0]) : [1]).map((h) => [String(h), `${h} h`])),
-      e('button', { type: 'button', disabled: busy, onClick: () => runControl('pause', pauseH) }, 'Pause'),
-      e('button', { type: 'button', 'data-kind': 'danger', disabled: busy, onClick: () => runControl('stop_today') }, 'Stop for today'),
-      e('button', { type: 'button', disabled: busy || !hold.held || hold.liftable_from_ui === false, onClick: () => runControl('resume') }, 'Resume')),
+      e('button', { type: 'button', disabled: busy, onClick: () => setAsk({ action: 'pause', hours: pauseH, hold: holdKey }) }, 'Pause'),
+      e('button', { type: 'button', 'data-kind': 'danger', disabled: busy, onClick: () => setAsk({ action: 'stop_today', hold: holdKey }) }, 'Stop for today'),
+      e('button', { type: 'button', disabled: busy || !hold.held || hold.liftable_from_ui === false, onClick: () => setAsk({ action: 'resume', hold: holdKey }) }, 'Resume')])),
     e('div', { className: 'rc-grid' }, sliderCard, hoursCard, justCard, acceptanceCard(st), advanced),
     confirm ? e('div', { className: 'rc-msg', 'data-tone': 'warn', role: 'alertdialog', 'aria-label': 'Confirm' },
       e('p', null, v4ConfirmText(confirm)),
@@ -1668,7 +1709,8 @@ const V5_CODE_TEXT = {
   work_content: 'The text echoes a protected work record. Keep work details out of it.',
   work_text: 'The text echoes a protected work record. Keep work details out of it.',
   not_found: 'Not found (it may have been deleted elsewhere).', needs_v5: 'Needs Ruby with Goals (v5).',
-  goal_closed: 'This goal is closed.', title_too_long: 'Title is too long.', text_too_long: 'Text is too long.'
+  goal_closed: 'This goal is closed.', title_too_long: 'Title is too long.', text_too_long: 'Text is too long.',
+  unsupported_topology: TOPOLOGY_TEXT, contract_mismatch: CONTRACT_TEXT
 }
 const MOMENTUM_LABEL = { on_track: 'On track', at_risk: 'At risk', behind: 'Behind', unknown: 'No status yet' }
 const MOMENTUM_TONE = { on_track: 'ok', at_risk: 'warn', behind: 'bad' }
@@ -1716,9 +1758,13 @@ export function ControlsRoot({ ctx }) {
     try {
       const r = await ctx.rest('/v5/state')
       if (n !== seq.current || host.state.profile.get() !== p) return
-      setV5(r && r.v5 && r.v5.ok ? { desc: r.v5.describe, st: r.v5.status } : { off: (r && r.v5 && r.v5.code) || 'needs_v5' })
+      // A poll that fails (or answers without a usable v5) while the tabs are live keeps the last good state on
+      // screen, marked stale: unsaved Goals/Steering text survives and writes stay blocked until Ruby answers again.
+      setV5((cur) => (r && r.v5 && r.v5.ok ? { desc: r.v5.describe, st: r.v5.status }
+        : cur && !cur.off ? { ...cur, stale: (r && r.v5 && r.v5.code) || 'needs_v5' } : { off: (r && r.v5 && r.v5.code) || 'needs_v5' }))
     } catch (err) {
-      if (n === seq.current) setV5({ off: parseRestError(err).code || 'needs_v5' })
+      const code = parseRestError(err).code || 'needs_v5'
+      if (n === seq.current) setV5((cur) => (cur && !cur.off ? { ...cur, stale: code } : { off: code }))
     }
   }, [ctx])
   useEffect(() => {
@@ -1743,10 +1789,10 @@ export function ControlsRoot({ ctx }) {
   const bar = e('div', { className: 'rc-tabs', role: 'tablist', 'aria-label': 'Ruby Controls sections' },
     ...V5_TABS.map(([id, label]) => e('button', { key: id, type: 'button', role: 'tab', 'data-section': id, 'aria-selected': String(tab === id), onClick: () => setTab(id) },
       sectionIcon(id), label, id === 'activity' && alerts ? e('span', { className: 'rc-badge', 'aria-label': `${alerts} problem${alerts === 1 ? '' : 's'}` }, String(alerts)) : null)))
-  return e('div', { className:'rc-shell', 'data-view':tab }, bar, tab === 'today' ? e(ControlsPage, { ctx }) : e(V5Panel, { ctx, tab, desc: v5.desc, st: v5.st, reload: load5 }))
+  return e('div', { className:'rc-shell', 'data-view':tab }, bar, tab === 'today' ? e(ControlsPage, { ctx }) : e(V5Panel, { ctx, tab, desc: v5.desc, st: v5.st, stale: v5.stale || null, reload: load5 }))
 }
 
-export function V5Panel({ ctx, tab, desc, st, reload }) {
+export function V5Panel({ ctx, tab, desc, st, stale = null, reload }) {
   const [confirm, setConfirm] = useState(null)
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState(null)
@@ -1756,6 +1802,23 @@ export function V5Panel({ ctx, tab, desc, st, reload }) {
   const live = useRef(true)
   useEffect(() => () => { live.current = false }, [])
   useEffect(() => { setConfirm(null); setMsg(null) }, [tab])
+  // An open review is bound to what it was made on: a newer Goals revision or Steering page withdraws it, and so does
+  // losing contact with Ruby (the text being edited stays; only the review goes).
+  const goalsRev = st.goals ? st.goals.revision : null
+  const steerSha = st.steering ? st.steering.sha : null
+  const revOf = (kind) => (kind === 'goals' ? goalsRev : steerSha)
+  useEffect(() => {
+    if (confirm && revOf(confirm.kind) !== confirm.rev) {
+      setConfirm(null)
+      setMsg({ tone: 'warn', text: 'Changed in Ruby since you reviewed it, so this review can no longer be confirmed. Nothing was saved; your text is kept. Review again.' })
+    }
+  }, [goalsRev, steerSha])
+  useEffect(() => {
+    if (stale && confirm) {
+      setConfirm(null)
+      setMsg({ tone: 'warn', text: 'The open review was withdrawn because Ruby could not be reached. Nothing was saved; your text is kept.' })
+    }
+  }, [stale])
 
   const showGoal = async (slug) => {
     setOpen(slug)
@@ -1766,16 +1829,19 @@ export function V5Panel({ ctx, tab, desc, st, reload }) {
     } catch (err) { if (live.current) setDetail({ error: parseRestError(err) }) }
   }
   const review = async (kind, body, label) => {
+    if (stale) return
+    const rev = revOf(kind)
     setBusy(true)
     setMsg(null)
     try {
       const pv = await ctx.rest(`/${kind}/preview`, { method: 'POST', body: { target_profile: TARGET, ...body } })
-      if (live.current) setConfirm({ kind, pv, body, label })
+      if (live.current) setConfirm({ kind, pv, body, label, rev })
     } catch (err) {
       if (live.current) { setConfirm(null); setMsg({ tone: 'bad', text: `Not saved: ${v5ErrText(parseRestError(err))}` }) }
     } finally { if (live.current) setBusy(false) }
   }
   const commit = async () => {
+    if (!confirm || stale) return
     const { kind, pv, body } = confirm
     setBusy(true)
     try {
@@ -1798,12 +1864,15 @@ export function V5Panel({ ctx, tab, desc, st, reload }) {
       e('button', { type: 'button', disabled: busy, onClick: commit }, confirm.body.op && confirm.body.op.op === 'delete' ? 'Confirm delete' : 'Confirm save'),
       e('button', { type: 'button', disabled: busy, onClick: () => setConfirm(null) }, 'Cancel'))) : null
   const msgBox = msg ? e('div', { className: 'rc-msg', 'data-tone': msg.tone, role: 'status' }, msg.text) : null
+  const staleBox = stale ? e('div', { className: 'rc-msg', 'data-tone': 'warn', role: 'alert', 'data-rc': 'stale' },
+    `Ruby Controls could not refresh from Ruby (${stale}). What you see may be out of date; your unsaved text is kept, and saving is paused until Ruby answers again.`) : null
   const wrap = (label, ...kids) => e('div', { className: 'rc', role: 'region', 'aria-label': `Ruby ${label}` },
-    e('div', { className: 'rc-head' }, e('h1', null, label), e('span', { className: 'rc-chip' }, `Profile: ${TARGET}`)), msgBox, confirmBox, ...kids)
+    e('div', { className: 'rc-head' }, e('h1', null, label), e('span', { className: 'rc-chip' }, `Profile: ${TARGET}`)), staleBox, msgBox, confirmBox, ...kids)
 
-  if (tab === 'goals') return wrap('Goals', e(GoalsTab, { desc, g: st.goals, open, detail, busy: busy || !!confirm, showGoal, review }))
-  if (tab === 'ideas') return wrap('Ideas', e(IdeasTab, { ctx, ideas: st.ideas, setup, setSetup, reload }))
-  if (tab === 'steering') return wrap('Steering', e(SteeringTab, { desc, s: st.steering, busy: busy || !!confirm, review }))
+  const locked = busy || !!confirm || !!stale
+  if (tab === 'goals') return wrap('Goals', e(GoalsTab, { desc, g: st.goals, open, detail, busy: locked, showGoal, review }))
+  if (tab === 'ideas') return wrap('Ideas', e(IdeasTab, { ctx, ideas: st.ideas, setup, setSetup, reload, stale }))
+  if (tab === 'steering') return wrap('Steering', e(SteeringTab, { desc, s: st.steering, busy: locked, review }))
   return wrap('Activity', e(ActivityTab, { a: st.activity }))
 }
 
@@ -1938,7 +2007,8 @@ const IDEAS_CODE_TEXT = {
   engine_error: 'Ruby\u2019s routine engine is not available right now. Nothing was changed.',
   needs_ideas: 'This Ruby does not support routines yet. Nothing was changed.',
   needs_ideas_engine: 'This Ruby does not support routines yet. Nothing was changed.',
-  contract_mismatch: 'Ruby and Ruby Controls disagree on the routines contract. Nothing was changed.',
+  contract_mismatch: 'Ruby and Ruby Controls disagree on the routines contract. Nothing was changed. Update Ruby or Ruby Controls so they match, then reload the page.',
+  unsupported_topology: TOPOLOGY_TEXT,
   needs_v5: 'Needs Ruby with Goals (v5).',
   steering_secret: 'The text looks like it contains a secret (password, key or token). Remove it.',
   ideas_secret: 'The text looks like it contains a secret (password, key or token). Remove it.',
@@ -1946,7 +2016,18 @@ const IDEAS_CODE_TEXT = {
   work_content: 'The text echoes a protected work record. Keep work details out of it.',
   unreachable: 'Ruby Controls did not answer. Nothing was changed.'
 }
-export const ideasErrText = (code) => `${IDEAS_CODE_TEXT[code] || 'Ruby refused this change. Nothing was changed.'} (${code || 'error'})`
+// scheduler_incompatible:<name> (ruby/ideas.py cron_capability): this Hermes' cron.jobs.<name> has a call shape Ruby
+// does not support. Only a plain identifier is woven into the sentence; anything else gets the generic wording.
+function schedulerIncompatibleText(code) {
+  const name = String(code).slice('scheduler_incompatible:'.length)
+  const what = /^[a-z_][a-z0-9_]{0,63}$/.test(name) ? `Hermes\u2019 cron.jobs.${name}` : 'Hermes\u2019 scheduler'
+  return `${what} has a call signature Ruby does not support, so routines cannot be set up, changed or turned back on from here. Nothing was changed. Install a Hermes version Ruby supports or update Ruby.`
+}
+export const ideasErrText = (code) => {
+  const text = isStr(code) && (code === 'scheduler_incompatible' || code.startsWith('scheduler_incompatible:'))
+    ? schedulerIncompatibleText(code) : IDEAS_CODE_TEXT[code] || 'Ruby refused this change. Nothing was changed.'
+  return `${text} (${code || 'error'})`
+}
 
 const isStr = (v) => typeof v === 'string'
 // The engine fields only count when all of them are present and well-formed; anything else is an older backend.
@@ -2063,7 +2144,7 @@ function RoutineForm({ form, setForm, custom, busy, onPreview, onCancel, capabil
       e('button', { type: 'button', disabled: busy, onClick: onCancel }, 'Cancel')))
 }
 
-function ReviewPanel({ pending, busy, expired, onApprove, onCancel }) {
+function ReviewPanel({ pending, busy, blocked = false, expired, onApprove, onCancel }) {
   const ref = useRef(null)
   useEffect(() => { if (ref.current && typeof ref.current.focus === 'function') ref.current.focus() }, [pending.pv.intent])
   return e('div', { className: 'rc-review', role: 'group', 'aria-label': 'Review before Ruby changes anything', tabIndex: -1, ref, 'data-review': pending.op.action },
@@ -2074,11 +2155,11 @@ function ReviewPanel({ pending, busy, expired, onApprove, onCancel }) {
     expired ? e('p', { className: 'rc-muted', role: 'alert', 'data-rc': 'expired' }, 'This preview expired. Cancel and preview again.')
       : e('p', { className: 'rc-muted' }, `Nothing changes unless you approve. This preview is valid for ${Math.max(1, Math.round(pending.pv.expires_in_s / 60))} min.`),
     e('div', { className: 'rc-row' },
-      e('button', { type: 'button', 'data-kind': pending.op.action === 'remove' ? 'danger' : 'primary', disabled: busy || expired, onClick: onApprove }, pending.approve),
+      e('button', { type: 'button', 'data-kind': pending.op.action === 'remove' ? 'danger' : 'primary', disabled: busy || blocked || expired, onClick: onApprove }, pending.approve),
       e('button', { type: 'button', disabled: busy, onClick: onCancel }, pending.op.action === 'create' || pending.op.action === 'edit' ? 'Back' : 'Cancel')))
 }
 
-function IdeasBoard({ ctx, ideas, reload, setup, setSetup }) {
+function IdeasBoard({ ctx, ideas, reload, setup, setSetup, stale = null }) {
   const [form, setForm] = useState(null)       // { target: 'card:<recipe>' | 'routine:<id>', ... fields }
   const [pending, setPending] = useState(null) // { target, op, base_revision, pv, at, heading, schedule, approve, routine }
   const [busy, setBusy] = useState(false)
@@ -2104,11 +2185,11 @@ function IdeasBoard({ ctx, ideas, reload, setup, setSetup }) {
   const caps = ideas.capabilities
   const byRecipe = Object.fromEntries((ideas.catalog || []).map((i) => [i.id, i]))
   const recipeName = (id) => (id === 'custom' ? 'Your own check-in' : (byRecipe[id] && byRecipe[id].title) || id)
-  const locked = busy || !!pending
+  const locked = busy || !!pending || !!stale   // stale: the last poll failed, so nothing new is previewed or approved
   const expired = !!(pending && Date.now() >= pending.at + pending.pv.expires_in_s * 1000)
 
   const preview = async (target, op, routine) => {
-    if (busy) return
+    if (busy || stale) return
     const base = ideas.revision
     setBusy(true); setMsg(null)
     try {
@@ -2129,7 +2210,7 @@ function IdeasBoard({ ctx, ideas, reload, setup, setSetup }) {
   }
 
   const approve = async () => {
-    if (!pending || busy) return
+    if (!pending || busy || stale) return
     const p = pending
     if (Date.now() >= p.at + p.pv.expires_in_s * 1000) return
     if (used.current.has(p.pv.intent)) return
@@ -2151,7 +2232,7 @@ function IdeasBoard({ ctx, ideas, reload, setup, setSetup }) {
 
   const cancel = () => { setPending(null) }
   const review = (target) => (pending && pending.target === target
-    ? e(ReviewPanel, { key: pending.pv.intent, pending, busy, expired, onApprove: approve, onCancel: cancel }) : null)
+    ? e(ReviewPanel, { key: pending.pv.intent, pending, busy, blocked: !!stale, expired, onApprove: approve, onCancel: cancel }) : null)
   const formFor = (target, opts) => (form && form.target === target && !(pending && pending.target === target)
     ? e(RoutineForm, { form, setForm, busy: locked, onCancel: () => setForm(null), ...opts }) : null)
 
@@ -2235,9 +2316,9 @@ function IdeasBoard({ ctx, ideas, reload, setup, setSetup }) {
       e('ul', { className: 'rc-list' }, ...ideas.installed.map((j) => e('li', { key: j.name, className: 'rc-job', 'data-red': String(!!j.red) }, `${j.name}: ${jobStateText(j)} \u00b7 last run ${when(j.last_run_at)}`)))) : null)
 }
 
-function IdeasTab({ ctx, ideas, setup, setSetup, reload }) {
+function IdeasTab({ ctx, ideas, setup, setSetup, reload, stale = null }) {
   if (!ideas) return e('div', { className: 'rc-msg', 'data-tone': 'bad' }, `Ideas: ${unknown()}`)
-  if (ideasEngine(ideas)) return e(IdeasBoard, { ctx, ideas, reload, setup, setSetup })
+  if (ideasEngine(ideas)) return e(IdeasBoard, { ctx, ideas, reload, setup, setSetup, stale })
   return e(IdeasReadOnly, { ideas, setup, setSetup })
 }
 

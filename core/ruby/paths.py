@@ -23,6 +23,8 @@ import tempfile
 from datetime import date, datetime
 from pathlib import Path
 
+from . import win_io
+
 MODES = ("shadow", "pilot")
 RAMPS = ("week1", "ceiling")
 DEFAULT_CONFIG = {"mode": "shadow", "ramp": "week1"}  # no config.json at all (legacy install): practice mode
@@ -128,14 +130,25 @@ def _check_day(value) -> str:
 
 
 def _write_config(d: Path, raw: dict) -> None:
+    """Atomic, UTF-8 / LF on every platform, through :func:`ruby.win_io.replace`; a failed replace keeps the old
+    ``config.json`` and removes the temp file. A path Windows cannot hold is refused before anything is written."""
+    target = d / "config.json"
+    win_io.check_path_length(target, reserve=14)        # ".config.json.<8 random>" beside it
     fd, tmp = tempfile.mkstemp(prefix=".config.json.", dir=str(d))
-    with os.fdopen(fd, "w") as fh:
-        json.dump(raw, fh, indent=1, sort_keys=True)
-    os.replace(tmp, d / "config.json")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as fh:
+            json.dump(raw, fh, indent=1, sort_keys=True)
+        win_io.replace(tmp, target)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except FileNotFoundError:
+            pass
+        raise
 
 
 def _history(d: Path, entry: dict) -> None:
-    with open(d / "mode-history.jsonl", "a") as fh:
+    with open(d / "mode-history.jsonl", "a", encoding="utf-8", newline="\n") as fh:
         fh.write(json.dumps(entry) + "\n")
 
 

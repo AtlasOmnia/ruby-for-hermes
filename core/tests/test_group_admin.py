@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import json
 import sys
+import types
 
 import pytest
 
@@ -87,8 +88,59 @@ def _installed(tmp_path):
     return home
 
 
+def synthetic_cron_jobs(**overrides):
+    """An explicit synthetic Hermes ``cron.jobs``: every function Ruby uses (``ruby.ideas.CRON_INTERFACE`` plus
+    ``rubyctl.RUBYCTL_CRON_CALLS``) in a call shape Ruby supports, modelled on the supported Hermes signatures. Ruby's
+    compatibility check only reads signatures, so each body refuses to run. ``name=None`` removes a function and
+    ``name=fn`` replaces it, to model an incompatible Hermes."""
+    def probe_only(*_a, **_k):
+        raise AssertionError("synthetic cron.jobs: signature probe only, never called")
+
+    def parse_schedule(schedule, *, timezone=None): probe_only()
+    def compute_next_run(schedule, last_run_at=None, *, timezone=None): probe_only()
+    def create_job(prompt, schedule, name=None, repeat=None, deliver=None, script=None, enabled_toolsets=None,
+                   no_agent=False, attach_to_session=None, failure_deliver=None, catch_up=None, grace_minutes=None,
+                   timezone=None, paused=False, paused_reason=None): probe_only()
+    def get_job(job_id): probe_only()
+    def update_job(job_id, updates): probe_only()
+    def pause_job(job_id, reason=None, *, skip_missed=False): probe_only()
+    def remove_job(job_id): probe_only()
+    def is_job_runnable(job): probe_only()
+    def use_cron_store(home): probe_only()
+    def _acquire_flock(lock_fd, timeout): probe_only()
+    def _jobs_lock_file(): probe_only()
+    def _current_cron_store(): probe_only()
+    def ensure_dirs(): probe_only()
+    def get_cron_output_dir(): probe_only()
+    def _ensure_croniter(): probe_only()
+    def _jobs_lock(): probe_only()
+    def claim_job_for_fire(job_id, *, claim_ttl_seconds=0, force=False, manual=False, return_job=False,
+                           occurrence=None): probe_only()
+
+    fns = {k: v for k, v in locals().items() if callable(v) and k != "probe_only"}
+    unknown = set(overrides) - set(fns)
+    assert not unknown, f"not a cron.jobs function Ruby uses: {sorted(unknown)}"
+    mod = types.ModuleType("cron.jobs", "synthetic Hermes cron.jobs (test fixture)")
+    for name, fn in {**fns, **overrides}.items():
+        if fn is not None:
+            setattr(mod, name, fn)
+    return mod
+
+
+@pytest.fixture
+def compatible_hermes(monkeypatch):
+    """A supported Hermes host for the warning tests, made explicit: ``rubyctl.cron_api`` returns the synthetic module
+    above, so ``hermes_incompatibility`` still runs its real signature checks but no Hermes checkout (or PYTHONPATH
+    entry) on the test host is imported. The refusal without a host is covered in ``test_windows_compat_admin``."""
+    import rubyctl
+    cj = synthetic_cron_jobs()
+    monkeypatch.setattr(rubyctl, "cron_api", lambda profile: cj)
+    return cj
+
+
 @pytest.mark.parametrize("cmd,verify_rc", [("status", 0), ("verify", 0), ("verify", 1)])
-def test_rubyctl_prints_warning_and_keeps_the_exit_code(tmp_path, monkeypatch, capsys, cmd, verify_rc):
+def test_rubyctl_prints_warning_and_keeps_the_exit_code(tmp_path, monkeypatch, capsys, compatible_hermes, cmd,
+                                                        verify_rc):
     import rubyctl
     home = _installed(tmp_path)
     monkeypatch.setattr(rubyctl, "verify_installed", lambda h, cj=None: verify_rc)
@@ -100,7 +152,7 @@ def test_rubyctl_prints_warning_and_keeps_the_exit_code(tmp_path, monkeypatch, c
     assert "WARNING" in out and "not an administrator" in out and TOKEN not in out
 
 
-def test_rubyctl_network_failure_is_unknown_warning_not_failure(tmp_path, monkeypatch, capsys):
+def test_rubyctl_network_failure_is_unknown_warning_not_failure(tmp_path, monkeypatch, capsys, compatible_hermes):
     import rubyctl
     home = _installed(tmp_path)
     monkeypatch.setattr(rubyctl, "verify_installed", lambda h, cj=None: 0)

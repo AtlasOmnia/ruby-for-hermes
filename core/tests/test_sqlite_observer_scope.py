@@ -6,10 +6,15 @@ import sqlite3
 import subprocess
 import sys
 
+import pytest
+
 from ruby import sqlite_observer as observer
-from observer_probe import probe_command
+from observer_probe import CONFINEMENT_ONLY_ON_DARWIN, DARWIN, probe_command
+
+darwin_only = pytest.mark.skipif(not DARWIN, reason=CONFINEMENT_ONLY_ON_DARWIN)
 
 
+@darwin_only
 def test_native_private_read_network_and_write_denied(tmp_path):
     approved = tmp_path / 'approved.db'
     approved.write_bytes(b'approved')
@@ -45,6 +50,7 @@ print(json.dumps(results))
     assert not (tmp_path / 'outside-write').exists()
 
 
+@darwin_only
 def test_symlink_input_is_not_authority(tmp_path):
     db = tmp_path / 'real.db'
     c = sqlite3.connect(db); c.execute('create table t(n)'); c.execute('insert into t values (3)'); c.commit(); c.close()
@@ -70,6 +76,7 @@ def test_symlink_input_is_not_authority(tmp_path):
             raise AssertionError('symlink must not acquire read authority')
 
 
+@darwin_only
 def test_swap_after_issuance_is_unavailable(tmp_path):
     db = tmp_path / 'approved.db'
     c = sqlite3.connect(db); c.execute('create table t(n)'); c.close()
@@ -86,6 +93,7 @@ def test_swap_after_issuance_is_unavailable(tmp_path):
     assert (reissued.returncode, reissued.stdout) == (0, '{"ready":true}\n')
 
 
+@darwin_only
 def test_nested_host_remains_unavailable(tmp_path):
     db = tmp_path / 'approved.db'
     c = sqlite3.connect(db); c.execute('create table t(n)'); c.close()
@@ -96,6 +104,7 @@ def test_nested_host_remains_unavailable(tmp_path):
     assert 'sandbox_apply' in p.stderr and 'Operation not permitted' in p.stderr
 
 
+@darwin_only
 def test_command_alone_does_not_grant_audit_authority(tmp_path):
     db = tmp_path / 'approved.db'; db.write_bytes(b'synthetic')
     command = observer._command(db)

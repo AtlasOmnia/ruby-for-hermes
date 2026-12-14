@@ -1,6 +1,8 @@
 """Mail collector: Apple Mail's ``Envelope Index`` opened strictly read-only, plus local message bodies.
 
-Selects INBOX messages from the last ``since_h`` hours that are unread or flagged. A record carries the
+Selects INBOX messages from the last ``since_h`` hours that are unread or flagged. A WAL-mode Envelope Index / Accounts
+DB (Mail keeps it live) is read only through the approved observer (``scanner.ObservedConnection``), never opened
+in-process; a WAL without its SHM or an unavailable observer is ``store_unavailable``. A record carries the
 sender's role (person / automated / list) and domain (never the name or address), subject, received
 time, unread/flagged, a ``needs_reply`` heuristic and — per the spec §4 decision of 2026-11-27 — the cleaned
 body read from the message's ``.emlx`` file (``mailbody``): capped per message and per snapshot,
@@ -30,6 +32,7 @@ from urllib.parse import unquote
 from urllib.request import pathname2url
 
 from ..schedule import TZ, to_utc
+from .. import scanner
 from . import base, mailbody
 
 SOURCE = "mail"
@@ -43,9 +46,11 @@ _ASKS = re.compile(r"\?|\b(please|can you|could you|action required|reply|respon
                    r"need your|waiting on)\b", re.I)
 
 
-def connect_ro(path) -> sqlite3.Connection:
-    """Open a SQLite file strictly read-only (``mode=ro`` + ``query_only``)."""
+def connect_ro(path):
+    """Open a SQLite file strictly read-only: a WAL store only through the observer, else ``mode=ro`` + ``query_only``."""
     try:
+        if scanner.is_wal_store(path):
+            return scanner.ObservedConnection(path)
         conn = sqlite3.connect(f"file:{pathname2url(str(path))}?mode=ro", uri=True, timeout=2.0)
         conn.execute("PRAGMA query_only = ON")
         conn.execute("SELECT 1 FROM sqlite_master LIMIT 1").fetchall()

@@ -33,8 +33,7 @@ online. Values marked (*) come from general knowledge and still need confirmatio
 | Uvicorn | 0.41.0 | BSD-3-Clause | `controls/scripts/harness/serve.py` | Development harness only |
 | pytest | 9.1.1 | MIT | tests | Tests only |
 
-`core/pyproject.toml` still describes the package as "stdlib only", and `core/README.md` says "Python stdlib only".
-PyYAML is required for asks and the CLI, so that wording is inaccurate. It is recorded here and was left unchanged.
+The CLI, asks and the Telegram configuration fallback use PyYAML from Hermes. See `core/README.md`.
 
 ## 3. JavaScript (not distributed; resolved read-only from the host Desktop install at test time)
 

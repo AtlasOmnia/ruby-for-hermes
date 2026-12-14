@@ -513,8 +513,9 @@ def controls_cli(data: Path, cmd: str, payload: dict, now: datetime) -> dict:
     import subprocess
     env = {"HERMES_HOME": str(Path(data).parent), "RUBY_NOW": now.isoformat(), "PATH": "/usr/bin:/bin",
            "LANG": "en_US.UTF-8", "PYTHONDONTWRITEBYTECODE": "1", "HOME": os.environ.get("HOME", str(Path(data)))}
+    from child_env import child_env
     proc = subprocess.run([sys.executable, "-B", str(HERE.parent / "ruby_controls.py"), cmd], input=json.dumps(payload),
-                          capture_output=True, text=True, env=env, timeout=120)
+                          capture_output=True, text=True, env=child_env(env), timeout=120)
     try:
         return json.loads(proc.stdout)
     except ValueError:

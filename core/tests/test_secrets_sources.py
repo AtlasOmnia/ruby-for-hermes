@@ -52,7 +52,7 @@ def test_session_excerpt_reaches_the_local_model_unredacted(tmp_path):
 def write_memories(root, profile, user_entries):
     d = (root if profile == "default" else root / "profiles" / profile) / "memories"
     d.mkdir(parents=True, exist_ok=True)
-    (d / "USER.md").write_text("\n§\n".join(user_entries))
+    (d / "USER.md").write_text("\n§\n".join(user_entries), encoding="utf-8")
     return d
 
 
@@ -121,7 +121,7 @@ def test_validator_gates_every_outbound_text_kind():
         assert validate.validate(text, kind=kind, item={"lane": "personal"}, records=[]).rule == "secret"
     # digest lines and the open-offer context run the same validator (no separate path)
     for mod in (digest, feedback):
-        assert "validate.validate(" in open(mod.__file__).read()
+        assert "validate.validate(" in open(mod.__file__, encoding="utf-8").read()
 
 
 def test_tick_metrics_never_hold_a_collected_secret(data_dir):

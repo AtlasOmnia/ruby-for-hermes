@@ -6,13 +6,13 @@ from __future__ import annotations
 
 import json
 import os
-import stat
 import subprocess
 import sys
 from datetime import timedelta
 
 import pytest
 
+from child_env import child_env, privacy_gaps
 from conftest import REPO
 from dayplan_helpers import Routed, World, blocks, cal, events, hm, item, pin_check_in_style, q, run, setup, t, task
 from executor_contract import executor_protocol
@@ -370,7 +370,7 @@ def test_go_on_plan_writes_create_requests_per_lane(data_dir, queues):
     assert [b["title_policy"] for b in by_lane["business"]] == ["task"]
     assert by_lane["personal"][0]["start"] == "2026-11-23T09:10:00-05:00"
     for p in (calq / "incoming").glob("*.json"):
-        assert stat.S_IMODE(p.stat().st_mode) == 0o600
+        assert privacy_gaps(p, 0o600) == []
         raw = p.read_text()
         assert WORK_TITLE not in raw and TITLES[0] not in raw and TITLES[1] not in raw
     assert not list((calq / "incoming").glob(".*"))                     # no temp file left behind
@@ -677,7 +677,8 @@ def test_missing_calendar_queue_blocks_requests_and_shows_in_status(data_dir, tm
 
 
 def _ctl(data_dir, *args, env=None):
-    e = {"PATH": "/usr/bin:/bin", "RUBY_DATA": str(data_dir), **(env or {})}
+    e = child_env({"PATH": "/usr/bin:/bin", "RUBY_DATA": str(data_dir), **(env or {})},
+                  home=data_dir.parent / "child-home")
     return subprocess.run([sys.executable, str(REPO / "rubyctl.py"), "dayplan", *args, "--data-dir", str(data_dir)],
                           capture_output=True, text=True, env=e)
 

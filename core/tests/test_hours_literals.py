@@ -14,7 +14,7 @@ MODULES = ("schedule.py", "support_budget.py", "followups.py", "dayplan/cadence.
 
 def _literals(path: Path):
     out = []
-    for n in ast.walk(ast.parse(path.read_text())):
+    for n in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
         if isinstance(n, ast.Constant) and isinstance(n.value, str) and re.fullmatch(r"\d\d:\d\d", n.value):
             out.append((n.lineno, n.value))
         if isinstance(n, ast.Call) and getattr(n.func, "id", None) in ("time", "dtime") and n.args \

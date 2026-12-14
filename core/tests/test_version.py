@@ -10,4 +10,4 @@ import ruby
 def test_package_and_plugin_versions_consistent():
     plugin = (REPO / "plugins" / "ruby_feedback" / "plugin.yaml").read_text()
     m = re.search(r"(?m)^version:\s*([\w.\-]+)\s*$", plugin)
-    assert m and m.group(1) == ruby.__version__ == "0.18.2"
+    assert m and m.group(1) == ruby.__version__ == "0.18.3"

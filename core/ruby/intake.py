@@ -11,7 +11,7 @@ import uuid
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
-from . import schedule, store
+from . import schedule, store, win_io
 
 SCHEMA = "ruby-intake/v1"
 ITEM_SCHEMA = "ruby-intake-item/v1"
@@ -60,10 +60,10 @@ def parse_config(doc: object) -> dict:
 
 
 def load_config(data_dir: Path) -> dict | None:
-    """Load the optional config without following symlinks or creating any directories."""
+    """Load the optional config without following symlinks (Windows: any reparse point) or creating directories."""
     path = Path(data_dir) / "intake.json"
     try:
-        fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+        fd = win_io.open_file(path, os.O_RDONLY)
     except FileNotFoundError:
         return None
     except OSError as exc:
@@ -142,12 +142,12 @@ def _json_pairs(pairs):
 
 
 def _read_pending(path: Path) -> tuple[dict, str]:
-    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
     try:
-        fd = os.open(path, flags)
+        fd = win_io.open_file(path, os.O_RDONLY)
     except OSError as exc:
         if getattr(exc, "errno", None) == errno.ELOOP:
-            raise ItemError("symlink") from exc
+            # POSIX: only a symlink. Windows also refuses a directory this way: keep its POSIX code.
+            raise ItemError("symlink" if win_io.is_link(path) else "not_regular") from exc
         raise ItemError("unreadable") from exc
     try:
         info = os.fstat(fd)
@@ -265,7 +265,7 @@ def _write_reason(rejected_dir: Path, name: str, reason: str) -> None:
     target = rejected_dir / f"{name}.reason.txt"
     while True:
         try:
-            fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600)
+            fd = win_io.open_file(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
             break
         except FileExistsError:
             target = rejected_dir / f"{name}.{uuid.uuid4().hex}.reason.txt"

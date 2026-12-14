@@ -8,6 +8,7 @@ Invented data only.
 from __future__ import annotations
 
 import hashlib
+import importlib.util
 import json
 import os
 import subprocess
@@ -30,6 +31,12 @@ DAY = {"level": "max", "start": "08:00", "end": "22:00"}
 # kept byte-for-byte under ``tests/fixtures/legacy/`` and pinned by SHA-256 so it cannot drift.
 LEGACY = REPO / "tests" / "fixtures" / "legacy"
 LEGACY_V2 = ("controls_v2.py", "8b5e1af874aeb53063d6003af93c91f5bb4dd0066e65660cad18029968ff5819")
+
+# The pinned historical reader imports ``fcntl`` at module level and opens files with ``os.O_NOFOLLOW``; that release
+# could never load on Windows, so no older Windows runtime exists to roll back to. Where it cannot load, the rollback
+# read is not run and the refusal to load is asserted instead (pinned bytes, ModuleNotFoundError, nothing written).
+LEGACY_LOADABLE = importlib.util.find_spec("fcntl") is not None and hasattr(os, "O_NOFOLLOW")
+LEGACY_POSIX_ONLY = "pinned historical controls.py imports fcntl and uses os.O_NOFOLLOW; it never ran on this platform"
 
 
 def _legacy_controls(monkeypatch, name, sha256):
@@ -404,9 +411,21 @@ def test_cli_preview_save_status_round_trip(tmp_path):
     assert _cli(home, "preview", {"settings": bad}, now)["code"] == "invalid:support_schedule"
 
 
+@pytest.mark.skipif(not LEGACY_LOADABLE, reason=LEGACY_POSIX_ONLY)
 def test_old_v2_runtime_reading_v3_file_fails_closed(data, monkeypatch):
     _save(data, _v3(), et(*MON, 9))
     old = _legacy_controls(monkeypatch, *LEGACY_V2)
     eff = old.effective(data, et(*MON, 10))
     assert eff.source_state == "invalid" and eff.code in ("unknown_field", "invalid:schema")
     assert eff.nudges == old.NUDGES["current"] and not eff.boost_active
+
+
+@pytest.mark.skipif(LEGACY_LOADABLE, reason="the rollback read itself runs on this platform")
+def test_old_v2_runtime_cannot_load_where_it_never_ran_and_writes_nothing(data, monkeypatch):
+    """Where the pinned historical reader cannot load (Windows: no fcntl) it reads nothing and writes nothing."""
+    _save(data, _v3(), et(*MON, 9))
+    before = {p.relative_to(data).as_posix(): p.read_bytes() for p in sorted(data.rglob("*")) if p.is_file()}
+    with pytest.raises(ModuleNotFoundError) as exc:
+        _legacy_controls(monkeypatch, *LEGACY_V2)
+    assert exc.value.name == "fcntl"
+    assert {p.relative_to(data).as_posix(): p.read_bytes() for p in sorted(data.rglob("*")) if p.is_file()} == before

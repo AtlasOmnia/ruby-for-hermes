@@ -71,7 +71,8 @@ Cron ``[ruby] Dream`` fires ``*/30 0-8,22-23 * * *``; code decides what a fire d
   6. ``external_stages`` (optional, generic): ``[{name, command: [absolute argv...], timeout_s,
      max_runs_per_night: 1}]`` run sequentially after the core stages, only while the GPU lease is free, with stdin /
      stdout / stderr detached (nothing captured); the exit code and duration are recorded. A timeout kills the
-     stage's process group. A stage interrupted by a crash is recorded ``interrupted`` and not re-run that night.
+     stage's process group (Windows: the job object that owns the stage and every process it starts). A stage
+     interrupted by a crash is recorded ``interrupted`` and not re-run that night.
 
 Env (tests/ops): RUBY_DATA, RUBY_NOW (ISO, aware), RUBY_GPU_LEASE. stdout is always empty.
 """
@@ -231,7 +232,7 @@ def _external(items) -> list[dict]:
         cmd = e["command"]
         if not isinstance(cmd, list) or not cmd or not all(isinstance(a, str) and a for a in cmd):
             raise ConfigError(f"external stage {name}: command must be a non-empty argv list of strings")
-        if not os.path.isabs(cmd[0]):
+        if not Path(cmd[0]).is_absolute():
             raise ConfigError(f"external stage {name}: command[0] must be an absolute path")
         _number(e["timeout_s"], 1, EXT_TIMEOUT_MAX, f"external stage {name}: timeout_s")
         runs = e.get("max_runs_per_night", 1)
@@ -1026,9 +1027,88 @@ def stage_prepare(conn, night: str, cfg: dict, now: datetime) -> dict:
 
 # ---------- external stages ----------
 
+_WINDOWS = os.name == "nt"
+_CREATE_SUSPENDED, _CREATE_NEW_PROCESS_GROUP = 0x00000004, 0x00000200
+
+
+class _Win32Jobs:
+    """The kernel32 job-object calls :func:`_windows_runner` needs (own ``WinDLL`` instances: ``ctypes.windll``
+    prototypes are never altered). Every failure raises ``OSError``."""
+
+    def __init__(self):
+        import ctypes
+        from ctypes import wintypes
+        self._ct = ctypes
+
+        dword = ctypes.c_uint32
+
+        class _Basic(ctypes.Structure):          # JOBOBJECT_BASIC_LIMIT_INFORMATION
+            _fields_ = [("PerProcessUserTimeLimit", ctypes.c_int64), ("PerJobUserTimeLimit", ctypes.c_int64),
+                        ("LimitFlags", dword), ("MinimumWorkingSetSize", ctypes.c_size_t),
+                        ("MaximumWorkingSetSize", ctypes.c_size_t), ("ActiveProcessLimit", dword),
+                        ("Affinity", ctypes.c_size_t), ("PriorityClass", dword), ("SchedulingClass", dword)]
+
+        class _Extended(ctypes.Structure):       # JOBOBJECT_EXTENDED_LIMIT_INFORMATION (IO_COUNTERS inlined)
+            _fields_ = [("BasicLimitInformation", _Basic), ("IoInfo", ctypes.c_uint64 * 6),
+                        ("ProcessMemoryLimit", ctypes.c_size_t), ("JobMemoryLimit", ctypes.c_size_t),
+                        ("PeakProcessMemoryUsed", ctypes.c_size_t), ("PeakJobMemoryUsed", ctypes.c_size_t)]
+
+        self._Extended = _Extended
+        k32, ntdll = ctypes.WinDLL("kernel32", use_last_error=True), ctypes.WinDLL("ntdll")
+
+        def proto(dll, name, restype, *argtypes):
+            fn = getattr(dll, name)
+            fn.restype, fn.argtypes = restype, argtypes
+            return fn
+        H = wintypes.HANDLE
+        self._create = proto(k32, "CreateJobObjectW", H, wintypes.LPVOID, wintypes.LPCWSTR)
+        self._set = proto(k32, "SetInformationJobObject", wintypes.BOOL, H, ctypes.c_int, wintypes.LPVOID,
+                          wintypes.DWORD)
+        self._assign = proto(k32, "AssignProcessToJobObject", wintypes.BOOL, H, H)
+        self._terminate = proto(k32, "TerminateJobObject", wintypes.BOOL, H, wintypes.UINT)
+        self._close = proto(k32, "CloseHandle", wintypes.BOOL, H)
+        self._resume = proto(ntdll, "NtResumeProcess", ctypes.c_long, H)   # NTSTATUS; what psutil's resume() uses
+
+    def _check(self, ok):
+        if not ok:
+            raise self._ct.WinError(self._ct.get_last_error())
+
+    def create_job(self):
+        """An unnamed job whose processes are all killed when its last handle closes; breakaway is not allowed."""
+        job = self._create(None, None)
+        self._check(job)
+        info = self._Extended()
+        info.BasicLimitInformation.LimitFlags = 0x00002000   # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+        try:
+            self._check(self._set(job, 9, self._ct.byref(info), self._ct.sizeof(info)))   # ExtendedLimitInformation
+        except OSError:
+            self._close(job)
+            raise
+        return job
+
+    def assign(self, job, process) -> None:
+        self._check(self._assign(job, int(process)))
+
+    def resume(self, process) -> None:
+        status = self._resume(int(process))
+        if status < 0:
+            raise OSError(f"NtResumeProcess failed: NTSTATUS 0x{status & 0xFFFFFFFF:08X}")
+
+    def terminate(self, job) -> None:
+        self._check(self._terminate(job, 1))
+
+    def close(self, job) -> None:
+        self._close(job)
+
+
+_win32 = _Win32Jobs() if _WINDOWS else None
+
+
 def subprocess_runner(argv: list[str], timeout: float, env: dict, cwd: str) -> tuple[int | None, bool, str | None]:
-    """-> (exit_code, timed_out, error). stdin/stdout/stderr detached: nothing is captured. A timeout terminates the
-    stage's own process group (SIGTERM, then SIGKILL after 5 s)."""
+    """-> (exit_code, timed_out, error). stdin/stdout/stderr detached: nothing is captured. POSIX: a timeout terminates
+    the stage's own process group (SIGTERM, then SIGKILL after 5 s). Windows: :func:`_windows_runner`."""
+    if _WINDOWS:
+        return _windows_runner(argv, timeout, env, cwd)
     try:
         proc = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                                 env=env, cwd=cwd, start_new_session=True, close_fds=True)
@@ -1048,6 +1128,51 @@ def subprocess_runner(argv: list[str], timeout: float, env: dict, cwd: str) -> t
             except subprocess.TimeoutExpired:
                 continue
         return None, True, None
+
+
+def _windows_runner(argv: list[str], timeout: float, env: dict, cwd: str) -> tuple[int | None, bool, str | None]:
+    """Windows has no process group to signal (no ``signal.SIGKILL`` / ``os.killpg``), and killing ``proc.pid`` alone
+    is not enough: a venv ``python.exe`` is a launcher whose interpreter is its child. So the stage is owned by a job
+    object instead. It starts suspended (and in its own console process group, so Ruby's Ctrl+C never reaches it), is
+    assigned to the job before any of its code runs, then resumed; everything it starts is in the job and cannot break
+    away. A timeout terminates the whole job at once (there is no SIGTERM grace on Windows), then waits up to 5 s for
+    the stage. The job is closed when the stage ends, which kills anything it left running (and the same happens if
+    Ruby itself dies). A stage that cannot be put in a job is killed while still suspended: ``spawn_error``."""
+    try:
+        job = _win32.create_job()
+    except OSError:
+        return None, False, "spawn_error"
+    try:
+        try:
+            proc = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                    stderr=subprocess.DEVNULL, env=env, cwd=cwd, close_fds=True,
+                                    creationflags=_CREATE_SUSPENDED | _CREATE_NEW_PROCESS_GROUP)
+        except OSError:
+            return None, False, "spawn_error"
+        try:
+            _win32.assign(job, proc._handle)   # Popen's own process handle (CPython keeps it as _handle)
+            _win32.resume(proc._handle)
+        except OSError:
+            proc.kill()
+            try:
+                proc.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                pass
+            return None, False, "spawn_error"
+        try:
+            return proc.wait(timeout=timeout), False, None
+        except subprocess.TimeoutExpired:
+            try:
+                _win32.terminate(job)
+            except OSError:
+                pass
+            try:
+                proc.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                pass
+            return None, True, None
+    finally:
+        _win32.close(job)
 
 
 # ---------- orchestration ----------

@@ -272,7 +272,7 @@ def describe(row: dict, tz_name: str | None = None) -> str:
     until = until.astimezone(tz) if tz else until
     what = {"doing": "you're on it", "done": "you said it's done", "later": "you're doing it later"}[row["state"]]
     note = f" ({row['note']})" if row.get("note") else ""
-    when = until.strftime('%a %-I:%M %p')
+    when = f"{until.strftime('%a')} {until.hour % 12 or 12}:{until.strftime('%M %p')}"  # no "%-I" (Windows CRT)
     if row["state"] == "done":
         return f"{row['item_ref']}: {what}; I won't bring it up until it's closed, or {when} at the latest{note}"
     return f"{row['item_ref']}: {what}; I won't bring it up until {when}{note}"

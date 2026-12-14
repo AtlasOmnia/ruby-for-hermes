@@ -8,12 +8,22 @@ Detected shapes (``redact`` replaces each with :data:`MARKER` ``[redacted secret
 - PEM private-key blocks (``-----BEGIN … PRIVATE KEY----- … -----END … -----``; unterminated: to the end);
 - provider tokens: Google API keys (``AIza`` + 35), OpenAI/Anthropic ``sk-…``, GitHub ``gh[pousr]_…`` and
   ``github_pat_…``, Slack ``xox?-…``, AWS access key ids (``AKIA``/``ASIA`` + 16), JWTs (``eyJ….eyJ….…``);
-- ``Bearer``/``Basic`` credentials (value ≥ 16 chars with a digit or ``+/=``; the scheme word is kept);
-- ``password=``/``token:``/``api_key=``/``secret=``/``client_secret:`` … key-value pairs (the key and separator are
-  kept, the value redacted; a ``:`` value must look secret-like — quoted, a digit or symbol, or ≥ 12 chars — so prose
-  such as "reset the password: tomorrow" is left alone);
-- long high-entropy tokens (≥ 32 chars of ``[A-Za-z0-9_\\-+/=]`` with ≥ 2 upper, ≥ 2 lower, ≥ 2 digits and Shannon
-  entropy ≥ 3.5 bits/char) outside URLs. Hex hashes, UUIDs and Ruby's own refs (lower-case) never qualify.
+- ``Bearer``/``Basic`` credentials, any scheme case (value ≥ 16 chars that is not a plain lower-, upper- or
+  title-case word, or a shorter ``Basic`` value that base64-decodes to ``user:pass``; the scheme word is kept);
+- ``password=``/``token:``/``api_key=``/``secret=``/``client_secret:``/``aws_secret_access_key=`` … key-value pairs,
+  the key bare or quoted as in JSON/JS/Python (``"password": "…"``, ``'api_key': '…'``, escaped ``\\"key\\": \\"…\\"``;
+  the key and separator are kept, the value redacted; a ``:`` value must look secret-like — quoted, a digit or symbol,
+  or ≥ 12 chars — so prose such as "reset the password: tomorrow" and JSON ``null``/``true`` are left alone);
+- webhook URLs (T4): the path after ``/webhook(s)/`` or ``/hooks/`` (or the whole path on a ``hooks.`` host, e.g.
+  Slack ``/services/T…/B…/…``) when a segment looks like a token; the scheme, host and marker segment are kept;
+- signed / credential URL query values (T4): ``sig``, ``signature``, ``X-Amz-Signature``, ``X-Amz-Credential``,
+  ``X-Goog-Signature``, ``token``, ``access_token``, ``key``, ``policy`` … when the value is ≥ 16 chars, or ≥ 8 with a
+  letter and a digit; the parameter name and every other parameter are kept;
+- long high-entropy tokens (≥ 32 chars of ``[A-Za-z0-9_\\-+/=]``) outside URLs: ≥ 2 upper, ≥ 2 lower, ≥ 2 digits and
+  Shannon entropy ≥ 3.5 bits/char; or (T4) AWS-style secret keys — ≥ 40 chars, mixed case, a digit or ``/``/``+``,
+  entropy ≥ 4.3 and a character-class change at ≥ 40 % of positions; or (T4) single-case letters+digits keys (lower-case, base32)
+  with ≥ 2 digits, ≥ 8 letters, entropy ≥ 3.7 and ≥ 4 letter/digit changes. Hex hashes and UUIDs (any case), other
+  URL path segments and Ruby's own refs never qualify.
 Split / wrapped secrets (S9 repair) are caught too:
 - zero-width and other invisible format characters (``U+200B``–``U+200F``, ``U+2060``–``U+2064``, ``U+FEFF``,
   soft hyphen) are removed before detection (the returned text drops them only when something was redacted);
@@ -54,10 +64,22 @@ _TOKENS = (
     re.compile(r"(?<![A-Z0-9])(?:AKIA|ASIA)[A-Z0-9]{16}(?![A-Z0-9])"),      # AWS access key id
     re.compile(_B + r"eyJ[A-Za-z0-9_\-]{8,}\.eyJ[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{8,}"),  # JWT
 )
-_AUTH = re.compile(r"\b(Bearer|Basic)(\s+)([A-Za-z0-9._~+/=\-]{16,})", re.I)
-_KEYS = (r"password|passwd|pwd|passcode|api[_-]?key|apikey|api[_-]?secret|client[_-]?secret|secret[_-]?key|"
+_AUTH = re.compile(r"\b(Bearer|Basic)(\s+)([A-Za-z0-9._~+/=\-]{8,})", re.I)
+_KEYS = (r"(?:aws[_-]?)?secret[_-]?access[_-]?key|(?:aws[_-]?)?session[_-]?token|security[_-]?token|"
+         r"password|passwd|pwd|passcode|api[_-]?key|apikey|api[_-]?secret|client[_-]?secret|secret[_-]?key|"
          r"access[_-]?token|refresh[_-]?token|auth[_-]?token|private[_-]?key|token|secret")
-_KV = re.compile(r"(?<![A-Za-z0-9])(" + _KEYS + r")(\s*[:=]\s*)(\"[^\"\n]*\"|'[^'\n]*'|[^\s,;]+)", re.I)
+# groups: 1 opening quote of a JSON/JS/Python key (or none), 2 key, 3 its closing quote (``\"`` when escaped),
+# 4 separator, 5 value
+_KV = re.compile(r"(?<![A-Za-z0-9])([\"']?)(" + _KEYS + r")(\\?\1)(\s*[:=]\s*)"
+                 r"(\"[^\"\n]*\"|'[^'\n]*'|\\\"[^\"\n]*?\\\"|[^\s,;]+)", re.I)
+_QNAMES = (r"(?:x-amz-|x-goog-)?(?:signature|credential|security-token)|sig|token|access_token|id_token|"
+           r"refresh_token|auth|api[_-]?key|apikey|key|secret|client_secret|password|pwd|code|policy|sas|hmac")
+_QS = re.compile(r"(?<=[?&;])(" + _QNAMES + r")=([^&#\s]+)", re.I)
+_HOST = re.compile(r"https?://([^\s/?#]+)", re.I)
+_HOOK_SEG = re.compile(r"/(?:api/)?(?:webhooks?|hooks)/", re.I)
+_TRAIL = ".,;:!?)]}'\"`/"
+_HEXISH = re.compile(r"[0-9a-fA-F\-]+")
+_ONE_CASE = re.compile(r"[a-z0-9]+|[A-Z0-9]+")
 _URL = re.compile(r"\bhttps?://\S+", re.I)
 _LONG = re.compile(r"(?<![A-Za-z0-9_\-+/=])[A-Za-z0-9_\-+/=]{32,}(?![A-Za-z0-9_\-+/=])")
 
@@ -67,16 +89,58 @@ def _entropy(s: str) -> float:
     return -sum(c / n * math.log2(c / n) for c in Counter(s).values())
 
 
+def _cls(c: str) -> int:
+    return 0 if c.isupper() else 1 if c.islower() else 2 if c.isdigit() else 3
+
+
 def _high_entropy(tok: str) -> bool:
     upper = sum(c.isupper() for c in tok)
     lower = sum(c.islower() for c in tok)
     digit = sum(c.isdigit() for c in tok)
-    return upper >= 2 and lower >= 2 and digit >= 2 and _entropy(tok) >= 3.5
+    ent = _entropy(tok)
+    if upper >= 2 and lower >= 2 and digit >= 2 and ent >= 3.5:
+        return True
+    if _HEXISH.fullmatch(tok):
+        return False  # hex hashes and UUIDs, any case
+    changes = sum(_cls(a) != _cls(b) for a, b in zip(tok, tok[1:]))
+    if (len(tok) >= 40 and upper >= 2 and lower >= 2 and digit + tok.count("/") + tok.count("+") >= 1
+            and ent >= 4.3 and changes >= 0.4 * (len(tok) - 1)):
+        return True   # AWS-style secret access key (base64 alphabet, often a single digit)
+    return (_ONE_CASE.fullmatch(tok) is not None and digit >= 2 and len(tok) - digit >= 8 and ent >= 3.7
+            and changes >= 4)   # lower-case / base32 keys; words glued to a year have one change
+
+
+def _auth_secret(scheme: str, value: str) -> bool:
+    if len(value) >= 16:
+        return not (value.isalpha() and (value.islower() or value.isupper() or value.istitle()))
+    if scheme.lower() != "basic" or len(value) % 4:
+        return False
+    try:
+        raw = base64.b64decode(value, validate=True).decode("ascii")
+    except (binascii.Error, ValueError):
+        return False
+    return re.fullmatch(r"[\x21-\x7e]+:[\x20-\x7e]*", raw) is not None   # user:pass
+
+
+def _hook_secret(host: str, tail: str) -> bool:
+    segs = [s for s in tail.split("/") if s]
+    if host.lower().startswith("hooks."):
+        return any(len(s) >= 16 or (len(s) >= 6 and any(c.isdigit() for c in s)) for s in segs)
+    return any(len(s) >= 16 and any(c.isdigit() for c in s) and any(c.isalpha() for c in s) for s in segs)
+
+
+def _query_secret(value: str) -> bool:
+    if value.startswith("[redacted"):
+        return False
+    return len(value) >= 16 or (len(value) >= 8 and any(c.isdigit() for c in value)
+                                and any(c.isalpha() for c in value))
 
 
 def _kv_secret(sep: str, value: str) -> bool:
     if value.startswith("[redacted"):
         return False
+    if value.startswith('\\"'):
+        return len(value) > 4
     if value[:1] in "\"'":
         return len(value) > 2
     if "=" in sep:
@@ -98,9 +162,38 @@ def _redact_flat(text: str) -> tuple[str, int]:
     for p in _TOKENS:
         text = sub(p, text)
 
+    def hook(m):
+        nonlocal n
+        url = m.group(0)
+        host = _HOST.match(url)
+        end = min([i for i in (url.find("?"), url.find("#")) if i >= 0] or [len(url)])
+        path = url[host.end():end]
+        seg = _HOOK_SEG.search(path)
+        if seg:
+            start = seg.end()
+        elif host.group(1).lower().startswith("hooks."):
+            start = 1 if path.startswith("/") else 0
+        else:
+            return url
+        tail = path[start:].rstrip(_TRAIL)
+        if not tail or not _hook_secret(host.group(1), tail):
+            return url
+        n += 1
+        a = host.end() + start
+        return url[:a] + MARKER + url[a + len(tail):]
+    text = _URL.sub(hook, text)
+
+    def query(m):
+        nonlocal n
+        if not _query_secret(m.group(2)):
+            return m.group(0)
+        n += 1
+        return f"{m.group(1)}={MARKER}"
+    text = _QS.sub(query, text)
+
     def auth(m):
         nonlocal n
-        if not any(c.isdigit() or c in "+/=" for c in m.group(3)):
+        if not _auth_secret(m.group(1), m.group(3)):
             return m.group(0)
         n += 1
         return f"{m.group(1)}{m.group(2)}{MARKER}"
@@ -108,10 +201,10 @@ def _redact_flat(text: str) -> tuple[str, int]:
 
     def kv(m):
         nonlocal n
-        if not _kv_secret(m.group(2), m.group(3)):
+        if not _kv_secret(m.group(4), m.group(5)):
             return m.group(0)
         n += 1
-        return f"{m.group(1)}{m.group(2)}{MARKER}"
+        return m.group(0)[:m.start(5) - m.start()] + MARKER
     text = _KV.sub(kv, text)
 
     urls = [m.span() for m in _URL.finditer(text)]

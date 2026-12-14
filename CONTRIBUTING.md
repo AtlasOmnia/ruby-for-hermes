@@ -14,8 +14,10 @@ pull request. Security problems go through [SECURITY.md](SECURITY.md), not publi
   the practice-mode default to make a test pass. If a safety test fails, fix the code or explain in the pull request
   why the test itself was wrong.
 - **Never weaken a test to hide a failure.** Skips need a stated reason (for example "Hermes agent not present").
-- **Standard library only** in `core/` at runtime (`requires-python >= 3.11`). `rubyctl.py` additionally runs under
-  Hermes' own Python, which provides the cron store API and PyYAML.
+- **Standard library only** at runtime in `core/` (`requires-python >= 3.11`), with the exceptions listed under
+  "Dependencies" in [core/README.md](core/README.md). They all come from Hermes' own Python: `rubyctl.py` needs the
+  cron store API and PyYAML, look-up-only questions (`ruby/asks.py`) need PyYAML, and the Ideas engine needs Hermes'
+  cron module. Don't add another third-party import.
 - **Lane names.** The protected work lane is `work` in code, settings and protocol, and `WORK` in labels. Keep the
   two components consistent.
 
@@ -46,7 +48,8 @@ Notes:
   left out above; drop the `--ignore` to include it.
 - `tests/test_imsg_loader.py` needs the separate iMessage platform plugin and skips without it.
 
-The demo is also a quick end-to-end check of the tick and Daily Rhythm path:
+The demo is also a quick end-to-end check of the tick and Daily Rhythm path. The `diff` prints nothing and exits 0
+when the output matches `demo/expected-output.txt`:
 
 ```
 "$HOME/.hermes/hermes-agent/venv/bin/python" demo/sample_briefing.py \
@@ -54,7 +57,10 @@ The demo is also a quick end-to-end check of the tick and Daily Rhythm path:
 ```
 
 Ruby Controls has its own suites (backend against the real Hermes host app in a synthetic root, and UI tests with
-node). Their commands and requirements are in [controls/README.md](controls/README.md#tests).
+node). Their commands and requirements are in [controls/README.md](controls/README.md#tests). The backend suite's
+Ruby candidate is the `core/` directory, not the repository root, and its synthetic root must be a physical path
+(resolve it with `pwd -P`: on macOS `/tmp` and `/var` are symbolic links, and a root reached through one is refused
+as `unsafe_path`).
 
 ## Controls contracts
 

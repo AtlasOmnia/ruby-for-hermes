@@ -8,13 +8,13 @@ from __future__ import annotations
 
 import json
 import os
-import stat
 import threading
 from datetime import timedelta
 from pathlib import Path
 
 import pytest
 
+from child_env import privacy_gaps
 from fake_todoist import FakeTodoist
 from s17_helpers import (CHAT, NOW, STRANGER, USER, grant_for, hands_env, load_cfg, posts, process,
                          reschedule_doc, source, write_cli_hold)
@@ -47,7 +47,7 @@ def test_grant_file_is_0600_with_exactly_the_contract_keys(tmp_path):
         doc = reschedule_doc(task)
         grant = grant_for(data, doc)
     path = executor.queue_root(data) / "grants" / f"{grant['grant_id']}.json"
-    assert stat.S_IMODE(path.stat().st_mode) == 0o600
+    assert privacy_gaps(path, 0o600) == []
     body = json.loads(path.read_text(encoding="utf-8"))
     assert set(body) == {"grant_id", "request_id", "action_type", "params_sha256", "issued_at", "expires_at",
                          "source"}
@@ -428,7 +428,7 @@ def test_queue_layout_has_grant_held_and_voided_dirs(tmp_path):
     queue.ensure(root)
     for sub in ("incoming", "processing", "done", "responses", "held", "voided", "grants", "grants/used",
                 "grants/voided"):
-        assert (root / sub).is_dir() and stat.S_IMODE((root / sub).stat().st_mode) == 0o700
+        assert (root / sub).is_dir() and privacy_gaps(root / sub, 0o700) == []
 
 
 def test_shared_contract_fixtures_hold(tmp_path):

@@ -3,6 +3,14 @@
 All notable changes to Ruby for Hermes are listed here. Releases cover both components in this repository; each
 component also keeps its own version.
 
+## Unreleased — Controls 0.5.1
+
+- Require confirmation for quick controls, preserve drafts during failed refreshes and withdraw outdated approvals.
+- Check contracts before writes, bound JSON parsing and refuse cross-worker intent redemption. Use one dashboard worker.
+- Ruby and feedback 0.18.3: support both scheduler signatures, reject stale check-ins, enforce service stop and restrict outbound requests.
+- Harden installer paths, queue handling, secret filtering, vault isolation, workspace modes and Windows file writes.
+- WAL sources require a usable macOS observer and live sidecars; unavailable sources are refused. See `core/SQLITE-OBSERVER.md`.
+
 ## v0.1.0-beta.2
 
 - Native Windows practice preview: file locking, setup and recovery, Controls backend, and a synthetic Telegram and briefing test.

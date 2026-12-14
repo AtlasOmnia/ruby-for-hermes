@@ -9,6 +9,7 @@ from datetime import timedelta
 
 import pytest
 
+from child_env import child_env
 from conftest import REPO
 from dayplan_helpers import (DAYPLAN_SCHEMA_NAME, ET, Routed, World, blocks, cal, events, hm, item, pin_check_in_style,
                              q, run, setup, t, task)
@@ -456,7 +457,9 @@ def test_digest_posts_dayplan_line_once(data_dir):
 
 def _ctl(data_dir, *args):
     return subprocess.run([sys.executable, str(REPO / "rubyctl.py"), "dayplan", *args, "--data-dir", str(data_dir)],
-                          capture_output=True, text=True, env={"PATH": "/usr/bin:/bin", "RUBY_DATA": str(data_dir)})
+                          capture_output=True, text=True,
+                          env=child_env({"PATH": "/usr/bin:/bin", "RUBY_DATA": str(data_dir)},
+                                        home=data_dir.parent / "child-home"))
 
 
 def test_rubyctl_dayplan_status_show_and_set_mode(data_dir):

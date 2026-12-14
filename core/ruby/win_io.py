@@ -11,9 +11,17 @@ equivalents, never a weaker substitute:
 * **Locks**: ``LockFileEx`` on byte 0, length 1 (the range Hermes' ``msvcrt.locking`` takes on ``cron/.jobs.lock``), so
   shared/exclusive contention is real against Ruby and against Hermes. Contention on a non-blocking request raises
   ``BlockingIOError`` like ``flock(LOCK_NB)``. Unlock is explicit (``UnlockFileEx``) before the handle closes.
+* **Binary descriptors**: the CRT descriptor wrapping the handle is opened ``O_BINARY``, so ``os.read``/``os.write``
+  never translate CR/LF or stop at Ctrl-Z.
 * **Atomic replace**: ``MoveFileExW(MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)``: the same-volume atomic
   rename ``os.replace`` does, and it returns only after the rename is on disk (Windows cannot open a directory to
-  ``fsync`` it). :func:`sync_dir` then only re-verifies that the directory is a real one.
+  ``fsync`` it). :func:`sync_dir` then only re-verifies that the directory is a real one. A target held open without
+  ``FILE_SHARE_DELETE`` (a reader, an indexer, an antivirus scan) fails the rename with a sharing/access/lock error;
+  the rename is retried for a bounded time (:data:`_REPLACE_RETRY_DELAYS`, under 1 s in total) and then raised, with
+  both files left as they were.
+* **Long paths**: a path at or beyond ``MAX_PATH`` is refused with ``ENAMETOOLONG`` *before* anything is created when
+  this process cannot use long paths (:func:`check_path_length`); with long paths enabled (``LongPathsEnabled`` and a
+  long-path-aware ``python.exe``) it is used as is.
 * **Identity**: :func:`same_file` compares ``FILE_ID_INFO`` (volume serial + 128-bit file id) of the open handle with
   the path opened without following; a reparse point at the path is never the same file.
 * **Links**: :func:`is_link_stat` treats any reparse attribute (symlink, junction, mount point, cloud placeholder) as
@@ -28,6 +36,7 @@ from __future__ import annotations
 import errno
 import os
 import stat
+import time
 
 IS_WINDOWS = os.name == "nt"
 
@@ -41,7 +50,8 @@ else:
     msvcrt = None
 
 __all__ = ["IS_WINDOWS", "UnsafePathError", "fcntl", "msvcrt", "open_file", "lock", "unlock", "replace", "sync_dir",
-           "same_file", "is_link_stat", "is_dir_stat", "is_reg_stat", "is_link", "windows_pid_exists"]
+           "same_file", "is_link_stat", "is_dir_stat", "is_reg_stat", "is_link", "windows_pid_exists",
+           "check_path_length"]
 
 
 class UnsafePathError(OSError):
@@ -120,6 +130,19 @@ if IS_WINDOWS:
 
     _INVALID_HANDLE = wintypes.HANDLE(-1).value
 
+    def _long_paths_enabled() -> bool:
+        # Per process, fixed at start: LongPathsEnabled plus a long-path-aware executable manifest.
+        try:
+            fn = ctypes.WinDLL("ntdll").RtlAreLongPathsEnabled   # own instance: never alters ctypes.windll
+        except (OSError, AttributeError):
+            return False
+        fn.restype, fn.argtypes = ctypes.c_ubyte, ()
+        return bool(fn())
+
+    _LONG_PATHS = _long_paths_enabled()
+else:
+    _LONG_PATHS = True                                 # POSIX has no MAX_PATH limit to work around
+
 _GENERIC_READ, _GENERIC_WRITE, _FILE_READ_ATTRIBUTES = 0x80000000, 0x40000000, 0x80
 _SHARE_ALL = 0x1 | 0x2 | 0x4                       # FILE_SHARE_READ | WRITE | DELETE (POSIX-like descriptors)
 _CREATE_NEW, _OPEN_EXISTING, _OPEN_ALWAYS = 1, 3, 4
@@ -130,6 +153,9 @@ _FileAttributeTagInfo, _FileIdInfo = 9, 18
 _LOCKFILE_FAIL_IMMEDIATELY, _LOCKFILE_EXCLUSIVE_LOCK = 0x1, 0x2
 _MOVEFILE_REPLACE_EXISTING, _MOVEFILE_WRITE_THROUGH = 0x1, 0x8
 _ERROR_ACCESS_DENIED, _ERROR_LOCK_VIOLATION = 5, 33
+_REPLACE_BUSY = frozenset({5, 32, 33})            # ACCESS_DENIED (open without share-delete), SHARING_ / LOCK_VIOLATION
+_REPLACE_RETRY_DELAYS = (0.01, 0.02, 0.05, 0.1, 0.15, 0.25, 0.25)   # 8 attempts, 0.83 s of waiting at most
+_MAX_PATH, _MAX_DIR = 260, 248                     # including the NUL; CreateDirectoryW leaves 12 for an 8.3 name
 _ABSENT_OR_EXISTS = frozenset({2, 3, 80, 183})     # FILE/PATH_NOT_FOUND, FILE_EXISTS, ALREADY_EXISTS: errno as-is
 _PROCESS_QUERY_LIMITED_INFORMATION, _SYNCHRONIZE, _WAIT_TIMEOUT = 0x1000, 0x00100000, 0x00000102
 
@@ -170,6 +196,7 @@ def _open_entry(path, access: int, disposition: int, flags: int):
 
 
 def _win_open(path, flags: int) -> int:
+    check_path_length(path)
     known = os.O_WRONLY | os.O_RDWR | os.O_CREAT | os.O_EXCL | os.O_BINARY | os.O_NOINHERIT
     if flags & ~known or (flags & os.O_EXCL and not flags & os.O_CREAT):
         raise ValueError("unsupported open flags")
@@ -186,7 +213,7 @@ def _win_open(path, flags: int) -> int:
         if (_GetFileType(handle) != _FILE_TYPE_DISK
                 or _attributes(handle) & (_FILE_ATTRIBUTE_REPARSE_POINT | _FILE_ATTRIBUTE_DIRECTORY)):
             raise _unsafe(path)
-        return msvcrt.open_osfhandle(handle, 0)   # binary CRT descriptor; access comes from the handle
+        return msvcrt.open_osfhandle(handle, os.O_BINARY)   # binary CRT descriptor; access comes from the handle
     except BaseException:
         _CloseHandle(handle)
         raise
@@ -234,13 +261,37 @@ def unlock(f) -> None:
         raise _winerr(ctypes.get_last_error())
 
 
+def check_path_length(path, reserve: int = 0) -> None:
+    """Windows without long-path support: raise ``OSError(ENAMETOOLONG)`` for a path whose full form, plus
+    ``reserve`` characters (a temp name a writer will create beside it), reaches ``MAX_PATH``, or whose directory
+    could not be created. Call it before creating anything, so the refusal never leaves a partial write. POSIX,
+    long-path-enabled Windows and explicit ``\\\\?\\`` paths: no-op."""
+    if not IS_WINDOWS or _LONG_PATHS:
+        return
+    full = os.path.abspath(os.fspath(path))
+    if full.startswith("\\\\?\\"):
+        return
+    if len(full) + reserve >= _MAX_PATH or len(os.path.dirname(full)) >= _MAX_DIR:
+        raise OSError(errno.ENAMETOOLONG, "path too long for Windows MAX_PATH and long paths are not enabled for "
+                      "this process (enable LongPathsEnabled or use a shorter data directory)", full)
+
+
 def replace(src, dst) -> None:
-    """Atomic same-directory replace. POSIX: ``os.replace``. Windows: write-through ``MoveFileExW``."""
+    """Atomic same-directory replace. POSIX: ``os.replace``. Windows: write-through ``MoveFileExW``, retried for a
+    bounded time while the target or source is held open by someone else; then the last error is raised (a
+    ``PermissionError``) and both files are untouched."""
     if not IS_WINDOWS:
         os.replace(src, dst)
         return
-    if not _MoveFileExW(os.fspath(src), os.fspath(dst), _MOVEFILE_REPLACE_EXISTING | _MOVEFILE_WRITE_THROUGH):
-        raise _winerr(ctypes.get_last_error(), dst)
+    check_path_length(src)
+    check_path_length(dst)
+    for delay in (*_REPLACE_RETRY_DELAYS, None):
+        if _MoveFileExW(os.fspath(src), os.fspath(dst), _MOVEFILE_REPLACE_EXISTING | _MOVEFILE_WRITE_THROUGH):
+            return
+        code = ctypes.get_last_error()
+        if delay is None or code not in _REPLACE_BUSY:
+            raise _winerr(code, dst)
+        time.sleep(delay)
 
 
 def sync_dir(path, *, nofollow: bool) -> None:

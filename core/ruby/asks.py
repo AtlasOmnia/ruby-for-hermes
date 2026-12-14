@@ -28,24 +28,27 @@ Rules, enforced here in code:
   ask as evidence (``ask:<id>``); ``learned.upsert_inferred`` never lets them override a user answer. If the local
   model is unavailable the answer is dropped (``paraphrase:<outcome>``). ``asks.answer`` stays NULL.
 - Tokens reported by the run (``usage``) are recorded per ask; ``cloud`` marks targets that are not local.
+- **Transport** (:func:`_http`): the Bearer key goes over :mod:`ruby.outbound_http` -- one direct connection to the
+  configured gateway, never through an environment / system proxy, and no redirect is followed (a 3xx comes back as
+  the status). A response over :data:`MAX_RESPONSE_BYTES` is refused, never truncated.
 - **Trigger** (:func:`maybe_ask`, after a successful session scan, only with ``asks.json`` enabled, never overnight):
   at most one ask per scan, for the newest open session-scan candidate whose confidence is in
   [``ambiguous_min``, ``ambiguous_max``), never asked before, sent to the profile it came from. Logged.
 """
 from __future__ import annotations
 
+import http.client
 import json
 import logging
 import re
 import sqlite3
 import time
 import urllib.error
-import urllib.request
 import uuid
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from . import learned, scanner, secrets, store, verbatim
+from . import learned, outbound_http, scanner, secrets, store, verbatim
 from .schedule import band_at, local_day_bounds, to_local, to_utc
 
 log = logging.getLogger("ruby.asks")
@@ -65,6 +68,7 @@ TIMEOUT_S = 180
 MAX_IN_FLIGHT = 1
 MAX_REQUEST_CHARS = 1200
 MAX_ANSWER_CHARS = 4000
+MAX_RESPONSE_BYTES = 4_000_000
 COUNTED = ("in_flight", "answered", "timeout", "failed")
 TERMINAL = ("completed", "failed", "cancelled", "interrupted")
 ANSWER_REF = "answer"
@@ -292,18 +296,27 @@ def guard_status(root: Path, target: str, key_reader=read_key) -> tuple[bool, st
 # ---------- HTTP (same contract as specialist-routing routing._http) ----------
 
 def _http(method: str, url: str, key: str, body: dict | None = None, timeout: float = 20):
+    """``(status, payload)``: a 2xx body must be JSON (``{}`` when empty); any other status gets its JSON payload or
+    ``{}``. Network failures raise ``urllib.error.URLError`` (the reason code ``unreachable:URLError`` is kept)."""
     data = json.dumps(body).encode() if body is not None else None
-    req = urllib.request.Request(url, data=data, method=method,
-                                 headers={"Authorization": "Bearer " + key, "Content-Type": "application/json"})
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:  # noqa: S310 (127.0.0.1 gateway only)
-            return resp.status, json.loads(resp.read() or b"{}")
-    except urllib.error.HTTPError as exc:
-        try:
-            payload = json.loads(exc.read() or b"{}")
-        except Exception:  # noqa: BLE001
-            payload = {}
-        return exc.code, payload
+        status, raw = outbound_http.request(method, url, body=data, timeout=timeout,
+                                            headers={"Authorization": "Bearer " + key,
+                                                     "Content-Type": "application/json"},
+                                            max_bytes=MAX_RESPONSE_BYTES + 1)
+    except http.client.HTTPException:
+        raise
+    except OSError as exc:
+        raise urllib.error.URLError(exc) from exc
+    if len(raw) > MAX_RESPONSE_BYTES:
+        raise ValueError("gateway response too large")
+    if 200 <= status < 300:
+        return status, json.loads(raw or b"{}")
+    try:
+        payload = json.loads(raw or b"{}")
+    except Exception:  # noqa: BLE001
+        payload = {}
+    return status, payload
 
 
 def _run(http, url: str, key: str, question: str, session_id: str, *, timeout_s: float, poll_s: float, sleep,

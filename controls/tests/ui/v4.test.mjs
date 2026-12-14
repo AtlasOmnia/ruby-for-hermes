@@ -169,6 +169,8 @@ test('Just for now: Max for 2 hours becomes the one override; Pause takes a leng
     assert.equal(Date.parse(o.expires_at) - Date.parse(o.set_at), 2 * 3600 * 1000)
     await choose(el, 'pause-hours', '3')
     await click(byText(el, 'Pause'))
+    assert.ok(!ctx.calls.some((c) => c.path === '/control/intent'))   // Pause asks first
+    await click(byText(el, 'Confirm pause'))
     const it = ctx.calls.find((c) => c.path === '/control/intent').body
     assert.deepEqual([it.action, it.hours], ['pause', 3])
     assert.match(el.textContent, /Paused until 13:05/)

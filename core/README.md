@@ -5,7 +5,19 @@ code builds a situation snapshot (calendar, tasks, reminders, weather, travel ti
 the user's other, optional assistants); a local model decides whether one short offer is worth sending now; Ruby
 sends it on its own Telegram bot (or iMessage, when bound) and learns from the user's emoji reactions.
 
-Profile id: `ruby`. Python stdlib only (`requires-python >= 3.11`).
+Profile id: `ruby`. `requires-python >= 3.11`.
+
+**Dependencies.** The tick, digest, dream, collectors, validator and sender use the Python standard library only.
+A few parts need what Hermes' own Python provides, so run Ruby under that interpreter:
+
+- PyYAML: `rubyctl.py` (it reads the profile's `config.yaml`); look-up-only questions to other profiles
+  (`ruby/asks.py`; without PyYAML every ask is refused); and the Telegram home-chat fallback in `ruby/questions.py`,
+  which reads `config.yaml` only when `.env` has no `TELEGRAM_HOME_CHANNEL` (without PyYAML there is no fallback).
+- Hermes modules: the cron store API (`cron`) for `rubyctl.py` and the Ideas engine (`ruby/ideas.py`, which also
+  uses `hermes_constants` and Hermes' `pm` dependency environment), and `hermes_constants` for the `ruby_feedback`
+  plugin.
+- `psutil`, optional: the Ideas engine uses it when present to detect a finished process, and otherwise falls back to
+  `os.kill(pid, 0)`.
 
 ## Safe by default: fresh install is practice mode
 
@@ -63,16 +75,16 @@ treated as a deny term so it never appears in a learned pattern.
 - `ruby/` (package), `ruby_tick.py`, `ruby_digest.py`, `ruby_dream.py` (cron entries), `rubyctl.py`
   (install/upgrade/reschedule/status/verify/hold/unhold/mode/uninstall into profile `ruby`), `jobs/jobs.json`.
 - `ruby/router.py`: loopback/private-network-only llama.cpp router client (JSON-schema output, pinned sampler,
-  wait-for-busy, optional local fallback chain). No cloud fallback exists.
+  wait-for-busy, optional local fallback chain). No cloud fallback exists. Endpoints: "Setup: model router" below.
 - `ruby/scanner.py` + `ruby/extract.py`: read-only session scan of the configured profiles (refs + extracted text
-  only); `ruby/learned.py`: memory ingestion (`rubyctl.py facts list|show|forget`). Enabled by `scan.json` +
-  `router.json` in the data dir.
+  only; WAL stores only through the SQLite observer, see `SQLITE-OBSERVER.md`); `ruby/learned.py`: memory
+  ingestion (`rubyctl.py facts list|show|forget`). Enabled by `scan.json` + `router.json` in the data dir.
 - Judgment: `ruby/wake.py`, `ruby/prompt.py`, `ruby/judge.py`; lane output policy enforced in code by
   `ruby/validate.py` before any cap or send. Judgment bench: `rubyctl.py bench` on your own labelled JSONL set.
 - External sidecar intake is opt-in (`intake.json` in the data dir; absent = off). Read-only integration uses the
   versioned `export_v1_*` SQLite views; see `SQLITE-OBSERVER.md`.
 - Dream cycle (`ruby_dream.py`): once per night inside 23:30–07:00 when the local router is idle; replays the day,
-  consolidates learned facts and ranks tomorrow's queue. **It sends nothing.** Options: `config/dream.example.json`.
+  consolidates learned facts and ranks tomorrow's queue. **It sends nothing.** Options: `config/dream.example.json` on POSIX or `config/dream.windows.example.json` on Windows. Use a fully qualified executable path.
 - Controls contract: `docs/design/controls-contract-v*.md` (mirrored by the Ruby Controls plugin).
 
 Cron grid (created paused): `[ruby] Tick` `*/30 * * * *`, `[ruby] Digest`, `[ruby] Dream`, all no-agent, local
@@ -85,6 +97,74 @@ zone is. Bands, quiet hours, Max support hours, the Day Driver windows, the hand
 job's schedule (`jobs/jobs.json` passes `timezone` to each job) are evaluated in that zone, and Controls v4 refuses an
 `hours.timezone` other than it (`invalid:hours_timezone`). Outside US Eastern, enter times as Eastern times or keep
 Ruby in practice mode. Other zones are not supported yet.
+
+## Setup: model router (optional)
+
+Without `router.json` in the data dir there is no model: the tick keeps its no-model behaviour (with no sources it
+records `ran_noop|s1_skeleton`), nothing is judged or sent, and practice mode, the demo and Ruby Controls still work.
+That is the supported way to run without a router.
+
+With `router.json` (start from `config/router.example.json`), `ruby/router.py` talks to one local server at
+`base_url` (loopback, or a private IP literal listed in `allowed_hosts`) and makes exactly these calls:
+
+| Call | Used for | If it fails |
+|---|---|---|
+| `GET <models_path>` (default `/models`) | The server must answer 200 with `{"data": [{"id": ...}]}` listing `model` (or one of `aliases`). A llama.cpp router's per-model `status` tells Ruby whether the model is loaded, loading or another model is active; entries without a `status` are treated as loaded. | Not 200 or no `data` list: `offline`. Model not listed: `model_missing`. |
+| `GET <slots_path>?model=<id>` (default `/slots`) | Wait-for-busy: if every slot reports `is_processing`, Ruby waits (`poll_interval_s`) up to the job's deadline. | A connection error, a non-200 answer or a body that is not a list counts as "not busy", and the request is sent. |
+| `POST /v1/chat/completions` | The request: non-streaming, `response_format` `json_schema` (strict), `temperature`, `top_p`, `top_k`, `max_tokens` and `chat_template_kwargs.enable_thinking`. | The outcome is recorded (`timeout`, `http_error`, `invalid_output`, ...); nothing is sent. |
+
+Ruby never calls a load or unload endpoint. `models_path` and `slots_path` can be changed to other absolute paths;
+neither can be switched off.
+
+**Ollama, LM Studio and other OpenAI-compatible servers are not supported in this beta and were not tested.** Ruby's
+defaults expect a llama.cpp router (`/models` and `/slots`); an OpenAI-compatible server usually lists its models at
+`/v1/models` instead, so with the defaults Ruby records `offline`. A synthetic probe of the client alone (no real
+server) showed that with `"models_path": "/v1/models"` and no `/slots` endpoint the client reports `ready` and sends
+the request. That does not show that a given runtime accepts the request body above, returns the expected answer
+shape, or follows `top_k` and `enable_thinking`. Without `/slots` Ruby also cannot see that the server is busy and
+leaves queueing to the server. Treat such a setup as unverified and keep Ruby in practice mode while you check it.
+
+## Setup: Calendar, Reminders and travel time (Almanac)
+
+The `calendar` and `reminders` collectors, and the primary travel-time source, need **Almanac**, a separate macOS
+companion app. **It is not part of this repository and is not distributed with Ruby**; this repository has no source
+code, build instructions or download for it (see [../DEPENDENCIES.md](../DEPENDENCIES.md), section 6). Without it,
+those features are unavailable in this beta.
+
+What the code does, so you can check an Almanac you already have:
+
+- It looks for `Almanac.app` with an executable `Contents/MacOS/Almanac` at `almanac.app` in `collectors.json`, then
+  `~/Applications/Almanac.app`, then `/Applications/Almanac.app`.
+- For each request it writes a JSON file (mode 0600) into `~/Library/Application Support/Almanac/HermesBridge/`
+  (mode 0700; `almanac.bridge_dir` overrides it), runs `open -g -n -W -a <Almanac.app> --args --hermes-command=<file>`
+  and reads `<file>.result.json`. Both files are removed afterwards. Ruby's collectors send only the read-only
+  operations `find`, `reminders` and `travel`; any operation outside the runner's read-only list is refused before
+  the app is started.
+- **Permissions:** the Calendar and Reminders permissions (System Settings → Privacy & Security) belong to Almanac,
+  not to Ruby or to Hermes' Python. Ruby itself asks for neither. Which prompts Almanac shows was not checked for this
+  beta. For travel time Almanac resolves "home" itself, so Ruby sends Almanac no home address.
+
+**Skip path when you don't have Almanac:** leave the `calendar` and `reminders` sections out of `collectors.json`,
+or set `"enabled": false` in them. Copying `config/collectors.example.json` unchanged is not enough: a configured
+calendar that cannot be read reports `not_installed`, and because the calendar is first-class every tick is then
+recorded as `skipped_source|calendar_partial` (checked with a synthetic probe; reminders report `not_installed` and
+travel `calendar_unavailable`). Travel time only covers calendar events, so remove `travel` too, or keep it only if
+you want the OSRM/Nominatim estimate once a calendar source works. `almanac.json_dir` (an absolute path) reads
+prepared `find.json`, `reminders.json` and `travel.json` files instead of starting any app; it is for synthetic tests.
+
+## Not supported: Google mail, calendar and contacts
+
+This beta has no Google connector: no Gmail API, Google Calendar API or Google Contacts reader, and no Google
+sign-in. Ruby holds no Google credential. What exists instead, and what was not tested:
+
+- **Mail** reads Apple Mail's local index (`Envelope Index`) and `.emlx` files only. Whether mail from a Google
+  account added to Apple Mail appears was not tested with a real account.
+- **Calendar** reads only what Almanac returns (above). A Google calendar shown in Apple Calendar was not tested.
+- **Contacts:** there is no contacts collector.
+- The Day Driver's optional `calendar_id` (`<id>@group.calendar.google.com`) is handed to a separate calendar
+  executor that is not part of this repository; Ruby only drops text-free requests into its queue.
+
+No Google support is promised for a later release.
 
 ## Setup: Notes (optional)
 
@@ -105,16 +185,24 @@ Add a `notes` section to `collectors.json` (see `config/collectors.example.json`
 2. If the home chat is a group, make Ruby's bot a group administrator (Telegram only delivers `message_reaction`
    updates to admin bots). `rubyctl.py status` / `verify` check this read-only and print a WARNING, never a failure.
 3. In a group home chat only a reply from an allowed user to the exact message that carried Ruby's question counts.
+4. Some replies are handled by Ruby's code, not by the model (`ruby_feedback`, `pre_gateway_dispatch`). From the
+   allowed user in the home chat: `stop`, `stop today`, `pause Nh` and `resume`; and, as a reply to one exact Ruby
+   message, `go` / `do it`, the check-in and plan words (`done`, `+30`, `later`, `skip`, `tomorrow`, and short
+   answers such as `finished`) and follow-up choices. Ruby applies them, skips that chat turn and sends one fixed
+   confirmation. Some replies are recorded and still reach the chat: `undo` to a message that carries an executed
+   action queues an undo, `on it` or `done` to an offer marks it handled, and `too much` labels that text
+   `not_useful`. Everything else reaches Ruby's chat as usual. See `plugins/ruby_feedback/__init__.py`.
 
 ## Tests
 
-Offline, synthetic fixtures only:
+Offline, synthetic fixtures only. Run the suites from the `core/` directory under Hermes' own Python, in a
+disposable environment (`HOME`, `TMPDIR`, `HERMES_HOME` and the other Hermes state directories inside a new
+directory, `HERMES_AGENT_DIR` pointing at the Hermes checkout). The exact command is in
+[../CONTRIBUTING.md](../CONTRIBUTING.md#running-the-tests). Don't run `pytest` straight from your normal shell, where
+`HOME` and `HERMES_HOME` point at your real Hermes. The tests never contact a model, chat or network service.
 
-```
-RUBY_NO_NETWORK=1 python -m pytest -q
-```
-
-Use a disposable `HOME`, `TMPDIR` and `HERMES_HOME`; the tests never contact a model, chat or network service.
+The Ruby Controls backend suite takes this `core/` directory as its Ruby candidate; see
+[../controls/README.md](../controls/README.md#tests).
 
 ## License
 

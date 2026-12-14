@@ -16,7 +16,8 @@ Tested on Windows 11 with Python 3.14.2. Start with the [three-command demo](../
 
   It prints `America/New_York`. A `ZoneInfoNotFoundError` means `tzdata` is missing.
 - Nothing else. The smoke test uses only the standard library and Ruby's own code. It reports whether PyYAML and
-  pytest are importable, but it does not need them.
+  pytest are importable, but it does not need them. The README's `.ruby-demo` virtual environment sits inside the
+  checkout and is ignored by git; delete the folder when you no longer need it.
 
 The smoke test drops every `PYTHON*` variable from the environment of the Python processes it starts (`PYTHONPATH`
 too). `tzdata` must therefore be installed in that interpreter's own `site-packages` or in its default per-user
@@ -78,11 +79,23 @@ Check for shadow (practice) mode and three paused jobs. Leave them paused. The i
 
 To remove this practice install, keep the jobs paused, close anything using its database and run `& $python core\rubyctl.py uninstall`. Do not delete the profile or its data as a troubleshooting step.
 
+## Running the offline tests
+
+Use a disposable Python 3.14 environment with pytest, PyYAML and tzdata available to isolated children (not only the user site). The synthetic iMessage tests also use the distlib launcher bundled with pip; no real iMessage account is involved. This is a test dependency, not a requirement for the demo.
+
+Keep Hands control and queue folders on a private local drive, outside synced folders. Windows reparse points (including some cloud placeholders) can cause Ruby to refuse the folder.
+
+Use a private, local test directory outside your real Hermes profile. Redirect HOME, USERPROFILE, LOCALAPPDATA, APPDATA, TEMP, TMP and the Hermes paths. Do not put the live Hermes CLI on PATH. A missing host checkout limits scheduler coverage. The Windows Controls backend tests do not verify the desktop UI.
+
+Windows does not implement the macOS SQLite sandbox. WAL sources that require it remain unavailable; the Windows tests check refusal without modifying those sources. Legacy POSIX rollback tests do not establish Windows rollback support. Protect the workspace with a private parent directory: the broad-group permission checks in the tests do not certify every named account's permissions.
+
 ## What was tested
 
-Windows 11: 51 setup and locking tests passed, 1 skipped; 53 Controls backend tests passed, 14 skipped. The installer tests used a disposable profile, the Hermes scheduler API and a stand-in for plugin management. Controls tests ran real Ruby subprocesses with a simulated host. The offline briefing and Telegram checks passed separately.
+Historical beta.2 results on Windows 11: 51 setup and locking tests passed, 1 skipped; 53 Controls backend tests passed, 14 skipped. These are not results for the unreleased changes. A separate isolated Windows run of the development candidate passed the demo but did not pass the full core suite; Windows remains unqualified. The installer tests used a disposable profile, the Hermes scheduler API and a stand-in for plugin management. Controls tests ran real Ruby subprocesses with a simulated host. The offline briefing and Telegram checks passed separately.
 
 This is not a verified live installation. Windows desktop rendering, real messages, background scheduling and real accounts have not been validated. Apple integrations require a Mac. Work reminders are held without iMessage, not redirected to Telegram.
+
+Platform limits on Windows, from the code: the SQLite observer that guards reads of other programs' databases runs on macOS only, so Ruby refuses every WAL-mode source store on Windows (Hermes session stores for the session scan, and Apple Mail's index) instead of reading it. Calendar, Reminders and Apple Maps travel times need the separate macOS Almanac app; leave those sections out of `collectors.json` (see [core/README.md](../core/README.md)).
 
 ## What the smoke test covers
 

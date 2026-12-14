@@ -1,10 +1,35 @@
 # SQLite observer boundary
 
 `ruby/runtime_status.py` reads source SQLite only through `ruby/sqlite_observer.py`.
+The session scanner and the Mail collector use the same boundary for WAL stores (see "Callers" below).
 The standalone dashboard vendors the **same bytes** as `sqlite_observer.py` beside
 `hermes_dashboard.py`; both files must travel together when separately packaging.
 This change does not alter the normal store/writer, schemas, validator, grants or
 Controls contracts.
+
+## Callers
+
+- `ruby/runtime_status.py`: every source read.
+- `ruby/scanner.py` `connect_ro` (the session scan, `ruby/learn.py`, `ruby/learned.py`) and
+  `ruby/collectors/mail.py` `connect_ro` (the Mail collector and `ruby/mail_triage.py`): a store is treated as WAL
+  when its header says WAL or a `-wal`/`-shm` file sits beside it. A WAL store is read through
+  `scanner.ObservedConnection`, one sandboxed worker per statement, so each statement sees the latest commit and the
+  bounds below apply to each statement. A rollback-journal store is still opened in-process with `mode=ro` and
+  `query_only`.
+- `ruby/ideas.py`: Ruby's own store, through the observer while a `-wal` or `-shm` sits beside it (a `-journal` is
+  `busy`); with no sidecar, an immutable read checked with a before/after file stamp.
+
+What these callers refuse (they report an error such as `db_error` or `store_unavailable`, never stale or
+partial rows, and create no file beside the source):
+
+- **Idle WAL stores.** A WAL store whose writer closed it cleanly (WAL header, no `-wal`/`-shm`), for example the
+  `state.db` of a Hermes profile whose gateway is not running. The missing SHM fails closed, so that profile is not
+  scanned until its writer is live again.
+- **A WAL copied without its `-shm`.**
+- **Other platforms.** The observer needs macOS `sandbox-exec`. On Windows and Linux every WAL source store is
+  refused; only rollback-journal stores can be read there.
+- **An already-sandboxed Ruby process** (nested sandbox refused; see accepted limit 4).
+- **Large results.** A query over the response bounds becomes unavailable; for Mail that is `store_unavailable`.
 
 The helper launches a fixed standard-library worker with `/usr/bin/sandbox-exec`.
 The policy is generated per open and has exactly this shape:

@@ -218,7 +218,7 @@ def test_cron_session_and_store_caps(root):
 def test_extra_store_memory_files_and_mnemosyne(root, tmp_path):
     d = root / "profiles" / EXTRA / "memories"
     d.mkdir()
-    (d / "USER.md").write_text("invented renewal habit\n§\ninvented second entry")
+    (d / "USER.md").write_text("invented renewal habit\n§\ninvented second entry", encoding="utf-8")
     mdb = tmp_path / "mn.db"
     c = sqlite3.connect(str(mdb))
     c.execute("CREATE TABLE working_memory (id TEXT PRIMARY KEY, content TEXT NOT NULL, importance REAL)")

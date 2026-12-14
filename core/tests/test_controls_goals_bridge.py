@@ -6,6 +6,7 @@ from __future__ import annotations
 import hashlib
 import json
 import subprocess
+from child_env import bridge_env
 import sys
 
 import pytest
@@ -29,7 +30,7 @@ def home(tmp_path):
 def call(home, cmd, payload=None):
     env = {"HERMES_HOME": str(home), "PATH": "/usr/bin:/bin", "LANG": "C.UTF-8", "RUBY_NOW": NOW}
     p = subprocess.run([sys.executable, "-I", "-B", str(REPO / "ruby_controls_goals.py"), cmd],
-                       input=json.dumps(payload or {}), capture_output=True, text=True, env=env, timeout=60)
+                       input=json.dumps(payload or {}), capture_output=True, text=True, env=bridge_env(env), timeout=60)
     assert p.returncode == 0 and p.stderr == "", p.stderr
     return json.loads(p.stdout)
 

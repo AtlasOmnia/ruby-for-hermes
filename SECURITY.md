@@ -30,9 +30,17 @@ in `allowed_hosts` (including the 100.64.0.0/10 range). DNS names other than `lo
 refused at configuration time. There is no cloud fallback.
 
 **The model cannot act.** Ruby's scheduled jobs run without an agent and with no toolsets. The model returns JSON
-that Ruby's own code checks against a schema. The `ruby_feedback` plugin only observes: it records reactions and
-replies as labels and adds Ruby's open offers as attributed data to Ruby's own chat turns. Ruby Controls registers no
-model-facing tool, hook or command.
+that Ruby's own code checks against a schema. Ruby Controls registers no model-facing tool, hook or command.
+
+**Chat replies Ruby handles in code.** The `ruby_feedback` plugin records reactions, tapbacks and replies as labels
+and adds Ruby's open offers as attributed data to Ruby's own chat turns. It is not only an observer. Before any model
+turn, and only for the allowed user in Ruby's home chat, it handles these in code: the phone commands `stop`,
+`stop today`, `pause Nh` and `resume`, and replies bound to one exact Ruby message (`go` or `do it`, check-in and plan
+words such as `done`, `+30`, `later`, `skip` or `tomorrow`, and follow-up choices). For those it skips the chat turn
+and sends one fixed confirmation. Some replies are recorded and then still reach the chat: `undo` to a message that
+carries an executed action queues an undo, `on it` or `done` to an offer marks it handled, and `too much` labels a
+text not useful. On iMessage, a reply that is not provably Ruby's is skipped and a bare consent word gets one fixed
+clarification. Other messages pass through unchanged. The model never decides any of these.
 
 **Every outgoing line is checked in code.** Before any cap or send, `core/ruby/validate.py` drops a line that
 carries something that looks like a credential, claims Ruby did something itself, names a street address or an
@@ -78,4 +86,7 @@ sends no telemetry or analytics. Ruby Controls makes no network request of its o
 - The model client checks that the router is idle before each request; another client can still load a different
   model between that check and the request (a one-round-trip window, documented in `core/ruby/router.py`).
 - When session scanning is enabled (`scan.json`), Ruby reads the sessions of the other Hermes profiles you list,
-  read-only.
+  read-only. A SQLite store in WAL mode (Hermes session stores, Apple Mail's index) is read only through the
+  sandboxed observer in [core/SQLITE-OBSERVER.md](core/SQLITE-OBSERVER.md), which runs on macOS only. A WAL store is
+  refused, not read another way, when it is idle (its writer closed it cleanly, so there is no `-wal`/`-shm` beside
+  it), when its `-shm` is missing, on any other platform, or when Ruby itself already runs inside a sandbox.

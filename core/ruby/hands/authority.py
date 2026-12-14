@@ -19,6 +19,7 @@ Stdlib only; no Ruby imports (the executor runs from its own profile without Rub
 """
 from __future__ import annotations
 
+import errno
 import hashlib
 import json
 import os
@@ -40,7 +41,7 @@ TG_ID_RE = re.compile(r"-?[0-9]{1,20}", re.ASCII)
 # iMessage provenance is pointer-only: ``imsg:`` + a SHA-256 prefix of the bound chat GUID / sender handle, and
 # ``imsg:`` + the inbound message GUID. One grant source never mixes channels.
 IMSG_ID_RE = re.compile(r"imsg:[A-Za-z0-9-]{8,64}", re.ASCII)
-MAX_SOURCES = 2
+MAX_GRANT_SOURCES = 2      # configured grant sources: at most two (Telegram + iMessage pointers)
 STOP_ID_RE = re.compile(r"s[0-9a-f]{16}", re.ASCII)
 GRANT_TTL = timedelta(hours=2)
 CLOCK_SKEW = timedelta(seconds=300)
@@ -53,7 +54,7 @@ INTERNAL_SOURCES = frozenset({"todoist", "calendar", "reminders", "weather", "tr
                               "user"})
 EXTERNAL_SOURCES = frozenset({"mail", "web", "notes"})
 SOURCE_RE = re.compile(r"[a-z][a-z0-9_]{0,23}", re.ASCII)
-MAX_SOURCES = 16
+MAX_EVIDENCE_SOURCES = 16  # evidence provenance tokens per request (a separate cap; never the grant-source cap)
 
 
 class GrantError(RuntimeError):
@@ -93,7 +94,7 @@ def _iso(value: datetime) -> str:
 
 def clean_sources(sources) -> list[str] | None:
     """Sorted unique evidence sources, or None when the value is not a valid non-empty list."""
-    if not isinstance(sources, (list, tuple)) or not sources or len(sources) > MAX_SOURCES:
+    if not isinstance(sources, (list, tuple)) or not sources or len(sources) > MAX_EVIDENCE_SOURCES:
         return None
     out = set()
     for s in sources:
@@ -147,7 +148,7 @@ def source_configs(source_cfg) -> list:
     """The executor's configured grant sources: one ``{chat_id, user_ids}`` (Telegram, as before) or a list of up to
     two (Telegram + iMessage pointers)."""
     items = source_cfg if isinstance(source_cfg, list) else [source_cfg]
-    return [c for c in items[:MAX_SOURCES] if isinstance(c, dict)]
+    return [c for c in items[:MAX_GRANT_SOURCES] if isinstance(c, dict)]
 
 
 def build_grant(*, request_id: str, action_type: str, params, source: dict, now: datetime,
@@ -170,7 +171,10 @@ def build_grant(*, request_id: str, action_type: str, params, source: dict, now:
 
 def _real_dir(path: Path) -> bool:
     try:
-        return stat.S_ISDIR(path.lstat().st_mode)
+        entry = path.lstat()
+        return stat.S_ISDIR(entry.st_mode) and not (
+            getattr(entry, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
+        )
     except OSError:
         return False
 
@@ -203,9 +207,103 @@ def write_grant(root, grant: dict) -> Path:
 
 # ---------- HOLD / STOP (read side, shared with every executor) ----------
 
+# No-follow open, shared by every Hands file read. POSIX: ``os.open(path, flags | O_NOFOLLOW, mode)``, as before.
+# Native Windows has no ``O_NOFOLLOW`` (``getattr(os, "O_NOFOLLOW", 0)`` is 0 there and followed links), so it opens
+# with ``CreateFileW`` + ``FILE_FLAG_OPEN_REPARSE_POINT`` (the symlink, junction or other reparse point itself, never
+# its target) and refuses any handle that is not a plain on-disk file. The semantics match ``ruby.win_io.open_file``;
+# the code is repeated here because Hands is stdlib only and runs without Ruby's sources.
+_WINDOWS = os.name == "nt"
+
+if _WINDOWS:
+    import ctypes
+    import msvcrt
+    from ctypes import wintypes
+
+    _k32 = ctypes.WinDLL("kernel32", use_last_error=True)   # own instance: never alters ctypes.windll prototypes
+
+    class _FILE_ATTRIBUTE_TAG_INFO(ctypes.Structure):
+        _fields_ = [("FileAttributes", wintypes.DWORD), ("ReparseTag", wintypes.DWORD)]
+
+    def _proto(name, restype, *argtypes):
+        fn = getattr(_k32, name)
+        fn.restype, fn.argtypes = restype, argtypes
+        return fn
+
+    _CreateFileW = _proto("CreateFileW", wintypes.HANDLE, wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD,
+                          wintypes.LPVOID, wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE)
+    _CloseHandle = _proto("CloseHandle", wintypes.BOOL, wintypes.HANDLE)
+    _GetFileType = _proto("GetFileType", wintypes.DWORD, wintypes.HANDLE)
+    _GetFileInformationByHandleEx = _proto("GetFileInformationByHandleEx", wintypes.BOOL, wintypes.HANDLE,
+                                           ctypes.c_int, wintypes.LPVOID, wintypes.DWORD)
+    _INVALID_HANDLE = wintypes.HANDLE(-1).value
+
+_W_ACCESS = {os.O_RDONLY: 0x80000000, os.O_WRONLY: 0x40000000, os.O_RDWR: 0x80000000 | 0x40000000}   # GENERIC_*
+_W_READ_ATTRIBUTES, _W_SHARE_ALL = 0x80, 0x1 | 0x2 | 0x4    # FILE_READ_ATTRIBUTES; share read, write, delete
+_W_CREATE_NEW, _W_OPEN_EXISTING, _W_OPEN_ALWAYS = 1, 3, 4
+_W_NORMAL, _W_DIRECTORY, _W_REPARSE_POINT = 0x80, 0x10, 0x400
+_W_OPEN_REPARSE_POINT, _W_FILE_TYPE_DISK, _W_ATTRIBUTE_TAG_INFO = 0x00200000, 1, 9
+_W_ABSENT_OR_EXISTS = frozenset({2, 3, 80, 183})          # FILE/PATH_NOT_FOUND, FILE_EXISTS, ALREADY_EXISTS
+
+
+def _unsafe_path(path) -> OSError:
+    return OSError(errno.ELOOP, "unsafe path", os.fspath(path))
+
+
+def _win_error(code: int, path) -> OSError:
+    # winerror maps to errno and the matching subclass (FileNotFoundError, FileExistsError, PermissionError, ...).
+    return OSError(None, ctypes.FormatError(code).strip(), os.fspath(path), code)
+
+
+def _win_open_nofollow(path, flags: int) -> int:
+    known = os.O_WRONLY | os.O_RDWR | os.O_CREAT | os.O_EXCL | os.O_BINARY | os.O_NOINHERIT
+    access = _W_ACCESS.get(flags & (os.O_WRONLY | os.O_RDWR))
+    if access is None or flags & ~known or (flags & os.O_EXCL and not flags & os.O_CREAT):
+        raise ValueError("unsupported open flags")
+    if flags & os.O_CREAT:
+        disposition = _W_CREATE_NEW if flags & os.O_EXCL else _W_OPEN_ALWAYS
+    else:
+        disposition = _W_OPEN_EXISTING
+    handle = _CreateFileW(os.fspath(path), _W_READ_ATTRIBUTES | access, _W_SHARE_ALL, None, disposition,
+                          _W_NORMAL | _W_OPEN_REPARSE_POINT, None)
+    if handle is None or handle == _INVALID_HANDLE:
+        code = ctypes.get_last_error()
+        if code not in _W_ABSENT_OR_EXISTS:
+            # A directory, or a junction to one, refuses a non-backup-semantics open (ACCESS_DENIED): name it.
+            try:
+                st = os.lstat(path)
+            except OSError:
+                st = None
+            if st is not None and (stat.S_ISDIR(st.st_mode) or stat.S_ISLNK(st.st_mode)
+                                   or st.st_file_attributes & _W_REPARSE_POINT):
+                raise _unsafe_path(path) from None
+        raise _win_error(code, path)
+    try:
+        info = _FILE_ATTRIBUTE_TAG_INFO()
+        if not _GetFileInformationByHandleEx(handle, _W_ATTRIBUTE_TAG_INFO, ctypes.byref(info),
+                                             ctypes.sizeof(info)):
+            raise _win_error(ctypes.get_last_error(), path)
+        if (_GetFileType(handle) != _W_FILE_TYPE_DISK
+                or info.FileAttributes & (_W_REPARSE_POINT | _W_DIRECTORY)):
+            raise _unsafe_path(path)
+        return msvcrt.open_osfhandle(handle, os.O_BINARY)   # binary CRT descriptor; access comes from the handle
+    except BaseException:
+        _CloseHandle(handle)
+        raise
+
+
+def open_nofollow(path, flags: int, mode: int = 0o600) -> int:
+    """Open a regular file without following a link -> fd. POSIX: ``os.open(path, flags | O_NOFOLLOW, mode)``.
+    Windows: any reparse point (symlink, junction, ...), directory or device raises ``OSError(ELOOP)``, never opens
+    its target or creates through it; supports ``O_RDONLY | O_WRONLY | O_RDWR``, ``O_CREAT``, ``O_EXCL`` (anything
+    else is a ``ValueError``); ``mode`` bits do not apply (ACLs inherit)."""
+    if not _WINDOWS:
+        return os.open(path, flags | os.O_NOFOLLOW, mode)
+    return _win_open_nofollow(path, flags)
+
+
 def _read_small(path: Path, limit=4096) -> str | None:
     try:
-        fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0))
+        fd = open_nofollow(path, os.O_RDONLY | getattr(os, "O_NONBLOCK", 0))
     except OSError:
         return None
     try:

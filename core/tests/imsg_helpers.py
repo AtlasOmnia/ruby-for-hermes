@@ -3,6 +3,7 @@ chat.db or Messages access; the fake runs at the real subprocess boundary."""
 from __future__ import annotations
 
 import json
+import os
 import stat
 import sys
 from pathlib import Path
@@ -13,15 +14,37 @@ CHAT_GUID = f"iMessage;-;{HANDLE}"
 ROWID = 7
 
 
+def _windows_launcher(tmp: Path) -> Path:
+    """Windows cannot execute a ``#!`` file, and a ``.cmd``/``.bat`` wrapper would put cmd.exe (a shell) between the
+    product and the fake. Build ``imsg.exe`` the way pip builds console scripts instead: distlib's console launcher (a
+    real PE executable) + ``#!"<python>"`` + a zip whose ``__main__`` runs ``fake_imsg.py``. The product still starts
+    it with ``subprocess.Popen([imsg_bin, "rpc", ...])`` and no shell; the launcher passes the arguments through."""
+    from pip._vendor.distlib.scripts import ScriptMaker, enquote_executable
+    src = tmp / "imsg-src"
+    src.mkdir(exist_ok=True)
+    (src / "imsg").write_text(f"#!python\nimport runpy, sys\nsys.argv[0] = 'imsg'\n"
+                              f"runpy.run_path({str(REPO / 'tests' / 'fake_imsg.py')!r}, run_name='__main__')\n")
+    maker = ScriptMaker(str(src), str(tmp), add_launchers=True)
+    maker.executable = enquote_executable(sys.executable)
+    exe = tmp / "imsg.exe"
+    made = maker.make("imsg")
+    if [Path(p) for p in made] != [exe] or exe.read_bytes()[:2] != b"MZ":
+        raise RuntimeError(f"fake imsg launcher was not built as {exe}: {made}")
+    return exe
+
+
 class FakeImsg:
     def __init__(self, tmp: Path, monkeypatch):
         tmp.mkdir(parents=True, exist_ok=True)
         self.scenario = tmp / "imsg-scenario.json"
         self.log = tmp / "imsg-log.jsonl"
-        self.bin = tmp / "imsg"
-        self.bin.write_text(f"#!{sys.executable}\nimport runpy, sys\nsys.argv[0] = 'imsg'\n"
-                            f"runpy.run_path({str(REPO / 'tests' / 'fake_imsg.py')!r}, run_name='__main__')\n")
-        self.bin.chmod(self.bin.stat().st_mode | stat.S_IXUSR)
+        if os.name == "nt":
+            self.bin = _windows_launcher(tmp)
+        else:
+            self.bin = tmp / "imsg"
+            self.bin.write_text(f"#!{sys.executable}\nimport runpy, sys\nsys.argv[0] = 'imsg'\n"
+                                f"runpy.run_path({str(REPO / 'tests' / 'fake_imsg.py')!r}, run_name='__main__')\n")
+            self.bin.chmod(self.bin.stat().st_mode | stat.S_IXUSR)
         self.set({})
         monkeypatch.setenv("FAKE_IMSG_SCENARIO", str(self.scenario))
         monkeypatch.setenv("FAKE_IMSG_LOG", str(self.log))

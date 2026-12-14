@@ -7,8 +7,12 @@ import sqlite3
 import subprocess
 import sys
 
+import pytest
+
 from ruby import sqlite_observer
-from observer_probe import probe_command
+from observer_probe import CONFINEMENT_ONLY_ON_DARWIN, DARWIN, probe_command
+
+darwin_only = pytest.mark.skipif(not DARWIN, reason=CONFINEMENT_ONLY_ON_DARWIN)
 
 CODE = r'''
 import json, sqlite3, sys
@@ -50,6 +54,7 @@ w.close()
 '''
 
 
+@darwin_only
 def test_exact_audit_allows_only_fenced_worker_and_preserves_race(tmp_path):
     for mode in ['stable', 'race']:
         root = tmp_path / mode
@@ -67,6 +72,7 @@ def test_exact_audit_allows_only_fenced_worker_and_preserves_race(tmp_path):
             assert receipt['steps'] and receipt['observed'] == receipt['steps'][0], receipt
 
 
+@darwin_only
 def test_policy_denies_native_open_and_create_not_just_python_auditing(tmp_path):
     db = tmp_path / 'native.db'
     db.write_bytes(b'original')

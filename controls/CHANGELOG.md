@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased — Controls 0.5.1
+
+- Require confirmation for quick controls, preserve drafts during failed refreshes and withdraw outdated approvals.
+- Check contracts before writes, bound JSON parsing and refuse cross-worker intent redemption. Use one dashboard worker.
+
 ## v0.1.0-beta.2 — native Windows backend port (preview)
 
 * Backend on Windows: reparse points (junctions, mount points) are refused like symlinks in the scope check and in

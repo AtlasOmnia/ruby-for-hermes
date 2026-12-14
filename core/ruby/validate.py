@@ -56,6 +56,7 @@ instead of dropping it. Owner decision 3 (2026-12-05): texts derived from WORK-l
 from __future__ import annotations
 
 import functools
+import locale
 import json
 import os
 import re
@@ -908,6 +909,8 @@ PLACES_RETRY_H = 1
 BODY_PLACE_DAYS = 30
 PLACES_MAX = 2000
 _PLACES_CACHE: dict = {}
+# Older Windows writers used the local ANSI code page. New writes are always UTF-8.
+_WINDOWS_PLACE_CODEC = locale.getencoding() if os.name == "nt" else None
 
 
 def _places_path(data_dir=None) -> Path:
@@ -917,9 +920,16 @@ def _places_path(data_dir=None) -> Path:
     return Path(data_dir) / PLACES_FILE
 
 
-def _places_doc(path: Path) -> dict:
+def _places_doc(path: Path, *, snapshot: bytes | None = None) -> dict:
     try:
-        doc = json.loads(path.read_text())
+        raw = path.read_bytes() if snapshot is None else snapshot
+        try:
+            text = raw.decode("utf-8-sig")
+        except UnicodeDecodeError:
+            if not _WINDOWS_PLACE_CODEC:
+                return {}
+            text = raw.decode(_WINDOWS_PLACE_CODEC)
+        doc = json.loads(text)
     except (OSError, ValueError):
         return {}
     return doc if isinstance(doc, dict) and doc.get("schema") == PLACES_SCHEMA else {}
@@ -927,15 +937,16 @@ def _places_doc(path: Path) -> dict:
 
 def _denylist_parts(data_dir=None) -> tuple[list[str], list[str], list[str], list[str]]:
     """(calendar places, remembered labelled body places, R6 r6: the heads stored with them, R6 r8: their token
-    windows) of the denylist file, each de-duplicated. Cached by mtime. Missing / unreadable file: ([], [], [], []) --
+    windows) of the denylist file, each de-duplicated. Cached by exact file contents. Missing / unreadable file: ([], [], [], []) --
     only the records passed in (the 24 h snapshot) are checked."""
     try:
         path = _places_path(data_dir)
-        mtime = path.stat().st_mtime_ns if path.exists() else None
+        # A rewrite can retain both size and mtime. Parse the exact snapshot compared.
+        snapshot = path.read_bytes()
         hit = _PLACES_CACHE.get(str(path))
-        if hit is not None and hit[0] == mtime:
+        if hit is not None and hit[0] == snapshot:
             return hit[1]
-        doc = _places_doc(path) if mtime is not None else {}
+        doc = _places_doc(path, snapshot=snapshot)
         parts = []
         for raw in (list((doc.get("calendar") or {}).get("places") or []),
                     [_cap_value(e.get("place")) if isinstance(e.get("place"), str) else None
@@ -962,7 +973,7 @@ def _denylist_parts(data_dir=None) -> tuple[list[str], list[str], list[str], lis
                 if isinstance(w, str) and w.strip() and w not in wins:
                     wins.append(w)
         res = (parts[0], parts[1], heads, wins)
-        _PLACES_CACHE[str(path)] = (mtime, res)
+        _PLACES_CACHE[str(path)] = (snapshot, res)
         return res
     except Exception:  # noqa: BLE001 — no extra places; the records passed in still apply
         return [], [], [], []
@@ -978,7 +989,7 @@ def _write_places(path: Path, doc: dict) -> None:
     doc = dict(doc, schema=PLACES_SCHEMA)
     tmp = path.with_name(f"{path.name}.tmp{os.getpid()}")
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w") as f:
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
         json.dump(doc, f, sort_keys=True, ensure_ascii=False)
     os.replace(tmp, path)
 

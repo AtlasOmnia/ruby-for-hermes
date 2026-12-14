@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import contextlib
 import hashlib
+import inspect
 import json
 import logging
 import os
@@ -352,11 +353,11 @@ def cron_api(home: Path):
         if "cron.jobs" not in sys.modules:
             _attach_dependency_env(Path(agent))
         from cron import jobs as cj  # noqa: WPS433 (supported store API)
-        for name in ("create_job", "update_job", "pause_job", "remove_job", "_jobs_lock", "_jobs_lock_file",
-                     "_acquire_flock", "_current_cron_store", "ensure_dirs", "get_cron_output_dir", "claim_job_for_fire",
-                     "use_cron_store", "parse_schedule", "compute_next_run", "is_job_runnable"):
-            if not callable(getattr(cj, name, None)):
-                raise IdeasError("scheduler_unavailable")
+        cap = cron_capability(cj)
+        if cap["missing"]:
+            raise IdeasError("scheduler_unavailable")
+        if not cap["ok"]:
+            raise IdeasError(cap["code"])   # an unsupported call shape: refuse before any read or job change
         if (not _hermes_lock_backend(cj) or not hasattr(cj, "_jobs_file_lock")
                 or not hasattr(cj, "_jobs_lock_state") or not cj._ensure_croniter()):
             raise IdeasError("scheduler_unavailable")
@@ -365,6 +366,85 @@ def cron_api(home: Path):
         raise
     except Exception:  # noqa: BLE001 — import failure of any kind: no scheduler
         raise IdeasError("scheduler_unavailable") from None
+
+
+# The Hermes ``cron.jobs`` capability interface Ruby relies on: every function and the exact call shape Ruby uses
+# (positional argument count, keyword names). Checked by binding against the installed signatures before any read or
+# change; never by calling and catching TypeError. ``parse_schedule`` has two supported shapes (``timezone`` named =
+# "zoned", else "legacy"); Ruby's zone always reaches ``compute_next_run`` and ``create_job``, so next runs are on
+# Ruby's wall clock with either. Plain data: ``rubyctl`` install/status can pin or print it (T5).
+CRON_INTERFACE = {
+    "parse_schedule": {"forms": {"zoned": [1, ["timezone"]], "legacy": [1, []]}},
+    "compute_next_run": {"call": [1, ["timezone"]]},
+    "create_job": {"call": [0, ["schedule", "name", "timezone", "prompt", "script", "no_agent", "enabled_toolsets",
+                                "deliver", "failure_deliver", "attach_to_session", "catch_up", "grace_minutes"]]},
+    "update_job": {"call": [2, []]},
+    "pause_job": {"call": [1, ["reason"]]},
+    "remove_job": {"call": [1, []]},
+    "is_job_runnable": {"call": [1, []]},
+    "use_cron_store": {"call": [1, []]},
+    "_acquire_flock": {"call": [2, []]},
+    "_jobs_lock_file": {"call": [0, []]},
+    "_current_cron_store": {"call": [0, []]},
+    "ensure_dirs": {"call": [0, []]},
+    "get_cron_output_dir": {"call": [0, []]},
+    "_ensure_croniter": {"call": [0, []]},
+    "_jobs_lock": {"present": True},
+    "claim_job_for_fire": {"present": True},
+}
+
+
+def _binds(fn, call) -> bool:
+    npos, keys = call
+    try:
+        sig = inspect.signature(fn)
+    except (TypeError, ValueError):   # no introspectable signature: not a shape Ruby can vouch for
+        return False
+    try:
+        sig.bind(*([None] * npos), **dict.fromkeys(keys))
+    except TypeError:                 # Signature.bind only: a probe of the shape, never a real call
+        return False
+    return True
+
+
+def _parse_schedule_form(fn) -> str | None:
+    try:
+        named = "timezone" in inspect.signature(fn).parameters
+    except (TypeError, ValueError):
+        return None
+    form = "zoned" if named else "legacy"
+    return form if _binds(fn, CRON_INTERFACE["parse_schedule"]["forms"][form]) else None
+
+
+def cron_capability(cj) -> dict:
+    """Does this ``cron.jobs`` offer the interface above? ``missing``: names absent or not callable (the scheduler is
+    unavailable); ``incompatible``: present with a call shape Ruby does not support, refused as ``code``
+    ``scheduler_incompatible:<first name>`` with a ``message`` saying what to do. Reads signatures only."""
+    missing, incompatible, form = [], [], None
+    for name, spec in CRON_INTERFACE.items():
+        fn = getattr(cj, name, None)
+        if not callable(fn):
+            missing.append(name)
+        elif name == "parse_schedule":
+            form = _parse_schedule_form(fn)
+            if form is None:
+                incompatible.append(name)
+        elif "call" in spec and not _binds(fn, spec["call"]):
+            incompatible.append(name)
+    ok = not missing and not incompatible
+    bad = incompatible[0] if incompatible and not missing else None
+    return {"ok": ok, "parse_schedule": form if ok else None, "missing": missing, "incompatible": incompatible,
+            "code": f"scheduler_incompatible:{bad}" if bad else None,
+            "message": (f"This Hermes' cron.jobs.{bad} has a call signature Ruby does not support, so Ideas routines "
+                        f"cannot be scheduled. Nothing was changed. Install a Hermes version Ruby supports or update "
+                        f"Ruby.") if bad else None}
+
+
+def _parse_schedule(cj, expr: str) -> dict:
+    """The supported form only (see :data:`CRON_INTERFACE`); a TypeError from inside it propagates."""
+    if _parse_schedule_form(cj.parse_schedule) == "zoned":
+        return cj.parse_schedule(expr, timezone=tz_name())
+    return cj.parse_schedule(expr)
 
 
 def _hermes_lock_backend(cj) -> bool:
@@ -554,8 +634,8 @@ def _runnable(cj, job: dict | None) -> bool | None:
 def _next_run_words(cj, home: Path, expr: str) -> str | None:
     try:
         with cj.use_cron_store(home):
-            nxt = cj.compute_next_run(cj.parse_schedule(expr, timezone=tz_name()), timezone=tz_name())
-    except Exception:  # noqa: BLE001
+            nxt = cj.compute_next_run(_parse_schedule(cj, expr), timezone=tz_name())
+    except (OSError, ValueError, OverflowError):   # no next run; a TypeError (API drift) is never hidden here
         return None
     if not nxt:
         return None

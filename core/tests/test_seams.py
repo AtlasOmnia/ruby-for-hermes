@@ -258,6 +258,7 @@ def test_mail_default_paths_resolve_home_at_collection_time(tmp_path, monkeypatc
     monkeypatch.setattr(mail, "MAIL_HOME", blocked / "Mail")
     monkeypatch.setattr(mail, "ACCOUNTS_DB", blocked / "Accounts4.sqlite")
     monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))  # Path.home() on Windows
 
     result = mail.collect(_mail_config(), NOW)
     record = next(item for item in result.records if item["ref"] == "mail:10")

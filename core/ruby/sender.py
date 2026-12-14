@@ -40,6 +40,16 @@ Rules enforced here, in code:
   binding never sends it at all. Callers record it as held, not delivered (no duplicate, nothing claimed sent); an
   ambiguous iMessage send stays ``unconfirmed`` as before, and the SMS-row stop (``refused_service``) is unchanged.
   One message, one channel: a message that mixes WORK and personal lines (the morning brief) is iMessage-only whole.
+- #1.5 service stop: while the imsg ``SERVICE_STOP`` marker exists (``<data>/imsg/SERVICE_STOP``, or the binding's
+  own ledger directory, also when the binding is disabled) :func:`send_text` refuses every channel before any send
+  (``state`` ``refused``, reason ``service_stop``), Telegram-only profiles included, and the refusal is listed in
+  ``SERVICE_STOP.refused.jsonl`` (no body, no token). A stop that appears during an iMessage attempt also blocks its
+  Telegram fallback. N3: when a send has no binding of its own and the profile's ``imsg.json`` exists but is
+  unreadable / invalid, the binding's ledger directory (and so its marker) cannot be determined: every channel is
+  refused (``state`` ``refused``, reason ``service_stop_unknown``, not listed: no known stop dir). An absent
+  ``imsg.json`` is a Telegram-only profile and consults only ``<data>/imsg``.
+- #1.3 the default transport (:func:`urllib_transport`, name kept) goes through :mod:`ruby.outbound_http`: a direct
+  connection to ``api.telegram.org`` only (no environment / system proxy) and no redirect is ever followed.
 """
 from __future__ import annotations
 
@@ -47,13 +57,12 @@ import json
 import logging
 import socket
 import urllib.error
-import urllib.request
 from dataclasses import dataclass, field
 import re
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from . import paths, questions, safety, store, validate
+from . import outbound_http, paths, questions, safety, store, validate
 from .schedule import local_day_bounds, to_utc
 
 log = logging.getLogger("ruby.sender")
@@ -152,14 +161,51 @@ def load_credentials(profile_home: Path) -> Credentials:
 
 
 def urllib_transport(url: str, payload: dict, timeout: float) -> tuple[int, bytes]:
-    """Default transport: one JSON POST. Returns (status, body); raises on timeout / connection failure."""
-    req = urllib.request.Request(url, data=json.dumps(payload).encode(), method="POST",
-                                 headers={"Content-Type": "application/json"})
+    """Default transport: one JSON POST over :mod:`ruby.outbound_http` (direct to the URL's host, never through a
+    proxy, never redirected). Returns (status, body); raises on timeout / connection failure."""
+    return outbound_http.request("POST", url, body=json.dumps(payload).encode(),
+                                 headers={"Content-Type": "application/json"}, timeout=timeout, max_bytes=65536)
+
+
+SERVICE_STOP_UNKNOWN = "service_stop_unknown"   # N3: imsg.json present but unreadable/invalid -> stop dir unknown
+
+
+def _service_stop_dir(creds: Credentials, data: Path | None) -> Path | str | None:
+    """The directory whose imsg ``SERVICE_STOP`` marker holds this send (#1.5), ``None`` when no stop is set. Checks
+    ``<data>/imsg`` and the binding's own ledger directory (the creds' binding, or the profile's binding even when
+    disabled), whatever the channel. N3: when the creds carry no binding and the profile's ``imsg.json`` exists but
+    cannot be read or is invalid, the binding's ledger directory cannot be determined, so the absence of its marker
+    cannot be shown: :data:`SERVICE_STOP_UNKNOWN` (fail closed). An absent ``imsg.json`` (Telegram-only) is not that."""
+    from .imsgcore import config as icfg
+    from .imsgcore import outbound
+    d = Path(data) if data is not None else paths.data_dir()
+    if (d / "imsg" / outbound.SERVICE_STOP).exists():
+        return d / "imsg"
+    cfg = creds.imsg
+    if cfg is None:
+        try:
+            cfg = icfg.load(paths.profile_home(d))
+        except (icfg.ConfigError, OSError) as exc:
+            log.warning("ruby send refused: imsg config unreadable, service stop unknown (%s)", type(exc).__name__)
+            return SERVICE_STOP_UNKNOWN
+    if cfg is not None and (Path(cfg.ledger).parent / outbound.SERVICE_STOP).exists():
+        return Path(cfg.ledger).parent
+    return None
+
+
+def _note_stop_refusal(stop_dir: Path, creds: Credentials, text: str, now: datetime, ref) -> None:
+    """Same listing as ``imsgcore.outbound`` (``{at, reason, ref, digest[:12]}``; never a body, handle or token)."""
+    from .imsgcore import ledger, outbound
+    cfg = creds.imsg
+    owner, chat = (cfg.owner, cfg.chat_guid) if cfg is not None else (IMSG_OWNER, str(creds.chat_id))
+    body = outbound.with_prefix(text, cfg.prefix) if cfg is not None else text
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:  # noqa: S310 (fixed https API base)
-            return resp.status, resp.read(65536)
-    except urllib.error.HTTPError as exc:
-        return exc.code, exc.read(65536) if exc.fp else b""
+        line = json.dumps({"at": ledger.iso(now), "reason": "service_stop", "ref": ref,
+                           "digest": ledger.digest(owner, chat, body)[:12]})
+        with open(stop_dir / outbound.REFUSED_LOG, "a") as fh:
+            fh.write(line + "\n")
+    except OSError:  # the listing is best effort; the refusal itself already happened
+        log.warning("ruby service-stop refusal not listed")
 
 
 @dataclass
@@ -238,6 +284,12 @@ def send_text(creds: Credentials, text: str, transport, timeout: float = DEFAULT
     stop here, for every surface (``conn`` only records the event; ``data`` defaults to Ruby's data dir). Never raises
     for network/API failures; never puts exception text in a reason. ``imessage_only`` (R6 r2, owner decision 3): a
     WORK-derived text -- no Telegram, neither as the channel nor as the fallback (:data:`HELD_WORK` instead)."""
+    stop_dir = _service_stop_dir(creds, data)
+    if stop_dir == SERVICE_STOP_UNKNOWN:  # N3: stop location unknowable -> refuse (no listing: no known stop dir)
+        return SendResult(False, reason=SERVICE_STOP_UNKNOWN, transport=None, state="refused")
+    if stop_dir is not None:  # #1.5: every channel, before any send (Telegram-only profiles included)
+        _note_stop_refusal(stop_dir, creds, text, now or datetime.now(timezone.utc), ref)
+        return SendResult(False, reason="service_stop", transport=None, state="refused")
     if creds.channel == "imessage":
         return _send_imsg(creds, text, transport, timeout, now=now, data=data, ref=ref, conn=conn,
                           imessage_only=imessage_only)
@@ -257,10 +309,11 @@ def _send_imsg(creds: Credentials, text: str, transport, timeout: float, *, now,
         def tele(body: str):
             r = _send_telegram(tcreds, body, transport or urllib_transport, timeout)
             return r.confirmed, r.message_id, (r.chat_id or tcreds.chat_id) if r.confirmed else None, r.reason
-    gate = None
-    if data is not None:
-        def gate():
-            return "held" if paths.hold_path(Path(data)).exists() else None
+
+    def gate():  # re-checked by imsgcore after the claim and again right before a Telegram fallback
+        if _service_stop_dir(creds, data) is not None:
+            return "service_stop"
+        return "held" if data is not None and paths.hold_path(Path(data)).exists() else None
     m = _TAG.match(str(text))
     try:
         out = outbound.send(cfg, text, now=now or datetime.now(timezone.utc), correlation=m.group(1) if m else None,

@@ -15,6 +15,7 @@ import sys
 
 import pytest
 
+from child_env import child_env
 from conftest import REPO, et
 from ruby import store
 
@@ -444,7 +445,7 @@ def p0(ws):
 
 
 def rubyctl(data, *args, home):
-    env = {"PATH": "/usr/bin:/bin", "HOME": str(home), "RUBY_NOW": NOW.isoformat(), "LANG": "C"}
+    env = child_env({"PATH": "/usr/bin:/bin", "HOME": str(home), "RUBY_NOW": NOW.isoformat(), "LANG": "C"})
     p = subprocess.run([sys.executable, "-I", "-B", str(REPO / "rubyctl.py"), "goals", *args, "--data-dir", str(data)],
                        capture_output=True, text=True, env=env, timeout=60)
     return p.returncode, p.stdout, p.stderr
@@ -783,7 +784,7 @@ def test_r2_s3_import_log_line_dated_today_is_imported(ws, tmp_path):
 
 def _runtime_pep604(path):
     """Line numbers of ``X | Y`` annotations evaluated at definition time (a TypeError before Python 3.10)."""
-    tree = ast.parse(path.read_text())
+    tree = ast.parse(path.read_text(encoding="utf-8"))
     if any(isinstance(n, ast.ImportFrom) and n.module == "__future__" and any(a.name == "annotations" for a in n.names)
            for n in tree.body):
         return []
@@ -976,11 +977,11 @@ def test_r2_s8_show_caps_the_notes_it_returns(ws):
     small = ok(ws, "show", "--goal", g["slug"])["goal"]
     assert small["notes_truncated"] is False and small["notes_chars"] == len(small["notes"])
     page = ws / g["notes_path"]
-    page.write_text(page.read_text() + "y" * 300_000)
+    page.write_bytes(page.read_bytes() + b"y" * 300_000)
     out = ok(ws, "show", "--goal", g["slug"])
     s = out["goal"]
     assert len(s["notes"]) == goals.SHOW_NOTES_MAX and s["notes_truncated"] is True
-    assert s["notes_chars"] == len(page.read_text())
+    assert s["notes_chars"] == len(page.read_bytes().decode("utf-8"))
     assert any(f"first {goals.SHOW_NOTES_MAX} of {s['notes_chars']} characters" in ln for ln in out["lines"])
 
 

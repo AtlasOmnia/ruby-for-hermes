@@ -18,6 +18,14 @@ from pathlib import Path
 
 from ruby import sqlite_observer as observer
 
+# The confined worker (sandbox-exec SBPL policy, resource/signal.alarm bounds, dyld cache, macOS xattr and
+# ..namedfork) exists only on darwin; every other platform refuses before any pipe, worker or file is created. Tests
+# that need a confined worker or a rendered policy are gated here, by name; the refusal itself is asserted on real
+# Windows by test_win_observer_refusal.py and everywhere by test_unsupported_confinement_fails_closed.
+DARWIN = sys.platform == 'darwin'
+CONFINEMENT_ONLY_ON_DARWIN = ('macOS-only confined observer worker (sandbox-exec); non-darwin refusal is asserted by '
+                              'test_win_observer_refusal.py')
+
 LITERAL = re.compile(r'\(literal "([^"]*)"\)')
 _DUMP = ("import atexit, sys\n"
          "def _dump():\n"

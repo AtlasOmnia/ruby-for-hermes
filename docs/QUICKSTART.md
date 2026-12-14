@@ -122,7 +122,15 @@ To see what a prepared morning brief looks like without connecting anything, run
 
 3. Configure what Ruby may read. Each file lives in `~/.hermes/profiles/ruby/workspace/`; start from the examples in
    `core/config/` (`collectors.example.json`, `router.example.json`, `judge.example.json`, ...). A missing file means
-   that part is off. The model router must be on loopback or an allow-listed private IP address.
+   that part is off. The model router must be on loopback or an allow-listed private IP address. Before copying the
+   examples, check these limits in [core/README.md](../core/README.md):
+
+   - **Model:** Ruby expects a llama.cpp router (`GET /models`, `GET /slots`, `POST /v1/chat/completions`).
+     Ollama and LM Studio were not tested. Without `router.json` Ruby stays model-free and still runs in practice.
+   - **Calendar and Reminders** need the separate Almanac app, which is not part of this repository. Without it,
+     remove the `calendar`, `reminders` and `travel` sections from your `collectors.json`; a calendar section that
+     cannot be read makes every tick skip.
+   - **Google:** there is no Gmail, Google Calendar or Google Contacts connector.
 
 4. Let the jobs run, still in practice mode. Job ids are printed by `rubyctl.py status`:
 

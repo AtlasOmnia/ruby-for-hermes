@@ -20,6 +20,15 @@ the target profile, the base revision and the exact normalized-settings digest (
 mismatched or other-profile nonce is refused. The nonce is not a credential and not consent by itself: the host
 gate authenticates the caller, the nonce binds the explicit Save / button press to what the user previewed.
 
+Every preview and commit first asks Ruby's ``describe`` and goes on only when it names a pinned contract (v1-v4 for
+settings and control, v5 and the pinned Ideas addendum for v5 writes): anything else is ``contract_mismatch`` before
+Ruby's write command runs, and a settings / control nonce is also bound to the contract it was minted under.
+Nonces live in this process only. A multi-worker (or restarted) dashboard is an unsupported topology for writes: a
+nonce minted by another dashboard process is refused as ``unsupported_topology``, never shared or relaxed, and a
+forked child starts with an empty nonce store (it never redeems its parent's nonces). Request bodies are counted
+while they stream in (at most ``MAX_BODY`` bytes are ever buffered) and must be strict JSON: ``NaN``, ``Infinity``
+and numbers that overflow to infinity are ``bad_json``.
+
 No model-facing tool, hook or command is registered by this plugin.
 
 Native Windows: the same code path, with Windows rules where POSIX ones do not apply. Every directory from the drive
@@ -37,6 +46,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import os
 import secrets
 import stat
@@ -52,7 +62,7 @@ from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
 
 PLUGIN = "ruby-controls"
-VERSION = "0.5.0"
+VERSION = "0.5.1"
 TARGET_PROFILE = "ruby"
 CONTRACT_SHA256 = "7dba94251eb79c33b64de85c9c7dba54f56924c51529f4368aee613f52fe17e1"
 CONTRACT_V2_SHA256 = "6e9b545151059e375b4d131c5a5f4a2471de33e4deb633dc30fd58102920378c"
@@ -99,12 +109,26 @@ STATUS = {"stale_revision": 409, "intent_invalid": 409, "intent_expired": 409, "
           "too_large": 413, "bad_json": 400, "unsafe_path": 409, "needs_v5": 501, "goals_off": 409,
           "steering_secret": 400, "work_content": 400, "work_text": 400, "not_found": 404,
           "needs_ideas": 501, "needs_ideas_engine": 501, "engine_error": 503, "contract_mismatch": 409,
-          "ideas_secret": 400, "store_busy": 503}
+          "ideas_secret": 400, "store_busy": 503, "unsupported_topology": 409}
 
 
 router = APIRouter()
-_lock = threading.Lock()
 _intents: dict[str, dict] = {}
+_WORKER_TAG_LEN = 8   # hex prefix of every nonce: the dashboard process that minted it
+
+
+def _new_worker() -> None:
+    """A fresh nonce store for this process: at import and in a forked child, so a copy of the parent's nonces is
+    never honoured a second time by the child."""
+    global _lock, _worker
+    _lock = threading.Lock()
+    _intents.clear()
+    _worker = secrets.token_hex(_WORKER_TAG_LEN // 2)
+
+
+_new_worker()
+if hasattr(os, "register_at_fork"):
+    os.register_at_fork(after_in_child=_new_worker)
 
 
 def _fail(code: str, **extra) -> JSONResponse:
@@ -306,13 +330,35 @@ def _ruby(home: Path, cmd: str, payload: dict | None = None, script_name: str = 
     return out if isinstance(out, dict) else {"ok": False, "code": "ruby_unavailable"}
 
 
+def _finite_float(text: str) -> float:
+    value = float(text)
+    if not math.isfinite(value):   # 1e999 and the like
+        raise ValueError("non-finite number")
+    return value
+
+
+def _no_constant(name: str):
+    raise ValueError("non-finite number")   # NaN, Infinity, -Infinity
+
+
 async def _body(request: Request):
-    raw = await request.body()
+    """At most ``MAX_BODY`` bytes, counted as the body streams in (a larger declared length is refused unread)."""
+    declared = (getattr(request, "headers", {}).get("content-length") or "").strip()
+    if declared.isascii() and declared.isdigit() and (len(declared) > len(str(MAX_BODY)) or int(declared) > MAX_BODY):
+        return None, "too_large"
+    raw = bytearray()
+    if hasattr(request, "stream"):
+        async for chunk in request.stream():
+            raw += chunk
+            if len(raw) > MAX_BODY:
+                return None, "too_large"
+    else:   # scripts/rc_plugin_loader.py, the offline route harness, offers ``body()`` only
+        raw += await request.body()
     if len(raw) > MAX_BODY:
         return None, "too_large"
     try:
-        doc = json.loads(raw or b"{}")
-    except (json.JSONDecodeError, UnicodeDecodeError):
+        doc = json.loads(bytes(raw) or b"{}", parse_constant=_no_constant, parse_float=_finite_float)
+    except (ValueError, RecursionError):   # JSONDecodeError, UnicodeDecodeError, the non-finite refusals, oversized integers
         return None, "bad_json"
     if not isinstance(doc, dict):
         return None, "bad_json"
@@ -331,7 +377,7 @@ def _target_ok(scope: dict, doc: dict) -> str | None:
 
 def _mint(binding: dict) -> str:
     now = time.monotonic()
-    nonce = secrets.token_urlsafe(24)
+    nonce = _worker + secrets.token_urlsafe(24)
     with _lock:
         for k in [k for k, v in _intents.items() if v["expires"] <= now]:
             _intents.pop(k, None)
@@ -348,12 +394,42 @@ def _redeem(nonce, binding: dict) -> str | None:
     with _lock:
         got = _intents.pop(nonce, None)
     if got is None:
+        tag = nonce[:_WORKER_TAG_LEN]
+        if len(nonce) == len(_worker) + 32 and tag != _worker and all(c in "0123456789abcdef" for c in tag):
+            return "unsupported_topology"   # minted by another dashboard process (multi-worker or restarted)
         return "intent_invalid"
     if got["expires"] <= time.monotonic():
         return "intent_expired"
     if any(got.get(k) != v for k, v in binding.items()):
         return "intent_invalid"
     return None
+
+
+# ---------- contracts ----------
+
+def _describe(home: Path) -> dict:
+    """Ask for v4, then v3, then v2. A v1-only Ruby ignores the payload and answers the v1 description (pinned v1
+    hash); a Ruby that names the contract unknown is asked for the next older one, finally without a payload."""
+    for contract in (CONTRACT_V4, CONTRACT_V3, CONTRACT_V2):
+        d = _ruby(home, "describe", {"contract": contract})
+        if d.get("code") != "unknown_contract":
+            return d
+    return _ruby(home, "describe")
+
+
+def _pinned(desc: dict) -> str | None:
+    contract = desc.get("schema") if desc.get("schema") in CONTRACTS else None
+    return contract if contract and desc.get("contract_sha256") == CONTRACTS[contract] else None
+
+
+def _contract(home: Path) -> tuple[str | None, str | None]:
+    """``(contract, None)`` when Ruby names a pinned v1-v4 contract right now, else ``(None, code)``: asked before
+    every settings / control preview and commit, so a drifted Ruby never reaches its write command."""
+    desc = _describe(home)
+    if not desc.get("ok"):
+        return None, desc.get("code", "ruby_unavailable")
+    contract = _pinned(desc)
+    return (contract, None) if contract else (None, "contract_mismatch")
 
 
 # ---------- routes ----------
@@ -366,26 +442,18 @@ async def state():
     if scope["state"] != "ruby":
         return out
     home = scope["home"]
-    # Ask for v3, then v2. A v1-only Ruby ignores the payload and answers the v1 description (pinned v1 hash); a Ruby
-    # that names the contract unknown is asked for the next older one, finally without a payload (what v1 sends).
-    def _describe() -> dict:
-        for contract in (CONTRACT_V4, CONTRACT_V3, CONTRACT_V2):
-            d = _ruby(home, "describe", {"contract": contract})
-            if d.get("code") != "unknown_contract":
-                return d
-        return _ruby(home, "describe")
     # v4: status {"contract": v4} also carries Ruby's own upgrade of a v1-v3 file (v4_upgrade / v4_upgrade_refused),
     # which the page saves instead of re-deriving it. Older Rubies are never sent the payload.
     def _both() -> tuple[dict, dict]:
-        d = _describe()
+        d = _describe(home)
         payload = {"contract": CONTRACT_V4} if d.get("ok") and d.get("schema") == CONTRACT_V4 else None
         return d, _ruby(home, "status", payload)
     desc, st = await run_in_threadpool(_both)
     if not desc.get("ok") or not st.get("ok"):
         out["ruby"] = {"ok": False, "code": (st if not st.get("ok") else desc).get("code", "ruby_unavailable")}
         return out
-    contract = desc.get("schema") if desc.get("schema") in CONTRACTS else None
-    if contract is None or desc.get("contract_sha256") != CONTRACTS[contract]:
+    contract = _pinned(desc)
+    if contract is None:
         out["ruby"] = {"ok": False, "code": "contract_mismatch"}
         return out
     out["contract"], out["contract_sha256"] = contract, CONTRACTS[contract]
@@ -406,11 +474,14 @@ async def preview(request: Request):
     if type(base) is not int or base < 0:
         return _fail("invalid:base_revision")
     home = scope["home"]
+    contract, drift = await run_in_threadpool(_contract, home)
+    if drift:
+        return _fail(drift)
     res = await run_in_threadpool(_ruby, home, "preview", {"settings": doc.get("settings")})
     if not res.get("ok"):
         return _fail(res.get("code", "ruby_unavailable"))
     nonce = _mint({"kind": "settings", "home": str(home), "target": TARGET_PROFILE, "base_revision": base,
-                   "digest": res["digest"]})
+                   "digest": res["digest"], "contract": contract})
     return {"ok": True, "intent": nonce, "expires_in_s": INTENT_TTL_S, "digest": res["digest"],
             "normalized": res["normalized"], "effects": res["effects"], "base_revision": base,
             "target_profile": TARGET_PROFILE}
@@ -426,10 +497,11 @@ async def commit(request: Request):
     if bad:
         return _fail(bad)
     home, base, dg = scope["home"], doc.get("base_revision"), doc.get("digest")
+    contract, drift = await run_in_threadpool(_contract, home)
     why = _redeem(doc.get("intent"), {"kind": "settings", "home": str(home), "target": TARGET_PROFILE,
-                                      "base_revision": base, "digest": dg})
-    if why:
-        return _fail(why)
+                                      "base_revision": base, "digest": dg, "contract": contract})
+    if drift or why:   # the nonce is consumed either way
+        return _fail(drift or why)
     res = await run_in_threadpool(_ruby, home, "save", {"settings": doc.get("settings"), "base_revision": base,
                                                         "digest": dg})
     if not res.get("ok"):
@@ -454,8 +526,11 @@ async def control_intent(request: Request):
     ok, hours = _pause_hours(action, doc)
     if not ok:
         return _fail("invalid:hours")
+    contract, drift = await run_in_threadpool(_contract, scope["home"])
+    if drift:
+        return _fail(drift)
     nonce = _mint({"kind": "control", "home": str(scope["home"]), "target": TARGET_PROFILE, "action": action,
-                   "hours": hours})
+                   "hours": hours, "contract": contract})
     return {"ok": True, "intent": nonce, "expires_in_s": INTENT_TTL_S, "action": action}
 
 
@@ -474,10 +549,11 @@ async def control(request: Request):
     ok, hours = _pause_hours(action, doc)
     if not ok:
         return _fail("invalid:hours")
+    contract, drift = await run_in_threadpool(_contract, scope["home"])
     why = _redeem(doc.get("intent"), {"kind": "control", "home": str(scope["home"]), "target": TARGET_PROFILE,
-                                      "action": action, "hours": hours})
-    if why:
-        return _fail(why)
+                                      "action": action, "hours": hours, "contract": contract})
+    if drift or why:   # the nonce is consumed either way
+        return _fail(drift or why)
     res = await run_in_threadpool(_ruby, scope["home"], "control",
                                   {"action": action, **({"hours": hours} if action == "pause" else {})})
     if not res.get("ok"):
@@ -502,6 +578,21 @@ def _v5_script_ok(home: Path) -> str | None:
 
 def _v5(home: Path, cmd: str, payload: dict | None = None) -> dict:
     return _ruby(home, cmd, payload, V5_SCRIPT)
+
+
+def _v5_drift(home: Path, ideas: bool = False) -> dict | None:
+    """``None`` when Ruby's v5 entry names the pinned v5 contract (and, for Ideas, no addendum but the pinned one);
+    else the refusal: Ruby's own failure or ``contract_mismatch``. Asked before every v5 preview and commit."""
+    desc = _v5(home, "describe")
+    if not desc.get("ok"):
+        return desc
+    if desc.get("schema") != CONTRACT_V5 or desc.get("contract_sha256") != CONTRACT_V5_SHA256:
+        return {"ok": False, "code": "contract_mismatch"}
+    named = desc.get("ideas_contract")
+    if ideas and named is not None and not (isinstance(named, dict) and named.get("schema") == IDEAS_CONTRACT
+                                            and named.get("sha256") == IDEAS_CONTRACT_SHA256):
+        return {"ok": False, "code": "contract_mismatch"}
+    return None
 
 
 def _v5_fail(res: dict) -> JSONResponse:
@@ -589,6 +680,9 @@ async def _v5_preview(kind: str, request: Request):
     doc, scope, fail = await _v5_scoped(request)
     if fail:
         return fail
+    drift = await run_in_threadpool(_v5_drift, scope["home"])
+    if drift:
+        return _v5_fail(drift)
     res = await run_in_threadpool(_v5, scope["home"], f"{kind}_preview", _v5_payload(kind, doc))
     if not res.get("ok"):
         return _v5_fail(res)
@@ -603,7 +697,10 @@ async def _v5_commit(kind: str, request: Request):
     doc, scope, fail = await _v5_scoped(request)
     if fail:
         return fail
+    drift = await run_in_threadpool(_v5_drift, scope["home"])
     why = _redeem(doc.get("intent"), _v5_binding(kind, scope, doc))
+    if drift:   # the nonce is consumed either way
+        return _v5_fail(drift)
     if why:
         return _fail(why)
     payload = _v5_payload(kind, doc)
@@ -679,6 +776,9 @@ async def ideas_preview(request: Request):
     if bad:
         return _fail(bad)
     op, base = doc["op"], doc["base_revision"]
+    drift = await run_in_threadpool(_v5_drift, scope["home"], True)
+    if drift:
+        return _ideas_fail(drift)
     res = await run_in_threadpool(_v5, scope["home"], "ideas_preview", {"op": op, "base_revision": base})
     if not res.get("ok"):
         return _ideas_fail(res)
@@ -704,8 +804,11 @@ async def ideas_commit(request: Request):
     op, base, dg = doc["op"], doc["base_revision"], doc.get("digest")
     if not isinstance(dg, str) or not dg:
         return _fail("invalid:digest")
+    drift = await run_in_threadpool(_v5_drift, scope["home"], True)
     why = _redeem(doc.get("intent"), {"kind": "ideas", "home": str(scope["home"]), "target": TARGET_PROFILE,
                                       "base": base, "digest": dg, "op": _ideas_op_sha(op)})
+    if drift:   # the nonce is consumed either way
+        return _ideas_fail(drift)
     if why:
         return _fail(why)
     res = await run_in_threadpool(_v5, scope["home"], "ideas_save", {"op": op, "base_revision": base, "digest": dg})

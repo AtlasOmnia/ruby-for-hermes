@@ -14,7 +14,7 @@ from pathlib import Path
 
 import math
 
-from . import acting, asks as asks_mod, caps, questions, safety, validate
+from . import acting, asks as asks_mod, caps, questions, safety, validate, win_io
 from .schedule import BANDS, TZ_NAME, local_day_bounds, to_local
 from .store import iso
 
@@ -32,14 +32,17 @@ SCAN_ERROR_OUTCOMES = ("failed", "partial", "error", "config_invalid", "model_mi
 
 
 def write_atomic(path: Path, doc: dict) -> None:
+    """Same UTF-8 / LF bytes on every platform; :func:`ruby.win_io.replace` (bounded retry while a reader holds the
+    file on Windows). A path Windows cannot hold is refused before the directory or temp file is created."""
+    win_io.check_path_length(path, reserve=14)          # ".<name>.<8 random>.tmp" beside it
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=str(path.parent))
     try:
-        with os.fdopen(fd, "w") as fh:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as fh:
             json.dump(doc, fh, indent=1, sort_keys=True, ensure_ascii=False)
             fh.flush()
             os.fsync(fh.fileno())
-        os.replace(tmp, path)
+        win_io.replace(tmp, path)
     except BaseException:
         try:
             os.unlink(tmp)

@@ -11,6 +11,7 @@ import hashlib
 import json
 import shutil
 import subprocess
+from child_env import bridge_env
 import sys
 
 import pytest
@@ -61,7 +62,7 @@ def call(scripts_dir, home, cmd, payload=None):
     env = {"HERMES_HOME": str(home), "PATH": "/usr/bin:/bin", "LANG": "C.UTF-8", "RUBY_NOW": NOW,
            "RUBY_NO_NETWORK": "1"}
     p = subprocess.run([sys.executable, "-I", "-B", str(scripts_dir / "ruby_controls_goals.py"), cmd],
-                       input=json.dumps(payload or {}), capture_output=True, text=True, env=env, timeout=60)
+                       input=json.dumps(payload or {}), capture_output=True, text=True, env=bridge_env(env), timeout=60)
     assert p.returncode == 0 and p.stderr == "", p.stderr
     return json.loads(p.stdout)   # exactly one JSON object on stdout, even when the engine prints
 

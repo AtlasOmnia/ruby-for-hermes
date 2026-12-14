@@ -124,8 +124,8 @@ def test_work_lane_facts_are_local_only(conn):
 def write_memories(root, profile, user_entries, memory_entries=()):
     d = root / "memories" if profile == "default" else root / "profiles" / profile / "memories"
     d.mkdir(parents=True, exist_ok=True)
-    (d / "USER.md").write_text("\n§\n".join(user_entries))
-    (d / "MEMORY.md").write_text("\n§\n".join(memory_entries))
+    (d / "USER.md").write_text("\n§\n".join(user_entries), encoding="utf-8")
+    (d / "MEMORY.md").write_text("\n§\n".join(memory_entries), encoding="utf-8")
     return d
 
 
