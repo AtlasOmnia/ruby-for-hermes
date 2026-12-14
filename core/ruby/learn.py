@@ -164,7 +164,8 @@ def mine_reschedules(conn, lo: str, hi: str, bulk_min: int, *, known_recurrence_
         need = "overdue_pileup" if overdue else "deadline_risk"
         pat = {"signals": [sig], "need_type": need,
                "offer_shape": patterns.WORK_SHAPE if work else patterns.OFFER_SHAPES[need],
-               "action_type": "todoist.reschedule" if src == "todoist" and not work else None,
+               "action_type": "todoist.reschedule" if src == "todoist" and not work
+                              and not any(str(r.get("ref")).startswith("todoist_mcp:") for r in before) else None,
                "lane_scope": ["work"] if work else [lane if lane in patterns.LANES else "personal"]}
         day = lo[:10]
         key = "miss:resched:" + day + ":" + hashlib.sha256(f"{lane}|{project}".encode()).hexdigest()[:12]

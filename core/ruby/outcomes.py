@@ -53,7 +53,7 @@ PROPOSAL_OUTCOME = {"requested": "acted", "executed": "acted", "declined": "dism
 RUBY_EXECUTED = ("executed", "undo_requested", "undone", "undo_refused")
 HANDLING_OUTCOME = {"doing": "acted", "done": "acted", "later": "replied"}
 EDIT_FIELDS = ("due", "priority", "project")
-TASK_SOURCES = ("todoist:", "reminder:")    # R5: ref prefixes whose disappearance closes a nudge ``unknown`` (never acted)
+TASK_SOURCES = ("todoist:", "todoist_mcp:", "reminder:")    # R5: ref prefixes whose disappearance closes a nudge ``unknown`` (never acted)
 GONE = "_gone"                               # R5: internal evidence key (not an outcome)
 FEEDBACK_CHANNELS = ("telegram", "imessage")
 WINDOW = timedelta(hours=24)

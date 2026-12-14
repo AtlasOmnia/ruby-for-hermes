@@ -481,7 +481,7 @@ def step(conn, *, data, cfg, snap: dict | None, now: datetime, transport, label:
             continue
         if to_utc(now) < to_utc(due):
             continue
-        if present is not None and f["ref"] and str(f["ref"]).startswith("todoist:") and f["ref"] not in present:
+        if present is not None and f["ref"] and str(f["ref"]).startswith(("todoist:", "todoist_mcp:")) and f["ref"] not in present:
             # completed / removed in a source that reported ok: close silently (never "done" from a failed source)
             _update(conn, f["id"], now, state="closed", closed_at=store.iso(now), last_reason="gone",
                     last_reason_at=store.iso(now))
@@ -544,7 +544,7 @@ def step(conn, *, data, cfg, snap: dict | None, now: datetime, transport, label:
                     last_reason_at=store.iso(now))
             counts["closed" if _progress(conn, f) else "unanswered"] += 1
             continue
-        if present is not None and f["ref"] and str(f["ref"]).startswith("todoist:") and f["ref"] not in present:
+        if present is not None and f["ref"] and str(f["ref"]).startswith(("todoist:", "todoist_mcp:")) and f["ref"] not in present:
             _update(conn, f["id"], now, state="closed", closed_at=store.iso(now), last_reason="gone",
                     last_reason_at=store.iso(now))
             counts["closed"] += 1

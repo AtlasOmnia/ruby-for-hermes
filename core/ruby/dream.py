@@ -695,6 +695,9 @@ def default_calendar_fn(data: Path):
         ccfg = None
     if ccfg is None or not collectors_config.enabled(ccfg, "calendar"):
         return lambda now, days: None
+    if ccfg['calendar'].get('provider') == 'hermes':
+        from .snapshot import hosted_calendar_fn
+        return hosted_calendar_fn(ccfg)
     from .collectors import calendar as ccal
     from .collectors import almanac
 

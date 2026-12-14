@@ -186,6 +186,9 @@ def _places_step(data: Path, ccfg: dict | None, now: datetime, collectors) -> No
     from .collectors import calendar as cal
     if ccfg is None or not collectors_config.enabled(ccfg, "calendar") or not validate.places_due(data, now):
         return
+    if ccfg['calendar'].get('provider') == 'hermes':
+        # No Apple location lookup or replacement of remembered private places.
+        return
     if collectors is not None:
         fn = collectors.get("calendar_places")
         if fn is None:

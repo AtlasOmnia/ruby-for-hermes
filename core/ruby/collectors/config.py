@@ -98,6 +98,30 @@ def _merge(default: dict, given: dict) -> dict:
     return out
 
 
+def _check_connector(source, given, cfg):
+    if not {'provider', 'account', 'connector_lane'}.intersection(given):
+        return
+    window = {'calendar': 'horizon_h', 'mail': 'since_h', 'todoist': 'horizon_h'}
+    if source not in window or given.get('provider') != 'hermes':
+        raise ConfigError(f'{source}: invalid connector provider')
+    allowed = {'provider', 'account', 'connector_lane', 'enabled', window[source]}
+    if source != 'todoist':
+        allowed.add('limit')
+    if any(k not in allowed and not k.startswith('_') for k in given):
+        raise ConfigError(f'{source}: incompatible connector options')
+    account = given.get('account')
+    if not isinstance(account, str) or not re.fullmatch(r'[a-z0-9][a-z0-9-]{0,30}', account):
+        raise ConfigError(f'{source}: explicit connector account alias required')
+    if given.get('connector_lane') not in LANES or type(given.get('enabled', True)) is not bool:
+        raise ConfigError(f'{source}: invalid connector lane or enabled flag')
+    for key, maximum in ((window[source], 168), ('limit', 500)):
+        if key in given and (type(given[key]) is not int or not 1 <= given[key] <= maximum):
+            raise ConfigError(f'{source}: invalid {key}')
+    seconds = cfg['timeouts_s'].get(source, cfg['timeouts_s']['default'])
+    if isinstance(seconds, bool) or not 1 <= seconds <= 120:
+        raise ConfigError(f'{source}: connector timeout outside 1-120 seconds')
+
+
 def parse(doc) -> dict:
     if not isinstance(doc, dict):
         raise ConfigError("collectors config must be an object")
@@ -137,6 +161,7 @@ def parse(doc) -> dict:
     for source, given in sections.items():
         if not isinstance(given, dict):
             raise ConfigError(f"{source} must be an object")
+        _check_connector(source, given, cfg)
         sec = _merge(DEFAULTS[source], {k: v for k, v in given.items() if not k.startswith("_")})
         if source == "todoist" and "base_url" in given:
             sec["base_url"] = _loopback_url("todoist.base_url", given["base_url"], trailing_slash=True)
@@ -169,6 +194,9 @@ def parse(doc) -> dict:
                 if sec[k] is not None and not _is_num(sec[k]):
                     raise ConfigError(f"weather.{k} must be a number or null")
         cfg[source] = sec
+    if (cfg.get('calendar', {}).get('provider') == 'hermes' and enabled(cfg, 'calendar')
+            and (enabled(cfg, 'travel') or 'json_dir' in cfg['almanac'])):
+        raise ConfigError('Google Calendar cannot be combined with travel or calendar fixtures')
     if "firewall" in doc:  # planning firewall: stamp each enabled section; strict refusals fail the whole config
         try:
             firewall.apply(cfg, doc["firewall"], list(sections))

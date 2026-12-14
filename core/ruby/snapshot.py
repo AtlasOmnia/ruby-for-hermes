@@ -45,11 +45,36 @@ FAMILY = {"almanac_travel": "travel", "osrm_estimate": "travel"}
 NON_DECISION = {"fetched_at"}
 
 
+def _hosted(source, section, now):
+    # Import at use time: ordinary installations need no connector runtime.
+    base.admit(section)
+    from .collectors import hosted_read
+    if source == 'calendar':
+        from .collectors import google_calendar as adapter
+    elif source == 'mail':
+        from .collectors import gmail as adapter
+    elif source == 'todoist':
+        from .collectors import connector_tasks as adapter
+    else:
+        return base.failed(source, 'unsupported_connector')
+    return adapter.collect(section, now, read=hosted_read.read)
+
+
+def hosted_calendar_fn(cfg):
+    def fetch(now, days):
+        timeout = cfg['timeouts_s']['calendar']
+        section = _section(cfg, 'calendar', timeout)
+        section['horizon_h'] = 24 * (days + 1)
+        result = _Job('calendar', _hosted, ('calendar', section, now), timeout).start().result()
+        return list(result.records) if result.coverage.get('ok') else None
+    return fetch
+
+
 def default_collectors(cfg: dict) -> dict:
     alm = cfg.get("almanac") or {}
     runner = make_runner(alm.get("app"), alm.get("bridge_dir"), json_dir=alm.get("json_dir"))
     http = chttp.get_json
-    return {
+    readers = {
         "calendar": lambda sec, now: calendar.collect(sec, now, almanac=runner),
         "travel": lambda sec, now, events: travel.collect(sec, now, events, almanac=runner,
                                                           geocode=travel.Nominatim(http),
@@ -62,6 +87,11 @@ def default_collectors(cfg: dict) -> dict:
         "notes_obsidian": lambda sec, now: notes_obsidian.collect(sec, now),
         "notes_apple": lambda sec, now: notes_apple.collect(sec, now),
     }
+
+    for name in ('calendar', 'mail', 'todoist'):
+        if (cfg.get(name) or {}).get('provider') == 'hermes':
+            readers[name] = lambda sec, now, source=name: _hosted(source, sec, now)
+    return readers
 
 
 class _Job:

@@ -376,17 +376,16 @@ starts the record.
 
 These are gaps, not plans; none is promised for a later release. Details in [core/README.md](core/README.md).
 
-- **Google accounts.** There is no Gmail, Google Calendar or Google Contacts connector and no Google sign-in. Mail
-  is read from Apple Mail's local index only, and there is no contacts source. A Google account added to Apple Mail
-  or Apple Calendar was not tested.
+- **Hosted connectors (experimental, not in beta.3).** [Optional setup](docs/CONNECTORS.md) for Gmail,
+  Google Calendar and read-only Todoist through Hermes. No Google Contacts or separate sign-in in Ruby.
+  The default mail reader still uses the Apple Mail index.
 - **Ollama, LM Studio and other OpenAI-compatible model servers.** Ruby's model client expects a llama.cpp router
   (`GET /models`, `GET /slots`, `POST /v1/chat/completions`). Other runtimes were not tested; with the default
   settings Ruby reports them `offline`. Without any model Ruby still runs in practice mode and records no-model
   ticks.
-- **Calendar, Reminders and Apple Maps travel times.** These need Almanac, a separate macOS helper app that is not
-  in this repository or distributed with Ruby; there is nothing here to build it from. Without it, leave the
-  `calendar`, `reminders` and `travel` sections out of `collectors.json`. If a calendar section is configured but
-  Almanac is missing, every tick is skipped.
+- **Apple Calendar, Reminders and Apple Maps travel times.** These need the separate macOS Almanac app,
+  not distributed with Ruby. Without it, omit `reminders` and `travel`, and omit `calendar` unless using
+  the Google Calendar connector. An unavailable configured calendar skips the tick.
 
 ## Repository layout
 
