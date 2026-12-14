@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased — Controls 0.5.1
+## v0.1.0-beta.3 — Controls 0.5.1
 
 - Require confirmation for quick controls, preserve drafts during failed refreshes and withdraw outdated approvals.
 - Check contracts before writes, bound JSON parsing and refuse cross-worker intent redemption. Use one dashboard worker.

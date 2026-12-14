@@ -8,7 +8,7 @@ Ruby's own code checks every line before anything could leave the machine.
 A fresh install is **practice mode** with every scheduled job paused: Ruby prepares messages and stores them instead of
 sending them. Choosing Max does not turn on live messages.
 
-Release: [v0.1.0-beta.2](https://github.com/AtlasOmnia/ruby-for-hermes/releases/tag/v0.1.0-beta.2) · macOS beta and native Windows practice preview. See [CHANGELOG.md](CHANGELOG.md). License:
+Release: [v0.1.0-beta.3](https://github.com/AtlasOmnia/ruby-for-hermes/releases/tag/v0.1.0-beta.3) · macOS beta and native Windows practice preview. See [CHANGELOG.md](CHANGELOG.md). License:
 [MIT](LICENSE).
 
 ## Status of this beta
@@ -18,9 +18,9 @@ Release: [v0.1.0-beta.2](https://github.com/AtlasOmnia/ruby-for-hermes/releases/
   run against a disposable Hermes home. Real accounts, real models and real messaging were not part of those runs.
 - Time zone: Ruby's schedule clock is fixed to `America/New_York`, regardless of the host time zone. Hours, bands and
   job schedules are evaluated in that zone, and a different zone in the settings is refused.
-- Unreleased: this source tree also has deadline tracking, owner-approved corrections, checked Todoist changes, demo
-  isolation and missed-check reporting. They are not in the v0.1.0-beta.2 download and no release is scheduled; see
-  [Unreleased changes since beta.2](#unreleased-changes-since-beta2).
+- Beta 3 adds deadline tracking, owner-approved corrections, checked Todoist changes, demo
+  isolation and missed-check reporting. See
+  [New in Beta 3](#new-in-beta-3).
 
 ## Try Ruby on Windows 11
 
@@ -221,10 +221,9 @@ instructions, then start a new chat.
 Tone and Steering guide the model. They don't change permissions, quiet hours or message limits, and proactive
 messages keep their length limits, so ask in chat for a longer explanation.
 
-## Unreleased changes since beta.2
+## New in Beta 3
 
-These changes are in this source tree only. They are not part of any release, including the v0.1.0-beta.2 download
-above. They were tested with the offline synthetic suites only; real accounts, real models and live delivery were not
+These features were tested with the offline synthetic suites only; real accounts, real models and live delivery were not
 part of those runs. You can try them in a throwaway home with
 [Quickstart, Part A, steps 7–9](docs/QUICKSTART.md#part-a-practice-in-a-throwaway-hermes-home). All examples below
 use fictional data.
@@ -370,7 +369,7 @@ starts the record.
   which also need a separate routing plugin.
 - The optional executor profile `ruby-hands` (`core/handsctl.py`), and Ruby Controls inside a running Hermes desktop
   app.
-- The [unreleased changes since beta.2](#unreleased-changes-since-beta2) with real sources, a real model, live
+- The [new features in Beta 3](#new-in-beta-3) with real sources, a real model, live
   delivery or real Todoist writes; they were run only on synthetic fixtures.
 
 ## What this beta does not connect to

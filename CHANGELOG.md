@@ -3,7 +3,7 @@
 All notable changes to Ruby for Hermes are listed here. Releases cover both components in this repository; each
 component also keeps its own version.
 
-## Unreleased — Controls 0.5.1
+## v0.1.0-beta.3 — Proactive Intelligence & Reliability
 
 - Require confirmation for quick controls, preserve drafts during failed refreshes and withdraw outdated approvals.
 - Check contracts before writes, bound JSON parsing and refuse cross-worker intent redemption. Use one dashboard worker.

@@ -91,7 +91,7 @@ Windows does not implement the macOS SQLite sandbox. WAL sources that require it
 
 ## What was tested
 
-Historical beta.2 results on Windows 11: 51 setup and locking tests passed, 1 skipped; 53 Controls backend tests passed, 14 skipped. These are not results for the unreleased changes. A separate isolated Windows run of the development candidate passed the demo but did not pass the full core suite; Windows remains unqualified. The installer tests used a disposable profile, the Hermes scheduler API and a stand-in for plugin management. Controls tests ran real Ruby subprocesses with a simulated host. The offline briefing and Telegram checks passed separately.
+Beta 3 was tested on Windows 11 with Python 3.14 in a disposable environment using fictional data. The core suite passed 5,451 tests (179 skipped), the setup and file-handling checks passed 115 (2 skipped), and the Windows Controls backend passed 53 (14 skipped). The offline smoke test passed. These suites overlap. Tests requiring a separate Hermes checkout or platform-specific facilities were not all available. The real plugin-management CLI was excluded.
 
 This is not a verified live installation. Windows desktop rendering, real messages, background scheduling and real accounts have not been validated. Apple integrations require a Mac. Work reminders are held without iMessage, not redirected to Telegram.
 

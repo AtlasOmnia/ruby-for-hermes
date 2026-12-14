@@ -68,7 +68,7 @@ For a **no-install preview**, try the [sample briefing](../demo/README.md) inste
    ```
 
    With no Telegram credentials, `status` ends with `telegram admin check skipped: no Telegram credentials / home
-   chat`. The Daily Rhythm (morning brief, midday check, wrap-up) ships `off`. In this unreleased source tree,
+   chat`. The Daily Rhythm (morning brief, midday check, wrap-up) ships `off`. In Beta 3,
    `status` also prints `firewall: environment none (legacy), strict None, store bound no, live output no_policy`:
    no `firewall` block is configured, so nothing has changed from beta.2.
 
@@ -93,7 +93,7 @@ For a **no-install preview**, try the [sample briefing](../demo/README.md) inste
 
    While the hold is on, the tick records `held|HOLD` and changes nothing else.
 
-Steps 7–9 try [features that are not in any release yet](../README.md#unreleased-changes-since-beta2). They use
+Steps 7–9 try [new features in Beta 3](../README.md#new-in-beta-3). They use
 fictional data, write only to the throwaway home, send nothing and call no model. Each command prints JSON.
 
 7. Tell Ruby about commitments. The list feeds the morning brief's **Also today** and **This week** lines:
@@ -191,7 +191,7 @@ To see what a prepared morning brief looks like without connecting anything, run
      cannot be read makes every tick skip.
    - **Google:** there is no Gmail, Google Calendar or Google Contacts connector.
 
-   Optional, unreleased: once the sources are in place, you can mark this workspace as production. Ruby then
+   Optional: once the sources are in place, you can mark this workspace as production. Ruby then
    refuses demo or test inputs, and its store is tied to production:
 
    ```
