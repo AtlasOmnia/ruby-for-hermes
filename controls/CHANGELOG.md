@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased — native Windows backend port (preview)
+## v0.1.0-beta.2 — native Windows backend port (preview)
 
 * Backend on Windows: reparse points (junctions, mount points) are refused like symlinks in the scope check and in
   Ruby's v5 bridge; Ruby's entries get a minimal Windows environment (`SYSTEMROOT` / `WINDIR`, system `PATH`, the

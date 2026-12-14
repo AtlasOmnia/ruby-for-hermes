@@ -1,5 +1,7 @@
 # Quickstart: practice mode
 
+For Windows, use the [native practice preview](WINDOWS.md). The instructions below are for macOS.
+
 This guide installs Ruby in practice mode, where Ruby prepares offers and briefs and stores them instead of sending
 them. (The evening shadow digest, a review of what Ruby would have sent, is still posted in practice mode to a Telegram
 chat you configured; leave Telegram unconfigured while you practise.) Start

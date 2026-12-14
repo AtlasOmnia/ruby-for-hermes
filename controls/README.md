@@ -1,4 +1,4 @@
-# Ruby Controls (plugin 0.5.0, part of Ruby for Hermes macOS beta v0.1.0-beta.1)
+# Ruby Controls (plugin 0.5.0, part of Ruby for Hermes v0.1.0-beta.2)
 
 A Hermes unified plugin: a desktop control board for the **Ruby** profile (support intensity, temporary change,
 quiet hours, busy-meeting hold, follow-through preferences, Pause / Stop for today / Resume, plus Goals, Ideas,
@@ -137,8 +137,7 @@ user's temp dir and loaded into memory before that private copy is removed. Inst
 * `python scripts\run_windows_backend_tests.py <new-root>` — the isolated backend tests (`tests_windows/`, no host
   app or FastAPI needed; Ruby's real entries as child processes). They also run on POSIX.
 
-Ruby's own `ruby/controls.py` and `ruby/ideas.py` still import `fcntl`, so on Windows Ruby's entries answer only once
-the Ruby release ports its locking; until then the plugin shows `ruby_unavailable` and the tests that need Ruby skip.
+Windows file locking is included. See the [Windows guide](../docs/WINDOWS.md) for what was tested.
 
 ## License
 Ruby Controls is released under the MIT License. See [LICENSE](LICENSE), a byte copy of the repository's root

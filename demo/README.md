@@ -58,8 +58,7 @@ The demo exits 0 and prints `DEMO OK` only when all of that holds; otherwise it 
 
 `windows_smoke.py` runs this demo unchanged, compares its output with `expected-output.txt`, and adds offline
 Telegram routing checks with invented data (a personal offer, a WORK-lane offer that must be refused, practice mode,
-and inbound messages through the `ruby_feedback` hook). Nothing is sent and no connection is opened. Windows is not a
-supported platform; see [../docs/WINDOWS.md](../docs/WINDOWS.md) for the exact commands, what is checked, and the
+and inbound messages through the `ruby_feedback` hook). Nothing is sent and no connection is opened. Windows is a practice preview; see [../docs/WINDOWS.md](../docs/WINDOWS.md) for the exact commands, what is checked, and the
 known Windows gaps. The same command also runs on macOS:
 
 ```

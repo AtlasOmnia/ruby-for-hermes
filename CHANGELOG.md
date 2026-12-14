@@ -3,7 +3,12 @@
 All notable changes to Ruby for Hermes are listed here. Releases cover both components in this repository; each
 component also keeps its own version.
 
-## v0.1.0-beta.1 (unreleased)
+## v0.1.0-beta.2
+
+- Native Windows practice preview: file locking, setup and recovery, Controls backend, and a synthetic Telegram and briefing test.
+- Added Windows instructions and clarified Telegram and iMessage setup. Live Windows delivery and Desktop UI are not verified.
+
+## v0.1.0-beta.1
 
 First public pre-release, macOS only.
 

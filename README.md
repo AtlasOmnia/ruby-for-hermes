@@ -1,6 +1,6 @@
 # Ruby for Hermes
 
-Ruby is a local-first, proactive assistant that runs as its own Hermes profile (`ruby`) on a Mac. It helps you plan
+Ruby is a local-first, proactive assistant that runs as its own Hermes profile (`ruby`). It helps you plan
 your day and follow through. On a schedule, deterministic code gathers a small snapshot of your day (tasks, calendar,
 bills and other sources you choose to connect), a local model decides whether one short message is worth sending, and
 Ruby's own code checks every line before anything could leave the machine.
@@ -8,7 +8,7 @@ Ruby's own code checks every line before anything could leave the machine.
 A fresh install is **practice mode** with every scheduled job paused: Ruby prepares messages and stores them instead of
 sending them. Choosing Max does not turn on live messages.
 
-Release: `v0.1.0-beta.1` (beta · macOS host). See [CHANGELOG.md](CHANGELOG.md). License:
+Release: [v0.1.0-beta.2](https://github.com/AtlasOmnia/ruby-for-hermes/releases/tag/v0.1.0-beta.2) · macOS beta and native Windows practice preview. See [CHANGELOG.md](CHANGELOG.md). License:
 [MIT](LICENSE).
 
 ## Status of this beta
@@ -16,14 +16,28 @@ Release: `v0.1.0-beta.1` (beta · macOS host). See [CHANGELOG.md](CHANGELOG.md).
 - [Host requirements](#where-can-i-run-ruby) · [Connect Telegram or iMessage](#connect-your-phone)
 - Tested: the offline, synthetic test suites and the practice-mode commands in [docs/QUICKSTART.md](docs/QUICKSTART.md),
   run against a disposable Hermes home. Real accounts, real models and real messaging were not part of those runs.
-- Time zone: Ruby's schedule clock is fixed to `America/New_York`, whatever the Mac's own time zone. Hours, bands and
+- Time zone: Ruby's schedule clock is fixed to `America/New_York`, regardless of the host time zone. Hours, bands and
   job schedules are evaluated in that zone, and a different zone in the settings is refused.
 
-## Setup
+## Try Ruby on Windows 11
+
+Download the **Source code (zip)** from the release above, extract it and open PowerShell in the folder containing `demo` and `core`. With Python 3.14 installed, run:
+
+```powershell
+py -3.14 -m venv .ruby-demo
+.\.ruby-demo\Scripts\python.exe -m pip install tzdata
+.\.ruby-demo\Scripts\python.exe demo\windows_smoke.py
+```
+
+Look for **SMOKE OK**. The test prepares a sample morning brief and checks how Ruby handles Telegram replies using fictional data. No Mac, WSL, bot token or Hermes account is needed. Installing `tzdata` requires a download; the test itself runs offline.
+
+[Windows practice setup and limitations](docs/WINDOWS.md) · [Ruby Controls backend](controls/README.md#native-windows-backend-port-preview)
+
+## Set up Ruby on macOS
 
 You need macOS, a working Hermes install and Python 3.11 or newer. `rubyctl.py` runs under Hermes' own Python (by
 default `~/.hermes/hermes-agent/venv/bin/python`) because it uses Hermes' cron store API and PyYAML; set
-`HERMES_AGENT_DIR` if Hermes lives somewhere else. The Ruby runtime itself uses only the standard library. A local
+`HERMES_AGENT_DIR` if Hermes lives somewhere else. On macOS the Ruby runtime uses the standard library. A local
 llama.cpp-compatible model router, a messaging channel and your sources are needed only when you go beyond practice.
 
 1. Run the demo (about a second, no Hermes profile needed). It runs Ruby's real tick and Daily Rhythm code on three
@@ -42,17 +56,19 @@ llama.cpp-compatible model router, a messaging channel and your sources are need
 
 ## Where can I run Ruby?
 
-**The Mac requirement is for the host running Ruby, not your phone.** You can use Telegram on Windows,
+**Choose your host separately from your messaging device.** You can use Telegram on Windows,
 Android, iPhone or Mac to talk to a bot hosted on a Mac. You don't need Apple Messages for Telegram.
 
 | What you want to do | What you need in this beta |
 | --- | --- |
-| See a sample day without connecting an account | Run the [offline demo](demo/README.md) on a Mac. |
+| See a sample day without connecting an account | Run the [offline demo](demo/README.md) on a Mac or the [Windows preview](docs/WINDOWS.md). |
 | Change settings in Hermes Desktop | Install [Ruby Controls](controls/README.md#install--rollback) alongside Ruby. The panel alone doesn't run the assistant. |
-| Run Ruby on Windows | **Native Windows support is in development.** This beta still needs a Mac because [Controls](core/ruby/controls.py) and [Ideas](core/ruby/ideas.py) use Unix file locks (`fcntl`). WSL hasn't been validated. |
+| Run Ruby on Windows | **Practice preview:** native Windows 11 setup, recovery, Controls backend and simulated Telegram routing. The desktop UI and live delivery are unverified. |
 | Receive reminders | Start with Telegram for personal reminders. Work reminders require iMessage and are held without it. |
 
 ## Connect your phone
+
+These live setup instructions are for a **Mac host**. On Windows, use the offline preview above.
 
 Finish [Quickstart, Part B](docs/QUICKSTART.md) **through step 3** first. Keep jobs paused while you connect.
 **Practice mode is not a mute switch:** the evening **shadow digest** can post a summary of proposed reminders to
