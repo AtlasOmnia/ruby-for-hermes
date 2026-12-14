@@ -26,7 +26,6 @@ How a routine works, enforced in code:
 from __future__ import annotations
 
 import contextlib
-import fcntl
 import hashlib
 import json
 import logging
@@ -41,6 +40,8 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from . import hours
+from . import win_io
+from .win_io import fcntl  # POSIX module (None on Windows): the identity Hermes' cron.jobs must share
 
 SCHEMA = "ruby-ideas/v1"
 ENGINE = "v1"
@@ -143,9 +144,9 @@ def _safe_node(path: Path, *, directory=False) -> None:
     except FileNotFoundError:
         return
     if directory:
-        safe = stat.S_ISDIR(st.st_mode)
+        safe = win_io.is_dir_stat(st)
     else:
-        safe = stat.S_ISREG(st.st_mode) and st.st_nlink == 1
+        safe = win_io.is_reg_stat(st) and st.st_nlink == 1
     if not safe:
         raise IdeasError("unsafe_path")
 
@@ -166,12 +167,12 @@ def check_paths(home: Path) -> None:
         for rel in (REGISTRY, RESULTS, LOCK):
             _safe_node(home / "workspace" / DIRNAME / rel)
         _safe_node(home / "workspace/manifest.json")
-        for rel in (RUNNER, "ruby/__init__.py", "ruby/ideas.py"):
+        for rel in (RUNNER, "ruby/__init__.py", "ruby/ideas.py", "ruby/win_io.py"):
             _safe_node(home / "scripts" / rel)
         output = home / "cron/output"
         if output.is_dir():
             for entry in output.iterdir():
-                if entry.is_symlink():
+                if win_io.is_link(entry):
                     raise IdeasError("unsafe_path")
     except (OSError, RuntimeError):
         raise IdeasError("unsafe_path") from None
@@ -194,7 +195,7 @@ def _dir(data: Path, create: bool) -> Path | None:
             return None
         os.mkdir(d, 0o700)
         st = os.lstat(d)
-    if not stat.S_ISDIR(st.st_mode):
+    if not win_io.is_dir_stat(st):
         raise IdeasError("unsafe_path")
     return d
 
@@ -204,10 +205,10 @@ def _read_json(path: Path):
         st = os.lstat(path)
     except FileNotFoundError:
         return None
-    if not stat.S_ISREG(st.st_mode) or st.st_size > FILE_MAX:
+    if not win_io.is_reg_stat(st) or st.st_size > FILE_MAX:
         raise IdeasError("unsafe_path")
     try:
-        with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW), "rb") as fh:
+        with os.fdopen(win_io.open_file(path, os.O_RDONLY), "rb") as fh:
             doc = json.loads(fh.read(FILE_MAX + 1).decode(), object_pairs_hook=_unique_object)
         if doc is None:
             raise ValueError
@@ -218,19 +219,15 @@ def _read_json(path: Path):
 
 def _write_json(path: Path, doc) -> None:
     tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    fd = win_io.open_file(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600, nofollow=False)
     try:
-        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="") as fh:   # newline="": same bytes on Windows
             fh.write(json.dumps(doc, indent=1, sort_keys=True, ensure_ascii=False))
             fh.flush()
             os.fsync(fh.fileno())
-        os.replace(tmp, path)
+        win_io.replace(tmp, path)
         # The pending rename must survive a crash before the separate scheduler mutation.
-        directory = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
-        try:
-            os.fsync(directory)
-        finally:
-            os.close(directory)
+        win_io.sync_dir(path.parent, nofollow=True)
     finally:
         if tmp.exists():
             tmp.unlink()
@@ -240,23 +237,29 @@ def _write_json(path: Path, doc) -> None:
 def _locked(data: Path):
     d = _dir(data, create=True)
     assert d is not None  # create=True
-    fd = os.open(d / LOCK, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+    fd = win_io.open_file(d / LOCK, os.O_RDWR | os.O_CREAT, 0o600)
+    held = False
     try:
         deadline = _time.monotonic() + LOCK_TIMEOUT_S
         while True:
             try:
-                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                win_io.lock(fd, exclusive=True, blocking=False)
+                held = True
                 break
             except BlockingIOError:
                 if _time.monotonic() > deadline:
                     raise IdeasError("busy") from None
                 _time.sleep(0.05)
         check_paths(data.parent)
-        if not os.path.samestat(os.fstat(fd), (d / LOCK).lstat()):
+        if not win_io.same_file(fd, d / LOCK):
             raise IdeasError("unsafe_path")  # uninstall may have archived the directory while we waited
         yield d
     finally:
-        os.close(fd)   # closing releases the lock
+        try:
+            if held and win_io.IS_WINDOWS:
+                win_io.unlock(fd)   # Windows: release explicitly; closing only releases it eventually
+        finally:
+            os.close(fd)   # POSIX: closing releases the lock
 
 
 # ---------------------------------------------------------------- registry
@@ -354,7 +357,7 @@ def cron_api(home: Path):
                      "use_cron_store", "parse_schedule", "compute_next_run", "is_job_runnable"):
             if not callable(getattr(cj, name, None)):
                 raise IdeasError("scheduler_unavailable")
-        if (getattr(cj, "fcntl", None) is not fcntl or not hasattr(cj, "_jobs_file_lock")
+        if (not _hermes_lock_backend(cj) or not hasattr(cj, "_jobs_file_lock")
                 or not hasattr(cj, "_jobs_lock_state") or not cj._ensure_croniter()):
             raise IdeasError("scheduler_unavailable")
         return cj
@@ -362,6 +365,17 @@ def cron_api(home: Path):
         raise
     except Exception:  # noqa: BLE001 — import failure of any kind: no scheduler
         raise IdeasError("scheduler_unavailable") from None
+
+
+def _hermes_lock_backend(cj) -> bool:
+    """Hermes' cron.jobs takes its cross-process lock with exactly the primitive Ruby contends with: ``fcntl.flock``
+    on POSIX; on Windows ``msvcrt.locking`` (byte 0, length 1, the range :mod:`ruby.win_io` locks) with ``fcntl``
+    explicitly absent. Anything else (no backend, which Hermes degrades to in-process locking, or an unknown one)
+    is an unknown scheduler state: refuse."""
+    if not win_io.IS_WINDOWS:
+        return getattr(cj, "fcntl", None) is fcntl
+    return (hasattr(cj, "fcntl") and cj.fcntl is None and win_io.msvcrt is not None
+            and getattr(cj, "msvcrt", None) is win_io.msvcrt)
 
 
 def _unique_object(pairs):
@@ -385,7 +399,7 @@ def snapshot(home: Path) -> dict:
     path = home / "cron/jobs.json"
     try:
         try:
-            fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+            fd = win_io.open_file(path, os.O_RDONLY)
         except FileNotFoundError:
             return {}
         with os.fdopen(fd, "rb") as f:
@@ -432,20 +446,33 @@ def store_transaction(cj, home: Path):
         if (getattr(state, "depth", 0) or cj._jobs_lock_file() != lock
                 or cj.get_cron_output_dir() != home / "cron/output"
                 or cj._current_cron_store().jobs_file != home / "cron/jobs.json"
-                or getattr(cj, "fcntl", None) is not fcntl):
+                or not _hermes_lock_backend(cj)):
             raise IdeasError("scheduler_unavailable")
         cj.ensure_dirs()
-        fd = os.open(lock, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+        fd = win_io.open_file(lock, os.O_RDWR | os.O_CREAT, 0o600)
         with os.fdopen(fd, "r+b") as handle:
-            if cj._acquire_flock(handle, 2.0) is not True:
+            if win_io.IS_WINDOWS:
+                # Hermes' msvcrt.locking locks at the current offset: byte 0, the range its own callers take.
+                handle.seek(0)
+                try:
+                    acquired = cj._acquire_flock(handle, 2.0)
+                except OSError:   # msvcrt LK_LOCK gives up with an error, not False: still no lock
+                    raise IdeasError("busy") from None
+            else:
+                acquired = cj._acquire_flock(handle, 2.0)
+            if acquired is not True:
                 raise IdeasError("busy")
-            if not os.path.samestat(os.fstat(fd), lock.lstat()):
-                raise IdeasError("unsafe_path")
-            state.depth, state.load_stamp = 1, None
             try:
-                yield snapshot(home)
+                if not win_io.same_file(fd, lock):
+                    raise IdeasError("unsafe_path")
+                state.depth, state.load_stamp = 1, None
+                try:
+                    yield snapshot(home)
+                finally:
+                    state.depth, state.load_stamp = 0, None
             finally:
-                state.depth, state.load_stamp = 0, None
+                if win_io.IS_WINDOWS:
+                    win_io.unlock(fd)   # POSIX: closing the handle releases the flock
 
 
 def schedule_expr(t: str, days: str) -> str:
@@ -597,11 +624,12 @@ def runner_installed(home: Path) -> bool:
     p = Path(home) / "scripts" / RUNNER
     try:
         st = os.lstat(p)
-        if not stat.S_ISREG(st.st_mode) or st.st_size > 65536:
+        if not win_io.is_reg_stat(st) or st.st_size > 65536:
             return False
-        with os.fdopen(os.open(p, os.O_RDONLY | os.O_NOFOLLOW), "rb") as fh:
+        with os.fdopen(win_io.open_file(p, os.O_RDONLY), "rb") as fh:
             live = os.fstat(fh.fileno())
-            return (live.st_nlink == 1 and os.path.samestat(live, st)
+            same = win_io.same_file(fh, p) if win_io.IS_WINDOWS else os.path.samestat(live, st)
+            return (live.st_nlink == 1 and same
                     and hashlib.sha256(fh.read(65537)).hexdigest() == RUNNER_SHA256)
     except OSError:
         return False
@@ -1113,7 +1141,11 @@ _CLAIM_ALLOWED = _CLAIM_REQUIRED | {"adopted_by"}   # cron/fire_claim_loss.py ad
 
 def _pid_exists(pid: int) -> bool:
     """POSIX ``gateway.status._pid_exists``: psutil, zombies dead; else ``os.kill(pid, 0)`` (no ``ps`` subprocess
-    from the fixed script, so without psutil a zombie counts as alive until the claim TTL)."""
+    from the fixed script, so without psutil a zombie counts as alive until the claim TTL). Windows, like Hermes there:
+    ``OpenProcess`` only, never psutil and never ``os.kill`` (it would signal the console group); any probe failure
+    is not proof of life, so the claim is not treated as live (no publication)."""
+    if win_io.IS_WINDOWS:
+        return win_io.windows_pid_exists(pid)
     try:
         import psutil  # type: ignore
     except ImportError:
@@ -1228,25 +1260,29 @@ def run_due(home: Path, now: datetime) -> dict:
         if results != before:
             # Don't hold up cron while reading local sources. Revalidate under its actual flock before publishing.
             lock_path = home / "cron/.jobs.lock"
-            with os.fdopen(os.open(lock_path, os.O_RDONLY | os.O_NOFOLLOW), "rb") as lock:
-                fcntl.flock(lock, fcntl.LOCK_SH | fcntl.LOCK_NB)
-                current = snapshot(home)
-                if not os.path.samestat(os.fstat(lock.fileno()), lock_path.lstat()) or not runner_installed(home):
-                    return empty
-                for row in reg["routines"]:
-                    if before.get(row["id"]) != results.get(row["id"]):
-                        jid = row["job_id"]
-                        if _canon(current.get(jid)) != _canon(jobs[jid]):
-                            return empty
-                if ran and _held(data, now):
-                    return empty
-                # Last check before the write: an unchanged record can still name an owner that has exited.
-                published = now + timedelta(seconds=max(0.0, _time.monotonic() - started))
-                for row in reg["routines"]:
-                    if (before.get(row["id"]) != results.get(row["id"])
-                            and not _claim_live(current[row["job_id"]].get("fire_claim"), published)):
+            with os.fdopen(win_io.open_file(lock_path, os.O_RDONLY), "rb") as lock:
+                win_io.lock(lock, exclusive=False, blocking=False)
+                try:
+                    current = snapshot(home)
+                    if not win_io.same_file(lock, lock_path) or not runner_installed(home):
                         return empty
-                _write_json(d / RESULTS, results)
+                    for row in reg["routines"]:
+                        if before.get(row["id"]) != results.get(row["id"]):
+                            jid = row["job_id"]
+                            if _canon(current.get(jid)) != _canon(jobs[jid]):
+                                return empty
+                    if ran and _held(data, now):
+                        return empty
+                    # Last check before the write: an unchanged record can still name an owner that has exited.
+                    published = now + timedelta(seconds=max(0.0, _time.monotonic() - started))
+                    for row in reg["routines"]:
+                        if (before.get(row["id"]) != results.get(row["id"])
+                                and not _claim_live(current[row["job_id"]].get("fire_claim"), published)):
+                            return empty
+                    _write_json(d / RESULTS, results)
+                finally:
+                    if win_io.IS_WINDOWS:
+                        win_io.unlock(lock)   # POSIX: closing the file releases the flock
     return {"ran": ran, "held": held, "already_done": skipped}
 
 

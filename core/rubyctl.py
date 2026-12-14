@@ -29,6 +29,11 @@ Run with Hermes' own Python so the supported cron store API (file-locked, same a
                  |complete|delete [options as ruby_goals.py] | import [--apply]   (Goals Slice 1; P0 import dry run by
                  default) [--json] [--data-dir DIR]
 
+Native Windows: the same commands with Hermes' Windows layout (default home %LOCALAPPDATA%\\hermes, venv\\Scripts):
+  & "$env:LOCALAPPDATA\\hermes\\hermes-agent\\venv\\Scripts\\python.exe" core\\rubyctl.py status
+  (``--hermes-home`` defaults to %LOCALAPPDATA%\\hermes; printed ``hermes`` follow-up lines use a ``cmd /c "set
+   HERMES_HOME=…&& hermes …"`` form that scopes the profile home to that one command in cmd.exe or PowerShell)
+
 Everything lives in the profile ``<HERMES_HOME>/profiles/ruby`` (the profile must already exist;
 creating it is a separate gate): scripts in ``scripts/`` (``ruby_tick.py``, ``ruby_digest.py``, ``ruby_dream.py`` + the ``ruby/``
 package), the three jobs (tick, shadow digest, S12 dream) in the profile's own cron store, state in ``workspace/``, and (S5) the ``ruby_feedback`` plugin in the
@@ -70,6 +75,126 @@ LEGACY_TICK = "*/30 8-22 * * *"   # pre-v4 tick grid: still valid (narrower) unt
 HANDS_ONLY = frozenset({"ruby/hands/executor.py", "ruby/hands/todoist.py", "ruby/hands/log.py"})
 
 
+# ---------------------------------------------------------------- platform (native Windows port)
+# Hermes' own layout, mirrored from hermes_constants / scripts/install.ps1: on Windows the default Hermes home is
+# %LOCALAPPDATA%\hermes (not ~/.hermes), the checkout is <home>\hermes-agent and the venv keeps its executables in
+# venv\Scripts\*.exe (not venv/bin). Profiles, the per-profile cron store and the plugin layout are the same.
+
+
+def _windows() -> bool:
+    return os.name == "nt"
+
+
+def default_hermes_home() -> Path:
+    """The platform default Hermes home (root, not a profile). ``HERMES_HOME`` is deliberately not read: rubyctl
+    takes the *root* home (``--hermes-home``) and a process HERMES_HOME commonly names a profile."""
+    if _windows():
+        local = os.environ.get("LOCALAPPDATA", "").strip()
+        return (Path(local) if local else Path.home() / "AppData" / "Local") / "hermes"
+    return Path.home() / ".hermes"
+
+
+def agent_dir() -> Path:
+    """The Hermes checkout whose cron store API rubyctl uses (``HERMES_AGENT_DIR`` overrides)."""
+    env = os.environ.get("HERMES_AGENT_DIR")
+    return Path(env) if env else default_hermes_home() / "hermes-agent"
+
+
+def venv_exe(agent: Path, name: str) -> Path:
+    """``venv/bin/<name>`` (POSIX) or ``venv\\Scripts\\<name>.exe`` (Windows)."""
+    return agent / "venv" / "Scripts" / f"{name}.exe" if _windows() else agent / "venv" / "bin" / name
+
+
+def with_profile_home(profile: Path, command: str) -> str:
+    """A copy-pasteable line that runs one ``hermes`` command for the ruby profile only. POSIX:
+    ``HERMES_HOME=<profile> hermes …``. Windows has no ``VAR=value cmd`` form; ``cmd /c "set …&& …"`` scopes the
+    variable to one child shell and pastes unchanged into cmd.exe or PowerShell (no ``$`` for PowerShell to expand),
+    so the profile home never leaks into the rest of the operator's session."""
+    if _windows():
+        return f'cmd /c "set HERMES_HOME={profile}&& {command}"'
+    return f"HERMES_HOME={profile} {command}"
+
+
+def _safe_console() -> None:
+    """A status line must never crash on the console encoding: Windows pipes (SSH, redirection) default to the ANSI
+    code page, which cannot encode the ``·`` / ``👎`` in the rhythm lines. Unencodable characters are escaped
+    instead; the encoding itself (and therefore any consumer's decoding) is unchanged."""
+    for stream in (sys.stdout, sys.stderr):
+        enc = (getattr(stream, "encoding", None) or "").lower().replace("-", "").replace("_", "")
+        if enc not in ("utf8", "utf8sig") and hasattr(stream, "reconfigure"):
+            try:
+                stream.reconfigure(errors="backslashreplace")
+            except (ValueError, OSError):
+                pass
+
+
+def _unlink(p: Path) -> None:
+    """Remove one manifest-listed file. Windows refuses to delete a file with the read-only attribute (copy2 carries
+    it over from a read-only checkout); clear it on that file only and retry once."""
+    try:
+        p.unlink()
+    except PermissionError:
+        if not _windows():
+            raise
+        os.chmod(p, stat.S_IWRITE | stat.S_IREAD)
+        p.unlink()
+
+
+_WIN_DELETE = 0x00010000
+_WIN_SHARE_ALL = 0x7          # FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE
+_WIN_OPEN_EXISTING = 3
+_WIN_BACKUP_SEMANTICS = 0x02000000   # required to open a directory handle
+_WIN_SHARING_VIOLATION = 32
+
+
+def _win_open_for_delete(path: Path) -> bool:
+    """True when *path* could be renamed / deleted now: a DELETE-access open with full sharing fails with a sharing
+    violation exactly when another handle (a running tick's SQLite connection, an editor) was opened without
+    FILE_SHARE_DELETE. The probe changes nothing and the handle is closed at once."""
+    import ctypes
+    from ctypes import wintypes
+
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    k32.CreateFileW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, wintypes.LPVOID, wintypes.DWORD,
+                                wintypes.DWORD, wintypes.HANDLE]
+    k32.CreateFileW.restype = wintypes.HANDLE
+    k32.CloseHandle.argtypes = [wintypes.HANDLE]
+    h = k32.CreateFileW(str(path), _WIN_DELETE, _WIN_SHARE_ALL, None, _WIN_OPEN_EXISTING, _WIN_BACKUP_SEMANTICS, None)
+    if h is None or h == wintypes.HANDLE(-1).value:
+        return ctypes.get_last_error() != _WIN_SHARING_VIOLATION   # missing / denied: not "in use" (move reports it)
+    k32.CloseHandle(h)
+    return True
+
+
+def _is_link(p: Path) -> bool:
+    """A symlink, or (Windows) a junction / mount point: never followed by the in-use probe."""
+    return p.is_symlink() or bool(getattr(p, "is_junction", lambda: False)())
+
+
+def busy_state_files(state: list[Path], probe=None) -> list[str]:
+    """Windows only: Ruby state paths another process holds open. POSIX can move an open file; Windows cannot, and a
+    half-moved archive would strand state after the jobs are already gone, so uninstall checks first. ``[]`` on POSIX
+    (or when nothing is held). Links and junctions are skipped, never followed."""
+    if probe is None:
+        if not _windows():
+            return []
+        probe = _win_open_for_delete
+    busy: list[str] = []
+
+    def walk(p: Path) -> None:
+        if _is_link(p) or not (p.is_file() or p.is_dir()):
+            return
+        if not probe(p):
+            busy.append(str(p))
+        if p.is_dir():
+            for child in sorted(p.iterdir()):
+                walk(child)
+
+    for root in state:
+        walk(root)
+    return busy
+
+
 def sha(p: Path) -> str:
     return hashlib.sha256(p.read_bytes()).hexdigest()
 
@@ -105,7 +230,7 @@ def plugin_sources() -> dict[str, Path]:
 
 
 def spec() -> dict:
-    return json.loads((REPO / "jobs" / "jobs.json").read_text())
+    return json.loads((REPO / "jobs" / "jobs.json").read_text(encoding="utf-8"))
 
 
 def paths(home: Path) -> dict:
@@ -133,8 +258,7 @@ def hermes_bin() -> str:
     env = os.environ.get("RUBY_HERMES_BIN")
     if env:
         return env
-    agent = Path(os.environ.get("HERMES_AGENT_DIR", Path.home() / ".hermes" / "hermes-agent"))
-    cand = agent / "venv" / "bin" / "hermes"
+    cand = venv_exe(agent_dir(), "hermes")   # venv\Scripts\hermes.exe on Windows
     return str(cand) if cand.exists() else (shutil.which("hermes") or "hermes")
 
 
@@ -155,7 +279,7 @@ def plugin_lists(P: dict) -> tuple[list, list]:
     if not path.exists():
         return [], []
     import yaml  # Hermes' venv ships PyYAML; rubyctl runs under it
-    doc = yaml.safe_load(path.read_text()) or {}
+    doc = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
     plugins = (doc.get("plugins") or {}) if isinstance(doc, dict) else {}
     if not isinstance(plugins, dict):
         return [], []
@@ -221,8 +345,7 @@ def _prune_plugin_dir(P: dict) -> None:
 def cron_api(profile: Path):
     # Cron is per profile: point HERMES_HOME at the profile home *before* importing the store API.
     os.environ["HERMES_HOME"] = str(profile)
-    agent = Path(os.environ.get("HERMES_AGENT_DIR", Path.home() / ".hermes" / "hermes-agent"))
-    sys.path.insert(0, str(agent))
+    sys.path.insert(0, str(agent_dir()))
     from cron import jobs as cj  # noqa: WPS433 (supported store API)
     return cj
 
@@ -230,9 +353,9 @@ def cron_api(profile: Path):
 def repo_commit() -> str:
     try:
         rev = subprocess.run(["git", "-C", str(REPO), "rev-parse", "HEAD"], capture_output=True, text=True,
-                             check=True).stdout.strip()
+                             check=True, stdin=subprocess.DEVNULL, timeout=30).stdout.strip()
         dirty = subprocess.run(["git", "-C", str(REPO), "status", "--porcelain"], capture_output=True,
-                               text=True).stdout.strip()
+                               text=True, stdin=subprocess.DEVNULL, timeout=30).stdout.strip()
         return rev + ("-dirty" if dirty else "")
     except Exception:
         return "unknown"
@@ -254,7 +377,7 @@ def _create_job(cj, job: dict, failure_deliver, *, paused: bool = True):
 
 
 def _save(P: dict, manifest: dict) -> None:
-    P["manifest"].write_text(json.dumps(manifest, indent=1))
+    P["manifest"].write_text(json.dumps(manifest, indent=1), encoding="utf-8")
 
 
 def mode_line(data: Path) -> str:
@@ -286,11 +409,23 @@ def _install_mode_plan(data: Path, shadow: bool, live: bool = False) -> str:
 
 
 def _scheduler_safe(P: dict) -> bool:
-    from ruby import ideas
+    """Fail closed: every scheduler-touching command (install, upgrade, reschedule, uninstall, status, verify) first
+    proves Ruby's scheduler guard can read the profile cron store safely. A guard that cannot even load on this
+    platform (e.g. a POSIX-only lock primitive on native Windows) refuses with a reason instead of a traceback, and
+    nothing is written."""
+    try:
+        from ruby import ideas
+    except ImportError as exc:
+        print(f"REFUSED: Ruby scheduler guard unavailable on this platform ({os.name}: "
+              f"{type(exc).__name__}: {exc}); nothing was changed")
+        return False
     try:
         ideas.snapshot(P["profile"])
     except ideas.IdeasError as exc:
         print(f"REFUSED: unsafe or unreadable Ruby scheduler ({exc.code})")
+        return False
+    except (AttributeError, NotImplementedError, OSError) as exc:   # POSIX-only flag/call on this platform
+        print(f"REFUSED: unsafe or unreadable Ruby scheduler (platform_unsupported: {type(exc).__name__})")
         return False
     return True
 
@@ -331,7 +466,7 @@ def install(home: Path, dry: bool, shadow: bool = False, live: bool = False, act
         return 2
     plan = [f"copy {src.relative_to(REPO)} -> {dst}" for dst, src in targets(P).items()]
     plan.append(f"config: {_install_mode_plan(P['data'], shadow, live)}")
-    plan.append(f"enable plugin {PLUGIN} for profile {PROFILE} only (HERMES_HOME={P['profile']} hermes plugins enable)")
+    plan.append(f"enable plugin {PLUGIN} for profile {PROFILE} only ({with_profile_home(P['profile'], 'hermes plugins enable ' + PLUGIN)})")
     state = "active (explicit opt-in)" if activate else "PAUSED until explicit opt-in"
     plan += [f"create job {j['name']!r} ({j['schedule']}, deliver {j['deliver']}, no_agent {j.get('no_agent')}, {state})"
              for j in S["jobs"]]
@@ -369,7 +504,7 @@ def install(home: Path, dry: bool, shadow: bool = False, live: bool = False, act
     _enable_plugin(P, manifest)
     if not activate:
         print("jobs: created PAUSED (practice default). Nothing runs until you opt in: "
-              f"HERMES_HOME={P['profile']} hermes cron resume <job id> for each job listed below.")
+              f"{with_profile_home(P['profile'], 'hermes cron resume <job id>')} for each job listed below.")
     return verify_installed(home, cj)
 
 
@@ -382,11 +517,11 @@ def _enable_plugin(P: dict, manifest: dict) -> None:
 
 
 def verify_installed(home: Path, cj=None) -> int:
-    from ruby import ideas
     P = paths(home)
     if not _scheduler_safe(P):
         return 1
-    m = json.loads(P["manifest"].read_text())
+    from ruby import ideas
+    m = json.loads(P["manifest"].read_text(encoding="utf-8"))
     want_jobs = {j["key"]: j for j in spec()["jobs"]}
     cj = cj or cron_api(P["profile"])
     bad = []
@@ -467,7 +602,7 @@ def reschedule(home: Path, dry: bool) -> int:
     if not _scheduler_safe(P):
         return 2
     S = spec()
-    manifest = json.loads(P["manifest"].read_text())
+    manifest = json.loads(P["manifest"].read_text(encoding="utf-8"))
     cj = cron_api(P["profile"])
     from ruby import ideas
     stored = ideas.snapshot(P["profile"])
@@ -511,7 +646,7 @@ def upgrade(home: Path, dry: bool, force: bool) -> int:
     if not P["manifest"].exists():
         print("REFUSED: upgrade requires an existing manifest-based install")
         return 2
-    manifest = json.loads(P["manifest"].read_text())
+    manifest = json.loads(P["manifest"].read_text(encoding="utf-8"))
     current = targets(P)
     conflicts, actions = [], []
     for dst_s, src in current.items():
@@ -568,7 +703,7 @@ def upgrade(home: Path, dry: bool, force: bool) -> int:
         p = Path(f)
         if p.exists():
             backup(p)
-            p.unlink()
+            _unlink(p)
         manifest["files"].pop(f, None)
         _save(P, manifest)
     with cj.use_cron_store(P["profile"]):
@@ -606,24 +741,33 @@ def _ideas_job_ids(cj, data: Path) -> list[str]:
 
 
 def uninstall(home: Path, dry: bool) -> int:
-    from ruby import ideas
     P = paths(home)
     if not _scheduler_safe(P):
         return 2
+    from ruby import ideas
     try:
         if ideas.load_registry(P["data"]).get("pending") is not None:
             print("REFUSED: interrupted Ideas operation; reconcile before uninstall")
             return 2
         if dry or not P["manifest"].exists():
             return _uninstall(P, dry)
+        # Windows cannot move a file another process holds open: refuse before any job or file is removed.
+        busy = busy_state_files([P["data"] / n for n in STATE_NAMES + LEGACY_STATE_NAMES if (P["data"] / n).exists()])
+        if busy:
+            print("REFUSED: Ruby state is in use by another process (Windows cannot move open files); nothing was "
+                  "changed. Hold Ruby and pause its jobs (or stop the ruby profile's gateway), then retry:\n  "
+                  + "\n  ".join(busy))
+            return 2
+        post: dict = {}
         with ideas._locked(P["data"]):
-            return _uninstall(P, dry)
+            rc = _uninstall(P, dry, post)
+        return _finish_deferred(post, ideas.LOCK) if rc == 0 and post.get("ideas_dir") else rc
     except (ideas.IdeasError, OSError, AttributeError, RuntimeError, ValueError):
         print("UNINSTALL INCOMPLETE: cannot verify scheduler or archive; reconcile before retrying")
         return 1
 
 
-def _uninstall(P: dict, dry: bool) -> int:
+def _uninstall(P: dict, dry: bool, post: dict | None = None) -> int:
     from ruby import ideas
     if not P["manifest"].exists():
         if (P["data"] / ideas.DIRNAME).exists():
@@ -643,7 +787,7 @@ def _uninstall(P: dict, dry: bool) -> int:
             return 1
         print(f"UNINSTALL OK: stale {PLUGIN} entry disabled; nothing else was installed")
         return 0
-    m = json.loads(P["manifest"].read_text())
+    m = json.loads(P["manifest"].read_text(encoding="utf-8"))
     state = [P["data"] / n for n in STATE_NAMES + LEGACY_STATE_NAMES if (P["data"] / n).exists()]
     if dry:
         print("DRY RUN\n  remove jobs " + ", ".join(m["jobs"].values())
@@ -694,7 +838,7 @@ def _uninstall(P: dict, dry: bool) -> int:
             kept = archive / "modified-files" / base / p.relative_to(P[base])
             kept.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(p, kept)
-        p.unlink()
+        _unlink(p)
     if plugin_ok:
         _prune_plugin_dir(P)
     if P["package"].exists():
@@ -708,10 +852,11 @@ def _uninstall(P: dict, dry: bool) -> int:
         if not any(P["package"].iterdir()):
             P["package"].rmdir()
     for s in state:
-        shutil.move(str(s), str(archive / s.name))
+        _archive_one(s, archive / s.name, post if s.name == ideas.DIRNAME else None, ideas.LOCK)
     jobs = ideas.snapshot(P["profile"])
     left = sorted(targets.intersection(jobs))
-    if (P["data"] / ideas.DIRNAME).exists() or not (archive / ideas.DIRNAME).is_dir():
+    deferred = post.get("ideas_dir") if post is not None else None
+    if ((P["data"] / ideas.DIRNAME).exists() and deferred is None) or not (archive / ideas.DIRNAME).is_dir():
         print("UNINSTALL INCOMPLETE: Ideas archive not verified")
         return 1
     files_left = [f for f in m["files"] if Path(f).exists()]
@@ -722,9 +867,54 @@ def _uninstall(P: dict, dry: bool) -> int:
         print(f"UNINSTALL INCOMPLETE: jobs {left}, files {files_left}, package dir exists={P['package'].exists()}, "
               f"plugin dir exists={P['plugin_dir'].exists()}, plugin still on plugins.enabled={still_enabled}")
         return 1
-    print("UNINSTALL OK: verified Ruby jobs and package removed; plugin not enabled")
+    ok = ["UNINSTALL OK: verified Ruby jobs and package removed; plugin not enabled"]
     if any(job.get("script") == ideas.RUNNER for job in jobs.values()):
-        print("NOTE: unowned jobs still reference the removed Ideas runner; review them separately")
+        ok.append("NOTE: unowned jobs still reference the removed Ideas runner; review them separately")
+    if deferred is not None:
+        post["ok"] = ok   # printed by uninstall() once the held Ideas lock is released and its dir removed
+        return 0
+    print("\n".join(ok))
+    return 0
+
+
+def _archive_one(src: Path, dst: Path, post: dict | None, lock_name: str) -> None:
+    """Move one state entry into the archive. POSIX: ``shutil.move`` as before. Windows: a plain rename only (never
+    shutil's copy-then-delete fallback, which leaves a half-deleted original beside a full copy when a file is held
+    open), and for the Ideas directory, which uninstall archives while holding ``ideas/<lock>`` open (Windows cannot
+    rename a directory with an open handle inside), the contents move now and the emptied directory plus its lock
+    file are removed by :func:`_finish_deferred` right after the lock is released."""
+    if not _windows():
+        shutil.move(str(src), str(dst))
+        return
+    try:
+        os.rename(src, dst)
+        return
+    except PermissionError:
+        if post is None or not src.is_dir() or src.is_symlink():
+            raise
+    dst.mkdir(mode=0o700)
+    for child in sorted(src.iterdir()):
+        if child.name != lock_name:
+            os.rename(child, dst / child.name)
+    post["ideas_dir"] = src
+
+
+def _finish_deferred(post: dict, lock_name: str) -> int:
+    """Windows: drop the emptied Ideas directory once the uninstall's own lock handle is closed. Anything other than
+    the lock file found there now was written after the archive (a concurrent Ideas writer): keep it and report."""
+    d: Path = post["ideas_dir"]
+    try:
+        extra = sorted(c.name for c in d.iterdir() if c.name != lock_name)
+        if extra:
+            print(f"UNINSTALL INCOMPLETE: Ideas state written after the archive, kept in {d}: {extra}")
+            return 1
+        if (d / lock_name).exists():
+            _unlink(d / lock_name)
+        d.rmdir()
+    except OSError as exc:
+        print(f"UNINSTALL INCOMPLETE: emptied Ideas directory not removed ({type(exc).__name__}): {d}")
+        return 1
+    print("\n".join(post.get("ok") or []))
     return 0
 
 
@@ -1627,7 +1817,7 @@ def goals_cmd(argv: list[str]) -> int:
         else:
             rest.append(t)
         i += 1
-    home = Path(opts["--hermes-home"] or Path.home() / ".hermes").expanduser().resolve()
+    home = Path(opts["--hermes-home"] or default_hermes_home()).expanduser().resolve()
     data = Path(opts["--data-dir"]).expanduser() if opts["--data-dir"] else paths(home)["data"]
     doc, _rc = ruby_goals.run_safe(rest, actor="controls", data=data)
     if as_json:
@@ -1644,6 +1834,7 @@ def goals_cmd(argv: list[str]) -> int:
 
 
 def main() -> int:
+    _safe_console()
     if sys.argv[1:2] == ["goals"]:   # its own option set (goal options would trip the shared parser below)
         return goals_cmd(sys.argv[2:])
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -1669,7 +1860,8 @@ def main() -> int:
     ap.add_argument("--set", dest="bench_set", help="bench: labelled JSONL (default <data>/bench/labelled.jsonl)")
     ap.add_argument("--runs", type=int, help="bench: runs per case (default judge.json bench_runs = 5)")
     ap.add_argument("--baseline-only", action="store_true", help="bench: rule baseline only, no router calls")
-    ap.add_argument("--hermes-home", default=str(Path.home() / ".hermes"))
+    ap.add_argument("--hermes-home", default=str(default_hermes_home()),
+                    help="Hermes root home (default ~/.hermes; Windows %%LOCALAPPDATA%%\\hermes)")
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--apply", action="store_true", help="patterns reaudit: remove the false evidence (default: dry run)")
     ap.add_argument("--force", action="store_true", help="upgrade: back up and replace files edited since install")
@@ -1687,7 +1879,10 @@ def main() -> int:
         ap.error("--shadow and --live are exclusive")
     home = Path(a.hermes_home).expanduser().absolute()
     if a.cmd in ("install", "upgrade", "reschedule", "uninstall", "status", "verify") and home.resolve() != home:
-        print("REFUSED: redirected Hermes home")
+        detail = ""
+        if _windows():   # junctions, symlinks, subst drives and 8.3 short names (ABCDEF~1) all resolve away
+            detail = f" ({home} resolves to {home.resolve()})"
+        print("REFUSED: redirected Hermes home" + detail)
         return 2
     home = home.resolve()
     P = paths(home)

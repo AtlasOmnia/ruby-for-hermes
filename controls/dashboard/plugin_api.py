@@ -22,6 +22,12 @@ gate authenticates the caller, the nonce binds the explicit Save / button press 
 
 No model-facing tool, hook or command is registered by this plugin.
 
+Native Windows: the same code path, with Windows rules where POSIX ones do not apply. Every directory from the drive
+root to the profile's ``workspace`` / ``scripts`` must be a real directory (a junction, symlink or other reparse point
+is ``unsafe_path``; ``lstat`` alone reports a junction as a plain directory). Ruby's entry runs with a minimal
+Windows environment (``SYSTEMROOT`` / ``WINDIR``, ``PATH`` = the system directories, the user's own ``TEMP`` / ``TMP``,
+nothing else), ``-X utf8``, no console window, and the console ``python.exe`` beside a ``pythonw.exe`` host.
+
 Ideas routines (addendum ``ruby-controls/v5-ideas``, ``contract/controls-contract-v5-ideas.md``): ``POST
 /ideas/preview`` and ``POST /ideas/commit`` use the same nonce scheme, bound to kind ``ideas``, the base revision,
 Ruby's digest and the sha256 of the exact op, and reach Ruby's routine engine only through Ruby's v5 entry. The
@@ -36,6 +42,7 @@ import secrets
 import stat
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from pathlib import Path
@@ -75,6 +82,9 @@ MAX_INTENTS = 64
 MAX_BODY = 16384
 RUBY_TIMEOUT_S = 20.0
 CONTROL_ACTIONS = ("pause_1h", "stop_today", "resume", "pause")   # 0.4.0: "pause" carries hours 1-24 (v4 Ruby)
+_WINDOWS = os.name == "nt"
+_REPARSE_POINT = getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400)
+POSIX_CHILD_ENV = {"PATH": "/usr/bin:/bin", "LANG": "C.UTF-8"}
 
 
 def _pause_hours(action, doc):
@@ -119,7 +129,7 @@ def _scope() -> dict:
     try:
         # Check ancestors first: lstat of a leaf alone follows links in its parents.
         for path in (*reversed(home.parents), home, home / "workspace", home / "scripts"):
-            if not stat.S_ISDIR(path.lstat().st_mode):
+            if not _real_dir(path.lstat()):
                 return out
         if not _single_file(home / "scripts/ruby_controls.py"):
             return out
@@ -136,16 +146,25 @@ def _scope() -> dict:
     return out
 
 
+def _linkish(st) -> bool:
+    """A symlink or, on Windows, any reparse point (junction, mount point, symlink, cloud placeholder)."""
+    return stat.S_ISLNK(st.st_mode) or bool(getattr(st, "st_file_attributes", 0) & _REPARSE_POINT)
+
+
+def _real_dir(st) -> bool:
+    return stat.S_ISDIR(st.st_mode) and not _linkish(st)
+
+
 def _single_file(path: Path) -> bool:
     st = path.lstat()
-    return stat.S_ISREG(st.st_mode) and st.st_nlink == 1
+    return stat.S_ISREG(st.st_mode) and st.st_nlink == 1 and not _linkish(st)
 
 
 def _ideas_paths_ok(home: Path) -> bool:
     # Optional on a fresh or older profile. No mkdir, repair or scheduler import during scope checks.
     for rel in ("cron", "cron/output", "workspace/ideas", "scripts/ruby"):
         try:
-            if not stat.S_ISDIR((home / rel).lstat().st_mode):
+            if not _real_dir((home / rel).lstat()):
                 return False
         except FileNotFoundError:
             continue
@@ -194,18 +213,89 @@ def _hermes_agent_dir() -> dict:
     return {}
 
 
+def _env_dir(value) -> str | None:
+    """An absolute, existing, real directory usable in a Windows environment block (no ``;``, quote, NUL or line
+    break), else ``None``."""
+    if not isinstance(value, str) or not value or any(c in value for c in ';"\0\r\n') or not os.path.isabs(value):
+        return None
+    try:
+        return value if _real_dir(os.lstat(value)) else None
+    except OSError:
+        return None
+
+
+def _windows_root() -> str | None:
+    for key in ("SYSTEMROOT", "WINDIR"):
+        got = _env_dir(os.environ.get(key))
+        if got:
+            return got
+    try:   # a host started with an emptied environment: ask Windows itself
+        import ctypes
+        buf = ctypes.create_unicode_buffer(260)
+        n = ctypes.windll.kernel32.GetSystemWindowsDirectoryW(buf, 260)
+        return _env_dir(buf.value) if 0 < n < 260 else None
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def _windows_temp(home: Path) -> str | None:
+    """The host user's own temp dir (``tempfile.gettempdir``), never the profile home or a dir inside it."""
+    got = _env_dir(tempfile.gettempdir())
+    if got is None:
+        return None
+    t, h = os.path.normcase(os.path.abspath(got)), os.path.normcase(os.path.abspath(str(home)))
+    return None if t == h or t.startswith(h.rstrip("\\/") + os.sep) else got
+
+
+def _child_env(home: Path) -> dict | None:
+    """The whole environment of Ruby's entry; ``None`` when the Windows minimum cannot be met (fail closed)."""
+    if not _WINDOWS:
+        return {"HERMES_HOME": str(home), **POSIX_CHILD_ENV}
+    root, tmp = _windows_root(), _windows_temp(home)
+    if root is None or tmp is None:
+        return None
+    # SYSTEMROOT: the interpreter cannot start without it. TEMP / TMP: Ruby's private snapshot dir stays out of the
+    # profile (tempfile's last resort is the working directory, which is the profile home).
+    return {"HERMES_HOME": str(home), "SYSTEMROOT": root, "WINDIR": root,
+            "PATH": os.path.join(root, "System32") + ";" + root, "TEMP": tmp, "TMP": tmp}
+
+
+def _child_python() -> str:
+    """``sys.executable``; on Windows the console ``python.exe`` beside a ``pythonw.exe`` host (same install)."""
+    exe = sys.executable or ""
+    if _WINDOWS and os.path.basename(exe).lower() == "pythonw.exe":
+        console = os.path.join(os.path.dirname(exe), "python.exe")
+        if os.path.isfile(console):
+            return console
+    return exe
+
+
+def _child_argv(script: Path, cmd: str) -> list[str]:
+    if _WINDOWS:   # UTF-8 stdio whatever the console code page (-I ignores PYTHONUTF8)
+        return [_child_python(), "-I", "-B", "-X", "utf8", str(script), cmd]
+    return [_child_python(), "-I", "-B", str(script), cmd]
+
+
+def _child_options() -> dict:
+    if _WINDOWS:
+        return {"encoding": "utf-8", "errors": "strict", "creationflags": getattr(subprocess, "CREATE_NO_WINDOW", 0)}
+    return {"text": True}
+
+
 def _ruby(home: Path, cmd: str, payload: dict | None = None, script_name: str = "ruby_controls.py") -> dict:
     """Run Ruby's own entry for this profile; fixed codes only on failure."""
     script = home / "scripts" / script_name
-    env = {"HERMES_HOME": str(home), "PATH": "/usr/bin:/bin", "LANG": "C.UTF-8"}
+    env = _child_env(home)
+    if env is None:
+        return {"ok": False, "code": "ruby_unavailable"}
     if os.environ.get("RUBY_NOW"):  # synthetic-clock harnesses only; Ruby refuses naive values
         env["RUBY_NOW"] = os.environ["RUBY_NOW"]
     if script_name == V5_SCRIPT:   # v5 may load the Ideas engine (Hermes cron store API); v1-v4 stay stdlib-only
         env.update(_hermes_agent_dir())
     try:
-        p = subprocess.run([sys.executable, "-I", "-B", str(script), cmd], input=json.dumps(payload or {}),
-                           capture_output=True, text=True, env=env, timeout=RUBY_TIMEOUT_S, cwd=str(home))
-    except (OSError, subprocess.SubprocessError):
+        p = subprocess.run(_child_argv(script, cmd), input=json.dumps(payload or {}), capture_output=True,
+                           env=env, timeout=RUBY_TIMEOUT_S, cwd=str(home), **_child_options())
+    except (OSError, ValueError, subprocess.SubprocessError):
         return {"ok": False, "code": "ruby_unavailable"}
     if p.returncode != 0:
         return {"ok": False, "code": "ruby_unavailable"}

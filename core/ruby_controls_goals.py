@@ -209,16 +209,48 @@ def _code(v) -> str | None:
 # ``store_busy``). SQLite recovers the copied WAL (committed frames only) and folds it into the private copy, which is
 # reopened ``immutable`` read-only and unlinked; the source bytes and directory are never touched. A rollback journal,
 # sidecars without a database or a snapshot that keeps changing are refused, never read around.
+# Native Windows has no directory fds or O_NOFOLLOW: every directory from the drive root to the workspace must be a
+# real directory (no symlink, junction or other reparse point), each store file a plain single-link file whose opened
+# handle matches its lstat identity before and after a binary copy; the chain is re-checked after the copy. The
+# private dir is an owner-only (ACL) mkdtemp under the caller's TEMP, and the folded copy is loaded into an in-memory
+# database before the private dir is removed (Windows cannot remove a file SQLite still holds open).
 
 DB_SIDECARS = ("-wal", "-shm", "-journal")
 SNAPSHOT_MAX_BYTES = 1 << 30
 SNAPSHOT_TRIES = 3
-_O_DIR = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | getattr(os, "O_CLOEXEC", 0)
+# Native Windows (no ``dir_fd``, ``O_DIRECTORY`` or ``O_NOFOLLOW``; CRT descriptors default to text mode; an open file
+# cannot be unlinked) takes the portable branch below. POSIX keeps the pinned directory-fd walk unchanged.
+_PINNED = (hasattr(os, "O_DIRECTORY") and hasattr(os, "O_NOFOLLOW") and os.open in os.supports_dir_fd
+           and os.stat in os.supports_dir_fd)
+_UNLINK_OPEN = os.name != "nt"   # POSIX: the open private copy may be removed; Windows: copy it into memory first
+_O_INHERIT = getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_NOINHERIT", 0)
+_O_BINARY = getattr(os, "O_BINARY", 0)   # Windows: never let the CRT translate CR/LF or stop at Ctrl-Z
+_O_DIR = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0)
+_O_SRC = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0) | _O_INHERIT | _O_BINARY
+_O_DST = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0) | _O_INHERIT | _O_BINARY
+_REPARSE_POINT = getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400)
+# Windows: ``tempfile.mkdtemp``'s mode 0o700 becomes an owner-only ACL from these releases (CVE-2024-4030 fix).
+_WIN_PRIVATE_MKDTEMP = sys.version_info >= (3, 13) or (3, 12, 4) <= sys.version_info[:3] < (3, 13) \
+    or (3, 11, 10) <= sys.version_info[:3] < (3, 12)
 _SNAP: dict = {}   # one snapshot per entry call: str(data) -> sqlite3.Connection | None
 
 
 class _Moved(Exception):
     """The source changed while it was copied."""
+
+
+def _linkish(st) -> bool:
+    """A symlink or, on Windows, any reparse point (junction, mount point, symlink, cloud placeholder ...): never
+    followed or read around. ``lstat`` on Windows reports a junction as a plain directory, hence the attribute."""
+    return stat.S_ISLNK(st.st_mode) or bool(getattr(st, "st_file_attributes", 0) & _REPARSE_POINT)
+
+
+def _real_dir(st) -> bool:
+    return stat.S_ISDIR(st.st_mode) and not _linkish(st)
+
+
+def _single(st) -> bool:
+    return stat.S_ISREG(st.st_mode) and st.st_nlink == 1 and not _linkish(st)
 
 
 def _db_names(data: Path) -> tuple[str, ...]:
@@ -234,9 +266,40 @@ def _db_paths_ok(data: Path) -> bool:
             st = (Path(data) / name).lstat()
         except FileNotFoundError:
             continue
-        if not stat.S_ISREG(st.st_mode) or st.st_nlink != 1:
+        if not _single(st):
             return False
     return True
+
+
+def _chain(path: Path) -> Path:
+    """Portable (Windows) stand-in for ``_pin_dir``: every component of the absolute path, root first, is a real
+    directory (lstat: no symlink, junction or other reparse point). Open files below it keep it from being renamed
+    on Windows; the snapshot re-checks the chain after copying."""
+    path = Path(path)
+    if not path.is_absolute() or ".." in path.parts:
+        raise Refusal("unsafe_path")
+    try:
+        for p in (*reversed(path.parents), path):
+            if not _real_dir(p.lstat()):
+                raise Refusal("unsafe_path")
+    except FileNotFoundError:
+        raise Refusal("no_workspace") from None
+    except OSError:
+        raise Refusal("unsafe_path") from None
+    return path
+
+
+def _open_in(d, name: str, flags: int, mode: int = 0o777) -> int:
+    """Open ``name`` in a pinned directory fd (POSIX) or a checked directory path (Windows)."""
+    if isinstance(d, int):
+        return os.open(name, flags, mode, dir_fd=d)
+    return os.open(os.path.join(d, name), flags, mode)
+
+
+def _lstat_in(d, name: str):
+    if isinstance(d, int):
+        return os.stat(name, dir_fd=d, follow_symlinks=False)
+    return os.lstat(os.path.join(d, name))
 
 
 def _pin_dir(path: Path) -> int:
@@ -263,17 +326,19 @@ def _pin_dir(path: Path) -> int:
 
 
 def _ident(st, full: bool):
-    if not stat.S_ISREG(st.st_mode) or st.st_nlink != 1:
+    if not _single(st):
         raise Refusal("unsafe_path")
+    if not _PINNED:   # Windows: name lstat and handle fstat agree on dev / ino / size / mtime; ctime's meaning varies
+        return (st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns) if full else (st.st_dev, st.st_ino)
     return (st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns) if full else (st.st_dev, st.st_ino)
 
 
-def _stamps(dfd: int, names) -> tuple:
+def _stamps(dfd, names) -> tuple:
     """(db, wal, shm, journal). Content stamps for db / wal; identity only for -shm (readers update it)."""
     out = []
     for i, name in enumerate(names):
         try:
-            st = os.stat(name, dir_fd=dfd, follow_symlinks=False)
+            st = _lstat_in(dfd, name)
         except FileNotFoundError:
             out.append(None)
             continue
@@ -281,12 +346,15 @@ def _stamps(dfd: int, names) -> tuple:
     return tuple(out)
 
 
-def _copy(src_dfd: int, name: str, dst_dfd: int, want: tuple) -> None:
-    fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | getattr(os, "O_CLOEXEC", 0), dir_fd=src_dfd)
+def _copy(src_dfd, name: str, dst_dfd, want: tuple) -> None:
+    """Copy one store file into the private dir. POSIX opens it ``O_NOFOLLOW`` in the pinned dir; Windows opens the
+    checked path (the lstat stamp ``want`` already refused a link or reparse point) and the handle's own identity
+    must equal that stamp, before and after the copy, or the copy is discarded."""
+    fd = _open_in(src_dfd, name, _O_SRC)
     try:
         if _ident(os.fstat(fd), True) != want:
             raise _Moved
-        out = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=dst_dfd)
+        out = _open_in(dst_dfd, name, _O_DST, 0o600)
         try:
             left = want[2]
             while True:
@@ -311,16 +379,34 @@ def _copy(src_dfd: int, name: str, dst_dfd: int, want: tuple) -> None:
 
 def _private_dir() -> str:
     base = os.environ.get("TMPDIR")
-    tmp = tempfile.mkdtemp(prefix="ruby-controls-ro-", dir=base if base and os.path.isabs(base) else None)
-    st = os.lstat(tmp)
-    if not stat.S_ISDIR(st.st_mode) or st.st_uid != os.geteuid() or st.st_mode & 0o077:
+    if hasattr(os, "geteuid"):
+        tmp = tempfile.mkdtemp(prefix="ruby-controls-ro-", dir=base if base and os.path.isabs(base) else None)
+        st = os.lstat(tmp)
+        if not stat.S_ISDIR(st.st_mode) or st.st_uid != os.geteuid() or st.st_mode & 0o077:
+            raise Refusal("store_busy")
+        return tmp
+    # Windows: no uid or mode bits. Only an explicit, absolute, real temp dir (the plugin passes the user's own
+    # TEMP), never tempfile's fallback to the working directory (the profile home), and only on a Python whose
+    # mkdtemp applies an owner-only ACL.
+    base = base or os.environ.get("TEMP") or os.environ.get("TMP")
+    if not _WIN_PRIVATE_MKDTEMP or not base or not os.path.isabs(base):
         raise Refusal("store_busy")
+    try:
+        if not _real_dir(os.lstat(base)):
+            raise Refusal("store_busy")
+        tmp = tempfile.mkdtemp(prefix="ruby-controls-ro-", dir=base)
+        if not _real_dir(os.lstat(tmp)):
+            shutil.rmtree(tmp, ignore_errors=True)
+            raise Refusal("store_busy")
+    except OSError:
+        raise Refusal("store_busy") from None
     return tmp
 
 
 def _materialize(copy: Path) -> sqlite3.Connection:
     """Fold the copied WAL into the private copy (SQLite's own recovery: committed frames only), then reopen it
-    immutable / query-only. Runs only on the private copy."""
+    immutable / query-only. Runs only on the private copy. Where an open file cannot be removed (Windows), the
+    folded copy is loaded into a private in-memory database and closed, so no copy outlives this call."""
     w = sqlite3.connect(str(copy), timeout=0, isolation_level=None)
     try:
         if w.execute("PRAGMA journal_mode = DELETE").fetchone()[0] != "delete":
@@ -331,6 +417,15 @@ def _materialize(copy: Path) -> sqlite3.Connection:
         raise Refusal("store_busy")
     conn = sqlite3.connect(copy.as_uri() + "?mode=ro&immutable=1", uri=True, timeout=0)
     try:
+        if not _UNLINK_OPEN:
+            mem = sqlite3.connect(":memory:", timeout=0)
+            try:
+                conn.backup(mem)
+            except BaseException:
+                mem.close()
+                raise
+            conn.close()
+            conn = mem
         conn.execute("PRAGMA query_only = 1")
         conn.execute("PRAGMA temp_store = MEMORY")
         conn.execute("SELECT count(*) FROM sqlite_master").fetchone()
@@ -344,7 +439,7 @@ def _materialize(copy: Path) -> sqlite3.Connection:
 def _snapshot(data: Path) -> sqlite3.Connection | None:
     """A private, read-only, WAL-inclusive copy of ``data/ruby.db``; ``None`` when there is no store."""
     names = _db_names(data)
-    dfd = _pin_dir(data)
+    dfd = _pin_dir(data) if _PINNED else _chain(data)
     try:
         for attempt in range(SNAPSHOT_TRIES):
             before = _stamps(dfd, names)
@@ -358,15 +453,18 @@ def _snapshot(data: Path) -> sqlite3.Connection | None:
                 raise Refusal("store_busy")
             tmp = _private_dir()
             try:
-                tfd = os.open(tmp, _O_DIR)
+                tfd = os.open(tmp, _O_DIR) if _PINNED else tmp
                 try:
                     _copy(dfd, names[0], tfd, before[0])
                     if before[1] is not None:
                         _copy(dfd, names[1], tfd, before[1])
                     if _stamps(dfd, names) != before:
                         raise _Moved
+                    if not _PINNED:
+                        _chain(data)               # Windows: the directory chain is still links-free
                 finally:
-                    os.close(tfd)
+                    if _PINNED:
+                        os.close(tfd)
                 return _materialize(Path(tmp) / names[0])   # open before the private files are removed below
             except _Moved:
                 pass
@@ -377,7 +475,8 @@ def _snapshot(data: Path) -> sqlite3.Connection | None:
             time.sleep(0.05 * (attempt + 1))
         raise Refusal("store_busy")
     finally:
-        os.close(dfd)
+        if _PINNED:
+            os.close(dfd)
 
 
 @contextlib.contextmanager
@@ -624,7 +723,7 @@ def _read_steering(data: Path) -> tuple[str | None, str]:
         st = os.lstat(p)
     except FileNotFoundError:
         return None, "absent"
-    if stat.S_ISLNK(st.st_mode) or not stat.S_ISREG(st.st_mode) or st.st_size > STEERING_READ_MAX:
+    if _linkish(st) or not stat.S_ISREG(st.st_mode) or st.st_size > STEERING_READ_MAX:
         raise Refusal("unsafe_path")
     raw = p.read_bytes()
     try:
@@ -746,20 +845,37 @@ def steering_save(data: Path, payload: dict, now: datetime) -> dict:
         raise Refusal("stale_revision", current_sha=sha)
     p = _steering_path(data)
     tmp = p.with_name(f".{STEERING_FILE}.{os.getpid()}.tmp")
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | _O_BINARY | _O_INHERIT, 0o600)
     try:
-        with os.fdopen(fd, "w", encoding="utf-8") as fh:
-            fh.write(t)
+        with os.fdopen(fd, "wb") as fh:   # bytes: the saved page is exactly ``t`` (LF), also on Windows
+            fh.write(t.encode("utf-8"))
             fh.flush()
             os.fsync(fh.fileno())
         _c2, sha2 = _read_steering(data)
         if sha2 != sha:   # changed between the check and the write: never overwrite someone else's edit
             raise Refusal("stale_revision", current_sha=sha2)
-        os.replace(tmp, p)
+        _replace(tmp, p)
     finally:
         if tmp.exists():
             tmp.unlink()
     return {"kind": "steering", "saved": True, "sha": hashlib.sha256(t.encode()).hexdigest(), "chars": len(t)}
+
+
+REPLACE_TRIES = 5 if os.name == "nt" else 1   # Windows: a rename over a page another process holds open fails briefly
+
+
+def _replace(src: Path, dst: Path) -> None:
+    """``os.replace``; on Windows a reader holding the page open (Ruby's tick) makes it fail for a moment, so retry
+    briefly and then refuse with a fixed code (the temp file is removed by the caller)."""
+    for attempt in range(REPLACE_TRIES):
+        try:
+            os.replace(src, dst)
+            return
+        except PermissionError:
+            if REPLACE_TRIES == 1:
+                raise
+            time.sleep(0.05 * (attempt + 1))
+    raise Refusal("store_busy")
 
 
 # ---------------------------------------------------------------- activity, ideas
@@ -769,39 +885,63 @@ def _ideas_paths_ok(home: Path) -> bool:
     # Missing paths are normal before the first routine. Never create or repair them here.
     for rel in ("cron", "cron/output", "workspace/ideas", "scripts", "scripts/ruby"):
         with contextlib.suppress(FileNotFoundError):
-            if not stat.S_ISDIR((home / rel).lstat().st_mode):
+            if not _real_dir((home / rel).lstat()):
                 return False
     for rel in ("cron/jobs.json", "cron/.jobs.lock", "workspace/ideas/routines.json", "workspace/ideas/results.json",
                 "workspace/ideas/.lock", "scripts/ruby/ideas.py", "scripts/ruby_ideas_run.py"):
         with contextlib.suppress(FileNotFoundError):
-            st = (home / rel).lstat()
-            if not stat.S_ISREG(st.st_mode) or st.st_nlink != 1:
+            if not _single((home / rel).lstat()):
                 return False
     return True
 
 
+def _cron_read_pinned(home: Path) -> bytes | None:
+    """POSIX: pin each directory (``O_NOFOLLOW``) and check the opened file, not a pathname that can change after
+    lstat. ``None``: unsafe."""
+    with contextlib.ExitStack() as stack:
+        parent = None
+        for part in (*home.parts, "cron"):
+            parent = os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=parent)
+            stack.callback(os.close, parent)
+        fd = os.open("jobs.json", os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=parent)
+        with os.fdopen(fd, "rb") as f:
+            st = os.fstat(fd)
+            if not stat.S_ISREG(st.st_mode) or st.st_nlink != 1 or st.st_size > CRON_MAX_BYTES:
+                return None
+            raw = f.read(CRON_MAX_BYTES + 1)
+            return None if len(raw) > CRON_MAX_BYTES else raw
+
+
+def _cron_read_portable(home: Path) -> bytes | None:
+    """Windows: every directory from the root to ``cron`` is real (no link, junction or reparse point), the file is a
+    plain single-link file, and the opened handle is that same file (dev / ino), read in binary. ``None``: unsafe."""
+    for p in (*reversed(home.parents), home, home / "cron"):
+        if not _real_dir(p.lstat()):
+            return None
+    path = home / "cron" / "jobs.json"
+    st = path.lstat()
+    if not _single(st) or st.st_size > CRON_MAX_BYTES:
+        return None
+    fd = os.open(path, os.O_RDONLY | _O_BINARY | _O_INHERIT)
+    with os.fdopen(fd, "rb") as f:
+        fst = os.fstat(fd)
+        if not stat.S_ISREG(fst.st_mode) or fst.st_nlink != 1 or (fst.st_dev, fst.st_ino) != (st.st_dev, st.st_ino):
+            return None
+        raw = f.read(CRON_MAX_BYTES + 1)
+        return None if len(raw) > CRON_MAX_BYTES else raw
+
+
 def _cron_jobs(home: Path) -> dict:
     unsafe = {"ok": False, "code": "unsafe_path", "jobs": []}
-    # Pin each directory and check the opened file, not a pathname that can change after lstat.
     if not home.is_absolute() or ".." in home.parts:
         return unsafe
     try:
-        with contextlib.ExitStack() as stack:
-            parent = None
-            for part in (*home.parts, "cron"):
-                parent = os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=parent)
-                stack.callback(os.close, parent)
-            fd = os.open("jobs.json", os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=parent)
-            with os.fdopen(fd, "rb") as f:
-                st = os.fstat(fd)
-                if not stat.S_ISREG(st.st_mode) or st.st_nlink != 1 or st.st_size > CRON_MAX_BYTES:
-                    return unsafe
-                raw = f.read(CRON_MAX_BYTES + 1)
-                if len(raw) > CRON_MAX_BYTES:
-                    return unsafe
+        raw = _cron_read_pinned(home) if _PINNED else _cron_read_portable(home)
     except FileNotFoundError:
         return {"ok": False, "code": "no_cron_file", "jobs": []}
     except OSError:
+        return unsafe
+    if raw is None:
         return unsafe
     try:
         doc = json.loads(raw.decode("utf-8"))
@@ -1101,7 +1241,7 @@ def run(cmd: str, payload: dict) -> dict:
         return unsafe
     try:
         for path in (*reversed(home.parents), home, data):
-            if not stat.S_ISDIR(path.lstat().st_mode):
+            if not _real_dir(path.lstat()):
                 return unsafe
         if cmd in ("status", "ideas_preview", "ideas_save") and not _ideas_paths_ok(home):
             return unsafe

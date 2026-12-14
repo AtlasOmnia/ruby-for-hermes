@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased — native Windows backend port (preview)
+
+* Backend on Windows: reparse points (junctions, mount points) are refused like symlinks in the scope check and in
+  Ruby's v5 bridge; Ruby's entries get a minimal Windows environment (`SYSTEMROOT` / `WINDIR`, system `PATH`, the
+  user's own `TEMP` / `TMP`) and run `-I -B -X utf8` with no console window; a host without a usable system root or
+  temp dir fails closed (`ruby_unavailable`). POSIX behaviour, routes, codes and contract texts are unchanged.
+* Source-only tools: `scripts/install_package.py`, `scripts/offline_check.py`, `scripts/run_windows_backend_tests.py`
+  and the isolated suite `tests_windows/` (no host app needed). The install package file list is unchanged.
+
 ## 0.5.0 — Ruby for Hermes macOS beta v0.1.0-beta.1 (first public release)
 
 Ruby Controls as shipped in the first public beta. Contracts `ruby-controls/v1` to `ruby-controls/v5` and the Ideas

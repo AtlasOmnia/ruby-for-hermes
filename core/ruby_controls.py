@@ -9,6 +9,7 @@ The data dir is the profile workspace (``$HERMES_HOME/workspace``); the plugin n
 """
 import json
 import os
+import stat
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
@@ -19,6 +20,17 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from ruby import controls  # noqa: E402
 
 MAX_STDIN = 16384
+_REPARSE_POINT = getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400)
+
+
+def _real_dir(path: Path) -> bool:
+    """A directory that is not a symlink and, on Windows, not a junction or other reparse point (lstat only)."""
+    try:
+        st = os.lstat(path)
+    except OSError:
+        return False
+    return stat.S_ISDIR(st.st_mode) and not stat.S_ISLNK(st.st_mode) \
+        and not (getattr(st, "st_file_attributes", 0) & _REPARSE_POINT)
 
 
 def _now() -> datetime:
@@ -45,7 +57,7 @@ def run(cmd: str, payload: dict) -> dict:
     if not home:
         return {"ok": False, "code": "no_workspace"}
     data = Path(home) / "workspace"
-    if not data.is_dir() or data.is_symlink():
+    if not _real_dir(data):
         return {"ok": False, "code": "no_workspace"}
     if controls.profile_of(data) != "ruby":
         return {"ok": False, "code": "wrong_profile"}

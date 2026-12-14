@@ -2,7 +2,8 @@
 
 The user's desktop control board (the separate Ruby Controls plugin) never writes Ruby files itself: it calls
 ``ruby_controls.py`` (installed beside ``ruby_tick.py``), which uses this module to validate, normalize, digest and
-save (revision CAS, ``flock``, atomic replace). The tick reads the saved settings with :func:`effective`, enforces
+save (revision CAS, ``flock`` / Windows ``LockFileEx`` via :mod:`ruby.win_io`, atomic replace). The tick reads the
+saved settings with :func:`effective`, enforces
 them at the tick / send boundaries (``tick``, ``judge_tick``, ``caps.global_claim``) and writes the acknowledgement
 ``effective.json`` (:func:`acknowledge`) — the only proof that the runtime loaded a revision.
 
@@ -29,7 +30,6 @@ existing gate (caps, Day Driver, follow-ups, gap) follows it; HOLD / STOP / over
 from __future__ import annotations
 
 import errno
-import fcntl
 import hashlib
 import importlib
 import importlib.util
@@ -47,6 +47,7 @@ from . import checkin_style as CS
 from . import hours as H
 from . import intensity as I
 from . import support_budget as sb
+from . import win_io
 from .schedule import BANDS, TZ, TZ_NAME, band_at, slot_at, to_local, to_utc
 
 SCHEMA = "ruby-controls/v1"
@@ -354,7 +355,7 @@ def _cdir(data: Path, create: bool) -> Path | None:
         except FileExistsError:
             pass
         st = os.lstat(d)
-    if stat.S_ISLNK(st.st_mode) or not stat.S_ISDIR(st.st_mode):
+    if win_io.is_link_stat(st) or not stat.S_ISDIR(st.st_mode):
         raise ControlsError("unsafe_path")
     return d
 
@@ -362,7 +363,7 @@ def _cdir(data: Path, create: bool) -> Path | None:
 def _read_file(path: Path):
     """-> parsed JSON or raises ControlsError(unsafe_path | too_large | unreadable); None when absent."""
     try:
-        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+        fd = win_io.open_file(path, os.O_RDONLY)
     except FileNotFoundError:
         return None
     except OSError as exc:
@@ -391,41 +392,45 @@ def _atomic_write(directory: Path, name: str, doc: dict) -> None:
     if len(body) > MAX_BYTES:
         raise ControlsError("too_large")
     tmp = directory / f".{name}.{secrets.token_hex(6)}.tmp"
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    fd = win_io.open_file(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     try:
         with os.fdopen(fd, "wb") as fh:
             fh.write(body)
             fh.flush()
             os.fsync(fh.fileno())
         target = directory / name
-        if os.path.islink(target):
+        if win_io.is_link(target):
             raise ControlsError("unsafe_path")
-        os.replace(tmp, target)
+        win_io.replace(tmp, target)
     except BaseException:
         try:
             os.unlink(tmp)
         except FileNotFoundError:
             pass
         raise
-    dfd = os.open(directory, os.O_RDONLY)
-    try:
-        os.fsync(dfd)
-    finally:
-        os.close(dfd)
+    win_io.sync_dir(directory, nofollow=False)
 
 
 class _Locked:
+    """Exclusive, blocking: ``flock(LOCK_EX)`` on POSIX, ``LockFileEx`` on Windows (:mod:`ruby.win_io`)."""
+
     def __init__(self, directory: Path):
         self.path = directory / LOCK
 
     def __enter__(self):
-        self.fd = os.open(self.path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
-        fcntl.flock(self.fd, fcntl.LOCK_EX)
+        self.fd = win_io.open_file(self.path, os.O_RDWR | os.O_CREAT, 0o600)
+        try:
+            win_io.lock(self.fd, exclusive=True, blocking=True)
+        except BaseException:
+            os.close(self.fd)
+            raise
         return self
 
     def __exit__(self, *exc):
-        fcntl.flock(self.fd, fcntl.LOCK_UN)
-        os.close(self.fd)
+        try:
+            win_io.unlock(self.fd)
+        finally:
+            os.close(self.fd)
 
 
 def read_settings(data: Path) -> tuple[dict | None, str, str | None]:
@@ -1204,7 +1209,7 @@ def _permissions(data: Path) -> dict:
 
 
 def _read_plain(path: Path):
-    if not path.exists() or path.is_symlink() or path.stat().st_size > 65536:
+    if not path.exists() or win_io.is_link(path) or path.stat().st_size > 65536:
         return None
     return json.loads(path.read_text())
 

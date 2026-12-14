@@ -122,6 +122,24 @@ serving the Ruby profile's plugin routes. Without a saved settings file Ruby beh
 remove `workspace/controls/settings.json` (Ruby returns to installed behaviour at its next tick), disable/remove the
 plugin, and use Ruby's `rubyctl.py` to return to the previous release.
 
+## Native Windows (backend port, preview)
+The backend runs the same code on Windows with Windows rules where POSIX ones do not apply: a junction, mount point
+or any other reparse point counts as a link everywhere a symlink is refused; Ruby's entries get a minimal Windows
+environment (`SYSTEMROOT` / `WINDIR`, the system `PATH`, the host user's own `TEMP` / `TMP`, never a dir inside the
+profile) and run as `python.exe -I -B -X utf8` without a console window; the v5 store snapshot is taken into the
+user's temp dir and loaded into memory before that private copy is removed. Install and check without a shell:
+
+* `python scripts\install_package.py --profile-home <HERMES_HOME>\profiles\ruby [--package <tar.gz>] [--dry-run]` —
+  copies exactly `scripts/package_files.txt` byte for byte, refuses linked profile paths, an existing install and
+  contract texts that differ from their pins (for example a CRLF checkout: check out with LF).
+* `python scripts\offline_check.py --profile-home <same>` — read-only, offline: package files, pins, enablement,
+  scope, the child interpreter (`zoneinfo` / `tzdata`, `sqlite3`), Ruby's `describe` / `status` and v5 status.
+* `python scripts\run_windows_backend_tests.py <new-root>` — the isolated backend tests (`tests_windows/`, no host
+  app or FastAPI needed; Ruby's real entries as child processes). They also run on POSIX.
+
+Ruby's own `ruby/controls.py` and `ruby/ideas.py` still import `fcntl`, so on Windows Ruby's entries answer only once
+the Ruby release ports its locking; until then the plugin shows `ruby_unavailable` and the tests that need Ruby skip.
+
 ## License
 Ruby Controls is released under the MIT License. See [LICENSE](LICENSE), a byte copy of the repository's root
 `LICENSE`; it is part of the install package (`scripts/package_files.txt`). Hermes Agent, the host Desktop's React and
