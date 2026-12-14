@@ -227,10 +227,15 @@ def set_calendar(d: Path, calendar_id: str, *, by: str, now: datetime) -> dict:
 
 
 def live_ok(data, cfg: dict | None) -> bool:
-    """Live sends / requests happen only while Ruby herself is in pilot and not under HOLD (like the rhythm)."""
+    """Live sends / requests happen only while Ruby herself is in pilot and not under HOLD (like the rhythm), and the
+    planning firewall allows live output (``ruby.planning_boundary``; otherwise day plans run shadow = simulated, and the
+    follow-up / outage notices that share this gate stay unsent)."""
     if data is None or not isinstance(cfg, dict) or cfg.get("mode") != "pilot":
         return False
-    return not paths.hold_path(Path(data)).exists()
+    if paths.hold_path(Path(data)).exists():
+        return False
+    from .. import planning_boundary
+    return planning_boundary.live_refusal(Path(data)) is None
 
 # ---------- records ----------
 
@@ -903,7 +908,7 @@ class Live:
         res = sender.send_text(creds, f"[D{plan['id']}] {text}", self.transport or sender.urllib_transport, now=now,
                                data=Path(self.data), conn=conn, imessage_only=_work_derived(conn, plan, b))
         if res.state == "held":        # R6 r2, owner decision 3: a WORK text iMessage could not take -- not sent
-            _set_event(conn, eid, outcome="refused", reason=sender.HELD_WORK)
+            _set_event(conn, eid, outcome="refused", reason=res.reason or sender.HELD_WORK)   # or firewall:<code>
             caps.release_unsent(conn, surface="dayplan", ref=f"D{plan['id']}", now=now)
             return eid
         if res.confirmed:

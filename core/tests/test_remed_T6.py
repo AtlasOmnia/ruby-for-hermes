@@ -159,7 +159,7 @@ def test_work_crashed_mid_batch_is_recovered_without_replaying_a_write(tmp_path,
                               adapter_factory=lambda c: DiesAfterFirstWrite(c["todoist_base_url"], c.get("token")))
         assert (root / "processing" / f"{doc['request_id']}.json").exists()
         n = len(posts(fake))
-        assert executor.run_once(now=NOW, data=data) == {"failed": 1}
+        assert executor.run_once(now=NOW, data=data) == {"failed": 1, "reconciled": 1}   # + the read-only pass
         resp = queue.read_response(root, doc["request_id"])
         assert (resp["status"], resp["code"]) == ("failed", "interrupted")
         assert len(posts(fake)) == n and _writes_to(fake, "task-002") == []          # nothing replayed

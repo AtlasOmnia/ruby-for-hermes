@@ -58,7 +58,9 @@ def incoming(root: Path) -> list[dict]:
 
 def respond(root: Path, request_id: str, *, status="executed", code="executed", ok=True, undo_token=None, now=T0,
             counts=None):
+    # a valid success receipt counts every task as written (hands counts only read-back-verified writes)
+    default = {"tasks": 1, "written": 1} if status in ("executed", "undone") else {"tasks": 1}
     doc = protocol.response(request_id, status=status, code=code, ok=ok, result_ref="todoist:1",
-                            undo_token=undo_token, undo_expires_at=None, counts=counts or {"tasks": 1}, now=now)
+                            undo_token=undo_token, undo_expires_at=None, counts=counts or default, now=now)
     (root / "responses" / f"{request_id}.json").write_text(json.dumps(doc))
     return doc

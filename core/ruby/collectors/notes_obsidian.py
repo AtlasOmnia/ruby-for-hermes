@@ -124,6 +124,7 @@ def _read(c: dict, max_bytes: int):
 
 def collect(cfg: dict, now: datetime, **_) -> base.Result:
     def body() -> base.Result:
+        base.admit(cfg)
         vault = cfg.get("vault")
         try:
             root = Path(str(vault)).expanduser().resolve(strict=True)

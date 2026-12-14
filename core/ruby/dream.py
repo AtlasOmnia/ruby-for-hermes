@@ -52,7 +52,7 @@ Cron ``[ruby] Dream`` fires ``*/30 0-8,22-23 * * *``; code decides what a fire d
      without touching it); strengthen facts re-seen today; decay facts unseen for ``decay_after_days`` and retire them
      below ``retire_below``. Lanes never change (WORK facts stay WORK).
   3. ``learn`` (S13, ``ruby.learn``) — outcomes and missed needs (bulk reschedules, questions asked in other
-     profiles' sessions, optional train-only ruby-gym outcomes) strengthen / weaken / retire / propose learned
+     profiles' sessions, optional train-only synthetic harness outcomes) strengthen / weaken / retire / propose learned
      need-patterns (``ruby.patterns``); optional local-model proposals over content-free summaries pass the
      deterministic genericness validator first. Two-phase like connect; evidence is idempotent per key.
   4. ``connect`` — one local-model pass over the day's new facts, open candidates and the next ``calendar_days`` of
@@ -286,7 +286,7 @@ def parse_config(doc) -> dict:
         raise ConfigError("learn.model must be a boolean")
     g = cfg["learn"]["gym_outcomes"]
     if g is not None and not (isinstance(g, str) and Path(g).is_absolute()):
-        raise ConfigError("learn.gym_outcomes must be an absolute path to a ruby-gym outcomes.jsonl or null")
+        raise ConfigError("learn.gym_outcomes must be an absolute path to a synthetic harness outcomes.jsonl or null")
     for dotted, (lo, hi) in RANGES.items():
         if "." in dotted:
             sec, k = dotted.split(".")
@@ -687,17 +687,20 @@ def _free_evenings(events: list, start: date, days: int) -> list[str]:
 def default_calendar_fn(data: Path):
     """``calendar_fn(now, days) -> records | None`` from ``collectors.json`` (Almanac ``find``); None = no calendar
     (not configured, failed or partial — free evenings are then not claimed)."""
+    from . import planning_boundary, planning_firewall
     try:
+        planning_boundary.policy(data)          # planning firewall: a bound store without its policy reads nothing
         ccfg = collectors_config.load(data)
-    except collectors_config.ConfigError:
+    except (collectors_config.ConfigError, planning_firewall.FirewallError):
         ccfg = None
     if ccfg is None or not collectors_config.enabled(ccfg, "calendar"):
         return lambda now, days: None
     from .collectors import calendar as ccal
-    from .collectors.almanac import make_runner
+    from .collectors import almanac
 
     alm = ccfg.get("almanac") or {}
-    runner = make_runner(alm.get("app"), alm.get("bridge_dir"))
+    # the same source the tick reads: a declared seam (json_dir) is never swapped for the live app
+    runner = almanac.make_runner(alm.get("app"), alm.get("bridge_dir"), json_dir=alm.get("json_dir"))
 
     def fn(now, days):
         res = ccal.collect({**ccfg["calendar"], "horizon_h": 24 * (days + 1)}, now, almanac=runner)
@@ -1458,6 +1461,11 @@ def _fire(conn, data: Path, cfg: dict, night: str, now: datetime, *, router, cal
         if gpu_lease():
             _set_run(conn, night, cur(), status="waiting", reason="gpu_lease")
             return result("waiting", reason="gpu_lease")
+        from . import planning_boundary
+        why = planning_boundary.live_refusal(data)   # planning firewall: an external stage may write / send outside Ruby
+        if why is not None:
+            _finish_stage(conn, night, key, cur(), "skipped", why)
+            continue
         timeout = min(float(ext["timeout_s"]), window_left())
         if fire_left() < timeout:
             if ran:

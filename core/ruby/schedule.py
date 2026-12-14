@@ -103,8 +103,13 @@ def _band_v4(h: dict, now: datetime) -> Band | None:
 
 
 def band_at(now: datetime) -> Band | None:
-    if _SHAPE["hours"] is not None:
-        return _band_v4(_SHAPE["hours"], now)
+    return band_in(now, _SHAPE["hours"])
+
+
+def band_in(now: datetime, hours: dict | None) -> Band | None:
+    """:func:`band_at` for an explicit day shape (v4 ``hours`` or ``None`` = the legacy BANDS); no global state."""
+    if hours is not None:
+        return _band_v4(hours, now)
     local = to_local(now)
     wall = local.time().replace(tzinfo=None)
     for band in BANDS:
@@ -117,7 +122,12 @@ def slot_at(now: datetime, interval_min: int | None = None) -> Slot | None:
     """Controls v0.1: ``interval_min`` (a Ruby Controls checks level) replaces the band's cadence; the installed
     cadence keeps the original slot key, any other cadence gets ``<date>/<band>@<min>/<index>`` so a cadence change
     mid-day never collides with slots already evaluated at another cadence."""
-    band = band_at(now)
+    return slot_in(now, interval_min, _SHAPE["hours"])
+
+
+def slot_in(now: datetime, interval_min: int | None, hours: dict | None) -> Slot | None:
+    """:func:`slot_at` for an explicit day shape (same keys); used to enumerate past slots without global state."""
+    band = band_in(now, hours)
     if band is None:
         return None
     step = int(interval_min or band.interval_min)

@@ -5,7 +5,10 @@ Order (each step returns after recording exactly one ``ticks`` row):
    and only if the store already exists at the current schema; nothing is created, migrated,
    leased or rolled up.
 2. Config (mode shadow|pilot, ramp) — invalid config fails closed as ``held/config_invalid``.
-3. Open store (migrations), take the single-flight ``tick`` lease (stale leases expire).
+3. Open store (migrations); planning firewall (``ruby.planning_boundary``): a ``collectors.json`` ``firewall`` policy binds
+   the store to its environment, and a bound store with no policy, another environment or a strict -> non-strict
+   downgrade records ``held/firewall_<code>`` before anything else (no policy + unbound = legacy, nothing written);
+   then take the single-flight ``tick`` lease (stale leases expire).
 4. Band gate (``gated_off_band``), slot due (``interval_not_due``).
 5. Judgment (S4, when ``collectors.json`` **and** ``router.json`` exist; ``judge.json`` optional): snapshot, wake
    gate, §8 wait-for-busy (the GPU lease is *waited on* by the router client, never an immediate skip), local
@@ -38,7 +41,8 @@ from pathlib import Path
 
 from . import __version__, acting, controls, digest, gpulease, intake, judge, judge_tick, paths, patterns, rhythm, rollup, safety
 from .dayplan import driver as dayplan_driver
-from . import outage, scan_tick, schedule, sender, snapshot, store
+from . import planning_boundary, outage, scan_tick, schedule, sender, snapshot, store
+from . import planning_firewall as firewall
 from . import router as router_mod
 from .collectors import config as collectors_config
 
@@ -186,6 +190,7 @@ def _places_step(data: Path, ccfg: dict | None, now: datetime, collectors) -> No
         fn = collectors.get("calendar_places")
         if fn is None:
             return
+        fn = firewall.guard_collectors(ccfg, {"calendar_places": fn})["calendar_places"]   # injected: same gate
     else:
         from .collectors.almanac import make_runner
         alm = ccfg.get("almanac") or {}
@@ -268,6 +273,8 @@ def run(now: datetime | None = None, collectors: dict | None = None, scan_router
         icfg = intake.load_config(data)  # absent = intake off; this lookup creates no state
         rcfg = rhythm.load_config(data)  # S15a: absent ``rhythm`` block = off (ships off)
         dpcfg = dayplan_driver.load_config(data)  # S16b: absent ``dayplan`` block = off (ships off)
+        # planning firewall: intake drops are operator paths; strict refuses an undeclared one, else it is left unread
+        icfg = planning_boundary.gate_intake(firewall.policy_of(ccfg) if ccfg is not None else None, icfg)
         jcfg = None
         if ccfg is not None and (judge_router is not None or (data / router_mod.FILE_NAME).exists()):
             jcfg = judge.load_config(data)
@@ -276,7 +283,8 @@ def run(now: datetime | None = None, collectors: dict | None = None, scan_router
             elif judge_router is None:
                 judge_router = _make_router(data)
     except (paths.ConfigError, collectors_config.ConfigError, judge.ConfigError, router_mod.ConfigError,
-            digest.ConfigError, intake.ConfigError, rhythm.ConfigError, dayplan_driver.ConfigError):
+            digest.ConfigError, intake.ConfigError, rhythm.ConfigError, dayplan_driver.ConfigError,
+            firewall.FirewallError):
         return _held(data, rec, "config_invalid", now)
     rec["mode"] = cfg["mode"]
     # Controls v0.1: load the user's saved controls (or the current behaviour) and acknowledge exactly that revision
@@ -294,6 +302,12 @@ def _run_loaded(now, data, rec, cfg, ccfg, dcfg, icfg, rcfg, dpcfg, jcfg, judge_
     t_start = clock()
 
     conn = store.open_store(data)
+    try:  # planning firewall: pin the store to the policy's environment; a bound store never runs on a downgrade
+        planning_boundary.bind(conn, firewall.policy_of(ccfg) if ccfg is not None else None, now)
+    except firewall.FirewallError as exc:
+        store.record_tick(conn, _finish(rec, "held", f"firewall_{exc.code}", "held", now))
+        conn.close()
+        return rec
     holder = f"{socket.gethostname()}:{os.getpid()}:{rec['tick_id']}"
     ttl = lease_ttl(rec["band"], jcfg, getattr(judge_router, "cfg", None))
     try:
@@ -381,6 +395,8 @@ def _run_loaded(now, data, rec, cfg, ccfg, dcfg, icfg, rcfg, dpcfg, jcfg, judge_
                 outage.step(conn, rec, data=data, cfg=cfg, now=now + _elapsed(clock, t_start), transport=transport,
                             open_slot=slot is not None and not dnd)
             store.record_tick(conn, rec)
+            from . import planning_gaps
+            planning_gaps.step(conn, rec, data=data, ccfg=ccfg, now=now)
         finally:
             store.release_lease(conn, LEASE_NAME, holder)
         # S3: the session scan has its own cadence and lease; it never changes or fails the tick row.

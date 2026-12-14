@@ -49,6 +49,7 @@ def _alerts(rows) -> list:
 
 def collect(cfg: dict, now: datetime, *, http) -> base.Result:
     def body() -> base.Result:
+        base.admit(cfg)
         lat, lon = cfg.get("lat"), cfg.get("lon")
         if lat is None or lon is None:
             return base.failed(SOURCE, "not_configured")

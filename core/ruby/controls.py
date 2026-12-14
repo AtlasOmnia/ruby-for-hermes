@@ -1185,7 +1185,7 @@ def _permissions(data: Path) -> dict:
     try:
         raw = _read_plain(Path(data) / "collectors.json")
         out["sources"] = {"state": "ok", "configured": sorted(k for k in raw if k not in ("schema", "timeouts_s",
-                                                                                           "lane_labels"))} \
+                                                                                           "lane_labels", "firewall"))} \
             if isinstance(raw, dict) else {"state": "unavailable"}
     except Exception:  # noqa: BLE001
         out["sources"] = {"state": "unavailable"}

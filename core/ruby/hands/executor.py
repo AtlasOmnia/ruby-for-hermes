@@ -308,6 +308,162 @@ def _restore_matches(task, body) -> bool:
     return False
 
 
+# ---------- planning verify: independent postconditions ----------
+# A write's own answer is never its postcondition: every write is judged by a separate read-back. An outcome that
+# cannot be read back is ``unverified`` and that task is never written again (no retry, no unguarded rollback).
+UNSURE_CODES = ("unverified", "partial_restored")
+
+
+def _ensure_checks(conn) -> None:
+    conn.execute("CREATE TABLE IF NOT EXISTS planning_verify_checks (id INTEGER PRIMARY KEY, request_id TEXT NOT NULL, "
+                 "task_id TEXT NOT NULL, phase TEXT NOT NULL, verdict TEXT NOT NULL, at TEXT NOT NULL)")
+
+
+def _check(conn, rid, task_id, phase, verdict, now) -> None:
+    """Journal one per-task postcondition verdict (ids and fixed words only); committed with the action row."""
+    _ensure_checks(conn)
+    conn.execute("INSERT INTO planning_verify_checks(request_id, task_id, phase, verdict, at) VALUES (?,?,?,?,?)",
+                 (rid, str(task_id), phase, verdict, _utc_iso(now)))
+
+
+def _read(adapter, task_id):
+    """One independent read of one task; ``None`` when it fails or names another task. Never retried."""
+    try:
+        task = adapter.get_task(task_id)
+    except Exception:
+        return None
+    return task if isinstance(task, dict) and str(task.get("id")) == str(task_id) else None
+
+
+def _restore(conn, rid, adapter, item, now) -> str:
+    """Guarded compensation: write the inverse only over the exact state of this request's own read-back, then
+    verify it with another read. A task changed since (or unreadable) is left alone. A task that already shows its
+    prior state (a rejected write that never landed) gets no same-value write: ``unchanged``."""
+    current = _read(adapter, item["id"])
+    if current is None:
+        verdict = "skipped_unreadable"
+    elif ((item.get("seen") and protocol.fingerprint(current) == item["seen"]) or
+          (isinstance(item.get("body"), dict) and _restore_matches(current, item["body"]))):
+        verdict = "unchanged"
+    elif not item.get("after_fp") or protocol.fingerprint(current) != item["after_fp"]:
+        verdict = "skipped_drift"
+    else:
+        try:
+            adapter.update_task(item["id"], item["body"])
+        except Exception:      # the answer is not the postcondition: the read-back below decides; never re-sent
+            pass
+        restored = _read(adapter, item["id"])
+        verdict = "restored" if restored is not None and _restore_matches(restored, item["body"]) else "restore_failed"
+    _check(conn, rid, item["id"], "rollback", verdict, now)
+    return verdict
+
+
+def _unsure_used(conn, action_type, since) -> tuple[int, int]:
+    """Failed requests whose writes may have landed still spend the rolling budget."""
+    row = conn.execute(
+        f"SELECT COUNT(*), COALESCE(SUM(task_count), 0) FROM actions WHERE action_type=? AND created_at>=? "
+        f"AND status='failed' AND code IN ({','.join('?' * len(UNSURE_CODES))})",
+        (action_type, _utc_iso(datetime.fromisoformat(since)), *UNSURE_CODES)).fetchone()
+    return int(row[0]), int(row[1])
+
+
+def reconcile_request(conn, request_id, *, now, adapter_factory, config) -> dict:
+    """Read-only reconciliation of one journaled request for the parent (after ``unverified``, ``partial_restored``
+    or ``interrupted``). One GET per task; no write, retry, grant, budget or queue change. Each task is ``prior``
+    (unchanged since the fresh read, or its target shows the pre-action value), ``applied`` (its target shows the
+    requested value, journaled as ``want``), ``changed`` (neither) or ``unknown`` (unreadable); the per-task verdict
+    is journaled and ``counts`` keeps its shape (``changed`` = not prior, ``applied`` included). ``settled``: every
+    task is where the row's status says it should be (``executed`` needs every requested value when journaled).
+    A ``started`` row is in flight (or its process died and the row is not yet marked ``interrupted``) and is never
+    read against. Check rows are left uncommitted."""
+    now = _now_value(now)
+    row = log.get_by_request(conn, request_id)
+    if row is None:
+        return {"request_id": request_id, "reconcile": "unknown_request"}
+    if row["status"] == "started":
+        return {"request_id": request_id, "reconcile": "in_flight"}
+    if not config.get("token"):
+        return {"request_id": request_id, "reconcile": "no_token"}
+    try:
+        inverse = json.loads(row["inverse"] or "[]")
+    except (TypeError, json.JSONDecodeError):
+        inverse = None
+    if not isinstance(inverse, list) or not all(isinstance(i, dict) and "id" in i for i in inverse):
+        return {"request_id": request_id, "reconcile": "no_inverse"}
+    try:
+        adapter = _adapter(adapter_factory, config)
+    except Exception:
+        adapter = None
+    counts = {"tasks": len(inverse), "prior": 0, "changed": 0, "unknown": 0}
+    applied = 0
+    for item in inverse:
+        task = _read(adapter, item["id"]) if adapter is not None else None
+        if task is None:
+            verdict = "unknown"
+        elif item.get("seen") and protocol.fingerprint(task) == item["seen"]:
+            verdict = "prior"
+        elif isinstance(item.get("want"), dict) and _wanted(task, item["want"]):
+            verdict = "applied"
+        elif isinstance(item.get("body"), dict) and _restore_matches(task, item["body"]):
+            verdict = "prior"
+        else:
+            verdict = "changed"
+        applied += verdict == "applied"
+        counts["changed" if verdict == "applied" else verdict] += 1     # the answer's counts shape is unchanged
+        _check(conn, request_id, item["id"], "reconcile", verdict, now)  # the journal keeps applied vs changed
+    if row["status"] != "executed":
+        settled = counts["prior"] == len(inverse)
+    elif all(isinstance(i.get("want"), dict) for i in inverse):
+        settled = applied == len(inverse)
+    else:                                   # rows journaled before ``want`` existed: only "not prior" is provable
+        settled = counts["changed"] == len(inverse)
+    return {"request_id": request_id, "status": row["status"], "code": row["code"], "counts": counts,
+            "settled": settled}
+
+
+def _wanted(task, want) -> bool:
+    """The task's target field shows the requested value (``{"due_date": D}`` or ``{"priority": P}``)."""
+    if "priority" in want:
+        return task.get("priority") == want["priority"]
+    due = task.get("due")
+    return "due_date" in want and isinstance(due, dict) and str(due.get("date") or "")[:10] == want["due_date"]
+
+
+RECONCILE_WINDOW = timedelta(hours=48)
+
+
+def reconcile_unsure(conn, *, now, adapter_factory, config) -> int:
+    """The hands tick's read-only pass over recent ``interrupted`` / unsure ``failed`` rows: each is reconciled once
+    (again only while its latest pass had an unreadable task), journaled and committed. -> requests reconciled.
+    The pass is discretionary outbound Todoist traffic, so it never runs while Ruby is held or stopped
+    (``authority.hold_state``: HOLD, an unreadable STOP or no control dir; a phone / UI STOP always sets HOLD), and
+    HOLD / STOP is re-checked before every request's reads. Skipped rows stay pending for the next unpaused tick."""
+    now = _now_value(now)
+    if not config.get("token"):
+        return 0
+    control = config.get("control_dir")
+    if authority.hold_state(control, now)[0]:
+        return 0
+    _ensure_checks(conn)
+    marks = ",".join("?" * len(UNSURE_CODES))
+    rows = conn.execute(f"SELECT request_id FROM actions WHERE created_at >= ? AND (status = 'interrupted' OR "
+                        f"(status = 'failed' AND code IN ({marks}))) ORDER BY id",
+                        (_utc_iso(now - RECONCILE_WINDOW), *UNSURE_CODES)).fetchall()
+    n = 0
+    for (rid,) in rows:
+        if authority.hold_state(control, now)[0]:     # HOLD / STOP written mid-pass: no further reads
+            break
+        last = [r[0] for r in conn.execute(
+            "SELECT verdict FROM planning_verify_checks WHERE request_id = ? AND phase = 'reconcile' AND at = "
+            "(SELECT MAX(at) FROM planning_verify_checks WHERE request_id = ? AND phase = 'reconcile')", (rid, rid))]
+        if last and "unknown" not in last:
+            continue
+        if "counts" in reconcile_request(conn, rid, now=now, adapter_factory=adapter_factory, config=config):
+            n += 1
+    conn.commit()
+    return n
+
+
 def _terminal_existing(conn, rid, now):
     row = log.get_by_request(conn, rid)
     if row is None:
@@ -352,22 +508,40 @@ def _do_undo(conn, doc, rid, now, factory, config):
     if drifted:
         return _record_terminal(conn, doc, rid, "refused", "undo_drift", now,
                                 counts={"tasks": len(inverse), "drifted": drifted})
+    live, why = authority.workspace_live(config.get("control_dir"))   # provisioning re-check before writing
+    if not live:
+        return _record_terminal(conn, doc, rid, "refused", why, now, counts={"tasks": len(inverse)})
     _log_started(conn, doc, rid, [], now)
     written = 0
     failure = None
+    unknown = 0
     for item in reversed(inverse):
         body = item["body"]
         try:
-            restored = adapter.update_task(item["id"], body)
-            if not _restore_matches(restored, body):
-                failure = "write_mismatch"
-                break
-            written += 1
+            adapter.update_task(item["id"], body)        # planning verify: the answer is not the postcondition
+            error = None
         except Exception as exc:
-            failure = _error_code(exc)
-            break
+            error = _error_code(exc)
+        observed = _read(adapter, item["id"])
+        if observed is not None and _restore_matches(observed, body):
+            state = "verified"
+        elif observed is None:
+            state = "unknown"
+        elif error is None:
+            state = "mismatch"
+        elif protocol.fingerprint(observed) == item["after_fp"]:
+            state = "not_applied"
+        else:
+            state = "unknown"
+        _check(conn, rid, item["id"], "undo", state, now)
+        if state == "verified":
+            written += 1
+            continue
+        unknown = int(state == "unknown")
+        failure = error or ("unverified" if unknown else "write_mismatch")
+        break
     if failure:
-        code = "partial_restored" if written else failure
+        code = "unverified" if unknown else "partial_restored" if written else failure
         response_doc = _response(rid, "failed", code, now,
                                  counts={"tasks": len(inverse), "written": written})
         _finish(conn, rid, "failed", code, now, response_doc)
@@ -420,12 +594,18 @@ def _do_action(conn, doc, rid, now, factory, config, stop=None):
     halt = _write_halt(config, doc, now, stop)             # HOLD / new STOP re-check right before the first write
     if halt:
         return _record_terminal(conn, doc, rid, "refused", halt, now, counts={"tasks": len(tasks)})
+    live, why = authority.workspace_live(config.get("control_dir"))   # Action verification: provisioning re-check too
+    if not live:
+        return _record_terminal(conn, doc, rid, "refused", why, now, counts={"tasks": len(tasks)})
 
     inverse = []
     for item, current in zip(tasks, fresh):
-        body = (todoist.restore_due_body(current) if action_type == "todoist.reschedule"
-                else todoist.priority_body(current.get("priority")))
-        inverse.append({"id": item["id"], "body": body, "after_fp": None})
+        if action_type == "todoist.reschedule":
+            body, want = todoist.restore_due_body(current), {"due_date": item["due_date"]}
+        else:
+            body, want = todoist.priority_body(current.get("priority")), {"priority": item["priority"]}
+        # ``seen`` / ``want`` let a later read-only reconciliation prove "unchanged" / "requested value landed"
+        inverse.append({"id": item["id"], "body": body, "after_fp": None, "seen": item["seen"], "want": want})
     created = _created_at(doc, now)
     undo_expires_at = created + timedelta(seconds=protocol.UNDO_WINDOW_S)
     _log_started(conn, doc, rid, inverse, now, undo_expires_at)
@@ -439,43 +619,56 @@ def _do_action(conn, doc, rid, now, factory, config, stop=None):
         if halt:
             failure = halt
             break
-        attempted.append(index)
+        attempted.append((index, "unknown"))
+        if action_type == "todoist.reschedule":
+            body, expected, kind = todoist.reschedule_body(before, item["due_date"]), item["due_date"], "reschedule"
+        else:
+            body, expected, kind = todoist.priority_body(item["priority"]), item["priority"], "set_priority"
         try:
-            if action_type == "todoist.reschedule":
-                body = todoist.reschedule_body(before, item["due_date"])
-                expected = item["due_date"]
-                kind = "reschedule"
-            else:
-                body = todoist.priority_body(item["priority"])
-                expected = item["priority"]
-                kind = "set_priority"
-            after = adapter.update_task(task_id, body)
-            inverse[index]["after_fp"] = protocol.fingerprint(after)
-            log.update_inverse(conn, rid, inverse)
-            failure = todoist.check_written(before, after, kind, expected)
-            if failure is None and kind == "reschedule" and protocol.deadline_of(after) != protocol.deadline_of(before):
-                # Todoist has no conditional update: a deadline edit can land between the fresh read and this write.
-                # The provider's answer reveals it; roll back and fail instead of keeping an unconsented date.
-                failure = "deadline_changed"
-            if failure:
-                break
-            written += 1
+            adapter.update_task(task_id, body)       # planning verify: the answer is never the postcondition
+            error = None
         except Exception as exc:
-            failure = _error_code(exc)
+            error = _error_code(exc)
+        # one independent read-back decides. Todoist has no conditional update, so a deadline / other edit can land
+        # between the fresh read and this write; ``postcondition`` reveals it and the target is put back.
+        observed = _read(adapter, task_id)
+        if observed is not None:
+            inverse[index]["after_fp"] = protocol.fingerprint(observed)
+            log.update_inverse(conn, rid, inverse)
+        code = todoist.postcondition(before, observed, kind, expected)
+        if error is None and code is None:
+            state = "verified"
+        elif observed is None:
+            state = "unknown"
+        elif error is None:
+            state = "mismatch"          # accepted: what it shows came with our write
+        elif todoist.unchanged(before, observed):
+            state = "not_applied"
+        elif code is None:
+            state = "applied"           # landed although the answer was lost
+        else:
+            state = "unknown"           # changed, not to what we asked: not attributable, never touched
+        _check(conn, rid, task_id, "write", state, now)
+        attempted[-1] = (index, state)
+        if state != "verified":
+            failure = error or code
             break
+        written += 1
 
     if failure:
+        unknown = sum(1 for _, state in attempted if state == "unknown")
         rollback_failed = False
-        for index in reversed(attempted):
-            try:
-                restored = adapter.update_task(inverse[index]["id"], inverse[index]["body"])
-                if not _restore_matches(restored, inverse[index]["body"]):
-                    rollback_failed = True
-            except Exception:
-                rollback_failed = True
-        code = "partial_restored" if rollback_failed else failure
-        response_doc = _response(rid, "failed", code, now,
-                                 counts={"tasks": len(tasks), "written": written})
+        for index, state in reversed(attempted):
+            if state == "unknown":
+                continue
+            verdict = _restore(conn, rid, adapter, inverse[index], now)
+            rollback_failed |= verdict == "restore_failed"
+            unknown += verdict.startswith("skipped") and state != "not_applied"
+        code = "unverified" if unknown else "partial_restored" if rollback_failed else failure
+        counts = {"tasks": len(tasks), "written": written}
+        if unknown:
+            counts["unverified"] = unknown
+        response_doc = _response(rid, "failed", code, now, counts=counts)
         _finish(conn, rid, "failed", code, now, response_doc, inverse=inverse)
         return response_doc
 
@@ -500,10 +693,15 @@ def process(conn, doc, *, now, adapter_factory, config) -> dict:
     control = config.get("control_dir")
     is_undo = isinstance(doc, dict) and doc.get("action_type") == protocol.UNDO
     counts0 = {"tasks": _task_count(doc)} if _task_count(doc) else {}
-    if not is_undo:   # S17: per-item HOLD before validation; undo of executor-owned records is always allowed
+    if not is_undo:   # S17: per-item HOLD before validation; undo of executor-owned records is allowed under HOLD
         held, _why = authority.hold_state(control, now)
         if held:
             return _record_terminal(conn, doc, rid, "refused", "held", now, counts=counts0)
+    # only a production (or unconfigured legacy) Ruby workspace drives live writes, undo
+    # included (an undo is a Todoist write too); checked before any grant is consumed or any task is read.
+    live, why = authority.workspace_live(control)
+    if not live:
+        return _record_terminal(conn, doc, rid, "refused", why, now, counts=counts0)
     valid, code = protocol.validate_request(doc, now)
     if not valid:
         return _record_terminal(conn, doc, rid, "rejected", code, now, counts=counts0)
@@ -516,6 +714,8 @@ def process(conn, doc, *, now, adapter_factory, config) -> dict:
         since = _utc_iso(now - timedelta(hours=24))
         budgets = config["budgets"][action_type]
         used_requests, used_tasks = log.budget_used(conn, action_type, since)
+        unsure_requests, unsure_tasks = _unsure_used(conn, action_type, since)
+        used_requests, used_tasks = used_requests + unsure_requests, used_tasks + unsure_tasks
         if (used_requests + 1 > budgets["requests_per_day"] or
                 used_tasks + tasks_count > budgets["tasks_per_day"]):
             return _record_terminal(conn, doc, rid, "rejected", "budget", now,
@@ -585,6 +785,10 @@ def run_once(*, now=None, data=None, adapter_factory=None, transport=None) -> di
                 status = response_doc.get("status")
                 if isinstance(status, str):
                     counts[status] = counts.get(status, 0) + 1
+            if authority.workspace_live(config.get("control_dir"))[0]:
+                reconciled = reconcile_unsure(conn, now=now, adapter_factory=factory, config=config)
+                if reconciled:
+                    counts["reconciled"] = reconciled
             queue.prune(root, now)
         return counts
     finally:

@@ -15,6 +15,7 @@ SOURCE = "reminders"
 
 def collect(cfg: dict, now: datetime, *, almanac) -> base.Result:
     def body() -> base.Result:
+        base.admit(cfg)
         try:
             doc = almanac({"op": "reminders", "limit": 200}, timeout=float(cfg.get("timeout_s", 30)))
         except AlmanacError as exc:
@@ -45,6 +46,7 @@ def collect(cfg: dict, now: datetime, *, almanac) -> base.Result:
             records.append(base.record(lane, SOURCE, f"reminder:{r.get('id')}", fetched, **fields))
         records.sort(key=lambda x: (x["due"], x["ref"]))
         records = records[: int(cfg.get("limit", 100))]
-        return base.Result(records, base.coverage(SOURCE, True, None, len(records)))
+        error = "incomplete_pages" if len(items) >= 200 or doc.get("truncated") else None
+        return base.Result(records, base.coverage(SOURCE, True, error, len(records)))
 
     return base.guarded(SOURCE, body)

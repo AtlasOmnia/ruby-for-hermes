@@ -342,10 +342,11 @@ def send_support(conn, *, data, cfg, transport, text: str, kind: str, ref, now: 
                                ref=f"support:{kind}:{ref}", conn=conn,   # refused_service stops inside send_text
                                imessage_only=work)
     else:
-        res = sender.send_text(creds, text, transport or sender.urllib_transport, imessage_only=work)
+        res = sender.send_text(creds, text, transport or sender.urllib_transport, imessage_only=work,
+                               data=Path(data), conn=conn, now=now)
     if res.state == "held":                    # known not sent: budget slot given back
         caps.release_unsent(conn, surface=SURFACE, ref=ref, now=now)
-        return {"outcome": "refused", "reason": sender.HELD_WORK, "chat_id": None, "message_id": None}
+        return {"outcome": "refused", "reason": res.reason or sender.HELD_WORK, "chat_id": None, "message_id": None}
     if res.confirmed:
         chat = res.chat_id if channel == "imessage" and res.transport == "telegram" else creds.chat_id
         return {"outcome": "sent", "reason": None, "chat_id": str(chat), "message_id": str(res.message_id)}

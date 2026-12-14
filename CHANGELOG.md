@@ -10,6 +10,22 @@ component also keeps its own version.
 - Ruby and feedback 0.18.3: support both scheduler signatures, reject stale check-ins, enforce service stop and restrict outbound requests.
 - Harden installer paths, queue handling, secret filtering, vault isolation, workspace modes and Windows file writes.
 - WAL sources require a usable macOS observer and live sidecars; unavailable sources are refused. See `core/SQLITE-OBSERVER.md`.
+- Deadlines and commitments: one local list of dated tasks, events, bills, goal dates, follow-ups and owner-told items
+  (`python -m ruby.planning_commitments`). The morning brief gets "Also today" and "This week" lines (at most five, with
+  a caveat when the week couldn't be fully read). No separate deadline messages are sent.
+- Checked drafts: every figure in Ideas results and the brief's commitment lines comes from a source, is recalculated,
+  or is labelled as an estimate or missing; a figure that can't be traced is withheld.
+- Corrections: four typed corrections (`python -m ruby.planning_learn`) become rules only after owner approval with a
+  digest; they can only make Ruby quieter, shorter or more candid.
+- Checked Todoist changes: the optional `ruby-hands` executor reads every write back; Ruby reports "Applied" only when
+  all of them read back as changed, never retries an unconfirmed write, and re-checks unsure requests read-only.
+- Demo isolation (opt-in): a `firewall` block in `collectors.json` with `rubyctl.py firewall status | provision` and
+  `install --production`. Only `production` sends or writes outside Ruby, and a bound store holds every tick on a
+  removed or changed policy. Without the block, behaviour is unchanged.
+- Missed checks are not replayed; the morning brief gets one "Gaps:" line for missed checks, failing sources and a
+  model outage in the last 24 hours.
+- Deadlines, checked drafts, corrections, checked Todoist changes, demo isolation and missed-check reporting were
+  tested with synthetic fixtures only.
 
 ## v0.1.0-beta.2
 

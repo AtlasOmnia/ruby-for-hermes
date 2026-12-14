@@ -15,6 +15,8 @@ import urllib.error
 import urllib.parse
 from urllib.parse import urlsplit
 
+from . import protocol
+
 DEFAULT_BASE = "https://api.todoist.com/api/v1/"
 MAX_RESPONSE_BYTES = 4_000_000
 _TLS: ssl.SSLContext | None = None
@@ -186,3 +188,32 @@ def check_written(before: dict, after: dict, kind: str, value) -> str | None:
     if kind == "set_priority":
         return None if after.get("priority") == value else "write_mismatch"
     return "write_mismatch"
+
+
+def _shape(task: dict) -> dict:
+    """The task's mutable state without ``updated_at`` (a write always bumps it)."""
+    return {"id": str(task.get("id")), "content": task.get("content"), "description": task.get("description"),
+            "priority": task.get("priority"), "due": protocol._norm_due(task.get("due")),
+            "deadline": protocol.deadline_of(task), "done": bool(task.get("checked") or task.get("is_completed"))}
+
+
+def unchanged(before: dict, observed: dict) -> bool:
+    return isinstance(observed, dict) and _shape(before) == _shape(observed)
+
+
+def postcondition(before: dict, observed, kind: str, value) -> str | None:
+    """planning verify: judge an independent read-back (never the write answer). ``None`` only when the target field
+    shows exactly the requested value and every other mutable field is as the fresh read before the write."""
+    if not isinstance(observed, dict):
+        return "unverified"
+    kind = kind.rsplit(".", 1)[-1]
+    b, o = _shape(before), _shape(observed)
+    if o["id"] != b["id"] or o["done"]:
+        return "postcondition_mismatch"
+    code = check_written(before, observed, kind, value)
+    if code:
+        return code
+    if o["deadline"] != b["deadline"]:
+        return "deadline_changed" if kind == "reschedule" else "concurrent_edit"
+    target = "due" if kind == "reschedule" else "priority"
+    return "concurrent_edit" if any(o[k] != b[k] for k in o if k not in (target, "deadline")) else None

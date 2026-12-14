@@ -207,7 +207,10 @@ def test_second_write_failure_rolls_back_all_attempted_tasks(tmp_path, monkeypat
         assert response["status"] == "failed" and response["code"] == "http_502"
         assert fake.tasks["task-001"]["due"]["date"] == before["task-001"]["due"]["date"]
         assert fake.tasks["task-002"]["due"]["date"] == before["task-002"]["due"]["date"]
-        assert len([1 for method, _, _ in fake.requests if method == "POST"]) >= 4
+        # outcome logic: the rejected second write never landed, so it gets no same-value "restore" write; the
+        # landed first write is put back (was ``>= 4`` POSTs, which required that redundant write)
+        posts = [path.rsplit("/", 1)[-1] for method, path, _ in fake.requests if method == "POST"]
+        assert posts == ["task-001", "task-002", "task-001"]
         conn.close()
 
 

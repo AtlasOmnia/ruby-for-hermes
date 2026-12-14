@@ -90,6 +90,7 @@ def collect(cfg: dict, now: datetime, *, run=None) -> base.Result:
     run = run or default_run
 
     def body() -> base.Result:
+        base.admit(cfg)
         exclude = [str(x).casefold() for x in cfg.get("exclude_folders", [])]
         params = {"since_ms": int((now.timestamp() - float(cfg.get("since_h", 24)) * 3600) * 1000),
                   "recent": int(cfg.get("recent", 10)), "limit": int(cfg.get("limit", 50)),

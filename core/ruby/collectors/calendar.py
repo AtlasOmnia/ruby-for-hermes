@@ -57,6 +57,7 @@ def _record(e: dict, lane: str, fetched: str) -> dict:
 
 def collect(cfg: dict, now: datetime, *, almanac) -> base.Result:
     def body() -> base.Result:
+        base.admit(cfg)
         start, end = window(now, cfg.get("horizon_h", 24))
         try:
             doc = almanac({"op": "find", "start": start, "end": end, "limit": int(cfg.get("limit", 300))},
@@ -97,6 +98,7 @@ def collect_places(cfg: dict, now: datetime, *, almanac) -> base.Result:
     """R6 r4: the location strings of the WORK-lane events in :func:`places_window` (records ``{"place": str}``, unique,
     nothing else). Same lane mapping as :func:`collect`; ``ignore`` calendars are skipped."""
     def body() -> base.Result:
+        base.admit(cfg)
         start, end = places_window(now)
         try:
             doc = almanac({"op": "find", "start": start, "end": end, "limit": PLACES_LIMIT},

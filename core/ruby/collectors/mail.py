@@ -209,6 +209,7 @@ def collect(cfg: dict, now: datetime, *, open_index=None, accounts=None, load_bo
     bcfg = cfg.get("bodies") or {}
 
     def body() -> base.Result:
+        base.admit(cfg)
         loader = load_body
         if loader is None and bcfg.get("enabled", True):
             try:

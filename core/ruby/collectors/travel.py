@@ -55,6 +55,7 @@ def _previous(ev: dict, events: list) -> dict | None:
 
 def collect(cfg: dict, now: datetime, events: list, *, almanac, geocode, route, clock=time.monotonic) -> base.Result:
     def body() -> base.Result:
+        base.admit(cfg)
         deadline = clock() + float(cfg.get("budget_s", 25))
         fetched = base.stamp(now)
         now_utc = to_utc(now)

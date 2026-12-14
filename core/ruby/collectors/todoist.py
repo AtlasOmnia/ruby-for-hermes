@@ -1,5 +1,10 @@
 """Todoist collector: overdue + due today + next ``horizon_h`` (default 48 h), project -> lane from config.
 
+The server filter (:func:`query_for`) covers every local day the window reaches: the default window keeps
+:data:`QUERY` byte for byte; a longer one (the brief's 7-day lookahead) asks for ``next N days`` (N counts today, as
+Todoist's filter does). A list still paging after :data:`MAX_PAGES` keeps its records but reports
+``error`` :data:`INCOMPLETE` with ``ok`` true: what was fetched is real, its absences prove nothing.
+
 REST API v1 (``/api/v1``) first; v2 (``/rest/v2``) when v1 answers 404/410. The token comes from the
 profile env (``TODOIST_API_KEY`` by default) and is only ever sent as the Authorization header.
 Descriptions and labels are never collected. WORK-lane tasks keep only title + due (spec §4).
@@ -31,7 +36,9 @@ SOURCE = "todoist"
 V1 = "https://api.todoist.com/api/v1/"
 V2 = "https://api.todoist.com/rest/v2/"
 QUERY = "overdue | today | next 3 days"  # broad server filter; the exact window is applied here
+QUERY_DAYS = 2                           # local days after today that QUERY covers for certain
 MAX_PAGES = 5
+INCOMPLETE = "incomplete_pages"          # coverage error of an OK list cut off by MAX_PAGES
 
 
 class _Gone(Exception):
@@ -68,39 +75,52 @@ def _get(http, url, headers, timeout):
     return doc
 
 
-def _paged(http, url, headers, timeout) -> list:
+def server_days(now: datetime, horizon_h: float) -> int:
+    """Local days after today the server filter for this window covers (never fewer than :data:`QUERY_DAYS`)."""
+    end = to_local(to_utc(now) + timedelta(hours=float(horizon_h))).date()
+    return max(QUERY_DAYS, (end - to_local(now).date()).days)
+
+
+def query_for(now: datetime, horizon_h: float) -> str:
+    days = server_days(now, horizon_h)
+    return QUERY if days == QUERY_DAYS else f"overdue | today | next {days + 1} days"
+
+
+def _paged(http, url, headers, timeout) -> tuple[list, bool]:
+    """-> (items, complete): complete is False when a cursor was still pending after :data:`MAX_PAGES`."""
     out, cursor = [], None
     for _ in range(MAX_PAGES):
         u = url + (("&" if "?" in url else "?") + urllib.parse.urlencode({"cursor": cursor}) if cursor else "")
         doc = _get(http, u, headers, timeout)
         if isinstance(doc, list):  # v2 shape
-            return doc
+            return doc, True
         if not isinstance(doc, dict):
             raise base.CollectorError("bad_result")
         out.extend(doc.get("results") or [])
         cursor = doc.get("next_cursor")
         if not cursor:
             break
-    return out
+    return out, not cursor
 
 
-def _fetch(http, headers, timeout, base_url=None):
-    q = urllib.parse.urlencode({"query": QUERY, "limit": 200})
+def _fetch(http, headers, timeout, base_url=None, query=QUERY):
+    """-> (projects, tasks, complete)."""
+    q = urllib.parse.urlencode({"query": query, "limit": 200})
     if base_url is None:
         v1, v2 = V1, V2
     else:
         root_url = str(base_url).rstrip("/") + "/"
         v1, v2 = root_url + "api/v1/", root_url + "rest/v2/"
     try:
-        projects = _paged(http, v1 + "projects?limit=200", headers, timeout)
-        tasks = _paged(http, v1 + "tasks/filter?" + q, headers, timeout)
+        projects, p_ok = _paged(http, v1 + "projects?limit=200", headers, timeout)
+        tasks, t_ok = _paged(http, v1 + "tasks/filter?" + q, headers, timeout)
     except _Gone:
         try:
-            projects = _paged(http, v2 + "projects", headers, timeout)
-            tasks = _paged(http, v2 + "tasks?" + urllib.parse.urlencode({"filter": QUERY}), headers, timeout)
+            projects, p_ok = _paged(http, v2 + "projects", headers, timeout)
+            tasks, t_ok = _paged(http, v2 + "tasks?" + urllib.parse.urlencode({"filter": query}), headers, timeout)
         except _Gone as exc:
             raise base.CollectorError("http_404") from exc
-    return projects, tasks
+    return projects, tasks, p_ok and t_ok
 
 
 def parse_due(due: dict | None):
@@ -135,15 +155,17 @@ def in_window(value, has_time: bool, now: datetime, horizon_h: float) -> tuple[b
 
 def collect(cfg: dict, now: datetime, *, http, env=None, env_file=None) -> base.Result:
     def body() -> base.Result:
+        base.admit(cfg)
         token = base.env_value(cfg.get("env_var", "TODOIST_API_KEY"), env=env, env_file=env_file)
         if not token:
             return base.failed(SOURCE, "no_api_key")
         headers = {"Authorization": f"Bearer {token}"}
-        projects, tasks = _fetch(http, headers, float(cfg.get("timeout_s", 15)), cfg.get("base_url"))
+        horizon = float(cfg.get("horizon_h", 48))
+        projects, tasks, complete = _fetch(http, headers, float(cfg.get("timeout_s", 15)), cfg.get("base_url"),
+                                           query_for(now, horizon))
         names = {str(p.get("id")): p.get("name") for p in projects if isinstance(p, dict)}
         fetched = base.stamp(now)
         default = cfg.get("unmapped_lane", base.STRICT_LANE)
-        horizon = float(cfg.get("horizon_h", 48))
         records = []
         for t in tasks:
             if not isinstance(t, dict) or t.get("checked") or t.get("is_completed"):
@@ -172,6 +194,6 @@ def collect(cfg: dict, now: datetime, *, http, env=None, env_file=None) -> base.
             records.append(base.record(lane, SOURCE, f"todoist:{t.get('id')}", fetched, **fields))
         records.sort(key=lambda r: (r["due"], r["ref"]))
         records = records[: int(cfg.get("limit", 100))]
-        return base.Result(records, base.coverage(SOURCE, True, None, len(records)))
+        return base.Result(records, base.coverage(SOURCE, True, None if complete else INCOMPLETE, len(records)))
 
     return base.guarded(SOURCE, body)

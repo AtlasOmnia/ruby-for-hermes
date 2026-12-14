@@ -64,6 +64,7 @@ def _yes(s: str) -> bool:
 
 def collect(cfg: dict, now: datetime) -> base.Result:
     def body() -> base.Result:
+        base.admit(cfg)
         if not cfg.get("path"):
             return base.failed(SOURCE, "not_configured")
         p = Path(cfg["path"]).expanduser()

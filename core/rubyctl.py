@@ -3,7 +3,7 @@
 
 Run with Hermes' own Python so the supported cron store API (file-locked, same as the CLI) is used:
   ~/.hermes/hermes-agent/venv/bin/python rubyctl.py install   [--hermes-home ~/.hermes] [--dry-run]
-                 [--shadow | --live] [--activate]
+                 [--shadow | --live] [--activate] [--production]
                  (a fresh install is practice (shadow) mode with every Ruby job PAUSED; --activate creates the
                   jobs active; --live is the explicit live opt-in: pilot at the week-1 ramp, implies --activate;
                   an existing workspace config.json is always kept)
@@ -503,7 +503,7 @@ def _scheduler_safe(P: dict) -> bool:
     return True
 
 
-def install(home: Path, dry: bool, shadow: bool = False, live: bool = False, activate: bool = False) -> int:
+def install(home: Path, dry: bool, shadow: bool = False, live: bool = False, activate: bool = False, production: bool = False) -> int:
     """Fresh install. Default = practice (shadow) mode with every Ruby job created PAUSED: nothing runs, nothing is
     sent and no outbound call is made until the operator opts in (``--activate`` resumes-on-create the jobs;
     ``--live`` additionally starts in pilot at the week-1 ramp and implies ``--activate``)."""
@@ -543,6 +543,13 @@ def install(home: Path, dry: bool, shadow: bool = False, live: bool = False, act
         return 2
     plan = [f"copy {src.relative_to(REPO)} -> {dst}" for dst, src in targets(P).items()]
     plan.append(f"config: {_install_mode_plan(P['data'], shadow, live)}")
+    if production:   # planning firewall: strict production policy + store binding, checked before anything is written
+        from ruby import planning_boundary
+        ok, lines = planning_boundary.provision(P["data"], datetime.now().astimezone(), dry=True)
+        if not ok:
+            print("REFUSED:\n  " + "\n  ".join(lines))
+            return 2
+        plan += lines
     plan.append(f"enable plugin {PLUGIN} for profile {PROFILE} only ({with_profile_home(P['profile'], 'hermes plugins enable ' + PLUGIN)})")
     state = "active (explicit opt-in)" if activate else "PAUSED until explicit opt-in"
     plan += [f"create job {j['name']!r} ({j['schedule']}, deliver {j['deliver']}, no_agent {j.get('no_agent')}, {state})"
@@ -567,6 +574,12 @@ def install(home: Path, dry: bool, shadow: bool = False, live: bool = False, act
     print(f"config: {_install_mode_plan(P['data'], shadow, live)}")
     from ruby import paths as rpaths
     rpaths.install_config(P["data"], shadow=shadow, live=live, now=datetime.now().astimezone())  # keeps existing
+    if production:
+        from ruby import planning_boundary
+        ok, lines = planning_boundary.provision(P["data"], datetime.now().astimezone())
+        print("\n".join(lines))
+        if not ok:
+            return 2
     for dst_s, src in targets(P).items():
         dst = Path(dst_s)
         dst.parent.mkdir(parents=True, exist_ok=True)
@@ -1083,7 +1096,7 @@ def _patterns_deny_audit(data: Path, now, as_json: bool) -> int:
 def patterns_cmd(data: Path, rest: list[str], as_json: bool, include_all: bool, by: str | None,
                  apply: bool = False) -> int:
     """S13 learned need-patterns: ``list [--all] [--json]`` | ``export <file> [--all]`` | ``import <file>`` |
-    ``retire <id>`` | ``learn-gym <outcomes.jsonl>`` (ruby-gym train-split outcomes; held-out refused) |
+    ``retire <id>`` | ``learn-gym <outcomes.jsonl>`` (synthetic harness train-split outcomes; held-out refused) |
     ``deny-audit [--json]`` (S14.5: per shipped need type, ok / blocked and the blocking deny *source category* —
     never a term). Patterns are generic by construction; every import / export re-runs the genericness validator."""
     import getpass
@@ -1150,6 +1163,12 @@ def patterns_cmd(data: Path, rest: list[str], as_json: bool, include_all: bool, 
                 return 0
             print(f"no active pattern {rest[1]}")
             return 1
+        from ruby import planning_boundary, planning_firewall
+        try:   # planning firewall: gym outcomes are simulated (synthetic) by construction; never learned into production
+            planning_boundary.require_input(data, planning_firewall.SYNTHETIC)
+        except planning_firewall.FirewallError as exc:
+            print(f"REFUSED: firewall:{exc.code} (nothing learned)")
+            return 2
         conn.execute("BEGIN IMMEDIATE")
         try:
             res = pt.learn_gym_file(conn, Path(rest[1]).expanduser(), now)
@@ -1165,6 +1184,25 @@ def patterns_cmd(data: Path, rest: list[str], as_json: bool, include_all: bool, 
         return 0
     finally:
         conn.close()
+
+
+def firewall_cmd(data: Path, rest: list[str], dry: bool, as_json: bool) -> int:
+    """Planning firewall: ``status [--json]`` | ``provision [--dry-run]`` (strict production policy + store binding for a
+    real install; refuses harness seams and any other environment)."""
+    from ruby import planning_boundary as mb
+
+    if rest == ["status"]:
+        st = mb.status(data)
+        print(json.dumps(st, sort_keys=True) if as_json else
+              f"firewall: environment {st['environment'] or 'none (legacy)'}, strict {st['strict']}, "
+              f"store bound {st['bound'] or 'no'}, live output {st['live']}")
+        return 0
+    if rest == ["provision"]:
+        ok, lines = mb.provision(data, datetime.now().astimezone(), dry=dry)
+        print(("DRY RUN\n  " if dry and ok else "") + "\n  ".join(lines))
+        return 0 if ok else 2
+    print("usage: rubyctl.py firewall status [--json] | provision [--dry-run] [--data-dir DIR]")
+    return 2
 
 
 def facts_cmd(data: Path, rest: list[str], as_json: bool) -> int:
@@ -1830,6 +1868,9 @@ def hands_undo_cmd(data: Path, rest: list[str]) -> int:
             out = acting.undo(conn, data, token=rest[1], now=now, by="rubyctl")
         finally:
             conn.close()
+        if out["undo"] == "blocked" and out.get("fix"):
+            print(out["fix"])
+            return 1
         if out["undo"] != "unknown":
             print(f"undo {out['undo']}" + (f" (request {out['request_id']})" if out.get("request_id") else ""))
             return 0 if out["undo"] in ("requested", "already_requested") else 1
@@ -1953,7 +1994,7 @@ def main() -> int:
     ap.add_argument("cmd", choices=["install", "upgrade", "reschedule", "uninstall", "status", "verify", "hold", "unhold", "facts",
                                         "bench", "mode", "digest", "bench-export", "questions", "asks", "intake",
                                         "dream", "level", "hands", "patterns", "deferrals", "rhythm",
-                                        "dayplan"])
+                                        "dayplan", "firewall"])
     ap.add_argument("rest", nargs="*", help="facts: list | show <id> | forget <id>; mode: pilot | shadow; "
                                             "questions / asks: list; intake: list | status; "
                                             "dream: status | run --dry-run; level: [set <type> <level>]; "
@@ -1983,12 +2024,16 @@ def main() -> int:
                     help="install: explicit opt-in to live mode (pilot at the week-1 ramp) with active jobs")
     ap.add_argument("--activate", action="store_true",
                     help="install: create Ruby's jobs active instead of paused (explicit opt-in; mode unchanged)")
+    ap.add_argument("--production", action="store_true",
+                    help="install: strict production firewall (collectors.json policy + ruby.db binding)")
     a = ap.parse_args()
     if (a.shadow or a.live or a.activate) and a.cmd != "install":
         ap.error("--shadow/--live/--activate apply to install only "
                  "(use `rubyctl.py mode pilot|shadow` and `hermes cron resume` on an existing install)")
     if a.shadow and a.live:
         ap.error("--shadow and --live are exclusive")
+    if a.production and a.cmd != "install":
+        ap.error("--production applies to install only (use `rubyctl.py firewall provision` on an existing install)")
     home = Path(a.hermes_home).expanduser().absolute()
     # Installer, scheduler and hands commands refuse a redirected --hermes-home (``hands undo`` only when its queue
     # comes from the home, i.e. without --data-dir); ``goals`` checks in goals_cmd. hold / unhold are unchanged.
@@ -2035,12 +2080,14 @@ def main() -> int:
         return dayplan_cmd(data, a.rest, a.by, a.day)
     if a.cmd == "digest":
         return digest_cmd(data)
+    if a.cmd == "firewall":
+        return firewall_cmd(data, a.rest, a.dry_run, a.json)
     if a.cmd == "bench-export":
         return bench_export_cmd(data)
     if a.rest:
         ap.error(f"unexpected arguments: {a.rest}")
     if a.cmd == "install":
-        return install(home, a.dry_run, a.shadow, a.live, a.activate)
+        return install(home, a.dry_run, a.shadow, a.live, a.activate, production=a.production)
     if a.cmd == "reschedule":
         return reschedule(home, dry=a.dry_run)
     if a.cmd == "upgrade":
@@ -2064,6 +2111,7 @@ def main() -> int:
             print(follow_report(data))
             print(rhythm_report(data))
             print(dayplan_report(data))
+            firewall_cmd(data, ["status"], dry=False, as_json=False)
         print(admin_report(P["profile"]))   # a warning only: never changes the exit code
         return rc
     if a.cmd == "hold":

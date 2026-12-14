@@ -68,7 +68,9 @@ For a **no-install preview**, try the [sample briefing](../demo/README.md) inste
    ```
 
    With no Telegram credentials, `status` ends with `telegram admin check skipped: no Telegram credentials / home
-   chat`. The Daily Rhythm (morning brief, midday check, wrap-up) ships `off`.
+   chat`. The Daily Rhythm (morning brief, midday check, wrap-up) ships `off`. In this unreleased source tree,
+   `status` also prints `firewall: environment none (legacy), strict None, store bound no, live output no_policy`:
+   no `firewall` block is configured, so nothing has changed from beta.2.
 
 5. Run one tick by hand, the way the paused `[ruby] Tick` job would:
 
@@ -91,16 +93,73 @@ For a **no-install preview**, try the [sample briefing](../demo/README.md) inste
 
    While the hold is on, the tick records `held|HOLD` and changes nothing else.
 
-7. Uninstall and delete the throwaway home:
+Steps 7–9 try [features that are not in any release yet](../README.md#unreleased-changes-since-beta2). They use
+fictional data, write only to the throwaway home, send nothing and call no model. Each command prints JSON.
+
+7. Tell Ruby about commitments. The list feeds the morning brief's **Also today** and **This week** lines:
 
    ```
-   "$HERMES_PY" core/rubyctl.py uninstall --dry-run --hermes-home "$SANDBOX/hermes"
-   "$HERMES_PY" core/rubyctl.py uninstall --hermes-home "$SANDBOX/hermes"
-   rm -rf "$SANDBOX"
+   CMT() { PYTHONPATH=core "$HERMES_PY" -m ruby.planning_commitments --data "$P/workspace" "$@"; }
+   CMT add "Return the library books" --due "$(date -v+2d +%F)"
+   CMT add "Send the signed lease" --waiting --due "$(date -v+3d +%F)"
+   CMT add "Return the library books" --due "$(date -v+4d +%F)"
+   CMT list
+   CMT done told:return-the-library-books
    ```
 
-   Uninstall ends with `UNINSTALL OK: verified Ruby jobs and package removed; plugin not enabled` after archiving
-   Ruby's state under `profiles/ruby/ruby-archive/removed-<timestamp>/`.
+   The first `add` prints `"created": true`. The same title again is the same item, and the new date counts as a
+   reschedule (`"rescheduled": true`). `--waiting` records something someone owes you, shown as "Waiting on: …".
+   Use `dismiss <key>` to quiet an item for its current date (`--forever` closes it), `quiet <key> --until <ISO
+   time>` to pause it, and `link <key> todoist:<id>` to tie it to a source task. Ruby's own follow-ups can't be
+   added here.
+
+8. Report a correction and approve it:
+
+   ```
+   LRN() { PYTHONPATH=core "$HERMES_PY" -m ruby.planning_learn --data "$P/workspace" "$@"; }
+   LRN report too_early --day-type weekday --hour 8
+   LRN show <rule_id>
+   LRN approve <rule_id> --digest <digest>
+   LRN status
+   LRN retire <rule_id>
+   ```
+
+   `report` prints `"effect": "proposed"` and a `rule_id`. `show` prints the rule's fixed wording and a 12-character
+   `digest`. `approve` accepts only that digest (any other prints `digest_mismatch`) and sets the status to
+   `verifying`. The other corrections are `unwanted_source --source <source>`, `too_many --max <1-5>` and
+   `incomplete_unflagged --source <source>`. Chat, reactions, Steering and the model can't approve a rule.
+
+9. Mark the workspace as demo data. This writes a `collectors.json` that holds only a policy and no sources:
+
+   ```
+   cat > "$P/workspace/collectors.json" <<'EOF'
+   {"schema": "ruby-collectors/v1",
+    "firewall": {"schema": "ruby-firewall/v1", "environment": "demo", "strict": true, "sources": {}}}
+   EOF
+   "$HERMES_PY" core/rubyctl.py firewall status --hermes-home "$SANDBOX/hermes"
+   HERMES_HOME="$P" "$HERMES_PY" "$P/scripts/ruby_tick.py"
+   "$HERMES_PY" core/rubyctl.py firewall status --hermes-home "$SANDBOX/hermes"
+   rm "$P/workspace/collectors.json"
+   HERMES_HOME="$P" "$HERMES_PY" "$P/scripts/ruby_tick.py"
+   sqlite3 "$P/workspace/ruby.db" "SELECT decision, reason FROM ticks ORDER BY id DESC LIMIT 1"
+   ```
+
+   The first status shows `firewall: environment demo, strict True, store bound no, live output
+   refused:non_production_environment`: nothing from this workspace can be sent. The tick binds `ruby.db` to demo,
+   so the second status shows `store bound demo`. With the block removed, the last tick records
+   `held|firewall_store_policy_missing`. To recover, put the same block back; a bound store can't be switched to
+   another environment, so use a new workspace instead.
+
+10. Uninstall and delete the throwaway home:
+
+    ```
+    "$HERMES_PY" core/rubyctl.py uninstall --dry-run --hermes-home "$SANDBOX/hermes"
+    "$HERMES_PY" core/rubyctl.py uninstall --hermes-home "$SANDBOX/hermes"
+    rm -rf "$SANDBOX"
+    ```
+
+    Uninstall ends with `UNINSTALL OK: verified Ruby jobs and package removed; plugin not enabled` after archiving
+    Ruby's state under `profiles/ruby/ruby-archive/removed-<timestamp>/`.
 
 To see what a prepared morning brief looks like without connecting anything, run the [demo](../demo/README.md).
 
@@ -131,6 +190,21 @@ To see what a prepared morning brief looks like without connecting anything, run
      remove the `calendar`, `reminders` and `travel` sections from your `collectors.json`; a calendar section that
      cannot be read makes every tick skip.
    - **Google:** there is no Gmail, Google Calendar or Google Contacts connector.
+
+   Optional, unreleased: once the sources are in place, you can mark this workspace as production. Ruby then
+   refuses demo or test inputs, and its store is tied to production:
+
+   ```
+   "$HERMES_PY" core/rubyctl.py firewall provision --dry-run
+   "$HERMES_PY" core/rubyctl.py firewall provision
+   "$HERMES_PY" core/rubyctl.py firewall status
+   ```
+
+   This adds a strict `production` `firewall` block to `collectors.json` (declaring a configured bills file or
+   Obsidian vault as production) and binds `ruby.db`. It refuses a source pointed at a test endpoint or a
+   non-production block. After that, keep the `firewall` block whenever you edit `collectors.json`. If you remove
+   it, or copy an example file over it, every tick is held (`held|firewall_store_policy_missing`) until you put it
+   back. `install --production` does the same at install time, before any sources exist.
 
 4. Let the jobs run, still in practice mode. Job ids are printed by `rubyctl.py status`:
 

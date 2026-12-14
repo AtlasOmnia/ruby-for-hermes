@@ -294,7 +294,12 @@ def parse_config(doc) -> dict:
 
 
 def load(data_dir: Path) -> dict | None:
-    """``scan.json`` in the data dir; ``None`` when absent (scan not configured). Raises ConfigError."""
+    """``scan.json`` in the data dir; ``None`` when absent (scan not configured). Raises ConfigError.
+
+    Planning firewall (``ruby.planning_boundary.gate_scan``): with a ``collectors.json`` policy every session store is a
+    learning input. The real ``~/.hermes`` stores are ``production``; any other path takes its ``scan:<profile>``
+    declaration (else unknown). Strict refuses the whole scan config; otherwise a refused store is dropped unread. A
+    bound store without its policy is a ConfigError too."""
     path = data_dir / FILE_NAME
     if not path.exists():
         return None
@@ -302,7 +307,11 @@ def load(data_dir: Path) -> dict | None:
         doc = json.loads(path.read_text())
     except (OSError, json.JSONDecodeError) as exc:
         raise ConfigError(f"scan.json unreadable: {type(exc).__name__}") from exc
-    return parse_config(doc)
+    from . import planning_boundary, planning_firewall
+    try:
+        return planning_boundary.gate_scan(Path(data_dir), parse_config(doc))
+    except planning_firewall.FirewallError as exc:
+        raise ConfigError(str(exc)) from exc
 
 
 # ---------- helpers ----------

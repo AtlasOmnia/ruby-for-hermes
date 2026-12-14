@@ -18,6 +18,9 @@ Release: [v0.1.0-beta.2](https://github.com/AtlasOmnia/ruby-for-hermes/releases/
   run against a disposable Hermes home. Real accounts, real models and real messaging were not part of those runs.
 - Time zone: Ruby's schedule clock is fixed to `America/New_York`, regardless of the host time zone. Hours, bands and
   job schedules are evaluated in that zone, and a different zone in the settings is refused.
+- Unreleased: this source tree also has deadline tracking, owner-approved corrections, checked Todoist changes, demo
+  isolation and missed-check reporting. They are not in the v0.1.0-beta.2 download and no release is scheduled; see
+  [Unreleased changes since beta.2](#unreleased-changes-since-beta2).
 
 ## Try Ruby on Windows 11
 
@@ -218,6 +221,129 @@ instructions, then start a new chat.
 Tone and Steering guide the model. They don't change permissions, quiet hours or message limits, and proactive
 messages keep their length limits, so ask in chat for a longer explanation.
 
+## Unreleased changes since beta.2
+
+These changes are in this source tree only. They are not part of any release, including the v0.1.0-beta.2 download
+above. They were tested with the offline synthetic suites only; real accounts, real models and live delivery were not
+part of those runs. You can try them in a throwaway home with
+[Quickstart, Part A, steps 7–9](docs/QUICKSTART.md#part-a-practice-in-a-throwaway-hermes-home). All examples below
+use fictional data.
+
+### Deadlines and commitments in the morning brief
+
+Ruby keeps one local list of dated commitments: Todoist and Reminders tasks, calendar events, bills, goal target dates
+and milestones, Ruby's own follow-ups, and anything you add yourself with `python -m ruby.planning_commitments add`
+(also `--waiting` for something someone owes you). The morning brief adds **Also today** for items that no connected
+source already shows, and **This week** for tomorrow through the next seven days:
+
+```
+Also today:
+• Sign the trip slip — due today
+This week:
+• Waiting on: Send the signed lease — due Wed Dec 16 (in 2 days)
+• School concert — Sat Dec 19 at 6 PM (in 5 days)
+```
+
+- The list appears only in the morning brief. The Daily Rhythm ships off and also needs `collectors.json` and a
+  model router. Ruby sends no separate deadline messages.
+- **This week** shows at most five lines, then "Plus N more this week.". If a source failed, hit its list limit or
+  covers less than the week, the list ends with "This week may be incomplete: …".
+- A source item is closed only when that source answered in full and the due date falls inside the window it
+  covers. If a source hasn't answered successfully for 26 hours, the line ends "(not re-checked since …)".
+- Saying the same title again updates that item; a new date counts as a reschedule. You can also mark it `done`,
+  `dismiss` it for its current date (`--forever` closes it), or set `quiet` until a time.
+- `--protected` stores no title. The brief shows only a fixed pointer, and like any WORK line it makes the whole
+  brief iMessage-only.
+- A date counts as mentioned only after a confirmed live send. In practice mode, every brief shows it in full again.
+
+### Figures in drafts
+
+Ideas results in Ruby Controls (such as the morning summary and the bill check) and the brief's commitment lines are
+built as checked drafts. Each figure must come from a source record or be recalculated from one. Anything else must
+be labelled as an estimate or shown as missing, with a follow-up. A figure is never guessed: a brief line that
+fails this check is left out, and an Ideas result is replaced by "This result was withheld: it would have shown a
+figure Ruby couldn't ground (…).":
+
+```
+- Example Water: due 2026-11-26, [missing: amount].
+- Example Gym (proposed): about $30.00 (estimate: amount on an entry you haven't confirmed).
+Listed amounts total $197.40 across 2 bills with an amount.
+Follow-up: Add the amount for Example Water in your Bills Register.
+```
+
+### Corrections Ruby keeps
+
+If Ruby gets something wrong, you can report one of four fixed corrections on the command line
+(`python -m ruby.planning_learn`). Each one becomes a proposed rule. The rule applies only after you approve it with the
+digest that `show` prints. Chat replies, reactions, Steering and the model can't approve a rule, and rules can only
+make Ruby quieter, shorter or more candid.
+
+| Correction | Rule after approval | Applied |
+| --- | --- | --- |
+| `too_early --day-type weekday --hour 8` (hours 6–12) | Send nothing unprompted before 8:00 on weekdays | In code |
+| `unwanted_source --source weather` | Don't bring up weather items unprompted | In code |
+| `too_many --max 3` (1–5) | At most three items | In code for the brief, midday check and wrap-up; as guidance to the model elsewhere |
+| `incomplete_unflagged --source mail` | Add "Note: mail could not be fully checked just now, so this may be incomplete." when mail couldn't be fully checked | In code; a check-in that fails validation once the note is added is dropped, never sent without it |
+
+An approved rule starts as `verifying` and becomes `proven` after three separate days that checked it and found it
+followed. A rule is `reopened` if the problem happens again. Days in a demo or synthetic workspace don't count.
+`retire` stops applying a rule.
+
+### Checked Todoist changes (optional `ruby-hands`)
+
+When the optional executor changes Todoist tasks, it reads each task back after writing. Ruby replies "Applied: …"
+only when every planned task reads back as changed. Otherwise the reply is "Not done: I could not confirm the
+Todoist change. Please check the task in Todoist."
+
+- An unconfirmed write isn't retried.
+- A rollback writes only over the state this request left behind, and is read back again.
+- Unsure requests from the last 48 hours get a read-only re-check, repeated only while a task can't be read. The
+  result is recorded locally and not sent as a message. Undo is checked the same way.
+- No Todoist request or undo is queued from a workspace whose policy isn't `production`, as described in the next
+  section.
+
+### Keeping demo data apart (opt-in)
+
+An optional `firewall` block in `collectors.json` marks a workspace as `production`, `demo` or `synthetic`. Without
+the block, nothing changes. This fictional demo workspace reads only a declared demo bills file:
+
+```json
+{
+  "schema": "ruby-collectors/v1",
+  "bills": {"path": "/Users/example/ruby-demo/bills.md"},
+  "firewall": {"schema": "ruby-firewall/v1", "environment": "demo", "strict": true,
+               "sources": {"bills": "demo"}}
+}
+```
+
+- Only `production` sends messages or writes outside Ruby. In `demo` or `synthetic`, every send is held
+  (`firewall:non_production_environment`), day plans run as practice and external dream stages are skipped.
+- Sources that read live services or your Mac's own data (Todoist, weather, Apple Mail, Apple Notes, and Calendar,
+  Reminders and travel through Almanac) always count as production, so a demo workspace refuses them. File sources
+  such as the bills file or an Obsidian vault need a declaration under `sources`.
+- `strict` defaults to `true`. In strict mode, a refused or undeclared source invalidates the whole file, so every
+  tick records `held|config_invalid`.
+- The first tick with a block binds `ruby.db` to that environment. After that, removing the block, changing the
+  environment or turning off `strict` holds every tick (`held|firewall_store_<code>`). There is no unbind command:
+  put the block back, or start a new workspace.
+- `rubyctl.py status` and `rubyctl.py firewall status` show the policy, binding and whether live output is allowed.
+  `rubyctl.py firewall provision` (or `install --production`) writes a strict production block for a real install.
+  See [Quickstart, Part B, step 3](docs/QUICKSTART.md#part-b-your-real-ruby-profile-still-in-practice-mode).
+
+### Missed checks
+
+Ruby doesn't replay checks it missed while the Mac was asleep or a job didn't run. Instead, the morning brief
+includes one line about the last 24 hours. It covers missed checks, failing sources and a model that can't be reached,
+for example:
+
+```
+Gaps: missed 3 checks 09:00-10:30, back 10:30.
+Gaps: mail failing since 09:00; weather no data since 09:00.
+```
+
+"Back" is the first check that actually ran afterwards. Ruby looks back at most seven days, and the first run only
+starts the record.
+
 ## Safe by default
 
 - `rubyctl.py install` writes mode `shadow` (practice): offers and briefs are prepared and stored, never sent. The
@@ -244,6 +370,8 @@ messages keep their length limits, so ask in chat for a longer explanation.
   which also need a separate routing plugin.
 - The optional executor profile `ruby-hands` (`core/handsctl.py`), and Ruby Controls inside a running Hermes desktop
   app.
+- The [unreleased changes since beta.2](#unreleased-changes-since-beta2) with real sources, a real model, live
+  delivery or real Todoist writes; they were run only on synthetic fixtures.
 
 ## What this beta does not connect to
 

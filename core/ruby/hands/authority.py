@@ -476,6 +476,90 @@ def authorize(root, doc: dict, now: datetime, *, source_cfg, stop) -> tuple[bool
     return True, "ok"
 
 
+# ---------- Action verification: production-only Ruby workspace (direct read; no Ruby import) ----------
+# The firewall policy (``collectors.json`` ``firewall.environment``) and the store binding (``planning_firewall_binding``
+# in Ruby's database) are read directly, so the isolated executor needs no Ruby module. No policy and no binding is
+# the unconfigured legacy workspace (allowed); anything not provably production, or unreadable, is refused.
+# The block is parsed by the same rules as ``planning_firewall.parse_policy`` (``ruby-firewall/v1``) and the
+# binding by ``planning_firewall.read_binding`` / ``verify_binding`` (``(environment, strict)``, a pre-strict row is
+# strict), so every policy / binding refusal of ``planning_boundary.require_live`` is refused here too; collector-level
+# strict refusals need Ruby's collector config and stay on the brain side.
+_POLICY_FILE = "collectors.json"
+_STORE_FILE = "ruby" + ".db"          # Ruby's store, opened read-only (the isolation test bans path literals)
+POLICY_MAX_BYTES = 256 * 1024
+_FW_SCHEMA = "ruby-firewall/v1"
+_FW_ENVIRONMENTS = ("production", "demo", "synthetic")
+_FW_KEYS = frozenset({"schema", "environment", "strict", "sources"})
+
+
+def _policy_block(block) -> tuple[str, bool] | None:
+    """``(environment, strict)`` of a valid firewall block, else None (``planning_firewall.parse_policy`` rules)."""
+    if not isinstance(block, dict) or {k for k in block if not str(k).startswith("_")} - _FW_KEYS:
+        return None
+    env, strict, sources = block.get("environment"), block.get("strict", True), block.get("sources", {})
+    if block.get("schema", _FW_SCHEMA) != _FW_SCHEMA or env not in _FW_ENVIRONMENTS or not isinstance(strict, bool):
+        return None
+    if not isinstance(sources, dict) or not all(isinstance(k, str) and v in _FW_ENVIRONMENTS
+                                                for k, v in sources.items()):
+        return None
+    return env, strict
+
+
+def _store_binding(path: Path):
+    """``(environment, strict)`` or None (unbound); raises ``OSError`` / ``sqlite3.Error`` when it cannot be read."""
+    import sqlite3
+    if not os.path.lexists(path):
+        return None
+    if not stat.S_ISREG(path.lstat().st_mode):
+        raise OSError("store is not a regular file")
+    conn = sqlite3.connect(path.absolute().as_uri() + "?mode=ro", uri=True, timeout=5.0)
+    try:
+        if conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'planning_firewall_binding'"
+                        ).fetchone() is None:
+            return None
+        cols = {r[1] for r in conn.execute("PRAGMA table_info(planning_firewall_binding)")}
+        row = conn.execute(f"SELECT environment, {'strict' if 'strict' in cols else '1'} FROM planning_firewall_binding "
+                           "WHERE id = 1").fetchone()          # a pre-strict binding row counts as strict
+        return None if row is None else (row[0], bool(row[1]))
+    finally:
+        conn.close()
+
+
+def workspace_live(workspace) -> tuple[bool, str]:
+    """May live (Todoist) work be queued / executed for this Ruby workspace? -> ``(ok, code)``. ``ok`` codes:
+    ``legacy`` (no policy, unbound store), ``production``. Refusals: ``workspace_unavailable``,
+    ``workspace_unreadable``, ``policy_invalid`` (not a valid ``ruby-firewall/v1`` block),
+    ``nonproduction_workspace``, ``store_policy_missing`` (a bound store lost its policy), ``store_strict_downgrade``
+    (a strict binding under a non-strict policy)."""
+    if workspace is None or not _real_dir(Path(workspace)):
+        return False, "workspace_unavailable"
+    d = Path(workspace)
+    policy = None
+    if os.path.lexists(d / _POLICY_FILE):
+        text = _read_small(d / _POLICY_FILE, limit=POLICY_MAX_BYTES)
+        try:
+            doc = json.loads(text) if text is not None else None
+        except json.JSONDecodeError:
+            doc = None
+        if not isinstance(doc, dict):
+            return False, "workspace_unreadable"
+        if "firewall" in doc:
+            policy = _policy_block(doc["firewall"])
+            if policy is None:
+                return False, "policy_invalid"
+    try:
+        bound = _store_binding(d / _STORE_FILE)
+    except Exception:     # unreadable / locked / not a database: not provably production
+        return False, "workspace_unreadable"
+    if (policy is not None and policy[0] != "production") or (bound is not None and bound[0] != "production"):
+        return False, "nonproduction_workspace"
+    if bound is not None and policy is None:
+        return False, "store_policy_missing"
+    if bound is not None and bound[1] and not policy[1]:
+        return False, "store_strict_downgrade"
+    return True, "production" if policy is not None else "legacy"
+
+
 def void_grants(root) -> int:
     """STOP: move every pending grant to ``grants/voided``."""
     directory = Path(root) / "grants"

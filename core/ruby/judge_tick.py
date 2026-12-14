@@ -44,6 +44,12 @@ in the prompt as context under a ``NOT NOW`` section; if every record is held th
 ``all_held_back:<reasons>`` with no model call (wake state not advanced). If the judge still picks an item the topic gate or a
 handling marker blocks, it is re-judged once (``refocus``) with that ref added to NOT NOW — only when no stale-snapshot
 re-judgment happened, so a tick never makes more than two judge requests. Windows, caps and every gate are unchanged.
+Planning policy: right after ``commitments.observe`` the fresh collected snapshot (unfiltered, trusted sources only) feeds
+``planning_dates.observe`` and ``planning_verify.reconcile_pending`` (``ruby.planning_policy.fresh_snapshot``); owner-approved
+learned rules (``ruby.steering.learned_*`` -> ``ruby.planning_learn``) are applied in code -- quiet_source / quiet_before records join the pre-judge held-back set (``learned:<kind>``; all
+held -> no model call), a pick of one is refocused once and otherwise dropped at the delivery gate, and a
+flag_incomplete rule appends its fixed note to a statement made while its source could not be fully checked (dropped
+as ``learned_flag_unfit`` if the flagged text fails the validator, never sent unflagged).
 9. S5: the final records of every gated/judged tick are saved for the bench (``tick_snapshots``, mail bodies
    dropped, 14 days) unless ``digest.json`` ``capture_snapshots`` is false.
 The tick row gets gate decision/reason, wait/polls, hashes, sampler, tokens, latency and refs — never offer text,
@@ -56,7 +62,8 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 from . import (acting, actions, caps, changes, commitments, controls, cooldown, findings, handling, judge, learned,
-               patterns, prompt, questions, saferender, sender, snapshot, steering, store, threads, validate, wake)
+               planning_policy, patterns, prompt, questions, saferender, sender, snapshot, steering, store, threads,
+               validate, wake)
 from .collectors import base
 from .schedule import TZ, WEEKDAY_LANES, band_at, local_day_bounds, to_local, to_utc, weekday_lane_ok
 
@@ -240,6 +247,10 @@ class _Snap:
             commitments.observe(self.conn, snap["records"], snap["coverage"], now, self.shadow)
         except Exception:  # noqa: BLE001 — bookkeeping never breaks a tick
             pass
+        # planning policy: the fresh, unfiltered, trusted snapshot feeds the dates ledger and the Todoist reconcile (own
+        # savepoints, never raises), and today is marked for the applied learned rules
+        planning_policy.fresh_snapshot(self.conn, snap, now, ccfg=self.ccfg)
+        steering.learned_expose(self.conn, now)
         try:  # tick focus: a "done" marker ends once the item is completed (gone from its source / due date moved)
             handling.settle(self.conn, snap["records"], snap["coverage"], now)
         except Exception:  # noqa: BLE001 — a marker problem never breaks a tick
@@ -483,6 +494,17 @@ def _run(conn, rec: dict, snapper: "_Snap", *, cfg: dict, jcfg: dict, router, no
         rec["validator_rule"] = "absence_unchecked"
         _finish(rec, "failed", "validator:absence_unchecked", "failed", cur())
         return
+    flag = None if action is not None and action["level"] == "act" else steering.learned_flag(
+        conn, rec.get("coverage"), cur(), dropped_by_source=p.dropped_by_source)
+    if flag:  # owner-approved flag_incomplete rule: the statement says what could not be checked, or is not sent
+        flagged = actions.with_line(text, flag)
+        if len(flagged) > prompt.MAX_TEXT or not validate.validate(
+                flagged, kind=j.decision, item=item, records=vrecords, home_addresses=jcfg["home_address"],
+                employee_names=jcfg["employee_names"], lane_label=label).ok:
+            store.set_wake_state(conn, g.state, cur())
+            _finish(rec, j.decision, "learned_flag_unfit", "dropped", cur())
+            return
+        text = flagged
     store.set_wake_state(conn, g.state, cur())  # a usable judgment: eligibility consumed
 
     at = cur()
@@ -694,6 +716,8 @@ def _held_back(conn, records: list, now: datetime, cfg: dict, jcfg: dict | None)
             why = cooldown.block_reason(conn, item=r, trigger=None, records=records, now=now, related=None, **params)
             if why:
                 out[ref] = why
+        for ref, why in steering.learned_hold(conn, recs, now).items():  # owner-approved learned rules, in code
+            out.setdefault(ref, why)
         return out
     except Exception:  # noqa: BLE001
         return {}
@@ -723,12 +747,25 @@ def _focus_block(conn, j, item: dict | None, records: list, at: datetime, cfg: d
     related = getattr(j, "related_refs", None)
     if _handled(conn, item, j.trigger, related, at):
         return "handling"
+    learned_why = _learned_block(conn, j, item, records, at)
+    if learned_why:
+        return learned_why
     try:
         jc = jcfg or judge.DEFAULTS
         return cooldown.block_reason(conn, item=item, trigger=j.trigger, records=records or [], now=at,
                                      related=related, **_topic_params(conn, cfg, jc, at))
     except Exception:  # noqa: BLE001 — the delivery gate decides
         return None
+
+
+def _learned_block(conn, j, item: dict, records, at: datetime) -> str | None:
+    """``learned:<kind>`` when an applied learned rule holds the pick or a record it cites at ``at``, else None."""
+    recs = [r for r in list(records or []) + [item] if isinstance(r, dict)]
+    hold = steering.learned_hold(conn, recs, at)
+    for ref in [j.item_ref, *(getattr(j, "related_refs", None) or [])]:
+        if ref in hold:
+            return hold[ref]
+    return None
 
 
 def _delivery_block(conn, j, item: dict, p, band_name: str, at: datetime, cfg: dict,
@@ -753,6 +790,9 @@ def _delivery_block(conn, j, item: dict, p, band_name: str, at: datetime, cfg: d
                                   related=getattr(j, "related_refs", None), **_topic_params(conn, cfg, jc, at))
     if topic:
         return topic
+    learned_why = _learned_block(conn, j, item, records, at)  # owner-approved learned rules, shadow and pilot alike
+    if learned_why:
+        return learned_why
     if ceff is not None:
         block = _follow_through_block(conn, ceff, j, item, at, cfg, jc)
         if block:

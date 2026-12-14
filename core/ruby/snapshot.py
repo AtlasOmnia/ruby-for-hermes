@@ -17,6 +17,7 @@ import threading
 import time
 from datetime import datetime, timezone
 
+from . import planning_firewall as firewall
 from .collectors import base, bills, calendar, mail, notes_apple, notes_obsidian, reminders, todoist, travel, weather
 from .collectors import config as ccfg
 from .collectors import http as chttp
@@ -94,7 +95,8 @@ def _section(cfg: dict, source: str, timeout: float) -> dict:
 
 
 def build(cfg: dict, now: datetime, *, collectors: dict | None = None) -> dict:
-    fns = collectors if collectors is not None else default_collectors(cfg)
+    # planning firewall: injected / harness collector functions pass the same gate as the real ones
+    fns = firewall.guard_collectors(cfg, collectors if collectors is not None else default_collectors(cfg))
     timeouts = cfg.get("timeouts_s") or {}
 
     def tmo(source):

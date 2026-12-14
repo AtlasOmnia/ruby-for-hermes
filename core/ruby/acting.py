@@ -41,7 +41,7 @@ import sqlite3
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from . import actions, issuer, paths, safety, store
+from . import actions, issuer, planning_verify, paths, safety, store
 from .hands import authority, protocol
 from .hands import queue as hqueue
 from .schedule import band_at, local_day_bounds, to_local, to_utc
@@ -357,6 +357,10 @@ def request(conn, data: Path, pid: int, now: datetime, grant_source: dict | None
         return "violation"
     if paths.hold_path(Path(data)).exists():
         return "held"
+    why = _live_denied(data)
+    if why:                     # Action verification: no hands request (and no grant) from a nonproduction workspace
+        _set(conn, pid, now, status="blocked", code=why)
+        return "blocked"
     evidence = _evidence(row)
     if row["level"] == "act" and authority.taint_of(evidence) == "external":
         _set(conn, pid, now, status="blocked", code="taint")
@@ -390,6 +394,94 @@ def request(conn, data: Path, pid: int, now: datetime, grant_source: dict | None
         return "blocked"
     _set(conn, pid, now, status="requested", code=None, request_id=rid)
     return "requested"
+
+
+def _live_denied(data: Path) -> str | None:
+    """A refusal code when this Ruby workspace may not drive live Todoist writes, else ``None``. The direct policy /
+    store-binding read (``hands.authority.workspace_live``, the same check the executor applies) runs first, then
+    the real boundary guard ``planning_boundary.require_live(data)`` (shipped with the Ruby package; it adds the
+    collector-level strict refusals). A guard that cannot be imported or fails refuses (fail closed)."""
+    live, why = authority.workspace_live(data)
+    if not live:
+        return why
+    try:
+        from . import planning_boundary
+        planning_boundary.require_live(Path(data))
+    except Exception:           # denied, missing or the check itself failed: fail closed
+        return "boundary_denied"
+    return None
+
+
+def _undo_denied(data: Path) -> str | None:
+    """The gate for undoing an executor-owned record: every workspace / environment / store-binding refusal of
+    :func:`_live_denied` stays, but a collector-level config error alone (``firewall_config_invalid`` from
+    ``collectors.config.parse``: an undeclared operator path, a strict source refusal, a malformed section) does not
+    block it: an undo only puts back the prior state Hands itself journaled, no collector input reaches it. Then the
+    firewall block is re-read on its own (``planning_firewall.parse_policy``), checked against the store binding and the
+    ``live`` sink; anything else, or any failure, refuses (fail closed)."""
+    live, why = authority.workspace_live(data)
+    if not live:
+        return why
+    try:
+        from . import planning_boundary
+        from . import planning_firewall as fw
+        try:
+            planning_boundary.require_live(Path(data))
+            return None
+        except fw.FirewallError as exc:
+            if exc.code != "firewall_config_invalid":
+                return f"firewall:{exc.code}"[:40]
+        doc = json.loads((Path(data) / planning_boundary.FILE_NAME).read_text())
+        pol = fw.parse_policy(doc["firewall"])
+        fw.verify_binding(planning_boundary.binding(Path(data)), pol)
+        ok, reason = fw.check_output(pol, "live", set())
+        return None if ok else f"firewall:{reason}"[:40]
+    except Exception:           # anything but a provably production, bound, live-capable workspace: refuse
+        return "boundary_denied"
+
+
+UNDO_FIX = ("Undo not queued ({code}): Ruby's workspace safety check refused it, so nothing in Todoist changed. "
+            "Run rubyctl firewall status, fix the workspace, then undo again before {until}; or put the task back "
+            "in Todoist directly.")
+
+
+def _undo_blocked(row, code: str, until: str | None) -> dict:
+    """An actionable refusal: the fixed reason code, the undo deadline and what to do (content-free)."""
+    return {"undo": "blocked", "proposal": row["id"], "code": code, "until": until,
+            "fix": UNDO_FIX.format(code=code, until=until or "the undo window ends")}
+
+
+# An ``executed`` answer to exactly this request in protocol v2 that fails only the count check (``unverified``) may
+# have landed. Its undo handle is kept here, never on the proposal (which records no execution and no token), so a
+# reply "undo" can still put the change back through Hands (which re-checks its own journal and drift).
+_KEPT = "planning_undo_kept"
+
+
+def _keep_undo(conn, row, token: str, expires_at: str, now: datetime) -> None:
+    conn.execute(f"CREATE TABLE IF NOT EXISTS {_KEPT} (proposal_id INTEGER PRIMARY KEY, request_id TEXT NOT NULL, "
+                 "undo_token TEXT NOT NULL UNIQUE, undo_expires_at TEXT NOT NULL, kept_at TEXT NOT NULL)")
+    conn.execute(f"INSERT OR REPLACE INTO {_KEPT}(proposal_id, request_id, undo_token, undo_expires_at, kept_at) "
+                 "VALUES (?,?,?,?,?)", (row["id"], row["request_id"], token, expires_at, store.iso(now)))
+
+
+def _kept(conn, *, proposal_id=None, token=None):
+    if conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?", (_KEPT,)).fetchone() is None:
+        return None
+    col, value = ("proposal_id", proposal_id) if token is None else ("undo_token", token)
+    return conn.execute(f"SELECT * FROM {_KEPT} WHERE {col} = ?", (value,)).fetchone()
+
+
+def _undo_handle(conn, row) -> tuple[str, str | None] | None:
+    """``(token, expires_at)`` of an executor-owned record: an ``executed`` proposal's own token, or the kept token
+    of an authenticated ``failed`` / ``unverified`` one (same request, well-formed); else None."""
+    if row["status"] == "executed":
+        return (row["undo_token"], row["undo_expires_at"]) if row["undo_token"] else None
+    if row["status"] != "failed" or row["code"] != "unverified":
+        return None
+    k = _kept(conn, proposal_id=row["id"])
+    if k is None or k["request_id"] != row["request_id"] or protocol.UNDO_TOKEN_RE.fullmatch(k["undo_token"]) is None:
+        return None
+    return k["undo_token"], k["undo_expires_at"]
 
 
 def _by_offer(conn, offer_id: int):
@@ -473,23 +565,35 @@ def enqueue_undo_token(root: Path, token: str, now: datetime, why_ref: str = "ru
 def undo(conn, data: Path, *, proposal_id: int | None = None, token: str | None = None, now: datetime,
          by: str = "rubyctl") -> dict:
     """Queue ``hands.undo`` for an executed proposal within its undo window. Returns ``{"undo": requested |
-    already_requested | expired | not_undoable | unknown | blocked, ...}``."""
+    already_requested | expired | not_undoable | unknown | blocked, ...}``. HOLD does not stop an undo; a workspace
+    that may not drive live writes does (``blocked`` with its ``code``, the ``until`` deadline and a ``fix`` text,
+    nothing queued): an undo is a write too. A collector-level config error alone does not (:func:`_undo_denied`).
+    An authenticated but unverified ``executed`` answer whose token :func:`collect` kept (:func:`_undo_handle`) is
+    undoable too."""
     if proposal_id is not None:
         row = conn.execute("SELECT * FROM proposals WHERE id = ?", (proposal_id,)).fetchone()
     else:
         row = conn.execute("SELECT * FROM proposals WHERE undo_token = ?", (token,)).fetchone()
+        k = _kept(conn, token=token) if row is None else None
+        if k is not None:
+            row = conn.execute("SELECT * FROM proposals WHERE id = ?", (k["proposal_id"],)).fetchone()
     if row is None:
         return {"undo": "unknown"}
     if row["status"] == "undo_requested":
         return {"undo": "already_requested", "proposal": row["id"]}
-    if row["status"] != "executed" or not row["undo_token"]:
+    handle = _undo_handle(conn, row)
+    if handle is None:
         return {"undo": "not_undoable", "proposal": row["id"]}
-    if row["undo_expires_at"] and to_utc(now) > to_utc(datetime.fromisoformat(row["undo_expires_at"])):
+    undo_token, until = handle
+    if until and to_utc(now) > to_utc(datetime.fromisoformat(until)):
         return {"undo": "expired", "proposal": row["id"]}
+    why = _undo_denied(data)
+    if why:
+        return _undo_blocked(row, why, until)
     try:
-        rid = enqueue_undo_token(queue_root(data), row["undo_token"], now, why_ref=f"proposal:{row['id']}")
+        rid = enqueue_undo_token(queue_root(data), undo_token, now, why_ref=f"proposal:{row['id']}")
     except (hqueue.QueueUnavailable, protocol.ProtocolError):
-        return {"undo": "blocked", "proposal": row["id"]}
+        return _undo_blocked(row, "hands_unavailable", until)
     _set(conn, row["id"], now, status="undo_requested", undo_request_id=rid, code=f"undo_by:{str(by)[:20]}")
     return {"undo": "requested", "proposal": row["id"], "request_id": rid}
 
@@ -534,7 +638,7 @@ def send_gate(conn, cfg: dict, now: datetime, band_name: str | None = None) -> s
 
 NOT_DONE = "Not done: the Todoist change was not made, so nothing changed."
 # hands outcomes where a write may have landed and was not (or could not be) put back: never claim "nothing changed"
-NOT_DONE_UNSURE_CODES = frozenset({"partial_restored", "interrupted"})
+NOT_DONE_UNSURE_CODES = planning_verify.UNSURE_CODES    # + planning verify: unverified / response_mismatch
 NOT_DONE_UNSURE = "Not done: I could not confirm the Todoist change. Please check the task in Todoist."
 
 
@@ -593,7 +697,18 @@ def collect(conn, data: Path, cfg: dict, now: datetime, transport=None) -> dict:
         # an ask offer the user approved by reply (``apply_by_message``) was told "doing it now": it gets exactly one
         # outcome report too, executed or not. Reset / Day Driver proposals (no offer) report through their own flow.
         approved = row["level"] == "ask" and row["offer_id"] is not None
-        if status == "executed" and resp.get("ok") and resp.get("undo_token"):
+        verified, why = planning_verify.response_verified(resp, row)
+        kept = None
+        if status == "executed" and not verified:   # planning verify: never record an unverified success
+            token = resp.get("undo_token")
+            # an answer to exactly this request in protocol v2 (``unverified``, never ``response_mismatch``) may
+            # have landed: keep its well-formed undo token aside (:func:`_undo_handle`), never on the proposal
+            if why == "unverified" and isinstance(token, str) and protocol.UNDO_TOKEN_RE.fullmatch(token):
+                exp = authority.parse_ts(resp.get("undo_expires_at")) or \
+                    to_utc(now) + timedelta(seconds=protocol.UNDO_WINDOW_S)
+                kept = (token, store.iso(exp))
+            status, code = "failed", why
+        if status == "executed":
             exp = resp.get("undo_expires_at") or store.iso(to_utc(now) + timedelta(seconds=protocol.UNDO_WINDOW_S))
             _set(conn, row["id"], now, status="executed", code=None, undo_token=resp["undo_token"],
                  undo_expires_at=store.iso(datetime.fromisoformat(exp)), executed_at=store.iso(now),
@@ -602,17 +717,21 @@ def collect(conn, data: Path, cfg: dict, now: datetime, transport=None) -> dict:
         elif status in ("rejected", "refused", "failed"):
             _set(conn, row["id"], now, status=status, code=str(code)[:40] if code else None,
                  report_due=1 if approved else 0)
+            if kept:
+                _keep_undo(conn, row, *kept, now)
             counts[status] += 1
     for row in conn.execute("SELECT * FROM proposals WHERE status = 'undo_requested' AND undo_request_id IS NOT NULL"
                             ).fetchall():
         resp = hqueue.read_response(root, row["undo_request_id"]) if root.is_dir() else None
         if resp is None:
             continue
-        if resp.get("status") == "undone" or resp.get("code") == "undo_done":
+        verified, why = planning_verify.undo_verified(resp, row)
+        if (resp.get("status") == "undone" or resp.get("code") == "undo_done") and verified:
             _set(conn, row["id"], now, status="undone", undone_at=store.iso(now), report_due=0)
             counts["undone"] += 1
-        else:
-            _set(conn, row["id"], now, status="undo_refused", code=str(resp.get("code") or "")[:40] or None)
+        else:                   # planning verify: an incomplete "undone" receipt is never recorded as undone
+            code = why if resp.get("status") == "undone" or resp.get("code") == "undo_done" else resp.get("code")
+            _set(conn, row["id"], now, status="undo_refused", code=str(code or "")[:40] or None)
             counts["undo_refused"] += 1
     for row in conn.execute("SELECT * FROM proposals WHERE status IN ('executed','rejected','refused','failed') "
                             "AND report_due = 1 AND report_offer_id IS NULL").fetchall():

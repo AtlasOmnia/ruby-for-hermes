@@ -23,6 +23,12 @@ Scope, enforced in code:
   is untrusted data inside a JSON user message; the model may only return ``{ref, label}`` pairs from a fixed
   enum and must cover every opaque ref exactly once, else its answer is discarded whole and deterministic
   heuristic labels are used (``label_source: heuristic``). There is no cloud fallback.
+- Firewall (planning logic): when ``collectors.json`` has a ``firewall`` policy, the mail store is admitted only if its
+  provenance fits the environment (``ruby.planning_firewall``): the real store is ``production``; ``--mail-home`` plus
+  ``--accounts-db`` (or the config seams) is a harness store whose provenance must be declared; one path only is
+  ``mixed``. A refused store is never opened or listed (``firewall_refused``); an invalid policy is
+  ``firewall_invalid``. A Ruby store bound to an environment (``ruby.planning_boundary``) refuses a missing, other or
+  non-strict policy (``firewall_store_<code>``). No policy and no binding: unchanged.
 - Output: aggregate counts by default. ``excerpts=True`` (the operator's explicit, private choice) adds per-item
   lane / label / sender role + domain / sanitized subject and a bounded excerpt. Nothing is logged or persisted.
 """
@@ -37,6 +43,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from . import planning_firewall as firewall
 from . import router as router_mod
 from .collectors import base, mail, mailbody
 from .schedule import TZ, to_utc
@@ -129,11 +136,24 @@ def read_collectors_mail(data_dir: Path | None) -> dict:
     try:
         doc = json.loads(path.read_text())
     except FileNotFoundError:
-        return {}
+        doc = {}
     except (OSError, ValueError) as exc:
         raise TriageError("collectors_config_unreadable") from exc
     sec = doc.get("mail") if isinstance(doc, dict) else None
-    return sec if isinstance(sec, dict) else {}
+    sec = sec if isinstance(sec, dict) else {}
+    policy = None
+    if isinstance(doc, dict) and "firewall" in doc:
+        try:
+            policy = firewall.parse_policy(doc["firewall"])
+        except firewall.FirewallError as exc:
+            raise TriageError("firewall_invalid") from exc
+        sec = {**sec, firewall.KEY: policy}
+    from . import planning_boundary
+    try:  # a store bound to an environment never reads mail on a missing / other / downgraded policy
+        firewall.verify_binding(planning_boundary.binding(Path(data_dir).expanduser()), policy)
+    except firewall.FirewallError as exc:
+        raise TriageError(f"firewall_{exc.code}") from exc
+    return sec
 
 
 def local_router_config(data_dir: Path | None) -> dict:
@@ -469,6 +489,14 @@ def default_stores(cfg_mail: dict, mail_home=None, accounts_db=None):
     """Real-store callables (used only by the private command): read-only index, accounts and .emlx loader."""
     home = mail_home or cfg_mail.get("mail_home")
     acc = accounts_db or cfg_mail.get("accounts_db")
+    policy = cfg_mail.get(firewall.KEY)
+    if isinstance(policy, firewall.Policy):  # before anything is resolved, listed or opened
+        try:
+            prov = firewall.provenance("mail", {"mail_home": home, "accounts_db": acc}, {}, policy)
+        except firewall.FirewallError as exc:
+            raise TriageError("firewall_invalid") from exc
+        if not firewall.admit(policy, prov)[0]:
+            raise TriageError("firewall_refused")
     try:
         index = mail.default_index_path(home)
     except base.CollectorError as exc:

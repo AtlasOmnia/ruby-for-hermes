@@ -31,6 +31,12 @@ fixes only *when* and *in what shape*. Generic: no source, need or behaviour is 
   line (first failure, last OK from ``ticks.coverage``). Model absence wording over a gap is not shown
   (``absence``): a brief / midday item falls back to the validated saferender title + due wording
   (``absence_rendered``); when nothing is left, the brief still goes out as a fixed "couldn't check" message.
+- Outlook (``ruby.planning_outlook``, brief only): persistent commitments (``ruby.planning_dates``: told, goals, follow-ups,
+  sources), a dedicated 7-day lookahead over the same collectors (never in the model input or today's lines) and the
+  gaps line (``ruby.planning_gaps``) ride as grounded, validated code-built lines inside the same message; they never
+  bypass its gates. The shown dates are marked only after a confirmed live send. An approved ``ruby.planning_learn`` rule
+  is applied in code: ``quiet_before`` keeps the slot silent, ``quiet_source`` drops records, ``max_items`` caps the
+  items (the outlook's lines count against it).
 Telemetry rows hold refs, counts and codes; the message text is kept like ``offers.text``.
 """
 from __future__ import annotations
@@ -42,7 +48,7 @@ import uuid
 from datetime import datetime, time, timedelta
 from pathlib import Path
 
-from . import (__version__, cooldown, findings, handling, judge, judge_tick, learned, paths, prompt, saferender,
+from . import (__version__, cooldown, findings, handling, judge, judge_tick, learned, planning_outlook, paths, prompt, saferender,
                sender, snapshot, steering, store, validate, wake)
 from .schedule import TZ, WEEKDAY_LANES, band_at, to_local, weekday_lane_ok
 from . import hours as _h
@@ -516,6 +522,8 @@ def _drop_handled(conn, recs: list, now: datetime) -> list:
     """Tick focus for the rhythm: leave out every record with an active ``ruby.handling`` marker on any of its topic
     keys (the user said it is done / they are on it / later), exactly like ``judge_tick._held_back``. A marker never
     completes anything, so it never moves a record to the wrap's "done" list. On error: unchanged."""
+    quiet = learned_held(conn, recs, now)   # approved learned rules (quiet_source / quiet_before)
+    recs = [r for r in recs if r.get("ref") not in quiet]
     try:
         marked = handling.active(conn, now)
     except Exception:  # noqa: BLE001 — a marker problem never breaks a rhythm run (markers only ever suppress)
@@ -523,6 +531,42 @@ def _drop_handled(conn, recs: list, now: datetime) -> list:
     if not marked:
         return recs
     return [r for r in recs if not any(k in marked for k in cooldown.topic_keys(r))]
+
+
+def learned_quiet(conn, now: datetime) -> bool:
+    """An approved ``quiet_before`` rule (``steering.learned_hold``) covers this moment. Read-only; unreadable rules:
+    False (the prompt section still carries them)."""
+    return "learned:quiet_before" in steering.learned_hold(conn, [{"ref": "rhythm:slot"}], now).values()
+
+
+def learned_held(conn, records: list, now: datetime) -> dict:
+    """``{ref: "learned:<kind>"}`` for records an approved rule keeps quiet now (``steering.learned_hold``); {} when the
+    rules cannot be read (the prompt section still carries them; never a false verified zero)."""
+    return steering.learned_hold(conn, records, now)
+
+
+def learned_max(conn) -> int | None:
+    """The tightest approved ``max_items`` rule (``steering.learned_rules``), or None. Read-only."""
+    try:
+        applied = steering._learn().APPLIED
+        ns = [r["params"]["n"] for r in steering.learned_rules(conn) if r["kind"] == "max_items"
+              and r["status"] in applied]
+    except Exception:  # noqa: BLE001 — no rule readable: no learned cap (the shipped caps still apply)
+        return None
+    return min(ns) if ns else None
+
+
+def _outlook_held(conn, items: list, now: datetime) -> set:
+    recs = [{"ref": it["key"], "source": (it["sources"] or [None])[0]} for it in items]
+    try:
+        return set(steering._learn().held(conn, recs, now))   # steering's wrapper, unswallowed: fail closed here
+    except Exception:  # noqa: BLE001 — a rule read failure holds everything back (fail closed)
+        return {it["key"] for it in items}
+
+
+def _learned_quiet(conn, now: datetime) -> bool:
+    """An approved ``quiet_before`` rule covers this moment: the slot stays silent ("send nothing ... before")."""
+    return learned_quiet(conn, now)
 
 
 def _wrap_input(conn, records: list, ok_sources: set, local_date: str, now: datetime) -> list:
@@ -640,12 +684,19 @@ def _run(conn, pk: int, run_id: str, slot: str, *, data, rcfg, ccfg, jcfg, route
     dt = day_type(now)
     if delivered_today(conn, local_date, mode) >= int(rcfg["budget"][dt]):
         return _silent("budget")
+    if _learned_quiet(conn, now):
+        return _silent("learned_quiet")
     if slot == "midday":
         base_row = conn.execute("SELECT baseline FROM rhythm_runs WHERE local_date = ? AND slot = 'brief' AND "
                                 "consumed = 1 AND baseline IS NOT NULL ORDER BY id DESC LIMIT 1",
                                 (local_date,)).fetchone()
         if base_row is None:
             return _silent("no_brief")
+    if mode != "shadow" and data is not None:   # Live output refused by the planning firewall is known before
+        from . import planning_boundary              # any work -- no model call, lookahead or ledger write each tick; not
+        why = planning_boundary.live_refusal(data)   # consumed, so a fixed config is retried inside the slot window
+        if why is not None:
+            return {"outcome": "refused", "reason": f"send_refused:{why}", "consumed": 0}
     band = band_at(now).name
     try:
         snap = snapshot.build(ccfg, now, collectors=collectors)
@@ -719,9 +770,10 @@ def _run(conn, pk: int, run_id: str, slot: str, *, data, rcfg, ccfg, jcfg, route
         it["status"] = ("done" if refs[it["ref"]].get("wrap_status") == "done" else "slid") if slot == "wrap" \
             else "item"
     kept, counts = [], {}
+    learned_cap = learned_max(conn)   # an approved max_items rule: at most n items in one message
     for it in items:
         cap = MAX_WRAP_EACH if slot == "wrap" else MAX_ITEMS
-        if counts.get(it["status"], 0) >= cap:
+        if counts.get(it["status"], 0) >= cap or (learned_cap is not None and len(kept) >= learned_cap):
             dropped["limit"] += 1
             continue
         counts[it["status"]] = counts.get(it["status"], 0) + 1
@@ -759,6 +811,17 @@ def _run(conn, pk: int, run_id: str, slot: str, *, data, rcfg, ccfg, jcfg, route
         dropped["validator"] += 1
         dropped["validator_rules"]["suggestion"] = dropped["validator_rules"].get("suggestion", 0) + 1
         sugg = None
+    section = None
+    if slot == "brief":   # commitments, This week (dedicated lookahead) and gaps: code-built, grounded, validated
+        try:
+            section = planning_outlook.build(conn, now, ccfg=ccfg, snap=snap, collectors=collectors, label=label,
+                                         held_items=_outlook_held, item_cap=learned_cap, band=band,
+                                         brief_items=len(shown), records=vrecords,
+                                         brief_records=[refs[r] for s in shown for r in (s["ref"], *s["related_refs"])],
+                                         home_addresses=jcfg["home_address"], employee_names=jcfg["employee_names"])
+            dropped["outlook"] = section["codes"]
+        except Exception as exc:  # noqa: BLE001 — the outlook never breaks the brief
+            dropped["outlook"] = {"error": type(exc).__name__}
     out.update(dropped=dropped, items_shown=len(shown), suggestion=int(sugg is not None))
     clear_day = withheld = False
     if not shown and sugg is None:
@@ -766,7 +829,7 @@ def _run(conn, pk: int, run_id: str, slot: str, *, data, rcfg, ccfg, jcfg, route
             clear_day = withheld = True   # REVIEW B1: an unconfirmable claim over a gap never silences the fault line
         elif items:
             return _silent("all_dropped", **out)
-        elif slot == "brief" and rcfg["morning_empty"] == "line":
+        elif slot == "brief" and (rcfg["morning_empty"] == "line" or (section and section["lines"])):
             clear_day = True
         else:
             return _silent("model_empty", **out)
@@ -776,8 +839,15 @@ def _run(conn, pk: int, run_id: str, slot: str, *, data, rcfg, ccfg, jcfg, route
         if clear_day:
             notes.append(findings.checked_line(gaps, now))
             header = WITHHELD_DAY if withheld else None if verified else PARTIAL_DAY
+        notes.extend(section["lines"] if section else ())
         if miss:
             notes.append(miss)
+        if section and section["gaps"]:
+            notes.append(section["gaps"])
+    trimmed = {r.get('source'): 1 for r in inputs if r.get('ref') not in refs} if omitted else {}
+    warning = steering.learned_flag(conn, snap['coverage'], now, dropped_by_source=trimmed)
+    if warning:
+        notes.append(warning)
     text, body = compose(pk, slot, shown, sugg, clear_day, empty_header=header, notes=notes)
     fixed_empty, clear_day = clear_day, clear_day and verified   # clear_day telemetry = a verified zero only
     out.update(clear_day=int(clear_day), text=text, body=body,
@@ -804,19 +874,24 @@ def _run(conn, pk: int, run_id: str, slot: str, *, data, rcfg, ccfg, jcfg, route
     # R6 r3: also every message written from a prompt that showed WORK content (``taint``), whatever its lines are about
     # (the fixed clear-day line carries no model or record text and keeps the fallback; §7.1: so does the fixed
     # "couldn't check" empty brief -- its lines are code-built labels, counts and times)
-    work = (taint and not fixed_empty) or any(refs[s["ref"]].get("lane") == "work" for s in shown)
+    work = (taint and not fixed_empty) or any(refs[s["ref"]].get("lane") == "work" for s in shown) or bool(
+        section and section["work"])     # an outlook line from a WORK-lane / protected commitment: iMessage only
     result = sender.send_text(creds, text, transport or sender.urllib_transport, now=now, data=data, conn=conn,
                               imessage_only=work)
     if result.state == "held":                    # known not sent: no cooldown, budget slot given back
         _update(conn, pk, {"state": None})
         caps.release_unsent(conn, surface="rhythm", ref=run_id, now=now)
-        return {**out, "outcome": "refused", "reason": f"send_refused:{sender.HELD_WORK}", "state": None,
-                "consumed": 0}            # not consumed: a later tick inside the slot window tries again
+        return {**out, "outcome": "refused", "reason": f"send_refused:{result.reason or sender.HELD_WORK}",
+                "state": None, "consumed": 0}   # HELD_WORK or firewall:<code>; a later tick in the window tries again
     if result.chat_id and str(result.chat_id) != str(creds.chat_id):      # imsg -> explicit Telegram fallback
         _update(conn, pk, {"chat_id": str(result.chat_id)})
     _remember(conn, run_id, shown, refs, records, now, shadow=False)  # it (may have) reached the user
     _items(conn, run_id, shown, refs)
     if result.confirmed:
+        try:   # the outlook's dates count as mentioned (stages consumed) only after a confirmed live send
+            planning_outlook.mark(conn, section, now, "sent")
+        except Exception:  # noqa: BLE001 — bookkeeping never fails a delivered message
+            pass
         return {**out, "outcome": "sent", "state": "confirmed", "message_id": result.message_id}
     return {**out, "outcome": "unconfirmed", "state": "unconfirmed", "reason": result.reason}
 

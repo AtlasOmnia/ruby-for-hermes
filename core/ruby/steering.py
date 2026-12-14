@@ -19,6 +19,13 @@ Rhythm (brief / midday / wrap) prompt, and only while the switch ``<workspace>/c
   phrase (``goals.check_work_text`` against the recent tick snapshots, the same tripwire the Controls save uses);
   no store connection; any error.
 Never raises; returns fixed codes only (no page text) for telemetry and the Controls label.
+
+Learned procedures (``ruby.planning_learn``, learn logic): :func:`section` appends the owner-approved typed procedures
+(fixed code wording under their own header, never owner text) after the page, whether or not the page switch is on;
+with no applied procedure the result is exactly the page section. :func:`load` (and so the Controls status) is
+unchanged and page-only. This module is the only importer of ``ruby.planning_learn``: the code gates
+(:func:`learned_hold`, :func:`learned_flag`, :func:`learned_expose`, :func:`learned_rules`) are thin, never-raising
+wrappers that ``ruby.planning_policy`` applies in the tick; none of them can approve, grant or widen anything.
 """
 from __future__ import annotations
 
@@ -138,4 +145,65 @@ def load(conn, data, now: datetime) -> tuple[str | None, str]:
 
 
 def section(conn, data, now: datetime) -> str | None:
-    return load(conn, data, now)[0]
+    """The page section (``load``) followed by the owner-approved learned procedures (``ruby.planning_learn.section``:
+    fixed code text, independent of the page switch). Either part alone, or ``None``: with neither the prompts are
+    byte-identical to before. A learn-store problem never hides the page."""
+    page = load(conn, data, now)[0]
+    learned = None
+    if conn is not None:
+        try:
+            from . import planning_learn
+            learned = planning_learn.section(conn, now)
+        except Exception:  # noqa: BLE001 — learned procedures are optional narrowing; any problem means "not shown"
+            learned = None
+    if page and learned:
+        return f"{page}\n{learned}"
+    return page or learned
+
+
+def _learn():
+    from . import planning_learn
+    return planning_learn
+
+
+def learned_hold(conn, records, now: datetime) -> dict:
+    """``{ref: "learned:<kind>"}`` for records an applied quiet_source / quiet_before rule keeps quiet now (read-only;
+    ``{}`` without a store or on any problem)."""
+    if conn is None:
+        return {}
+    try:
+        return _learn().held(conn, records, now)
+    except Exception:  # noqa: BLE001 — a learn-store problem never breaks a tick
+        return {}
+
+
+def learned_flag(conn, coverage, now: datetime, *, dropped_by_source=None) -> str | None:
+    """The fixed flag_incomplete note for this run's incomplete sources, or None (read-only; never raises)."""
+    if conn is None:
+        return None
+    try:
+        m = _learn()
+        srcs = m.flags(conn, coverage, now, dropped_by_source=dropped_by_source)
+        return m.flag_text(srcs) if srcs else None
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def learned_expose(conn, now: datetime) -> None:
+    """Mark today for the applied rules (settles finished days); never creates tables, never raises."""
+    if conn is None:
+        return
+    try:
+        _learn().expose(conn, now)
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def learned_rules(conn) -> list[dict]:
+    """Open learned rules with their status (read-only: no settle); ``[]`` on any problem."""
+    if conn is None:
+        return []
+    try:
+        return _learn().rules(conn)
+    except Exception:  # noqa: BLE001
+        return []

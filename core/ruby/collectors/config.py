@@ -16,6 +16,7 @@ from pathlib import Path
 import re
 from urllib.parse import urlsplit
 
+from .. import planning_firewall as firewall
 from .base import IGNORE, LANES, STRICT_LANE
 
 LABEL_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 &-]{0,23}$")  # = ruby.validate.LABEL_RE (S13 lane_labels seam)
@@ -168,6 +169,11 @@ def parse(doc) -> dict:
                 if sec[k] is not None and not _is_num(sec[k]):
                     raise ConfigError(f"weather.{k} must be a number or null")
         cfg[source] = sec
+    if "firewall" in doc:  # planning firewall: stamp each enabled section; strict refusals fail the whole config
+        try:
+            firewall.apply(cfg, doc["firewall"], list(sections))
+        except firewall.FirewallError as exc:
+            raise ConfigError(str(exc)) from exc
     return cfg
 
 

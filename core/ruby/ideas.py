@@ -40,7 +40,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from . import hours
+from . import hours, planning_drafts
 from . import win_io
 from .win_io import fcntl  # POSIX module (None on Windows): the identity Hermes' cron.jobs must share
 
@@ -1076,23 +1076,45 @@ def _goals(conn, category: str | None = None) -> list[dict]:
     return [dict(r) for r in conn.execute(q + " ORDER BY id", args)]
 
 
-def _r_morning(conn, data: Path, r: dict, now: datetime) -> list[str]:
+# Result builders write a grounded draft (``planning_drafts``): every figure is read from a registered source record,
+# recalculated, an explicitly labelled estimate or a ``[missing: …]`` placeholder with a follow-up. Literal digits
+# are refused, so limits shown to the user come from POLICY, not from the wording.
+POLICY = {"horizon_days": 7, "goals_shown": 5, "bills_shown": 8}
+GOAL_FOLLOW = "Set a target date for {%s} under Goals."
+
+
+def _add_goals(d, gs: list[dict]) -> list[str]:
+    refs = []
+    for g in gs:
+        refs.append(d.source(f"goal:{g['id']}", g))
+        d.verified(f"g{g['id']}", refs[-1], "title")
+    return refs
+
+
+def _r_morning(d, conn, data: Path, r: dict, now: datetime) -> None:
     local = now.astimezone(_tz())
-    out = [f"Morning summary for {local.strftime('%A %d %B')} (read-only)."]
+    d.verified("today", "clock", "now", "day")
+    d.line("Morning summary for {today} (read-only).")
     gs = _goals(conn)
     if gs:
-        shown = ", ".join(f"{g['title']} ({MOMENTUM_WORDS.get(g['momentum'], 'no momentum set')})" for g in gs[:5])
-        out.append(f"Active goals ({len(gs)}): {shown}" + (" and more." if len(gs) > 5 else "."))
+        d.calculated("n_goals", "count", _add_goals(d, gs))
+        shown = ", ".join(f"{{g{g['id']}}} ({MOMENTUM_WORDS.get(g['momentum'], 'no momentum set')})"
+                          for g in gs[:POLICY["goals_shown"]])
+        d.line(f"Active goals ({{n_goals}}): {shown}" + (" and more." if len(gs) > POLICY["goals_shown"] else "."))
     else:
-        out.append("No active goals yet.")
+        d.line("No active goals yet.")
     if conn is not None and _has(conn, "goal_milestones") and gs:
-        horizon = (local.date() + timedelta(days=7)).isoformat()
+        horizon = (local.date() + timedelta(days=POLICY["horizon_days"])).isoformat()
         rows = conn.execute("SELECT m.title, m.due, g.title AS goal FROM goal_milestones m JOIN goals g ON "
                             "g.id = m.goal_id WHERE g.status = 'active' AND m.done_at IS NULL AND m.due IS NOT NULL "
-                            "AND m.due <= ? ORDER BY m.due LIMIT 5", (horizon,)).fetchall()
-        for m in rows:
+                            "AND m.due <= ? ORDER BY m.due LIMIT ?", (horizon, POLICY["goals_shown"])).fetchall()
+        for i, m in enumerate(rows):
+            ref = d.source(f"milestone#{i}", dict(m))
+            for field, fmt in (("title", "text"), ("due", "date"), ("goal", "text")):
+                d.verified(f"m{i}_{field}", ref, field, fmt, label="due date",
+                           follow_up=f"Fix the due date of {{m{i}_title}} under Goals." if field == "due" else None)
             late = " (overdue)" if m["due"] < local.date().isoformat() else ""
-            out.append(f"Milestone due {m['due']}{late}: {m['title']} ({m['goal']}).")
+            d.line(f"Milestone due {{m{i}_due}}{late}: {{m{i}_title}} ({{m{i}_goal}}).")
     snap = None
     if conn is not None and _has(conn, "tick_snapshots"):
         snap = conn.execute("SELECT captured_at, records FROM tick_snapshots ORDER BY captured_at DESC LIMIT 1"
@@ -1102,103 +1124,161 @@ def _r_morning(conn, data: Path, r: dict, now: datetime) -> list[str]:
     except (TypeError, ValueError):
         recs = None
     if snap is not None and isinstance(recs, list):
-        cal = sum(1 for x in recs if isinstance(x, dict) and x.get("source") == "calendar")
-        tasks = sum(1 for x in recs if isinstance(x, dict) and x.get("source") in ("todoist", "reminders"))
-        out.append(f"Ruby's latest check ({_hm(snap['captured_at']) or 'time unknown'}) found {cal} calendar "
-                   f"item{'s' if cal != 1 else ''} and {tasks} task{'s' if tasks != 1 else ''} in its window.")
+        d.source("snapshot", dict(snap))
+        d.verified("snap_at", "snapshot", "captured_at", "hm", label="time",
+                   follow_up="Ruby's latest check has no readable time; its next check records one.")
+        cal, tasks = [], []
+        for i, x in enumerate(recs):
+            if isinstance(x, dict) and x.get("source") in ("calendar", "todoist", "reminders"):
+                (cal if x["source"] == "calendar" else tasks).append(d.source(f"snap#{i}", x))
+        d.calculated("n_cal", "count", cal)
+        d.calculated("n_tasks", "count", tasks)
+        d.line("Ruby's latest check ({snap_at}) found {n_cal} calendar item{n_cal?s} and {n_tasks} task{n_tasks?s} "
+               "in its window.")
     else:
-        out.append("Ruby has no recent calendar or task check to count.")
-    return out
+        d.missing("counts", "calendar and task counts",
+                  "Ruby has no recent calendar or task check; counts appear here after its next check.")
+        d.line("Calendar and tasks: {counts}.")
 
 
-def _r_bills(conn, data: Path, r: dict, now: datetime) -> list[str]:
+def _r_bills(d, conn, data: Path, r: dict, now: datetime) -> None:
     from .collectors import bills
     from .collectors import config as ccfg
+    d.source("policy", POLICY)
+    d.verified("horizon", "policy", "horizon_days", "int")
     try:
+        from . import planning_boundary
+        planning_boundary.policy(data)    # planning firewall: a bound store without its policy reads no register
         cfg = ccfg.load(data)
-    except Exception:  # noqa: BLE001 — invalid collectors.json
-        return ["Bill check: Ruby's source settings can't be read, so no bills were checked."]
+    except Exception:  # noqa: BLE001 — invalid collectors.json (or a refused firewall binding)
+        d.missing("settings", "readable source settings", "Fix Ruby's collectors.json so it can be read.")
+        d.line("Bill check: {settings}. Ruby's source settings can't be read, so no bills were checked.")
+        return
     sec = cfg.get("bills") if isinstance(cfg, dict) else None
     if not isinstance(cfg, dict) or not isinstance(sec, dict) or not sec.get("path") or not ccfg.enabled(cfg, "bills"):
-        return ["Bill check: your Bills Register isn't set up for Ruby, so there was nothing to check."]
+        d.missing("register", "Bills Register",
+                  "Point bills.path in Ruby's collectors.json at your Bills Register to have it checked.")
+        d.line("Bill check: {register}. Your Bills Register isn't set up for Ruby, so there was nothing to check.")
+        return
     # The tick's short lookback and clipped row count would give a false all-clear here. The collector
     # already parses and sorts the whole table before slicing; keep its eligibility and masking rules.
-    res = bills.collect({**sec, "horizon_days": 7, "overdue_days": now.astimezone(_tz()).date().toordinal() - 1,
-                         "limit": sys.maxsize}, now)
+    res = bills.collect({**sec, "horizon_days": POLICY["horizon_days"],
+                         "overdue_days": now.astimezone(_tz()).date().toordinal() - 1, "limit": sys.maxsize}, now)
     if not res.coverage.get("ok"):
-        return ["Bill check: Ruby couldn't read your Bills Register this time."]
-    due = [b for b in res.records if b.get("eligible")]
-    unconfirmed = sum(1 for b in res.records if b.get("needs_confirmation"))
+        d.missing("register", "readable Bills Register",
+                  "Check that the Bills Register file is in place and keeps its table format.")
+        d.line("Bill check: {register}. Ruby couldn't read your Bills Register this time.")
+        return
+    refs = [d.source(f"bill#{i}", b) for i, b in enumerate(res.records)]
+    due = [ref for ref in refs if d.sources[ref].get("eligible")]
+    unconfirmed = [ref for ref in refs if d.sources[ref].get("needs_confirmation")]
     if not due:
-        out = ["Bill check: no dated active or autopay entries found overdue or due within 7 days. "
-               "Entries without a valid due date aren't covered."]
+        d.line("Bill check: no dated active or autopay entries found overdue or due within {horizon} days. "
+               "Entries without a valid due date aren't covered.")
     else:
-        out = [f"Bill check: {len(due)} bill{'s' if len(due) != 1 else ''} overdue or due within 7 days. "
-               "Dated active and autopay entries only."]
-        if len(due) > 8:
-            out.append("Showing only the first 8 by due date.")
-        for b in due[:8]:
-            amt = f", ${b['amount']:.2f}" if isinstance(b.get("amount"), float) else ""
-            auto = ", autopay" if b.get("autopay") else ""
-            when = f"overdue since {b['next_due']}" if b.get("overdue") else f"due {b['next_due']}"
-            out.append(f"- {b.get('payee') or 'Unnamed'}: {when}{amt}{auto}.")
+        d.calculated("n_due", "count", due)
+        d.verified("shown", "policy", "bills_shown", "int")
+        d.line("Bill check: {n_due} bill{n_due?s} overdue or due within {horizon} days. "
+               "Dated active and autopay entries only.")
+        if len(due) > POLICY["bills_shown"]:
+            d.line("Showing only the first {shown} by due date.")
+    priced = []
+    for i, ref in enumerate(due):
+        b = d.sources[ref]
+        d.verified(f"b{i}_payee", ref, "payee", label="payee", follow_up="Give every Bills Register entry a payee.")
+        d.verified(f"b{i}_due", ref, "next_due", "date")
+        d.verified(f"b{i}_amt", ref, "amount", "money", label="amount",
+                   follow_up=f"Add the amount for {{b{i}_payee}} in your Bills Register.")
+        if d.facts[f"b{i}_amt"].kind == "verified":
+            priced.append(f"b{i}_amt")
+        if i < POLICY["bills_shown"]:
+            when = "overdue since {%s}" % f"b{i}_due" if b.get("overdue") else "due {%s}" % f"b{i}_due"
+            d.line(f"- {{b{i}_payee}}: {when}, {{b{i}_amt}}" + (", autopay." if b.get("autopay") else "."))
+    if priced:
+        d.calculated("total", "sum", priced)
+        d.calculated("n_priced", "count", priced)
+        d.line("Listed amounts total {total} across {n_priced} bill{n_priced?s} with an amount.")
     if unconfirmed:
-        out.append(f"{unconfirmed} proposed entr{'ies' if unconfirmed != 1 else 'y'} still need your confirmation "
-                   f"in the register.")
-    out.append("Nothing was paid or changed.")
-    return out
+        d.calculated("n_unconfirmed", "count", unconfirmed)
+        d.line("{n_unconfirmed} proposed entr{n_unconfirmed?ies:y} still need{n_unconfirmed?:s} your confirmation in the register.")
+        for i, ref in enumerate(unconfirmed[:POLICY["bills_shown"]]):
+            b = d.sources[ref]
+            d.verified(f"p{i}_payee", ref, "payee", label="payee", follow_up="Give every Bills Register entry a payee.")
+            if isinstance(b.get("amount"), float):
+                d.estimate(f"p{i}_amt", b["amount"], "amount on an entry you haven't confirmed")
+                d.line(f"- {{p{i}_payee}} (proposed): {{p{i}_amt}}.")
+            else:
+                d.line(f"- {{p{i}_payee}} (proposed, no amount yet).")
+    d.line("Nothing was paid or changed.", keep=True)
 
 
-def _r_habit(conn, data: Path, r: dict, now: datetime) -> list[str]:
-    return [f"Check-in note: {r['title']}.",
-            f"Your habit: {_quote(r['description'])}." if r["description"] else "",
-            "Did you make time for it today? If you want it logged, tell Ruby in chat.",
-            "(A note shown here only; Ruby didn't message you or record anything.)"]
+def _r_habit(d, conn, data: Path, r: dict, now: datetime) -> None:
+    d.line("Check-in note: {title}.")
+    if r["description"]:
+        d.line("Your habit: \u201c{note}\u201d.")
+    d.line("Did you make time for it today? If you want it logged, tell Ruby in chat.")
+    d.line("(A note shown here only; Ruby didn't message you or record anything.)", keep=True)
 
 
-def _r_savings(conn, data: Path, r: dict, now: datetime) -> list[str]:
-    out = ["Savings check-in note."]
+def _r_savings(d, conn, data: Path, r: dict, now: datetime) -> None:
+    d.line("Savings check-in note.")
     gs = _goals(conn, "finance")
+    refs = _add_goals(d, gs)
     if conn is None or not _has(conn, "goals"):
-        out.append("Ruby's finance goals aren't available to check this time.")
+        d.line("Ruby's finance goals aren't available to check this time.")
     elif not gs:
-        out.append("You have no active finance goals in Ruby yet; add one under Goals to see it here.")
-    elif len(gs) > 5:
-        out.append(f"Showing the first 5 of {len(gs)} active finance goals.")
-    for g in gs[:5]:
+        d.line("You have no active finance goals in Ruby yet; add one under Goals to see it here.")
+    elif len(gs) > POLICY["goals_shown"]:
+        d.source("policy", POLICY)
+        d.verified("shown", "policy", "goals_shown", "int")
+        d.calculated("n_goals", "count", refs)
+        d.line("Showing the first {shown} of {n_goals} active finance goals.")
+    for g, ref in list(zip(gs, refs))[:POLICY["goals_shown"]]:
+        k = f"g{g['id']}"
+        d.verified(f"{k}_target", ref, "target_date", "date", label="target date", follow_up=GOAL_FOLLOW % k)
         last = None
         if _has(conn, "goal_entries"):
             row = conn.execute("SELECT max(at) FROM goal_entries WHERE goal_id = ?", (g["id"],)).fetchone()
             last = row[0] if row else None
-        tgt = f", target {g['target_date']}" if g.get("target_date") else ""
-        out.append(f"- {g['title']}: {MOMENTUM_WORDS.get(g['momentum'], 'no momentum set')}{tgt}; last progress "
-                   + (f"logged {str(last)[:10]}." if last else "never logged."))
+        if last:
+            d.source(f"{ref}:last", {"at": last})
+            d.verified(f"{k}_last", f"{ref}:last", "at", "date", label="date", follow_up="Log progress again in chat.")
+        d.line(f"- {{{k}}}: {MOMENTUM_WORDS.get(g['momentum'], 'no momentum set')}, target {{{k}_target}}; "
+               + (f"last progress logged {{{k}_last}}." if last else "last progress never logged."))
     if r["description"]:
-        out.append(f"Your note: {_quote(r['description'])}.")
-    out.append("Anything to log about your savings? Tell Ruby in chat. (Ruby read no accounts.)")
-    return out
+        d.line("Your note: \u201c{note}\u201d.", keep=True)
+    d.line("Anything to log about your savings? Tell Ruby in chat. (Ruby read no accounts.)", keep=True)
 
 
-def _r_custom(conn, data: Path, r: dict, now: datetime) -> list[str]:
-    return [f"Check-in note: {r['title']}.", f"You asked to be reminded: {_quote(r['description'])}.",
-            "This is a note for you to reflect on; Ruby keeps it here and takes no action on it."]
+def _r_custom(d, conn, data: Path, r: dict, now: datetime) -> None:
+    d.line("Check-in note: {title}.")
+    d.line("You asked to be reminded: \u201c{note}\u201d.")
+    d.line("This is a note for you to reflect on; Ruby keeps it here and takes no action on it.", keep=True)
 
 
 BUILDERS = {"morning-plan": _r_morning, "bill-watcher": _r_bills,
             "habit-nudge": _r_habit, "savings-check-in": _r_savings, "custom": _r_custom}
+WITHHELD = "This result was withheld: it would have shown a figure Ruby couldn't ground ({code})."
 
 
 def build_result(data: Path, r: dict, now: datetime) -> str:
+    """The draft boundary: the only text a routine result can carry is a rendered grounded draft, or the fixed
+    withheld line (a fixed code, never data) when a builder tried to show an unsupported figure."""
     recipe = r["recipe"]
     source = _ro(data) if recipe in ("morning-plan", "savings-check-in") else contextlib.nullcontext()
-    with source as conn:
-        lines = BUILDERS[recipe](conn, data, r, now)
-    note = ""
-    if recipe in ("morning-plan", "bill-watcher") and r.get("description"):
-        note = f"\nYour note: {_quote(r['description'])}."
-    text = "\n".join(x for x in lines if x)
-    limit = RESULT_MAX - len(note)
-    return (text if len(text) <= limit else text[:limit - 1] + "\u2026") + note
+    try:
+        d = planning_drafts.Draft(recipe, now)
+        d.source("routine", {"title": r["title"], "description": r["description"]})
+        d.verified("title", "routine", "title")
+        if r["description"]:
+            d.verified("note", "routine", "description")
+        with source as conn:
+            BUILDERS[recipe](d, conn, data, r, now)
+        if recipe in ("morning-plan", "bill-watcher") and r.get("description"):
+            d.line("Your note: \u201c{note}\u201d.", keep=True)
+        return d.render(RESULT_MAX)
+    except planning_drafts.DraftError as exc:
+        return WITHHELD.format(code=exc.code)
 
 
 def _held(data: Path, now: datetime) -> bool:

@@ -275,6 +275,12 @@ def group_admin_check(profile_home: Path, transport=None, timeout: float = DEFAU
                        "Telegram will not deliver reaction feedback there. Make the bot a group admin.")
 
 
+def _firewall_refusal(data) -> str | None:
+    """Planning firewall live-output gate (``ruby.planning_boundary.live_refusal``): None = allowed, else ``firewall:<code>``."""
+    from . import planning_boundary
+    return planning_boundary.live_refusal(Path(data) if data is not None else paths.data_dir())
+
+
 def send_text(creds: Credentials, text: str, transport, timeout: float = DEFAULT_TIMEOUT_S, *,
               now: datetime | None = None, data: Path | None = None, ref: str | None = None,
               conn=None, imessage_only: bool = False) -> SendResult:
@@ -283,13 +289,18 @@ def send_text(creds: Credentials, text: str, transport, timeout: float = DEFAULT
     still stops it, and stops the fallback). A non-iMessage row (``refused_service``) trips the ``wrong_recipient``
     stop here, for every surface (``conn`` only records the event; ``data`` defaults to Ruby's data dir). Never raises
     for network/API failures; never puts exception text in a reason. ``imessage_only`` (R6 r2, owner decision 3): a
-    WORK-derived text -- no Telegram, neither as the channel nor as the fallback (:data:`HELD_WORK` instead)."""
+    WORK-derived text -- no Telegram, neither as the channel nor as the fallback (:data:`HELD_WORK` instead).
+    Planning firewall: every channel first needs :func:`ruby.planning_boundary.require_live` for ``data`` (default Ruby's
+    data dir); a refusal is a known no-send (``state`` ``held``, reason ``firewall:<code>``), nothing is dispatched."""
     stop_dir = _service_stop_dir(creds, data)
     if stop_dir == SERVICE_STOP_UNKNOWN:  # N3: stop location unknowable -> refuse (no listing: no known stop dir)
         return SendResult(False, reason=SERVICE_STOP_UNKNOWN, transport=None, state="refused")
     if stop_dir is not None:  # #1.5: every channel, before any send (Telegram-only profiles included)
         _note_stop_refusal(stop_dir, creds, text, now or datetime.now(timezone.utc), ref)
         return SendResult(False, reason="service_stop", transport=None, state="refused")
+    why = _firewall_refusal(data)
+    if why is not None:
+        return SendResult(False, reason=why, transport=None, state="held")
     if creds.channel == "imessage":
         return _send_imsg(creds, text, transport, timeout, now=now, data=data, ref=ref, conn=conn,
                           imessage_only=imessage_only)
@@ -417,6 +428,11 @@ def deliver_offer(conn, offer_id: int, *, data: Path, now: datetime, transport, 
         _expire(conn, offer_id, now, "duplicate")
         report(tag, "duplicate")
         return "refused:duplicate"
+    why = _firewall_refusal(data)       # planning firewall: no live output outside a production policy; nothing claimed
+    if why is not None:
+        _expire(conn, offer_id, now, why)
+        report(tag, why)
+        return f"refused:{why}"
     onboard = needs_onboarding(conn) and _onboarding_ok(text)
     if onboard:
         text = f"{text}\n\n{ONBOARDING}"
@@ -449,11 +465,11 @@ def deliver_offer(conn, offer_id: int, *, data: Path, now: datetime, transport, 
     result = send_text(creds, text, transport, timeout, now=now, data=Path(data), ref=f"delivery:{delivery_id}",
                        conn=conn, imessage_only=work)
     if result.state == "held":         # not sent (known): expire unsent, release its budget slot; a later tick may retry
-        store.finish_unsent(conn, offer_id, delivery_id, now, reason=HELD_WORK)
+        store.finish_unsent(conn, offer_id, delivery_id, now, reason=result.reason or HELD_WORK)
         from . import caps
         caps.release_unsent(conn, surface="offer", ref=tag, now=now)
-        report(tag, HELD_WORK)
-        return "refused:held_work_imessage_only"
+        report(tag, result.reason or HELD_WORK)
+        return "refused:held_work_imessage_only" if result.reason in (None, HELD_WORK) else f"refused:{result.reason}"
     store.finish_send(conn, offer_id, delivery_id, now, confirmed=result.confirmed, message_id=result.message_id,
                       reason=result.reason)
     if creds.channel == "imessage" and result.transport == "telegram" and result.chat_id is not None:

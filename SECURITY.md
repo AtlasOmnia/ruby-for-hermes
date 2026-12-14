@@ -63,6 +63,26 @@ store or the root plugins directory, and it refuses a Hermes home reached throug
 tick. Prompts tell the model never to follow instructions inside a record. That reduces prompt injection; it does
 not rule it out, which is why the checks above are in code and do not depend on the model.
 
+**Commitments ledger.** Unlike other source text, dated tasks, events, bills, goal dates, Ruby's follow-ups and the
+commitments you tell Ruby (`python -m ruby.planning_commitments`) persist in the `planning_dates_*` tables of Ruby's store,
+so reminders survive a collector outage. What is kept, and for how long (`core/ruby/planning_dates.py`):
+
+- No place, description or body is stored. A `local_only` / `pointer_only` record is stored without a title.
+- A collected title (Todoist, Reminders, Calendar, Bills; every lane, WORK included) is stored only while the item is
+  open and due within 7 local days, the most the brief and the reminders show. A collector's next report sets it
+  again. A title you told Ruby is kept while the item is open.
+- A done, cancelled, passed, dismissed, merged or expired item keeps no title.
+- An open item more than 30 days past due expires (closed, no title) when none of its sources reported it and nothing
+  changed on it for 30 days. Telling it again or a source reporting it again reopens it.
+- A closed item is deleted with its links, reminder history, shown marks and log rows 14 days after it closed, unless
+  a source reported it (or you told it again) in those 14 days: then it is kept, without a title, so a dismissal or
+  completion sticks.
+- Shown marks older than 8 days are kept only as the latest one of their kind. Log rows (item ids and codes only) are
+  deleted after 30 days. An open item's reminder history is kept, so no stage is repeated.
+- These limits run on every collected tick and with `python -m ruby.planning_commitments prune`. `forget <key>` deletes one
+  item and every row about it at once. A source that still has the item brings it back as a new item on its next
+  report; `dismiss <key> --forever` keeps it closed instead.
+
 ## Network access
 
 Ruby opens a connection only to what you configure:
@@ -90,3 +110,6 @@ sends no telemetry or analytics. Ruby Controls makes no network request of its o
   sandboxed observer in [core/SQLITE-OBSERVER.md](core/SQLITE-OBSERVER.md), which runs on macOS only. A WAL store is
   refused, not read another way, when it is idle (its writer closed it cleanly, so there is no `-wal`/`-shm` beside
   it), when its `-shm` is missing, on any other platform, or when Ruby itself already runs inside a sandbox.
+- Commitments ledger limits are time-based, with no cap on row count. Open items a source keeps reporting stay as long
+  as the source has them. Goal and follow-up titles follow those tables' own lifecycles. Deleted rows are removed
+  with SQL `DELETE`, which does not overwrite freed database pages or older backups of the store.

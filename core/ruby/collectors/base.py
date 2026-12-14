@@ -11,6 +11,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Callable, Mapping, NamedTuple
 
+from .. import planning_firewall as firewall
 from ..schedule import to_local
 from ..store import iso
 
@@ -52,6 +53,13 @@ def error_code(exc: BaseException) -> str:
     if isinstance(code, str) and code and len(code) <= 40:
         return code
     return type(exc).__name__
+
+
+def admit(cfg) -> None:
+    """Planning firewall gate, first thing in every collector body: a stamped section the firewall did not admit (or a
+    stamp that is not a parse-time :class:`~ruby.planning_firewall.Admission`) is never read. No stamp = no policy."""
+    if isinstance(cfg, dict) and firewall.KEY in cfg and not firewall.admitted(cfg):
+        raise CollectorError("firewall_refused")
 
 
 def guarded(source: str, fn: Callable[[], Result]) -> Result:
