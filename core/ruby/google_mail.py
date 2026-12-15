@@ -207,6 +207,11 @@ def _read(page, call: dict, account: str, remaining: float) -> tuple:
 
 def _page(doc, labels: tuple, threads: dict) -> tuple:
     """One page -> (its ids, next token or None). Only id, thread and label fields are looked at."""
+    if (isinstance(doc, dict) and isinstance(doc.get("composio_execution_message"), str)
+            and doc.get("messages") == [] and doc.get("resultSizeEstimate") == 0
+            and doc.get("nextPageToken") in (None, "")):
+        # Provider's empty-result explanation is not input to reasoning.
+        doc = {k: v for k, v in doc.items() if k != "composio_execution_message"}
     if not isinstance(doc, dict) or set(doc) - PAGE_FIELDS:
         raise base.CollectorError("malformed")
     estimate = doc.get("resultSizeEstimate", 0)
@@ -229,6 +234,9 @@ def _page(doc, labels: tuple, threads: dict) -> tuple:
 
 
 def _item(m, labels: tuple, threads: dict) -> str:
+    # The hosted ID-only adapter attaches a display URL. Never open, parse or retain it.
+    if isinstance(m, dict) and isinstance(m.get("display_url"), str):
+        m = {k: v for k, v in m.items() if k != "display_url"}
     if not isinstance(m, dict) or set(m) - ITEM_FIELDS:
         raise base.CollectorError("malformed")
     keys = [m[k] for k in ("messageId", "id") if k in m]

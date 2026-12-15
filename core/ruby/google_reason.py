@@ -273,7 +273,7 @@ def _calendar_line(a) -> str:
     else:                # busy events but no start at or after now: every one of them started already
         line += ", all already under way"
     if a["conflicts"]:
-        line += f", {_n(a['conflicts'], 'overlap', 'overlaps')}"
+        line += f", {_n(a['conflicts'], 'overlapping event', 'overlapping events')}"
     return line + "."
 
 
@@ -303,7 +303,7 @@ def _actions(m, a) -> list[_Action]:
         if conflicts:
             soon = 0 <= nxt <= CONFLICT_SOON_MIN
             out.append(_Action("cal_conflict", "now" if soon else "soon", 95 if soon else 70,
-                               f"Resolve {_n(conflicts, 'overlap', 'overlaps')} on your primary Google Calendar: "
+                               f"Resolve {_n(conflicts, 'overlapping event', 'overlapping events')} on your primary Google Calendar: "
                                "pick which event to attend and tell the other organizer."))
         if kind != "none":
             lead, label = PREP_LEAD_MIN[kind], kind.capitalize()
@@ -366,7 +366,13 @@ def _ranked(actions: list[_Action], slot: str) -> list[_Action]:
     with _lock:
         binding = _binding
     if binding is None:
-        return actions
+        # Explicit, purpose-specific opt-in. Never harvest credentials from another
+        # provider, connection, profile file, or generic routing configuration.
+        import os
+        model = os.environ.get("RUBY_GOOGLE_RANK_MODEL", "")
+        if not _MODEL.fullmatch(model) or ".." in model or not os.environ.get("RUBY_GOOGLE_RANK_TOKEN"):
+            return actions
+        binding = _Binding(portal_transport(lambda: os.environ["RUBY_GOOGLE_RANK_TOKEN"]), model, 10.0)
     try:
         body = _request([(x.id, x.tier) for x in actions], slot, binding.model)
         _check_request(body, binding.model)

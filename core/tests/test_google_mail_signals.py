@@ -270,6 +270,15 @@ def test_whole_read_is_bounded_by_the_protected_page_cap(bound, monkeypatch):
     assert len(fake.calls) == hosted_read.COUNT_MAX_PAGES
 
 
+def test_hosted_display_link_is_discarded():
+    threads = {}
+    page = {"messages": [{"messageId": "x", "threadId": "y", "display_url": "https://invalid.example/private"}]}
+    assert google_mail._page(page, (), threads) == ({"x"}, None)
+    assert threads == {"x": "y"}
+    empty = {"messages": [], "resultSizeEstimate": 0, "nextPageToken": "", "composio_execution_message": "unused"}
+    assert google_mail._page(empty, (), {}) == (set(), None)
+
+
 def test_repeated_page_token_is_malformed(bound, monkeypatch):
     fake = use(monkeypatch, FakeGmail(MAILBOX))
     fake.override[0] = {"messages": [{"messageId": "m01", "threadId": "t-m01"}], "nextPageToken": "same"}

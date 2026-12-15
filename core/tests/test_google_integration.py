@@ -74,15 +74,15 @@ AGENDA = [
     (400, 30, f"Cancelled call {TITLE}-f", {"status": "cancelled"}),
 ]
 BRIEF_TEXT = "\n".join([
-    "Calendar: 3 timed events in the next 24 h on your primary Google Calendar, next in 20 min, 2 overlaps.",
+    "Calendar: 3 timed events in the next 24 h on your primary Google Calendar, next in 20 min, 2 overlapping events.",
     "Gmail: 10 unread - 3 urgent, 2 need a reply, 5 important.",
     "Next actions:",
-    "- Resolve 2 overlaps on your primary Google Calendar: pick which event to attend and tell the other organizer.",
+    "- Resolve 2 overlapping events on your primary Google Calendar: pick which event to attend and tell the other organizer.",
     "- Meeting in 20 min - prep now: check the agenda, your open items and the one decision you need.",
     "- Urgent mail: 3 unread messages flagged urgent - read and answer these first.",
 ])
 NUDGE_TEXT = "\n".join([
-    "Resolve 2 overlaps on your primary Google Calendar: pick which event to attend and tell the other organizer.",
+    "Resolve 2 overlapping events on your primary Google Calendar: pick which event to attend and tell the other organizer.",
     "Meeting in 20 min - prep now: check the agenda, your open items and the one decision you need.",
 ])
 
@@ -208,7 +208,7 @@ def wait_for(pred, timeout=5.0):
 
 PROVIDER = (TITLE, MID, EID)   # strings that exist only inside the fake provider pages
 RAW = PROVIDER + ("2026-11-23", "2026/11", "T08:", "T10:")
-RENDERED = ("Gmail: 10 unread", "Resolve 2 overlaps", "Meeting in 20 min", "Urgent mail:", "primary Google Calendar")
+RENDERED = ("Gmail: 10 unread", "Resolve 2 overlapping events", "Meeting in 20 min", "Urgent mail:", "primary Google Calendar")
 
 
 def at_rest_clean(root):
@@ -449,7 +449,7 @@ def assert_policy(portal):
 REORDERED = "\n".join(BRIEF_TEXT.split("\n")[:3] + [
     "- Urgent mail: 3 unread messages flagged urgent - read and answer these first.",
     "- Meeting in 20 min - prep now: check the agenda, your open items and the one decision you need.",
-    "- Resolve 2 overlaps on your primary Google Calendar: pick which event to attend and tell the other organizer.",
+    "- Resolve 2 overlapping events on your primary Google Calendar: pick which event to attend and tell the other organizer.",
 ])
 
 
@@ -496,7 +496,7 @@ def test_work_lane_never_reaches_a_cloud_model(ws, host, monkeypatch):
     portal = bind(monkeypatch, ["mail_urgent", "prep_now", "cal_conflict"])
     write_cfg(ws, inference=True, lane="work", delivery=False)
     assert google_brief.preview(ws, now) == "\n".join([
-        "Calendar: 3 timed events in the next 24 h on your primary Google Calendar, next in 20 min, 2 overlaps.",
+        "Calendar: 3 timed events in the next 24 h on your primary Google Calendar, next in 20 min, 2 overlapping events.",
         "Gmail: 10 unread - 3 urgent, 2 need a reply, 5 important.",
         "Next actions:"] + ["- " + line for line in NUDGE_TEXT.split("\n")] + [
         "- Urgent mail: 3 unread messages flagged urgent - read and answer these first."])

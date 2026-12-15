@@ -80,7 +80,7 @@ Limits:
   were not checked. All-day events are not counted, so the brief says "no timed events", never "no events". A
   focus window is suggested only when the single event in the next 24 hours is the next one, so a meeting that is
   already under way is never called free time. Minutes to the next event are measured when the calendar is read,
-  after Ruby's ordinary brief has finished. Day Driver and other Ruby features do not see this calendar.
+  after Ruby's ordinary brief has finished. Day Driver placement and replies pause with this calendar enabled because its busy times stay private.
 - Gmail is read as message IDs only (unread inbox, drafts, spam and trash excluded), using Gmail search on its
   own side for stars, importance, categories and fixed subject phrases. Counts are estimates of attention, not
   a guarantee. Event titles of non-private events are sorted into fixed prep kinds in memory and then dropped.
@@ -98,8 +98,9 @@ Limits:
 - `inference: true` lets a model reorder the suggested actions; it never writes text you see. It is never used
   for the `work` lane. The request carries only fixed action names, with no counts or Google text, goes only to
   the Nous Portal with no-training and zero-retention required, is tried once, and falls back to the fixed
-  order on any failure. Beta 4 does not connect a model credential for this, so until a live setup binds one,
-  `inference: true` gives the same fixed order as `false`.
+  order on any failure. To opt in, set `RUBY_GOOGLE_RANK_MODEL` to your supported Nous model ID and
+  supply `RUBY_GOOGLE_RANK_TOKEN` through a trusted secret manager to the Ruby process only. Never put
+  a token in the JSON file. Without both values the order stays fixed. Hosted inference can incur charges.
 - Provider responses and the data-use flags have not been verified with live accounts; tests use synthetic
   pages only.
 

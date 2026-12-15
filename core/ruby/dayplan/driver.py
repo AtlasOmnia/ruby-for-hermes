@@ -1453,6 +1453,9 @@ def step(conn, rec: dict, *, dcfg: dict, rcfg: dict, ccfg, jcfg: dict, router, n
             collect(conn, Path(data), now)
         except Exception:  # noqa: BLE001 — responses are read again next tick
             pass
+    from ..google_brief import covers_calendar
+    if covers_calendar(data if data is not None else _data_of(conn)):
+        return out  # Private busy times are not available for placement.
     local_date = to_local(now).date().isoformat()
     try:
         snap = snapshot.build(ccfg, now, collectors=collectors)
@@ -1626,6 +1629,9 @@ def on_reply(conn, *, chat_id, message_id, text, now: datetime, source: dict | N
     ev = _message_event(conn, chat_id, message_id)
     if ev is None or ev["outcome"] not in LIVE_PING_DONE:
         return None
+    from ..google_brief import covers_calendar
+    if covers_calendar(_data_of(conn)):
+        return {"reason": "private_calendar", "confirm": "No change. Day planning is paused while the private calendar is enabled."}
     if ev["ping_kind"] == PLAN_OFFER:   # natural replies: only ever a clarification, never go
         return _go(conn, ev, now, source) if _norm_reply(text) in GO_WORDS else _plan_natural(conn, ev, text, now,
                                                                                               source)

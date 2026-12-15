@@ -143,12 +143,12 @@ def test_morning_brief_summarises_and_prioritises():
                             slot="brief"))
     lines = text.split("\n")
     assert lines[0].startswith("Calendar: 5 timed events in the next 24 h on your primary Google Calendar, "
-                               "next in 40 min, 1 overlap")
+                               "next in 40 min, 1 overlapping event")
     assert lines[1] == "Gmail: 23 unread - 2 urgent, 3 need a reply, 4 important."
     actions = [line for line in lines if line.startswith("- ")]
     assert 1 <= len(actions) <= 3
     # the overlap is decided before the presentation prep, prep before the urgent mail
-    assert actions[0].startswith("- Resolve 1 overlap on your primary Google Calendar")
+    assert actions[0].startswith("- Resolve 1 overlapping event on your primary Google Calendar")
     assert actions[1].startswith("- Presentation in 40 min - prep now: run through the slides")
     assert actions[2].startswith("- Urgent mail: 2 unread")
 
@@ -172,9 +172,9 @@ def test_overlapping_events_are_distinguished():
     plain = check(gr.compose(None, agenda(3, 90), slot="brief"))
     clash = check(gr.compose(None, agenda(3, 90, conflicts=2), slot="brief"))
     assert "overlap" not in plain.lower()
-    assert ", 2 overlaps." in clash and "- Resolve 2 overlaps on your primary Google Calendar" in clash
+    assert ", 2 overlapping events." in clash and "- Resolve 2 overlapping events on your primary Google Calendar" in clash
     # an overlap with the next event starting soon is time-sensitive; a later one is not a nudge
-    assert gr.compose(None, agenda(3, 30, conflicts=1), slot="nudge").startswith("Resolve 1 overlap")
+    assert gr.compose(None, agenda(3, 30, conflicts=1), slot="nudge").startswith("Resolve 1 overlapping event")
     assert gr.compose(None, agenda(3, 200, conflicts=1), slot="nudge") == ""
     # a calendar with an overlap never suggests a focus window
     assert "focus" not in clash.lower()
@@ -488,7 +488,8 @@ def test_portal_transport_refuses_other_routes_bad_tokens_and_errors(monkeypatch
         assert exc.value.code == code and SECRET not in str(exc.value)
 
 
-def test_end_to_end_with_portal_transport_and_fake_socket_layer(monkeypatch):
+@pytest.mark.parametrize("binding", ["runtime", "explicit"])
+def test_end_to_end_with_portal_transport_and_fake_socket_layer(monkeypatch, binding):
     seen = []
 
     def fake_request(method, url, *, body, headers, timeout, max_bytes, follow_redirects=False):
@@ -496,7 +497,11 @@ def test_end_to_end_with_portal_transport_and_fake_socket_layer(monkeypatch):
         return 200, answer(["mail_important", "prep_plan", "mail_reply"])
 
     monkeypatch.setattr(gr.outbound_http, "request", fake_request)
-    gr.bind_inference(gr.portal_transport(lambda: "synth-token-123"), model=MODEL)
+    if binding == "runtime":
+        monkeypatch.setenv("RUBY_GOOGLE_RANK_MODEL", MODEL)
+        monkeypatch.setenv("RUBY_GOOGLE_RANK_TOKEN", "synth-token-123")
+    else:
+        gr.bind_inference(gr.portal_transport(lambda: "synth-token-123"), model=MODEL)
     m, a = ranked_case()
     text = check(gr.compose(m, a, slot="brief", inference=True))
     assert actions_of(text)[0].startswith("- Important:")
@@ -591,7 +596,7 @@ def test_saturated_counts_are_shown_as_at_least():
     """500 is the reader's ceiling ("500 or more"): never shown as an exact count (F4)."""
     text = check(gr.compose(mail(500, important=500, reply=500, urgent=500), agenda(500, 30, 500), slot="brief"))
     assert "Gmail: 500+ unread - 500+ urgent, 500+ need a reply, 500+ important." in text
-    assert "Calendar: 500+ timed events in the next 24 h" in text and "500+ overlaps" in text
+    assert "Calendar: 500+ timed events in the next 24 h" in text and "500+ overlapping events" in text
     assert not re.search(r"\b500(?!\+)", text)
     sweep = check(gr.compose(mail(500), None, slot="brief"))
     assert "- Inbox: 500+ unread - a 10 minute sweep keeps it manageable." in sweep
