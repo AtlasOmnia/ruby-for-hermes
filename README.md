@@ -8,7 +8,7 @@ Ruby's own code checks every line before anything could leave the machine.
 A fresh install is **practice mode** with every scheduled job paused: Ruby prepares messages and stores them instead of
 sending them. Choosing Max does not turn on live messages.
 
-Release: [v0.1.0-beta.3](https://github.com/AtlasOmnia/ruby-for-hermes/releases/tag/v0.1.0-beta.3) · macOS beta and native Windows practice preview. See [CHANGELOG.md](CHANGELOG.md). License:
+Release: [v0.1.0-beta.4](https://github.com/AtlasOmnia/ruby-for-hermes/releases/tag/v0.1.0-beta.4) · macOS beta, [Linux and Docker](docs/LINUX.md), and native Windows practice preview. See [CHANGELOG.md](CHANGELOG.md). License:
 [MIT](LICENSE).
 
 ## Status of this beta
@@ -18,6 +18,7 @@ Release: [v0.1.0-beta.3](https://github.com/AtlasOmnia/ruby-for-hermes/releases/
   run against a disposable Hermes home. Real accounts, real models and real messaging were not part of those runs.
 - Time zone: Ruby's schedule clock is fixed to `America/New_York`, regardless of the host time zone. Hours, bands and
   job schedules are evaluated in that zone, and a different zone in the settings is refused.
+- Beta 4 adds [optional Hermes connectors](docs/CONNECTORS.md) and [Linux setup](docs/LINUX.md).
 - Beta 3 adds deadline tracking, owner-approved corrections, checked Todoist changes, demo
   isolation and missed-check reporting. See
   [New in Beta 3](#new-in-beta-3).
@@ -363,7 +364,7 @@ starts the record.
 ## Not covered by this beta's tests
 
 - Live delivery over Telegram, and iMessage delivery (needs a separate platform plugin, not in this repository).
-- Real source collectors (Calendar, Reminders, Apple Notes, Obsidian, mail, Todoist, weather, travel time); they are
+- Traditional source collectors (Calendar, Reminders, Apple Notes, Obsidian, mail, Todoist, weather, travel time); they are
   exercised only with synthetic fixtures. Calendar, Reminders and part of travel time use a separate macOS helper app.
 - Scanning other assistant profiles you configure in `scan.json`, and look-up-only questions to them (`asks.json`),
   which also need a separate routing plugin.
@@ -372,17 +373,15 @@ starts the record.
 - The [new features in Beta 3](#new-in-beta-3) with real sources, a real model, live
   delivery or real Todoist writes; they were run only on synthetic fixtures.
 
-## What this beta does not connect to
+## Optional connections and limitations
 
-These are gaps, not plans; none is promised for a later release. Details in [core/README.md](core/README.md).
-
-- **Hosted connectors (experimental, not in beta.3).** [Optional setup](docs/CONNECTORS.md) for Gmail,
+- **Hosted connectors (experimental).** [Optional setup](docs/CONNECTORS.md) for Gmail,
   Google Calendar and read-only Todoist through Hermes. No Google Contacts or separate sign-in in Ruby.
   The default mail reader still uses the Apple Mail index.
 - **Proactive Google brief (Beta 4, off by default).** An [opt-in brief](docs/CONNECTORS.md#google-proactive-brief-beta-4-opt-in-off-by-default)
   of Gmail and primary-calendar counts in fixed sentences, shown only in your own private terminal. Installing
   Ruby does not enable it; you create `google_brief.json` yourself. It never sends, drafts or changes anything,
-  and it has been tested only with synthetic data. macOS and Linux only; on Windows it refuses and reads nothing.
+  and read-only demo checks verified combined brief composition. macOS and Linux only; on Windows it refuses and reads nothing.
 - **Ollama, LM Studio and other OpenAI-compatible model servers.** Ruby's model client expects a llama.cpp router
   (`GET /models`, `GET /slots`, `POST /v1/chat/completions`). Other runtimes were not tested; with the default
   settings Ruby reports them `offline`. Without any model Ruby still runs in practice mode and records no-model

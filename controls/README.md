@@ -1,4 +1,4 @@
-# Ruby Controls (plugin 0.5.1, Ruby for Hermes v0.1.0-beta.3)
+# Ruby Controls (plugin 0.5.1, Ruby for Hermes v0.1.0-beta.4)
 
 A Hermes unified plugin: a desktop control board for the **Ruby** profile (support intensity, temporary change,
 quiet hours, busy-meeting hold, follow-through preferences, Pause / Stop for today / Resume, plus Goals, Ideas,

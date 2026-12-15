@@ -103,8 +103,8 @@ Limits:
   outside the workspace). Never put it in the environment or JSON. Without both values the order stays fixed.
   Hosted inference can incur charges. The private calendar also pauses Max resets and free-evening claims.
   Check `rubyctl.py dayplan status` for the pause reason.
-- Provider responses and the data-use flags have not been verified with live accounts; tests use synthetic
-  pages only.
+- Read-only checks with connected demo accounts verified Gmail, Calendar and combined brief composition.
+  Scheduled delivery and optional model ranking were tested offline only.
 
 ## Ordinary readers (unrestricted responses only)
 
@@ -156,5 +156,5 @@ visibility can include titles and locations. Choose the lane accordingly. Local 
 (`mail_reader_hosted`). Switching between direct and hosted Todoist does not prove old tasks completed;
 the inactive reader's commitments, follow-ups, markers and planned blocks stay open rather than being
 marked complete by the switch. Removing a reader does not erase previously stored records.
-Provider payloads and sign-in have not been validated with live accounts. Offline tests use synthetic replies
+A read-only Todoist check used an existing connection. Fresh sign-in was not tested. Offline tests use synthetic replies
 and a loopback gateway.

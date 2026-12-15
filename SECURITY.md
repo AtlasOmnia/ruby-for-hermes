@@ -2,7 +2,7 @@
 
 ## Supported versions
 
-Ruby for Hermes is a pre-release beta. Only the latest beta (`v0.1.0-beta.3`) receives fixes.
+Ruby for Hermes is a pre-release beta. Only the latest beta (`v0.1.0-beta.4`) receives fixes.
 
 ## Reporting a vulnerability
 

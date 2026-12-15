@@ -3,6 +3,13 @@
 All notable changes to Ruby for Hermes are listed here. Releases cover both components in this repository; each
 component also keeps its own version.
 
+## v0.1.0-beta.4 — Connectors and Linux Support
+
+- Add experimental read-only Hermes connections for Todoist, Gmail and Google Calendar. Connect each account explicitly. Switching Todoist readers does not mark the previous reader’s tasks complete.
+- Get preparation tips and conflict warnings from Gmail signals and primary calendar events in an optional private terminal brief on macOS and Linux. No message bodies, automatic replies or calendar edits. Protected calendar coverage pauses automatic time placement.
+- Add Linux and Docker setup support, contributed by [@hasid111](https://github.com/hasid111) in [#4](https://github.com/AtlasOmnia/ruby-for-hermes/pull/4). Harden file handling and optional YAML parsing.
+- Keep practice mode and paused jobs on fresh installs. Google briefings and optional model ranking are off by default.
+
 ## v0.1.0-beta.3 — Proactive Intelligence & Reliability
 
 - Require confirmation for quick controls, preserve drafts during failed refreshes and withdraw outdated approvals.
