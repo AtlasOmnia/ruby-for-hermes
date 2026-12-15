@@ -110,7 +110,7 @@ def _check_connector(source, given, cfg):
     if any(k not in allowed and not k.startswith('_') for k in given):
         raise ConfigError(f'{source}: incompatible connector options')
     account = given.get('account')
-    if not isinstance(account, str) or not re.fullmatch(r'[a-z0-9][a-z0-9-]{0,30}', account):
+    if not isinstance(account, str) or not re.fullmatch(r'[a-z0-9][a-z0-9-]{0,31}', account):
         raise ConfigError(f'{source}: explicit connector account alias required')
     if given.get('connector_lane') not in LANES or type(given.get('enabled', True)) is not bool:
         raise ConfigError(f'{source}: invalid connector lane or enabled flag')

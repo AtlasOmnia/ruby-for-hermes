@@ -70,6 +70,13 @@ def test_shared_snapshot_waits_for_all_three(monkeypatch, tmp_path):
     assert not result['skip_tick']
 
 
+def test_host_alias_length():
+    section = dict(HOSTED, account='a' * 32)
+    assert config.parse({'mail': section})['mail']['account'] == section['account']
+    with pytest.raises(config.ConfigError):
+        config.parse({'mail': dict(section, account='a' * 33)})
+
+
 def test_no_demo_reads():
     with pytest.raises(config.ConfigError):
         config.parse({'mail': HOSTED, 'firewall': {'environment':'demo', 'strict':True}})

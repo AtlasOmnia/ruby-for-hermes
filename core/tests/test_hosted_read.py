@@ -186,7 +186,7 @@ def test_policy_refusals_and_odd_errors(fake, error, code):
                                  json.dumps({"response": None, "account": ACCOUNT}),
                                  json.dumps({"account": ACCOUNT}),
                                  json.dumps({"response": PAYLOAD, "account": ACCOUNT, "index": 0}),
-                                 "[" * 100000, None, b"{}", {"response": PAYLOAD}])
+                                 pytest.param("[" * 100000, id="deep-json"), None, b"{}", {"response": PAYLOAD}])
 def test_malformed_results_are_refused(fake, raw):
     _, answer = fake
     answer["raw"] = raw

@@ -20,7 +20,7 @@ project mappings, API keys or travel settings. Leave a source out if you do not 
 ```
 
 The lane applies to the entire account. Choose `work` for mixed or sensitive data (no Telegram fallback),
-`personal` or `business` only if appropriate for every item. Use aliases of 1–31 lowercase letters, digits or
+`personal` or `business` only if appropriate for every item. Use aliases of 1–32 lowercase letters, digits or
 hyphens starting with a letter or digit. Hosted sources count as production inputs, not demo fixtures.
 
 - Gmail reads unread inbox metadata including subjects, not bodies, attachments or drafts. The provider may omit
@@ -32,7 +32,9 @@ hyphens starting with a letter or digit. Hosted sources count as production inpu
   Existing API setups remain separate. Changing a reader does not revoke existing grants or cancel pending actions.
 
 Reads require a compatible Hermes host with connections enabled, the correct HERMES_HOME and an already connected
-alias. Missing host, wrong account, restricted data-use requirements or a timeout mean unavailable coverage.
+alias. A missing alias or lane, or an invalid configuration, stops the entire scheduled check before collection.
+For a valid configuration, a missing host, wrong account, restricted data-use requirements or a timeout mean
+unavailable coverage for that source. Calendar failure also holds the entire check.
 There is no automatic sign-in, account switch or fallback to a different reader. Check coverage before relying on
 briefs. To revert, restore the prior sections or remove the new ones; disconnect separately in Hermes if desired.
 Removing a reader does not erase previously stored records. Provider payloads and sign-in have not been validated
