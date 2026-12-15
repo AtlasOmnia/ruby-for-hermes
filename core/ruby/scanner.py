@@ -443,7 +443,7 @@ def _rows(conn, store: dict, watermark: int | None, now: datetime, cfg: dict) ->
     since = (now - timedelta(days=cfg["lookback_days"])).timestamp()
     young = (now - timedelta(minutes=cfg["min_age_minutes"])).timestamp()
     cutoff = conn.execute("SELECT min(id) FROM messages WHERE timestamp > ?", (young,)).fetchone()[0]
-    where = ["m.id > ?", "m.timestamp >= ?"]
+    where = ["m.id > ?", "m.timestamp >= ?", unrestricted_sessions(conn)]
     params: list = [watermark if watermark is not None else 0, since]
     if cutoff is not None:
         where.append("m.id < ?")
@@ -481,6 +481,22 @@ def store_sources(store: dict, cfg: dict) -> list[str]:
     if store.get("sources"):
         return list(store["sources"])
     return [x for x in cfg["sources"] if x != "cron"]
+
+
+def unrestricted_sessions(conn) -> str:
+    """SQL predicate on messages AS m. Exclude whole sessions, even if a tool row
+    is compacted, outside the time window, or only its paraphrase remains active."""
+    columns = _columns(conn, 'messages')
+    tests = []
+    if 'display_metadata' in columns:
+        tests.append("CASE WHEN display_metadata IS NULL THEN 0 WHEN NOT json_valid(display_metadata) THEN 1 "
+                     "WHEN json_type(display_metadata) != 'object' THEN 1 ELSE EXISTS "
+                     "(SELECT 1 FROM json_each(display_metadata) WHERE key = 'data_use') END")
+    if 'data_use' in columns:
+        tests.append('data_use IS NOT NULL')
+    if not tests:
+        return '1'
+    return 'm.session_id NOT IN (SELECT session_id FROM messages WHERE ' + ' OR '.join(tests) + ')'
 
 
 def _columns(conn, table: str) -> set[str]:

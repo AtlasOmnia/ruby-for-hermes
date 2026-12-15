@@ -260,8 +260,9 @@ def default_sessions(data: Path):
             except Exception:  # noqa: BLE001
                 continue
             try:
-                rows = conn.execute("SELECT id, CAST(content AS TEXT) AS content, timestamp FROM messages "
-                                    "WHERE role = 'user' AND timestamp >= ? AND timestamp < ? ORDER BY id LIMIT 500",
+                allowed = scanner.unrestricted_sessions(conn)
+                rows = conn.execute("SELECT id, CAST(content AS TEXT) AS content, timestamp FROM messages AS m "
+                                    f"WHERE role = 'user' AND timestamp >= ? AND timestamp < ? AND {allowed} ORDER BY id LIMIT 500",
                                     (since.timestamp(), until.timestamp())).fetchall()
             except Exception:  # noqa: BLE001
                 rows = []

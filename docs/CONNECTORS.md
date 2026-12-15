@@ -1,5 +1,30 @@
 # Hosted readers (experimental)
 
+## Google: private foreground check
+
+For Google accounts with a no-training requirement, **omit mail and calendar from the scheduled configuration**.
+The normal reader refuses restricted data. A configured but unavailable calendar holds the entire scheduled check.
+Use a private, trusted terminal in `core/` with the named profile's HERMES_HOME and Hermes Python instead:
+
+```sh
+python -B -m ruby.private_watch --mail my-mail --calendar my-calendar
+```
+
+Use your aliases, omit either option to check one service, or add `--watch` for a foreground refresh every
+15 minutes until Ctrl-C or failure. This explicitly requests live reads, even in practice. Keep the terminal
+private: scrollback or a recording can retain counts. Do not run via an agent, screen logger or cron.
+
+Gmail requests IDs only, excluding drafts, spam and trash. It counts unread inbox messages and separately
+starred mail across folders using calendar-day filters spanning yesterday and today (UTC date strings; provider
+boundaries may differ). Calendar counts timed busy events in the next 24 hours including ongoing ones and
+shows minutes to the next start, excluding all-day, cancelled and self-declined events. This is not a free/busy
+guarantee. No Google text or counts go to Ruby snapshots, training, models, routine briefs, memory or delivery
+through this command. Ruby refuses zero-retention, mixed or unknown requirements. Hermes and installed hooks
+can observe connector calls and results; use only a trusted profile. The scanner excludes sessions with marked
+restricted messages where metadata is present; this cannot retroactively remove copies or detect unmarked text.
+
+## Ordinary readers (unrestricted responses only)
+
 Use an existing Hermes connection instead of installing Almanac for Google Calendar. No source is enabled by
 this change. Start with a separate practice profile, jobs paused, and no live action grants. In Hermes Connections,
 connect only the accounts you intend that profile to use and give each an explicit alias. Verify the alias and

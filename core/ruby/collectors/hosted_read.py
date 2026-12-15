@@ -26,6 +26,14 @@ each gateway request itself) and holds its tool's slot until it returns, so late
 ahead. Arguments and the result string are size-capped.
 Nothing here prints or logs; Hermes' warnings are kept off stderr by a ``NullHandler`` when the process has none.
 
+A host without the data-use collector (``collect_data_use``) is never dispatched: ``data_use_unenforced``.
+
+:func:`google_counts` is the one exception to the data-use refusal, for counts only: it runs a private built-in
+reducer (``private_inbox`` / ``private_agenda``, fixed per source, never a caller callback) inside this module, hands it
+a read handle bound to the section's tool and account that accepts a page only when its data-use set is exactly empty
+or ``{"no_training"}``, and returns only validated bounded integers. Even those counts are restricted: they are meant
+for direct local deterministic use, not for ordinary snapshots, records, models or delivery.
+
 Profile binding, checked before any dispatch: ``HERMES_HOME`` must be an explicit absolute path (no surrounding
 whitespace, no ``~`` / variables; Hermes would strip a blank value to the platform default profile) that is not the
 platform default root, else ``profile_unbound``; and Ruby's data dir (``RUBY_DATA`` wins) must be
@@ -35,17 +43,22 @@ one of the profile whose records Ruby writes.
 from __future__ import annotations
 
 import contextvars
+import copy
+import importlib
 import json
 import logging
 import math
 import os
+import re
 import sys
 import threading
 import time
 import uuid
+from datetime import datetime
 from pathlib import Path
 
 from .. import paths
+from . import base
 from .base import CollectorError
 
 TOOLS = frozenset({
@@ -95,6 +108,157 @@ def read(tool, arguments, *, account, timeout) -> dict:
     _profile()
     raw, data_use = _run(tool, args, wait)
     return _unwrap(raw, data_use, account)
+
+
+# ---------------------------------------------------------------- protected counts
+
+# source -> (private built-in reducer module, the one tool it may read, output field -> lowest valid value)
+COUNTS = {
+    "mail": ("private_inbox", "connectors__gmail__FETCH_EMAILS", {"unread": 0, "starred": 0}),
+    "calendar": ("private_agenda", "connectors__googlecalendar__EVENTS_LIST", {"busy": 0, "next_minutes": -1}),
+}
+COUNT_POLICIES = (frozenset(), frozenset({"no_training"}))   # the only per-page data-use sets google_counts accepts
+COUNT_MAX = 100_000
+MINUTES_MAX = 168 * 60          # the connector window maximum (168 h) in minutes
+COUNT_MAX_PAGES = 20
+_ALIAS = re.compile(r"[a-z0-9][a-z0-9-]{0,31}")   # = collectors.config connector account alias
+_CODE = re.compile(r"[a-z][a-z0-9_]{0,39}")
+
+
+def google_counts(source, section, now) -> dict:
+    """Bounded integer counts for ``source`` (``mail``: ``unread`` / ``starred``; ``calendar``: ``busy`` /
+    ``next_minutes``) from its private built-in reducer, or :class:`CollectorError`. See the module docstring."""
+    spec = COUNTS.get(source) if isinstance(source, str) else None
+    if spec is None:
+        raise CollectorError("source_unsupported")
+    module, tool, fields = spec
+    base.admit(section)
+    account, budget = _count_section(section)
+    if not isinstance(now, datetime) or now.utcoffset() is None:
+        raise CollectorError("config_invalid")
+    _profile()
+    reduce = _reducer(module)
+    sec = _detached(section)
+    page = _CountRead(tool, account, budget)
+    try:
+        out, failed = _reduce(reduce, sec, now, page)
+    finally:
+        page.closed = True
+    if page.failure is not None:      # a refused page fails the count even if the reducer caught the error
+        raise CollectorError(page.failure)
+    if failed is not None:
+        raise CollectorError(failed)
+    if page.pages == 0:
+        raise CollectorError("no_pages")
+    if time.monotonic() > page.deadline:
+        raise CollectorError("timeout")
+    return _counts(out, fields)
+
+
+def _count_section(section) -> tuple[str, float]:
+    if (not isinstance(section, dict) or section.get("provider") != "hermes"
+            or section.get("enabled", True) is not True):
+        raise CollectorError("config_invalid")
+    account, lane, budget = section.get("account"), section.get("connector_lane"), section.get("timeout_s")
+    if not isinstance(account, str) or not _ALIAS.fullmatch(account) or lane not in base.LANES:
+        raise CollectorError("config_invalid")
+    if (isinstance(budget, bool) or not isinstance(budget, (int, float)) or not math.isfinite(budget)
+            or not 0 < budget <= MAX_TIMEOUT_S):
+        raise CollectorError("config_invalid")
+    return account, float(budget)
+
+
+def _reducer(name: str):
+    try:
+        module = importlib.import_module(f"{__package__}.{name}")
+    except Exception:  # noqa: BLE001 — absent or broken reducer: no count
+        module = None
+    reduce = getattr(module, "reduce", None)
+    if not callable(reduce):
+        raise CollectorError("reducer_unavailable")
+    return reduce
+
+
+def _detached(section) -> dict:
+    try:
+        sec = copy.deepcopy(section)
+    except Exception:  # noqa: BLE001
+        sec = None
+    if not isinstance(sec, dict):
+        raise CollectorError("config_invalid")
+    return sec
+
+
+def _reduce(reduce, sec: dict, now, page) -> tuple:
+    """``(output, None)`` or ``(None, fixed code)``; the reducer's exception (and its text) is dropped here."""
+    try:
+        return reduce(sec, now, read=page), None
+    except CollectorError as exc:
+        code = exc.code
+    except Exception:  # noqa: BLE001
+        code = None
+    return None, code if isinstance(code, str) and _CODE.fullmatch(code) else "reducer_failed"
+
+
+def _counts(out, fields: dict) -> dict:
+    if not isinstance(out, dict) or set(out) != set(fields):
+        raise CollectorError("reducer_output_invalid")
+    result = {}
+    for name, low in fields.items():
+        value = out[name]
+        high = MINUTES_MAX if name == "next_minutes" else COUNT_MAX
+        if type(value) is not int or not low <= value <= high:
+            raise CollectorError("reducer_output_invalid")
+        result[name] = value
+    return result
+
+
+class _CountRead:
+    """The read handle a reducer gets: its source's one tool and the section's account only, at most
+    :data:`COUNT_MAX_PAGES` pages within the section's ``timeout_s``, and each page's data-use set exactly empty or
+    ``{"no_training"}``. The first refusal is kept in ``failure``; dead once :func:`google_counts` returns."""
+
+    def __init__(self, tool: str, account: str, budget: float):
+        self.tool, self.account = tool, account
+        self.deadline = time.monotonic() + budget
+        self.pages = 0
+        self.failure = None
+        self.closed = False
+
+    def __call__(self, tool, arguments, *, account, timeout) -> dict:
+        try:
+            return self._page(tool, arguments, account, timeout)
+        except CollectorError as exc:
+            code = exc.code
+        if self.failure is None and not self.closed:
+            self.failure = code
+        raise CollectorError(code)
+
+    def _page(self, tool, arguments, account, timeout) -> dict:
+        if self.closed:
+            raise CollectorError("read_closed")
+        if self.failure is not None:   # after a refused page nothing more is read
+            raise CollectorError(self.failure)
+        if not isinstance(tool, str) or tool != self.tool:
+            raise CollectorError("tool_not_allowed")
+        if not isinstance(account, str) or account != self.account:
+            raise CollectorError("account_mismatch")
+        wait = _timeout(timeout)
+        args = _arguments(arguments)
+        if self.pages >= COUNT_MAX_PAGES:
+            raise CollectorError("too_many_pages")
+        remaining = self.deadline - time.monotonic()
+        if remaining <= 0:
+            raise CollectorError("timeout")
+        args["connector_alias"] = self.account
+        _profile()
+        self.pages += 1
+        raw, data_use = _run(self.tool, args, min(wait, remaining))
+        if type(data_use) is not frozenset or not all(isinstance(flag, str) for flag in data_use):
+            raise CollectorError("data_use_unenforced")
+        if data_use not in COUNT_POLICIES:
+            raise CollectorError("data_use_restricted")
+        return _decode(raw, self.account)
 
 
 # ---------------------------------------------------------------- input checks
@@ -222,6 +386,8 @@ def _host():
 def _host_dispatch(tool: str, args: dict):
     """``(result string, data-use requirements)`` from one policed host dispatch."""
     handle, collect = _host()
+    if collect is None:   # no data-use collection: the requirement could not be seen, so nothing is dispatched
+        raise CollectorError("data_use_unenforced")
     with collect() as sink:
         raw = handle(tool, args, task_id=TASK_ID, tool_call_id=f"ruby-{uuid.uuid4().hex}",
                      enabled_toolsets=list(TOOLSETS))
@@ -233,6 +399,10 @@ def _host_dispatch(tool: str, args: dict):
 def _unwrap(raw, data_use, account: str) -> dict:
     if data_use:
         raise CollectorError("data_use_restricted")
+    return _decode(raw, account)
+
+
+def _decode(raw, account: str) -> dict:
     if not isinstance(raw, str):
         raise CollectorError("malformed_response")
     if len(raw) > MAX_RESPONSE_CHARS:

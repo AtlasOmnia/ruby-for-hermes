@@ -117,6 +117,23 @@ def test_missing_store_and_schema_mismatch_are_store_errors(root):
 
 # ---------- source selection ----------
 
+@pytest.mark.parametrize('metadata', ['{"data_use":["no_training"]}', '{"data_use":["zero_retention"]}', '{bad'])
+def test_restricted_session_never_scanned_or_mined(root, monkeypatch, metadata):
+    from ruby import learn
+    db = db_for(root, 'default')
+    db.conn.execute('ALTER TABLE messages ADD COLUMN display_metadata TEXT')
+    t = NOW - 2 * H
+    blocked, clean = db.session(started=t), db.session(started=t)
+    db.msg(blocked, 'user', 'restricted request', t)
+    db.msg(blocked, 'tool', 'restricted source', t, active=0, display_metadata=metadata)
+    db.msg(blocked, 'assistant', 'restricted paraphrase', t)
+    db.msg(clean, 'user', 'visible', t, display_metadata='{}')
+    db.close()
+    assert texts(read(scfg(root), 'default')) == ['visible']
+    monkeypatch.setattr(scanner, 'load', lambda _: {'stores':[{'profile':'default', 'path':db.path}]})
+    assert [row['text'] for row in learn.default_sessions(root)(t-H, NOW)] == ['visible']
+
+
 def test_source_include_exclude(root):
     db = db_for(root, "default")
     t = NOW - 2 * H
