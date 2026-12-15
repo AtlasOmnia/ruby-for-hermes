@@ -54,7 +54,7 @@ for LAUNCH in ruby assistant; do
   echo "== launch profile: $LAUNCH"
   env -i HOME="$ROOT/home" PATH=/usr/bin:/bin LANG=en_US.UTF-8 TMPDIR="$ROOT/tmp" \
     HERMES_HOME="$ROOT/profiles/$LAUNCH" HERMES_KANBAN_HOME="$ROOT/kanban" HERMES_GATEWAY_LOCK_DIR="$ROOT/locks" \
-    HERMES_RUNTIME_DIR="$ROOT/runtime" PYTHONPATH="$CORE" RC_SYNTH_ROOT="$ROOT" RUBY_NO_NETWORK=1 \
+    HERMES_RUNTIME_DIR="$ROOT/runtime" PYTHONPATH="$CORE" RC_SYNTH_ROOT="$ROOT" RC_RUBY_CORE="$CAND" RUBY_NO_NETWORK=1 \
     "$PY" -B -m pytest -p no:cacheprovider --basetemp="$ROOT/basetemp/$LAUNCH" -q -rs tests "$@" || RC=1
 done
 echo "synthetic root size: $(du -sh "$ROOT" | cut -f1)"

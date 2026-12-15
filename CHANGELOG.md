@@ -3,6 +3,14 @@
 All notable changes to Ruby for Hermes are listed here. Releases cover both components in this repository; each
 component also keeps its own version.
 
+## v0.1.0-beta.5 — Autonomous Execution
+
+- Opt-in Missions prepare cited conference, meeting, comparison and deadline packets from approved sources.
+- Separate preparation permissions, recovery, verification, local undo and reviewable feedback. No automatic sends.
+- Ruby Controls 0.6.0 adds Missions activity and consent. Optional Todoist actions require separate Hands setup
+  and an exact authenticated Telegram reply. Read [Missions and rollback](docs/MISSIONS.md) first.
+- Includes the reviewed Beta 4 connector and scheduling changes. Protected signals remain outside mission inputs.
+
 ## v0.1.0-beta.4 — Connectors and Linux Support
 
 - Add experimental read-only Hermes connections for Todoist, Gmail and Google Calendar. Connect each account explicitly. Switching Todoist readers does not mark the previous reader’s tasks complete.

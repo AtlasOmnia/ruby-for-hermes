@@ -1,5 +1,5 @@
 name: ruby-controls
-version: 0.5.1
+version: 0.6.0
 description: Ruby Controls — a desktop control board for Ruby's check-in cadence, nudges, daily Max support hours, quiet hours and pause, plus Goals, Ideas, Steering and Activity; settings are saved only by an authenticated human Save and enforced by Ruby's own runtime
 author: Ruby for Hermes contributors
 license: MIT

@@ -454,6 +454,18 @@ def consume(root, path: Path) -> bool:
 
 def authorize(root, doc: dict, now: datetime, *, source_cfg, stop) -> tuple[bool, str]:
     """Find, validate and consume the one grant for ``doc``. ``(True, "ok")`` exactly once per grant."""
+    return _authorize(root, doc, now, source_cfg=source_cfg, stop=stop, expect=None)
+
+
+def authorize_bound(root, doc: dict, now: datetime, *, source_cfg, stop, grant_id: str,
+                    source: dict) -> tuple[bool, str]:
+    """:func:`authorize` for a mission request: the one grant must also be the exact grant its binding names
+    (``grant_id``) from the exact authenticated reply (``source``). A mismatch is ``grant:binding`` and the grant is
+    left unconsumed."""
+    return _authorize(root, doc, now, source_cfg=source_cfg, stop=stop, expect=(grant_id, source))
+
+
+def _authorize(root, doc, now, *, source_cfg, stop, expect) -> tuple[bool, str]:
     directory = Path(root) / "grants"
     if not _real_dir(directory):
         return False, "no_grant"
@@ -469,6 +481,8 @@ def authorize(root, doc: dict, now: datetime, *, source_cfg, stop) -> tuple[bool
     code = validate_grant(path, grant, doc, now, source_cfg=source_cfg, stop=stop)
     if code != "ok":
         return False, code
+    if expect is not None and (grant.get("grant_id") != expect[0] or grant.get("source") != expect[1]):
+        return False, "grant:binding"
     if os.path.lexists(directory / "used" / path.name):
         return False, "grant:used"
     if not consume(root, path):

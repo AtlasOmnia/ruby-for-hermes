@@ -247,6 +247,17 @@ def test_r3_f9_recurring_dates_compare_as_dates_a_time_added_on_the_same_day_is_
     assert got[o1]["outcome"] == "edited"            # text "2026-12-04T17:00:00" > "2026-12-04", same date
 
 
+def test_idle_acceptance_does_not_create_sidecars_for_ideas(tmp_path):
+    from ruby import controls, ideas
+    store.open_store(tmp_path).close()
+    before = {x.name: x.read_bytes() for x in tmp_path.iterdir() if x.is_file()}
+    assert set(before) == {"ruby.db"}
+    assert controls.acceptance_view(tmp_path, T0)["acceptance"]["ok"]
+    assert {x.name: x.read_bytes() for x in tmp_path.iterdir() if x.is_file()} == before
+    with ideas._ro(tmp_path) as db:
+        assert db.execute("PRAGMA user_version").fetchone()[0] == store.SCHEMA_VERSION
+
+
 def test_f7_acceptance_view_closes_the_failed_read_only_handle_and_never_reopens_read_write(tmp_path, monkeypatch):
     import sqlite3
     from ruby import controls

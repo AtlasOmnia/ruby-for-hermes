@@ -262,10 +262,56 @@ def _support_step(conn, rec: dict, *, data: Path, cfg: dict, ccfg: dict, dpcfg: 
                 pass
 
 
+def mission_sync(data: Path, now: datetime) -> dict:
+    """Beta 5: the trusted Ruby-side mission bridge sync, once per tick, BEFORE the hours gate and HOLD (so it also
+    runs on silent fires). Never part of the mission worker, which gets no Hands queue, issuer ledger or bridge.
+
+    * Not enrolled (no issuer ledger under ``mission_authority``): nothing is read or created.
+    * Fresh gates closed (outside the user's hours, HOLD, an unreadable STOP, a STOP at or after now, or an invalid
+      Ruby config): deny-only — unpublished revocations are flushed to Hands, nothing is (re)published.
+    * Gates open: ``mission_bridge.sync`` re-verifies every open offer against the current mission and policy
+      (stale ones are revoked at Hands), flushes revocations and resumes accepted-but-unpublished offers by their
+      original ids (the bridge itself re-checks HOLD, enrollment, production and Hands' mission areas first).
+
+    Content-free summary; never raises (a bridge failure never fails the tick)."""
+    try:
+        from . import mission_bridge, mission_issuer, phone
+        from .hands import authority
+        state = mission_bridge.state_dir(data)
+        if not mission_issuer.ledger_exists(state):
+            return {"state": "absent"}
+        closed = None
+        if not controls.tick_gate(data, now):
+            closed = "outside_hours"
+        elif authority.hold_state(data, now)[0]:
+            closed = "held"
+        elif phone.before_stop(data, now):
+            closed = "stopped"
+        else:
+            try:
+                paths.load_config(data)
+            except paths.ConfigError:
+                closed = "config_invalid"
+        if closed is None:
+            out = mission_bridge.sync(data, now=now)
+            return {"state": "synced", **{k: out.get(k) for k in ("ok", "code", "revoked", "published", "pending",
+                                                                   "revocations_pending")}}
+        conn = mission_issuer.open_ledger(state, create=False)
+        try:
+            flushed = mission_issuer.flush_revocations(conn, mission_bridge.queue_root(data))
+            return {"state": "deny_only", "reason": closed, "ok": flushed,
+                    "revocations_pending": mission_issuer.pending_revocations(conn)}
+        finally:
+            conn.close()
+    except Exception as exc:  # noqa: BLE001 — fixed code only, never data
+        return {"state": "error", "code": type(exc).__name__}
+
+
 def run(now: datetime | None = None, collectors: dict | None = None, scan_router=None, judge_router=None,
         clock=None, transport=None) -> dict:
     now = now or _now()
     data = paths.data_dir()
+    mission_sync(data, now)
     if not controls.tick_gate(data, now):
         # Controls v4 TICK GATE (P1.4): outside the user's hours (or an hour stepped down to Off) this fire exits
         # here, before the HOLD expiry, the store, the lease or any tick row. The send floor

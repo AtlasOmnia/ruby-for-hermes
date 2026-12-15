@@ -12,7 +12,9 @@ are disabled in this process for the duration; the Ruby children get no proxy or
 Checks: the installed file set equals ``scripts/package_files.txt``; contract texts match their pins; the plugin is
 listed in ``plugins.enabled``; the scope is ``ruby``; the child interpreter starts with the plugin's minimal
 environment and has ``zoneinfo`` data for America/New_York (Windows: the ``tzdata`` package) and ``sqlite3``;
-Ruby answers a pinned contract; and every file under the profile home has the same size and mtime afterwards.
+Ruby answers a pinned contract; the Missions trust manifest (``dashboard/mission_trust.json``) is valid; and every
+file under the profile home has the same size and mtime afterwards. Missions themselves are reported, not required
+(``GET /missions/state`` through the pinned snapshot of Ruby's mission adapter, counts only).
 Output: one JSON object; exit 0 only when every required check passed.
 """
 from __future__ import annotations
@@ -111,7 +113,7 @@ def check(profile_home: str, agent_dir: str | None = None) -> dict:
     os.environ["RUBY_NO_NETWORK"] = "1"
     home = Path(profile_home)
     checks: dict[str, dict] = {}
-    req = ("package_files", "contracts", "plugin_enabled", "scope", "interpreter", "ruby", "read_only")
+    req = ("package_files", "contracts", "plugin_enabled", "scope", "interpreter", "ruby", "missions_trust", "read_only")
     if not home.is_absolute() or not P.chain_ok(home):
         return {"ok": False, "code": "profile_home_unsafe", "checks": {}}
     before = _tree(home)
@@ -154,6 +156,15 @@ def check(profile_home: str, agent_dir: str | None = None) -> dict:
                 checks["ruby"] = {"ok": False, "code": st["ruby"].get("code")}
             else:
                 checks["ruby"] = {"ok": bool(st.get("contract")), "contract": st.get("contract")}
+            trust = api.MISSION_TRUST
+            checks["missions_trust"] = {"ok": bool(trust), **({"files": len(trust)} if trust else
+                                                              {"code": "missions_unpinned"})}
+            ms = L.run_route(api.missions_state()).get("missions") or {}
+            checks["missions"] = {"ok": ms.get("ok") is True, **({"revision": ms.get("revision"),
+                                                                   "enabled": ms.get("enabled"),
+                                                                   "missions": len(ms.get("missions") or [])}
+                                                                  if ms.get("ok") else {"code": ms.get("code")}),
+                                  "note": "optional: needs_missions / not set up means Missions stay off"}
             v5 = L.run_route(api.v5_state()).get("v5") or {}
             checks["v5"] = {"ok": bool(v5.get("ok")), "contract": v5.get("contract"),
                             **({"code": v5.get("code")} if not v5.get("ok") else {}),

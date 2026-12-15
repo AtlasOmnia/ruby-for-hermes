@@ -7,7 +7,7 @@ set -eu
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
 CORE="${HERMES_CORE:-$HOME/.hermes/hermes-agent}"
 cd "$HERE"
-SUITES="tests/ui/plugin.test.mjs tests/ui/max-support.test.mjs tests/ui/boost-tz.test.mjs tests/ui/behavior-status.test.mjs tests/ui/schedule.test.mjs tests/ui/strip.test.mjs tests/ui/v4.test.mjs tests/ui/acceptance.test.mjs tests/ui/r6.test.mjs tests/ui/v5.test.mjs tests/ui/style.test.mjs tests/ui/remed-T10.test.mjs"
+SUITES="tests/ui/plugin.test.mjs tests/ui/max-support.test.mjs tests/ui/boost-tz.test.mjs tests/ui/behavior-status.test.mjs tests/ui/schedule.test.mjs tests/ui/strip.test.mjs tests/ui/v4.test.mjs tests/ui/acceptance.test.mjs tests/ui/r6.test.mjs tests/ui/v5.test.mjs tests/ui/style.test.mjs tests/ui/remed-T10.test.mjs tests/ui/missions.test.mjs"
 
 check_suites() {
   bad=0 found=0 direct=0 via=""

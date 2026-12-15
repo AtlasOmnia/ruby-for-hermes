@@ -1,0 +1,215 @@
+"""Isolation: private root safety, profile binding, no network, no legacy or cross-lane reach, confined writes."""
+from __future__ import annotations
+
+import ast
+import os
+import socket
+import sqlite3
+import sys
+from datetime import timedelta
+from pathlib import Path
+
+import pytest
+
+from ruby.missions import engine, feedback
+from test_engine_support import CORE, NOW, Prep, all_files, event, listed, make_data, missions, run, settings
+
+PKG = CORE / "ruby" / "missions"
+OWN = {"__init__.py", "engine.py", "policy.py", "store.py", "artifacts.py", "feedback.py"}
+posix_only = pytest.mark.skipif(os.name != "posix", reason="POSIX ownership/permission/symlink semantics")
+
+
+def refused(data, code):
+    prep = Prep()
+    assert run(data, settings(), [event()], prepare=prep) == {"status": "refused", "reason": code}
+    assert prep.calls == []
+
+
+# ---------------------------------------------------------------- root safety
+
+@posix_only
+def test_symlinked_missions_root_is_refused(tmp_path):
+    data = make_data(tmp_path)
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir(mode=0o700)
+    (data / "missions").symlink_to(elsewhere, target_is_directory=True)
+    refused(data, "unsafe_link")
+    assert list(elsewhere.iterdir()) == []
+
+
+@posix_only
+def test_symlinked_artifacts_dir_is_refused(tmp_path):
+    data = make_data(tmp_path)
+    (data / "missions").mkdir(mode=0o700)
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir(mode=0o700)
+    (data / "missions" / "artifacts").symlink_to(elsewhere, target_is_directory=True)
+    refused(data, "unsafe_link")
+    assert list(elsewhere.iterdir()) == []
+
+
+@posix_only
+@pytest.mark.parametrize("name", ["ledger.db", "ledger.db-wal", "ledger.db-journal"])
+def test_symlinked_ledger_files_are_refused(tmp_path, name):
+    data = make_data(tmp_path)
+    run(data, settings(), [])
+    target = tmp_path / "outside.db"
+    target.write_bytes(b"outside")
+    p = data / "missions" / name
+    if p.exists():
+        p.unlink()
+    p.symlink_to(target)
+    refused(data, "unsafe_link")
+    assert target.read_bytes() == b"outside"
+
+
+@posix_only
+def test_hardlinked_ledger_is_refused(tmp_path):
+    data = make_data(tmp_path)
+    run(data, settings(), [])
+    os.link(data / "missions" / "ledger.db", tmp_path / "copy.db")
+    refused(data, "unsafe_links")
+
+
+@posix_only
+@pytest.mark.parametrize("where,mode", [("missions", 0o750), ("artifacts", 0o705), ("data", 0o777),
+                                        ("data", 0o720)])
+def test_loose_permissions_are_refused_never_fixed(tmp_path, where, mode):
+    data = make_data(tmp_path)
+    run(data, settings(), [])
+    path = {"missions": data / "missions", "artifacts": data / "missions" / "artifacts", "data": data}[where]
+    os.chmod(path, mode)
+    try:
+        refused(data, "unsafe_permissions")
+        assert path.stat().st_mode & 0o777 == mode
+    finally:
+        os.chmod(path, 0o700)
+
+
+@posix_only
+def test_fresh_root_is_owner_only(tmp_path):
+    data = make_data(tmp_path)
+    old = os.umask(0)
+    try:
+        run(data, settings(), [event()])
+    finally:
+        os.umask(old)
+    assert (data / "missions").stat().st_mode & 0o777 == 0o700
+    assert (data / "missions" / "artifacts").stat().st_mode & 0o777 == 0o700
+    assert (data / "missions" / "ledger.db").stat().st_mode & 0o777 == 0o600
+    for p in (data / "missions" / "artifacts").iterdir():
+        assert p.stat().st_mode & 0o777 == 0o600
+
+
+def test_ledger_is_bound_to_profile_and_environment(tmp_path):
+    data = make_data(tmp_path)
+    run(data, settings(), [event()])
+    mid = missions(data)[0]["id"]
+    prep = Prep()
+    for other in (settings(profile="other"), settings(environment="prod")):
+        assert run(data, other, [event()], prepare=prep) == {"status": "refused", "reason": "wrong_profile"}
+        assert engine.cancel(data, other, mid, now=NOW)["reason"] == "wrong_profile"
+        assert engine.read_artifact(data, other, listed(data)[0]["id"], now=NOW)["reason"] == "wrong_profile"
+        assert feedback.record_feedback(data, other, mid, "useful", now=NOW, gate=lambda: True)["reason"] == \
+            "wrong_profile"
+    assert prep.calls == [] and missions(data)[0]["status"] == "complete"
+
+
+def test_newer_schema_is_refused(tmp_path):
+    data = make_data(tmp_path)
+    run(data, settings(), [])
+    conn = sqlite3.connect(str(data / "missions" / "ledger.db"))
+    conn.execute("PRAGMA user_version = 99")
+    conn.close()
+    refused(data, "schema_newer")
+    assert engine.status(data) == {"ledger": "refused", "reason": "schema_mismatch"}
+
+
+# ---------------------------------------------------------------- confinement
+
+def test_writes_stay_under_data_missions_and_legacy_state_is_untouched(tmp_path):
+    data = make_data(tmp_path)
+    legacy = {"ruby.db": b"SQLite format 3\x00synthetic legacy", "config.json": b'{"mode": "shadow"}',
+              "HOLD": b""}
+    for name, content in legacy.items():
+        (data / name).write_bytes(content)
+    home = Path(os.environ["HOME"]) if os.environ.get("HOME") else None
+    home_before = all_files(home) if home is not None and home.is_dir() else None
+    outside_before = {k: v for k, v in all_files(tmp_path).items() if not k.startswith(data.name + "/missions/")}
+    s = settings()
+    run(data, s, [event(), event("occ-2", kind="meeting", hours=30)])
+    mid = missions(data)[0]["id"]
+    feedback.record_feedback(data, s, mid, "useful", now=NOW, gate=lambda: True)
+    engine.undo(data, s, mid, now=NOW)
+    run(data, s, [], now=NOW + timedelta(hours=1))
+    outside_after = {k: v for k, v in all_files(tmp_path).items() if not k.startswith(data.name + "/missions/")}
+    assert outside_after == outside_before
+    for name, content in legacy.items():
+        assert (data / name).read_bytes() == content
+    if home_before is not None:
+        assert all_files(home) == home_before
+
+
+def test_runs_with_all_network_primitives_disabled(tmp_path, monkeypatch):
+    def no_net(*a, **k):
+        raise AssertionError("network attempted")
+    for name in ("socket", "create_connection", "getaddrinfo", "gethostbyname"):
+        monkeypatch.setattr(socket, name, no_net)
+    data = make_data(tmp_path)
+    out = run(data, settings(), [event()])
+    assert len(out["completed"]) == 1
+
+
+# ---------------------------------------------------------------- static boundaries
+
+def _imports(path: Path):
+    tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            yield from (a.name for a in node.names)
+        elif isinstance(node, ast.ImportFrom):
+            assert node.level == 0, path.name
+            yield node.module or ""
+            if node.module == "ruby.missions":
+                yield from ("ruby.missions." + a.name for a in node.names)
+
+
+def test_engine_modules_import_only_stdlib_win_io_and_each_other():
+    present = {p.name for p in PKG.glob("*.py")}
+    assert OWN <= present
+    forbidden_std = {"socket", "ssl", "http", "urllib", "subprocess", "ftplib", "smtplib", "asyncio", "pickle",
+                     "multiprocessing", "ctypes"}
+    allowed_ruby = {"ruby", "ruby.win_io", "ruby.missions", "ruby.missions.permissions"} | \
+        {f"ruby.missions.{n[:-3]}" for n in OWN}             # permissions: ctypes boundary, test_portable_acl
+    for name in sorted(OWN):
+        for module in _imports(PKG / name):
+            if module.startswith("ruby"):
+                assert module in allowed_ruby, (name, module)
+            else:
+                root = module.split(".")[0]
+                assert root in sys.stdlib_module_names and root not in forbidden_std, (name, module)
+
+
+def test_engine_sources_name_no_hands_queue_grant_or_legacy_store():
+    banned = ("ruby.hands", "ruby.acting", "ruby.issuer", "ruby.sender", "ruby.store", "ruby.prepstore",
+              "ruby.anticipate", "ruby.missions.research", "ruby.missions.render", "ruby.missions.transport",
+              "ruby.missions.worker", "planning_learn", "steering", "ruby.db", "prep_needs", "HERMES_HOME",
+              "TODOIST", "token")
+    for name in sorted(OWN):
+        src = (PKG / name).read_text(encoding="utf-8")
+        tree = ast.parse(src)
+        consts = [n.value for n in ast.walk(tree) if isinstance(n, ast.Constant) and isinstance(n.value, str)]
+        mods = list(_imports(PKG / name))
+        for b in banned:
+            assert not any(m == b or m.startswith(b + ".") for m in mods), (name, b)
+        for b in ("ruby.db", "prep_needs", "HERMES_HOME", "TODOIST_API_TOKEN", "ruby-hands", "queue/"):
+            assert not any(b in c for c in consts), (name, b)
+        assert "os.environ" not in src and "getenv" not in src, name
+
+
+def test_ledger_files_contain_only_expected_tables():
+    from ruby.missions import store
+    names = {line.split("(")[0].split()[-1] for line in store.MIGRATIONS[0].split(";")
+             if line.strip().startswith("CREATE TABLE")}
+    assert names == {"meta", "worker_lease", "missions", "steps", "attempts", "reservations", "artifacts",
+                     "transitions", "feedback", "proposals", "preferences"}

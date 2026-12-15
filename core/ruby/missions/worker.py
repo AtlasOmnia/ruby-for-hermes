@@ -1,0 +1,175 @@
+"""Scheduled mission worker: ``main() -> int`` is the zero-argument entry the optional job reaches.
+
+``ruby_missions.py`` (lifecycle lane) calls :func:`main` only for an on-time fire of the registered job. Registration
+is not permission: this worker decides from the runtime configuration alone.
+
+One fire = one :func:`run`:
+
+1. Load ``<data>/missions/runtime/config.json``; absent -> nothing happens and nothing is created. A local
+   revocation fence (a restrictive change whose invalidation failed) is reconciled first; while it stays, the fire
+   is gated (``revocations_pending``) and no work runs. Disabled -> nothing else happens.
+2. Fresh composite gate (:func:`ruby.missions.configuration.gate_state`): what the work depends on unchanged since
+   the fire began (:func:`~ruby.missions.configuration.work_key`; learning feedback, decisions or cancelling
+   another mission never withhold this one) and enabled, no fence, no HOLD / unreadable STOP / STOP since consent,
+   firewall environment and profile as enrolled, inside hours. The engine rechecks it before claim, around ``prepare``, before staging, listing, retention and
+   notification; research rechecks it before every source read and before release.
+3. ``engine.run_once`` with the derived settings, the complete authoritative event list and Ruby's runtime zone
+   for the local-day cap (refused ``timezone_unavailable`` when the zone cannot be loaded). ``prepare`` is the
+   research adapter: the enrolled catalog only, the latest-start rule (15 minutes before the decision deadline)
+   added to the gate, public reads only when ``public_research`` is effective and only through
+   :class:`ruby.missions.budget.BoundedFetch` (persisted cap across retries). A retryable research refusal becomes
+   a transient error (bounded engine retry on a later fire); anything else fails the attempt.
+4. stdout: nothing, or one content-free line when packets became ready. Exit 0 for ran / disabled / gated / busy,
+   1 for a refusal or ledger problem.
+"""
+from __future__ import annotations
+
+import os
+import time as _time
+from datetime import datetime, timedelta
+from pathlib import Path
+
+from ruby.missions import budget, configuration as C, engine, policy, research
+
+OK_STATUSES = ("ran", "disabled", "gated", "busy")
+
+
+class PrepareRefused(Exception):
+    """Content-free research refusal; ``transient`` marks a safe retryable read failure for the engine."""
+
+    def __init__(self, code: str, *, transient: bool):
+        super().__init__(code)
+        self.code = code
+        self.transient = transient
+
+
+def _now() -> datetime:
+    from ruby import ideas            # Ruby's scheduler clock (the same one the job lifecycle checks fires with)
+    return ideas._now()
+
+
+def _zone():
+    from ruby import ideas            # Ruby's runtime zone (the hours grid's zone)
+    return ideas._tz()
+
+
+def _production_fetch(allowed_hosts):
+    from ruby.missions import transport
+    return transport.production_fetch(allowed_hosts)
+
+
+def make_prepare(data: Path, doc: dict, cfg: policy.Settings, *, clock, fetch_factory=None):
+    """The engine's ``prepare(event, *, gate, now)`` bound to the enrolled catalogs of ``doc``."""
+    factory = fetch_factory or _production_fetch
+
+    def prepare(event, *, gate, now):
+        cat = doc["catalogs"].get(event.get("catalog_id"))
+        deadline = C._aware(event.get("deadline"))
+        if cat is None or deadline is None or cat["kind"] != event.get("kind"):
+            raise PrepareRefused("catalog_unavailable", transient=False)
+
+        def mission_gate() -> bool:
+            try:
+                return gate() is True and clock() < deadline - policy.LATEST_START
+            except Exception:  # noqa: BLE001
+                return False
+
+        def engine_gate_open() -> bool:
+            try:
+                return gate() is True
+            except Exception:  # noqa: BLE001
+                return False
+
+        fetch = None
+        if any("url" in s for s in cat["sources"]):
+            if policy.decide(cfg, "public_research", event["lane"], now=now).mode == "off":
+                raise PrepareRefused("public_research_off", transient=False)
+            fetch = budget.BoundedFetch(factory(cat["allowed_hosts"]), data, budget.key_for(event),
+                                        cap=cfg.caps["public_reads_per_mission"], expires=deadline, clock=clock)
+        try:
+            return research.prepare(event, cat, fetch=fetch, gate=mission_gate, now=now)
+        except research.ResearchRefused as exc:
+            if exc.code == "gate_closed":
+                if not engine_gate_open():
+                    return {}         # the engine sees its closed gate and withholds (no output, attempt counted)
+                raise PrepareRefused("latest_start_passed", transient=False) from None
+            raise PrepareRefused(exc.code, transient=bool(exc.retryable)) from None
+    return prepare
+
+
+def run(data, *, now: datetime, fetch_factory=None, monotonic=None) -> dict:
+    """One fire for workspace ``data``. Content-free summary (the engine's, or disabled / gated / refused)."""
+    mono = monotonic or _time.monotonic
+    t0 = mono()
+
+    def clock() -> datetime:
+        return now + timedelta(seconds=max(0.0, mono() - t0))
+
+    try:
+        doc = C.load(data)
+    except C.ConfigError as exc:
+        return {"status": "refused", "reason": exc.code}
+    if doc is None:
+        return {"status": "disabled"}
+    try:
+        fenced = not C.reconcile(data, now=now)
+    except C.ConfigError as exc:
+        return {"status": "refused", "reason": exc.code}
+    if not doc["enabled"]:
+        return {"status": "disabled"}
+    if fenced:
+        return {"status": "gated", "reason": "revocations_pending"}
+    try:
+        doc = C.load(data)
+    except C.ConfigError as exc:
+        return {"status": "refused", "reason": exc.code}
+    if doc is None or not doc["enabled"]:
+        return {"status": "disabled"}
+    pin = C.work_key(doc)
+    code = C.gate_state(data, revision=None, now=now, pin=pin)
+    if code is not None:
+        return {"status": "gated", "reason": code}
+    try:
+        zone = _zone()
+    except Exception:  # noqa: BLE001 — no zone data: the local-day cap cannot be applied
+        return {"status": "refused", "reason": "timezone_unavailable"}
+    settings = C.engine_settings(doc)
+    cfg = policy.load_settings(settings)
+    gate = C.make_gate(data, pin=pin, clock=clock)
+    prepare = make_prepare(Path(data), doc, cfg, clock=clock, fetch_factory=fetch_factory)
+    return engine.run_once(Path(data), settings, C.event_list(doc), now=now, gate=gate, prepare=prepare,
+                           day_zone=zone)
+
+
+def _home() -> Path | None:
+    """The Ruby profile home this file is installed in (``<home>/scripts/ruby/missions/worker.py``)."""
+    here = Path(__file__).absolute()
+    parts = here.parents
+    if (parts[0].name != "missions" or parts[1].name != "ruby" or parts[2].name != "scripts"
+            or parts[3].name != "ruby" or parts[4].name != "profiles" or here.is_symlink()):
+        return None
+    home = parts[3]
+    env = os.environ.get("HERMES_HOME")
+    if env and Path(env) != home:
+        return None
+    return home
+
+
+def main() -> int:
+    home = _home()
+    if home is None:
+        print("ruby missions: not run (layout)")
+        return 1
+    try:
+        summary = run(home / "workspace", now=_now())
+    except Exception as exc:  # noqa: BLE001 — never print data
+        print(f"ruby missions: not run (internal:{type(exc).__name__})")
+        return 1
+    status = summary.get("status")
+    ready = len(summary.get("notify") or [])
+    if ready:
+        print(f"ruby missions: {ready} packet(s) ready; open them with the local mission CLI")
+    if status in OK_STATUSES:
+        return 0
+    print(f"ruby missions: not run ({summary.get('reason') or status})")
+    return 1

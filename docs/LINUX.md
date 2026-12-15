@@ -80,3 +80,15 @@ RUBY_NO_NETWORK=1 PYTHONPATH=/opt/data/home/.local/lib/python3.14/site-packages 
 - **Loopback-only model router**: the local model router only accepts loopback URLs (`127.0.0.1`, `::1`, `localhost`).
 
 Telegram delivery, Obsidian notes (`notes_obsidian`), mail, and the local model router remain fully functional on Linux.
+## Read-only store limits
+
+The Ideas engine refuses to preview a routine while the Ruby store has an active WAL or SHM file on Linux.
+Its separate content check requires a macOS-only confined reader for that case. Retry when the store is idle;
+never delete database sidecars. The Controls dashboard can still show committed records via its private snapshot.
+
+## Optional Missions
+
+See the [offline preparation walkthrough](MISSIONS.md#before-you-start). Use the same `HERMES_PY` as below.
+Ruby Controls requires a checkout you own, not writable by other users or groups. On hosts using umask `002`,
+create a **new private clone** inside an owner-controlled directory with `umask 077` before cloning. Do not
+recursively change an existing shared checkout. Keep the profile and the checkout on separate physical paths.

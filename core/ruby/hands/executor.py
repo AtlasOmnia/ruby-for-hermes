@@ -10,7 +10,7 @@ import secrets
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from . import authority, log, protocol, queue, todoist
+from . import authority, log, mission_guard, protocol, queue, todoist
 
 DEFAULT_BUDGETS = protocol.DEFAULT_BUDGETS
 _ENV_KEY = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
@@ -81,8 +81,13 @@ def load_config(data) -> dict:
             raw = json.loads(text)
         except json.JSONDecodeError as exc:
             raise ConfigError("invalid Hands configuration") from exc
-    if not isinstance(raw, dict) or set(raw) - {"todoist_base_url", "budgets", "ruby_workspace", "grant_source"}:
+    if not isinstance(raw, dict) or set(raw) - {"todoist_base_url", "budgets", "ruby_workspace", "grant_source",
+                                                 "missions"}:
         raise ConfigError("unknown Hands configuration key")
+    try:
+        missions = mission_guard.parse_config(raw.get("missions"))   # Beta 5: absent = mission dispatch off
+    except mission_guard.MissionConfigError as exc:
+        raise ConfigError("invalid missions configuration") from exc
     control = raw.get("ruby_workspace")
     if control is not None and (not isinstance(control, str) or not os.path.isabs(control)):
         raise ConfigError("ruby_workspace must be an absolute path")
@@ -120,7 +125,7 @@ def load_config(data) -> dict:
     # S17: Ruby's control dir (HOLD / STOP): explicit, else the sibling profile <root>/profiles/ruby/workspace
     control_dir = Path(control) if control else Path(data).expanduser().absolute().parent.parent / "ruby" / "workspace"
     return {"todoist_base_url": base_url, "budgets": budgets, "control_dir": control_dir,
-            "queue_root": queue_root(data), "grant_source": source}
+            "queue_root": queue_root(data), "grant_source": source, "missions": missions}
 
 
 def _env_value(value: str) -> str:
@@ -475,9 +480,19 @@ def _terminal_existing(conn, rid, now):
     return _stored_response(row, rid, now)
 
 
-def _do_undo(conn, doc, rid, now, factory, config):
-    token = doc["params"]["undo_token"]
-    original = log.get_by_token(conn, token)
+def _do_undo(conn, doc, rid, now, factory, config, *, binding=None, guard=None, stop=None):
+    """Undo one executed request. Legacy (``binding`` None): by undo token, allowed under HOLD as before, and never
+    for a mission row. Mission: by ``undo_of`` with its own consumed binding; HOLD / STOP and the deny-only guard are
+    re-checked before provider access and before every write."""
+    if binding is None:
+        original = log.get_by_token(conn, doc["params"]["undo_token"])
+        if original is not None and protocol.is_mission_id(original["request_id"]):
+            return _record_terminal(conn, doc, rid, "refused", "mission:undo_unbound", now)
+    else:
+        original = log.get_by_request(conn, doc["params"]["undo_of"])
+        why = mission_guard.undo_target(conn, binding, original)
+        if why:
+            return _record_terminal(conn, doc, rid, "refused", why, now)
     if original is None:
         return _record_terminal(conn, doc, rid, "refused", "undo_unknown", now)
     if original["status"] == "undone":
@@ -494,6 +509,10 @@ def _do_undo(conn, doc, rid, now, factory, config):
         inverse = []
     if not isinstance(inverse, list) or not inverse:
         return _record_terminal(conn, doc, rid, "refused", "undo_unknown", now)
+    if guard is not None:
+        why = guard()                                   # mission: deny-only re-check before provider access
+        if why:
+            return _record_terminal(conn, doc, rid, "refused", why, now, counts={"tasks": len(inverse)})
     try:
         adapter = _adapter(factory, config)
         fresh = [adapter.get_task(item["id"]) for item in inverse]
@@ -508,6 +527,10 @@ def _do_undo(conn, doc, rid, now, factory, config):
     if drifted:
         return _record_terminal(conn, doc, rid, "refused", "undo_drift", now,
                                 counts={"tasks": len(inverse), "drifted": drifted})
+    if binding is not None:
+        halt = _mission_halt(config, doc, now, stop, guard)
+        if halt:
+            return _record_terminal(conn, doc, rid, "refused", halt, now, counts={"tasks": len(inverse)})
     live, why = authority.workspace_live(config.get("control_dir"))   # provisioning re-check before writing
     if not live:
         return _record_terminal(conn, doc, rid, "refused", why, now, counts={"tasks": len(inverse)})
@@ -517,6 +540,10 @@ def _do_undo(conn, doc, rid, now, factory, config):
     unknown = 0
     for item in reversed(inverse):
         body = item["body"]
+        halt = _mission_halt(config, doc, now, stop, guard) if binding is not None else None
+        if halt:                                        # mission: before every undo write
+            failure = halt
+            break
         try:
             adapter.update_task(item["id"], body)        # planning verify: the answer is not the postcondition
             error = None
@@ -568,9 +595,15 @@ def _write_halt(config, doc, now, stop) -> str | None:
     return None
 
 
-def _do_action(conn, doc, rid, now, factory, config, stop=None):
+def _mission_halt(config, doc, now, stop, guard) -> str | None:
+    """Mission writes: HOLD / new STOP (as :func:`_write_halt`), then the fresh deny-only binding / revocation guard."""
+    return _write_halt(config, doc, now, stop) or (guard() if guard is not None else None)
+
+
+def _do_action(conn, doc, rid, now, factory, config, stop=None, *, guard=None):
     tasks = doc["params"]["tasks"]
     action_type = doc["action_type"]
+    mission = guard is not None
     try:
         adapter = _adapter(factory, config)
         fresh = [adapter.get_task(item["id"]) for item in tasks]
@@ -591,7 +624,8 @@ def _do_action(conn, doc, rid, now, factory, config, stop=None):
             protocol.deadline_of(current)[0] == "date" and item["due_date"] > protocol.deadline_of(current)[1]
             for item, current in zip(tasks, fresh)):
         return _record_terminal(conn, doc, rid, "refused", "past_deadline", now, counts={"tasks": len(tasks)})
-    halt = _write_halt(config, doc, now, stop)             # HOLD / new STOP re-check right before the first write
+    halt = (_mission_halt(config, doc, now, stop, guard) if mission    # mission: guard again after the fresh reads
+            else _write_halt(config, doc, now, stop))      # HOLD / new STOP re-check right before the first write
     if halt:
         return _record_terminal(conn, doc, rid, "refused", halt, now, counts={"tasks": len(tasks)})
     live, why = authority.workspace_live(config.get("control_dir"))   # Action verification: provisioning re-check too
@@ -615,7 +649,10 @@ def _do_action(conn, doc, rid, now, factory, config, stop=None):
     failure = None
     for index, (item, before) in enumerate(zip(tasks, fresh)):
         task_id = item["id"]
-        halt = _write_halt(config, doc, now, stop) if index else None   # HOLD / STOP mid-batch: stop, roll back
+        if mission:
+            halt = _mission_halt(config, doc, now, stop, guard)   # mission: before every write, the first included
+        else:
+            halt = _write_halt(config, doc, now, stop) if index else None   # HOLD / STOP mid-batch: stop, roll back
         if halt:
             failure = halt
             break
@@ -672,7 +709,7 @@ def _do_action(conn, doc, rid, now, factory, config, stop=None):
         _finish(conn, rid, "failed", code, now, response_doc, inverse=inverse)
         return response_doc
 
-    undo_token = secrets.token_urlsafe(24)
+    undo_token = None if mission else secrets.token_urlsafe(24)   # mission: no token ever leaves (or exists for) it
     expiry_iso = _utc_iso(undo_expires_at)
     response_doc = _response(rid, "executed", "ok", now, ok=True,
                              result_ref=f"todoist:{len(tasks)}", undo_token=undo_token,
@@ -683,6 +720,65 @@ def _do_action(conn, doc, rid, now, factory, config, stop=None):
     return response_doc
 
 
+def _over_budget(conn, action_type, tasks_count, now, config) -> bool:
+    since = _utc_iso(now - timedelta(hours=24))
+    budgets = config["budgets"][action_type]
+    used_requests, used_tasks = log.budget_used(conn, action_type, since)
+    unsure_requests, unsure_tasks = _unsure_used(conn, action_type, since)
+    used_requests, used_tasks = used_requests + unsure_requests, used_tasks + unsure_tasks
+    return (used_requests + 1 > budgets["requests_per_day"] or
+            used_tasks + tasks_count > budgets["tasks_per_day"])
+
+
+def _process_mission(conn, doc, rid, now, factory, config) -> dict:
+    """Beta 5 mission request: deny-only, never downgraded. Order: local mission switch, HOLD (undo included),
+    production workspace, schema, binding admission (namespace, exact binding, local binding, expiry, single use,
+    live revocation), STOP, budget, token, the exact bound grant (consumed), binding use journaled, guard again;
+    then the guarded write path (the guard runs again before provider access and every write)."""
+    control, root = config.get("control_dir"), config.get("queue_root")
+    missions = config.get("missions") or {"enabled": False}
+    counts0 = {"tasks": _task_count(doc)} if _task_count(doc) else {}
+    if not missions.get("enabled"):
+        return _record_terminal(conn, doc, rid, "refused", "mission:disabled", now, counts=counts0)
+    if authority.hold_state(control, now)[0]:
+        return _record_terminal(conn, doc, rid, "refused", "held", now, counts=counts0)
+    live, why = authority.workspace_live(control)
+    if not live:
+        return _record_terminal(conn, doc, rid, "refused", why, now, counts=counts0)
+    if why != "production":
+        return _record_terminal(conn, doc, rid, "refused", "mission:environment", now, counts=counts0)
+    valid, code = protocol.validate_request(doc, now)
+    if not valid:
+        return _record_terminal(conn, doc, rid, "rejected", code, now, counts=counts0)
+    stop = authority.read_stop(control) if control is not None else None
+    if stop is not None and _created_at(doc, now) <= stop["at"]:
+        return _record_terminal(conn, doc, rid, "refused", "stopped", now, counts=counts0)
+    binding, code = mission_guard.admit(conn, root, doc, now, config=missions, stop=stop)
+    if code:
+        return _record_terminal(conn, doc, rid, "refused", code, now, counts=counts0)
+    is_undo = doc["action_type"] == protocol.UNDO
+    if not is_undo and _over_budget(conn, doc["action_type"], _task_count(doc), now, config):
+        return _record_terminal(conn, doc, rid, "rejected", "budget", now, counts=counts0)
+    if not config.get("token"):
+        return _record_terminal(conn, doc, rid, "failed", "no_token", now, counts=counts0)
+    ok, gcode = authority.authorize_bound(root, doc, now, source_cfg=config.get("grant_source"), stop=stop,
+                                          grant_id=binding["grant_id"], source=binding["reply"])
+    if not ok:
+        return _record_terminal(conn, doc, rid, "refused", gcode, now, counts=counts0)
+    if not mission_guard.record_consumed(conn, binding, now):
+        return _record_terminal(conn, doc, rid, "refused", "mission:binding_used", now, counts=counts0)
+
+    def guard():
+        return mission_guard.guard(conn, root, binding, now, config=missions)
+
+    why = guard()                                   # revoked / moved after the grant was consumed: nothing runs
+    if why:
+        return _record_terminal(conn, doc, rid, "refused", why, now, counts=counts0)
+    if is_undo:
+        return _do_undo(conn, doc, rid, now, factory, config, binding=binding, guard=guard, stop=stop)
+    return _do_action(conn, doc, rid, now, factory, config, stop, guard=guard)
+
+
 def process(conn, doc, *, now, adapter_factory, config) -> dict:
     """Process one request exactly once; started rows are interrupted, never retried."""
     now = _now_value(now)
@@ -690,6 +786,8 @@ def process(conn, doc, *, now, adapter_factory, config) -> dict:
     existing = _terminal_existing(conn, rid, now)
     if existing is not None:
         return existing
+    if protocol.is_reserved(doc):          # Beta 5: the mission namespace never reaches the legacy path
+        return _process_mission(conn, doc, rid, now, adapter_factory, config)
     control = config.get("control_dir")
     is_undo = isinstance(doc, dict) and doc.get("action_type") == protocol.UNDO
     counts0 = {"tasks": _task_count(doc)} if _task_count(doc) else {}
@@ -711,13 +809,7 @@ def process(conn, doc, *, now, adapter_factory, config) -> dict:
     if not is_undo and stop is not None and _created_at(doc, now) <= stop["at"]:
         return _record_terminal(conn, doc, rid, "refused", "stopped", now, counts=counts0)
     if action_type != protocol.UNDO:
-        since = _utc_iso(now - timedelta(hours=24))
-        budgets = config["budgets"][action_type]
-        used_requests, used_tasks = log.budget_used(conn, action_type, since)
-        unsure_requests, unsure_tasks = _unsure_used(conn, action_type, since)
-        used_requests, used_tasks = used_requests + unsure_requests, used_tasks + unsure_tasks
-        if (used_requests + 1 > budgets["requests_per_day"] or
-                used_tasks + tasks_count > budgets["tasks_per_day"]):
+        if _over_budget(conn, action_type, tasks_count, now, config):
             return _record_terminal(conn, doc, rid, "rejected", "budget", now,
                                     counts={"tasks": tasks_count})
     if not config.get("token"):
@@ -767,6 +859,8 @@ def run_once(*, now=None, data=None, adapter_factory=None, transport=None) -> di
         with queue.runner_lock(root) as owner:
             if not owner:
                 return {"busy": 1}
+            if config["missions"].get("enabled"):
+                mission_guard.ensure(root)         # Hands-owned mission areas, only once missions are enabled
             _void_on_stop(conn, directory, root, config, now, counts)
             for path, request_id in queue.claim(root):
                 if protocol.REQUEST_ID_RE.fullmatch(request_id) is None:
@@ -789,6 +883,10 @@ def run_once(*, now=None, data=None, adapter_factory=None, transport=None) -> di
                 reconciled = reconcile_unsure(conn, now=now, adapter_factory=factory, config=config)
                 if reconciled:
                     counts["reconciled"] = reconciled
+            # Beta 5: sanitized mission receipts, refreshed whatever the missions setting (unresolved stays visible)
+            receipts = mission_guard.refresh_receipts(conn, root, now)
+            if receipts:
+                counts["receipts"] = receipts
             queue.prune(root, now)
         return counts
     finally:
@@ -811,8 +909,9 @@ def _void_on_stop(conn, data: Path, root: Path, config: dict, now, counts: dict)
             continue
         path = incoming / name
         doc = queue.load(path)
-        if isinstance(doc, dict) and doc.get("action_type") == protocol.UNDO:
-            continue                                   # undo is always allowed
+        if (isinstance(doc, dict) and doc.get("action_type") == protocol.UNDO and
+                not protocol.is_reserved(doc)):
+            continue                                   # a legacy undo is always allowed; a mission undo is not
         rid = path.stem
         if protocol.REQUEST_ID_RE.fullmatch(rid) is None:
             continue

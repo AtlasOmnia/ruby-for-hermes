@@ -368,6 +368,14 @@ def test_nonfinite_json_is_bad_json_before_nonce_or_ruby(host, monkeypatch, path
 
 # ---------- intents: replay, expiry, worker changes ----------
 
+def test_depth_bound_counts_containers_not_punctuation(host):
+    check = _plugin()._bounded_json_depth
+    doc = {"value": "[" * 1000 + "}" * 1000}
+    for _ in range(63):
+        doc = [doc]
+    assert check(doc) and not check({"extra": doc})
+
+
 def test_intent_shape_unchanged(host, ruby_ws):
     client, auth = host
     pv = _preview(client, auth, _s()).json()

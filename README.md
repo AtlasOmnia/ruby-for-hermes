@@ -8,8 +8,15 @@ Ruby's own code checks every line before anything could leave the machine.
 A fresh install is **practice mode** with every scheduled job paused: Ruby prepares messages and stores them instead of
 sending them. Choosing Max does not turn on live messages.
 
-Release: [v0.1.0-beta.4](https://github.com/AtlasOmnia/ruby-for-hermes/releases/tag/v0.1.0-beta.4) · macOS beta, [Linux and Docker](docs/LINUX.md), and native Windows practice preview. See [CHANGELOG.md](CHANGELOG.md). License:
+Release: [v0.1.0-beta.5](https://github.com/AtlasOmnia/ruby-for-hermes/releases/tag/v0.1.0-beta.5) · macOS beta, [Linux and Docker](docs/LINUX.md), and native Windows practice preview. See [CHANGELOG.md](CHANGELOG.md). License:
 [MIT](LICENSE).
+
+## Beta 5 preview: autonomous preparation
+
+[Set up Missions](docs/MISSIONS.md) to prepare a conference brief, meeting checklist, deadline plan or comparison
+from sources you select. Review drafts locally. Missions start off and have their own permissions, independent of
+how often Ruby checks in. `rubyctl.py status` reports the optional job and mission actions separately. Read the
+[rollback steps](docs/MISSIONS.md#stopping-and-rolling-back) before changing versions.
 
 ## Status of this beta
 

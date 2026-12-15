@@ -14,7 +14,8 @@ BASE = "/api/plugins/ruby-controls"
 # Keep in step with scripts/package_files.txt (the single allowlist the packager and the runner both read).
 SHIP = {"plugin.yaml", "__init__.py", "README.md", "CHANGELOG.md", "LICENSE", "contract/controls-contract-v1.md",
         "contract/controls-contract-v2.md", "contract/controls-contract-v3.md", "contract/controls-contract-v4.md", "contract/controls-contract-v5.md",
-        "contract/controls-contract-v5-ideas.md", "dashboard/manifest.json", "dashboard/plugin_api.py", "desktop/plugin.js"}
+        "contract/controls-contract-v5-ideas.md", "dashboard/manifest.json", "dashboard/plugin_api.py", "desktop/plugin.js",
+        "dashboard/mission_trust.json"}
 # Documented public plugin surface (developer-guide/plugins/public-api.md: ``hermes_constants`` whole module).
 PUBLIC_HERMES = {"hermes_constants"}
 
@@ -44,7 +45,9 @@ def test_shipped_python_imports_only_documented_public_hermes_modules():
 
 @pytest.mark.parametrize("method,path", [("GET", "/state"), ("POST", "/preview"), ("POST", "/commit"),
                                          ("POST", "/control/intent"), ("POST", "/control"),
-                                         ("POST", "/ideas/preview"), ("POST", "/ideas/commit")])
+                                         ("POST", "/ideas/preview"), ("POST", "/ideas/commit"),
+                                         ("GET", "/missions/state"), ("POST", "/missions/intent"),
+                                         ("POST", "/missions/commit")])
 @pytest.mark.parametrize("headers", [{}, {"X-Hermes-Session-Token": "forged"}, {"Authorization": "Bearer forged"}])
 def test_host_gate_refuses_every_route_without_valid_session(host, ruby_ws, method, path, headers):
     client, _ = host

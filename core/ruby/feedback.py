@@ -219,6 +219,11 @@ def record_text_feedback(conn, *, home_chat_id, chat_id, chat_type, from_bot, re
                                   source=source)
     if out is not None:
         return out
+    from . import mission_bridge  # Beta 5 W2: "approve <code>" (or bare consent) to a delivered mission offer
+    out = mission_bridge.on_reply(conn, chat_id=chat_id, reply_to_message_id=reply_to_message_id, text=text, now=now,
+                                  source=source)
+    if out is not None:
+        return out
     if _norm_reply(text) in HANDLING_WORDS:  # tick focus: "on it" / "done" to an offer -> handling marker
         out = _mark_handling_reply(conn, chat_id, reply_to_message_id, HANDLING_WORDS[_norm_reply(text)], now)
         if out is not None:

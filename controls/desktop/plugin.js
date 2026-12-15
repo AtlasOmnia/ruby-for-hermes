@@ -107,6 +107,7 @@ const CSS = `
 .rc button[data-kind=primary]{border-color:var(--ui-accent);color:var(--ui-accent);font-weight:600}
 .rc button[data-kind=danger]{border-color:var(--ui-danger);color:var(--ui-danger)}
 .rc button:disabled{opacity:.5;cursor:default}
+.rc :is(select,input):disabled{opacity:.5;cursor:not-allowed}
 .rc :focus-visible{outline:2px solid var(--ui-accent);outline-offset:2px}
 .rc .rc-stops{display:grid;grid-template-columns:repeat(var(--rc-n),minmax(0,1fr));gap:2px;font-size:11px;color:var(--ui-text-tertiary);margin-top:2px;text-align:center;overflow-wrap:anywhere}
 .rc .rc-stops span:first-child{text-align:left}
@@ -164,7 +165,7 @@ const CSS = `
 .rc-shell [data-section=steering],.rc-shell[data-view=steering]{--rc-hue:var(--rc-plum)}
 .rc-shell [data-section=activity],.rc-shell[data-view=activity]{--rc-hue:var(--ui-cyan,var(--ui-accent))}
 .rc-shell [data-section=today]{--rc-hue:var(--rc-blue)}
-.rc-shell .rc-tabs{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));border:none;gap:4px;padding:14px 20px 0}
+.rc-shell .rc-tabs{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);border:none;gap:4px;padding:14px 20px 0}
 .rc-shell .rc-tabs button{display:flex;position:relative;align-items:center;justify-content:center;gap:7px;font:inherit;font-size:14px;min-height:44px;padding:6px 2px;border:0;border-radius:9px;font-weight:500;color:var(--ui-text-secondary)}
 .rc-shell .rc-icon{flex:none;color:color-mix(in srgb,var(--rc-hue) 80%,var(--ui-text-primary))}
 .rc-shell .rc-tabs button:hover,.rc-shell .rc button:not(:disabled):hover{background-color:color-mix(in srgb,var(--rc-hue) 7%,transparent);color:var(--ui-text-primary)}
@@ -205,6 +206,7 @@ const CSS = `
 .rc-shell .rc .rc-form input,.rc-shell .rc .rc-form select,.rc-shell .rc textarea{background:var(--ui-bg-editor);padding:7px 9px;color:var(--ui-text-primary)}
 .rc-shell .rc :is(input,textarea)::placeholder{color:var(--ui-text-secondary);opacity:1}
 .rc-shell .rc-tabs .rc-badge{color:var(--ui-text-primary);background:color-mix(in srgb,var(--rc-red) 24%,transparent)}
+.rc-shell .rc-tabs .rc-badge[data-tone=ok]{background:color-mix(in srgb,var(--rc-green) 24%,transparent)}
 .rc-shell .rc-idea>button{align-self:start;margin-top:auto}
 .rc-shell .rc-idea>p:last-of-type{margin-bottom:6px}
 .rc-shell .rc .rc-job[data-red=true]{color:var(--ui-text-primary);background:color-mix(in srgb,var(--rc-red) 5%,transparent)}
@@ -1693,6 +1695,7 @@ function sectionIcon(id) {
     ideas: 'M9 17c0-4-4-4-4-9a7 7 0 0 1 14 0c0 5-4 5-4 9zM9 20h6m-4 2h2',
     steering: 'M3 7h3m6 0h9M3 17h9m6 0h3M12 7a3 3 0 1 1-6 0 3 3 0 1 1 6 0M18 17a3 3 0 1 1-6 0 3 3 0 1 1 6 0',
     activity: 'M2 12h5l3-9 4 18 3-9h5',
+    missions: 'M5 21V4m0 0h12l-2.5 4L17 12H5',
     health: 'M12 21 4 13C-3 5 7-1 12 6c5-7 15-1 8 7Z',
     finance: 'M3 19h18M5 15l6-6 3 3 6-7m-6 0h6v6',
     completed: 'M4 12l5 5L20 6'
@@ -1750,7 +1753,10 @@ export function ControlsRoot({ ctx }) {
   const profile = useValue(host.state.profile)
   const [tab, setTab] = useState('today')
   const [v5, setV5] = useState(null)
+  const [ms, setMs] = useState(null)   // Missions: null = this backend has no missions route (older Controls)
   const seq = useRef(0)
+  const mseq = useRef(0)
+  const mflight = useRef(0)   // Missions reads still running: a poll never stacks another adapter run on a slow host
   const load5 = useCallback(async () => {
     if (host.state.profile.get() !== TARGET) return
     const n = ++seq.current
@@ -1767,29 +1773,63 @@ export function ControlsRoot({ ctx }) {
       if (n === seq.current) setV5((cur) => (cur && !cur.off ? { ...cur, stale: code } : { off: code }))
     }
   }, [ctx])
+  // Missions: a separate section with its own route. A failed poll keeps the last good view, marked stale (writes
+  // blocked); a backend without the route (404) shows no Missions tab at all.
+  const loadMs = useCallback(async (poll = false) => {
+    if (host.state.profile.get() !== TARGET || (poll === true && mflight.current > 0)) return
+    const n = ++mseq.current
+    const p = host.state.profile.get()
+    mflight.current += 1
+    try {
+      const r = await ctx.rest('/missions/state')
+      if (n !== mseq.current || host.state.profile.get() !== p) return
+      const m = r && r.scope && r.scope.state === 'ruby' && r.missions && typeof r.missions === 'object' ? r.missions : null
+      setMs((cur) => (m ? { m } : cur ? { ...cur, stale: (r && r.scope && r.scope.state) || 'unreachable' } : null))
+    } catch (err) {
+      if (n !== mseq.current) return
+      const x = parseRestError(err)
+      setMs((cur) => (cur ? { ...cur, stale: x.code || 'unreachable' } : null))
+    } finally { mflight.current -= 1 }
+  }, [ctx])
   useEffect(() => {
     seq.current += 1
+    mseq.current += 1
     setTab('today')
     setV5(null)
-    if (profile === TARGET) load5()
+    setMs(null)
+    if (profile === TARGET) { load5(); loadMs() }
     return undefined
-  }, [profile, load5])
+  }, [profile, load5, loadMs])
+  // Opening Missions always re-reads Ruby: a Stop or Pause pressed on Today must show there at once, not at the
+  // next poll (the backend refuses enabling either way; this keeps the page from looking more permissive).
+  useEffect(() => { if (tab === 'missions') loadMs() }, [tab, loadMs])
   const live5 = !!(v5 && !v5.off)
+  const liveMs = !!ms
   useEffect(() => {
-    if (tab === 'today' || !live5) return undefined
-    const stop = ctx.setInterval(() => load5(), POLL_MS)
+    if (tab === 'today' || !(live5 || liveMs)) return undefined
+    const stop = ctx.setInterval(() => (tab === 'missions' ? loadMs(true) : load5()), POLL_MS)
     return () => { if (typeof stop === 'function') stop() }
-  }, [tab, live5, ctx, load5])
-  if (profile !== TARGET || !live5) {
+  }, [tab, live5, liveMs, ctx, load5, loadMs])
+  // Until v5 has answered (ok or not) the tab bar is not drawn, so it never grows under the pointer.
+  if (profile !== TARGET || (!live5 && !liveMs) || v5 === null) {
     const off = profile === TARGET && v5 && v5.off ? e('div', { className: 'rc-tabs' }, e('span', { className: 'rc-v5-off' },
       `Goals, Ideas, Steering: ${v5.off === 'needs_v5' ? V5_CODE_TEXT.needs_v5 : unknown(v5.off)}`)) : null
     return e('div', null, off, e(ControlsPage, { ctx }))
   }
-  const alerts = (v5.st.activity && v5.st.activity.alerts) || 0
+  const alerts = live5 ? (v5.st.activity && v5.st.activity.alerts) || 0 : 0
+  const readyMs = liveMs && ms.m && ms.m.ok === true ? missionReadyCount(ms.m) : 0
+  const list = [...(live5 ? V5_TABS : [['today', 'Today']]), ...(liveMs ? [['missions', 'Missions']] : [])]
+  const shown = list.some(([id]) => id === tab) ? tab : 'today'
   const bar = e('div', { className: 'rc-tabs', role: 'tablist', 'aria-label': 'Ruby Controls sections' },
-    ...V5_TABS.map(([id, label]) => e('button', { key: id, type: 'button', role: 'tab', 'data-section': id, 'aria-selected': String(tab === id), onClick: () => setTab(id) },
-      sectionIcon(id), label, id === 'activity' && alerts ? e('span', { className: 'rc-badge', 'aria-label': `${alerts} problem${alerts === 1 ? '' : 's'}` }, String(alerts)) : null)))
-  return e('div', { className:'rc-shell', 'data-view':tab }, bar, tab === 'today' ? e(ControlsPage, { ctx }) : e(V5Panel, { ctx, tab, desc: v5.desc, st: v5.st, stale: v5.stale || null, reload: load5 }))
+    ...list.map(([id, label]) => e('button', { key: id, type: 'button', role: 'tab', 'data-section': id, 'aria-selected': String(shown === id), onClick: () => setTab(id) },
+      sectionIcon(id), label, id === 'activity' && alerts ? e('span', { className: 'rc-badge', 'aria-label': `${alerts} problem${alerts === 1 ? '' : 's'}` }, String(alerts))
+        : id === 'missions' && readyMs ? e('span', { className: 'rc-badge', 'data-tone': 'ok', 'aria-label': `${readyMs} ready to read` }, String(readyMs)) : null)))
+  const off5 = !live5 && v5 && v5.off ? e('span', { className: 'rc-v5-off' },
+    `Goals, Ideas, Steering: ${v5.off === 'needs_v5' ? V5_CODE_TEXT.needs_v5 : unknown(v5.off)}`) : null
+  const body = shown === 'today' ? e(ControlsPage, { ctx })
+    : shown === 'missions' ? e(MissionsPanel, { ctx, m: ms.m, stale: ms.stale || null, reload: loadMs })
+      : e(V5Panel, { ctx, tab: shown, desc: v5.desc, st: v5.st, stale: v5.stale || null, reload: load5 })
+  return e('div', { className:'rc-shell', 'data-view':shown }, bar, off5, body)
 }
 
 export function V5Panel({ ctx, tab, desc, st, stale = null, reload }) {
@@ -2383,6 +2423,341 @@ function ActivityTab({ a }) {
       a.ticks && a.ticks.ok && a.ticks.recent.length ? e('table', { className: 'rc-table' }, e('tbody', null, ...a.ticks.recent.map((t, i) => e('tr', { key: String(i) },
         e('td', null, when(t.at)), e('td', null, t.decision || '\u2014'), e('td', null, t.outcome || '\u2014')))))
         : e('p', { className: 'rc-muted' }, a.ticks && a.ticks.ok ? 'No checks recorded yet.' : unknown(a.ticks && a.ticks.code))))
+}
+
+// ---------------------------------------------------------------- Missions (Beta 5)
+// Served by GET /missions/state (Ruby's mission adapter, summary only: ids, states, kinds, modes, revision). Every
+// change goes POST /missions/intent (Ruby's current revision, plain effects, a single-use intent) -> explicit Confirm
+// -> POST /missions/commit with exactly the reviewed op and payload. This page never shows mission text, titles or
+// paths, and never approves prepared work: that happens only in Ruby's local tool with an interactive check.
+export const MISSION_CAPS = ['local_brief', 'local_drafts', 'deadline_check', 'public_research']
+export const MISSION_MODES = ['off', 'ask', 'auto']
+export const MISSION_LABELS = ['useful', 'not_useful', 'too_late', 'incorrect']
+const MISSION_CAP_TEXT = {
+  local_brief: ['Local brief', 'A short brief for an upcoming event or deadline, made from what is on this Mac.'],
+  local_drafts: ['Local drafts', 'Unsent drafts, such as two introductions for a conference. Ruby never sends them.'],
+  deadline_check: ['Deadline check', 'A checklist of what is still open before a deadline.'],
+  public_research: ['Public research', 'Reading public agenda and speaker pages of an event catalog you approved.']
+}
+const MISSION_MODE_TEXT = { off: 'Off', ask: 'Ask each time', auto: 'Automatic' }
+const MISSION_LABEL_TEXT = { useful: 'Useful', not_useful: 'Not useful', too_late: 'Too late', incorrect: 'Incorrect' }
+const MISSION_KIND_TEXT = { conference: 'Conference packet', meeting: 'Meeting packet', deadline: 'Deadline checklist',
+  comparison: 'Options comparison' }
+const MISSION_STATE_TEXT = {
+  proposed: ['Proposed', 'neutral'], ready: ['Ready to prepare', 'neutral'], running: ['Preparing', 'neutral'],
+  verifying: ['Checking the result', 'neutral'], complete: ['Ready to read', 'ok'],
+  waiting_approval: ['Waiting for your approval in Ruby\u2019s local tool', 'warn'], blocked: ['Blocked', 'warn'],
+  retry_at: ['Will try again later', 'warn'], needs_review: ['Needs your review in Ruby\u2019s local tool', 'warn'],
+  cancelled: ['Cancelled', 'neutral'], expired: ['Expired', 'neutral'], failed: ['Failed', 'bad'],
+  superseded: ['Replaced by a newer version', 'neutral'], undone: ['Undone', 'neutral']
+}
+const MISSION_PROPOSAL_TEXT = { raise_priority: 'Prepare missions like this one earlier',
+  lower_priority: 'Prepare missions like this one later' }
+const MISSION_ACTIVE = ['proposed', 'ready', 'running', 'verifying', 'waiting_approval', 'blocked', 'retry_at', 'needs_review']
+const MISSION_CODE_TEXT = {
+  needs_missions: 'This Ruby has no mission support yet: the checkout Ruby was installed from has no mission adapter. Nothing runs.',
+  missions_unpinned: 'This Ruby Controls build does not trust any mission adapter yet. Missions stay unavailable until Ruby and Ruby Controls are updated together.',
+  contract_mismatch: 'Ruby\u2019s mission adapter is not the version this Ruby Controls was built for, so it was not started. Update Ruby or Ruby Controls so they match.',
+  unsafe_path: 'Ruby\u2019s install manifest or checkout failed the safety check (a link, another owner, or writable by others), so nothing was started.',
+  crlf_checkout: 'Ruby\u2019s checkout has Windows (CRLF) line endings, so its mission files do not match what Ruby Controls trusts and nothing was started. Ruby itself is not out of date: clone it again with LF line endings (for example git -c core.autocrlf=false clone) or use the release ZIP, then reinstall.',
+  checkout_group_writable: 'Ruby\u2019s checkout can be changed by your group or by other users (usual after a clone made with umask 002), so nothing was started. Use a fresh private clone with umask 077, then reload this page.',
+  mission_unavailable: 'Ruby\u2019s mission adapter did not answer in time. Nothing was changed.',
+  mission_bad_reply: 'Ruby\u2019s mission adapter answered in a form this page does not accept. Nothing was changed.',
+  mission_denied: 'Ruby refused without a reason this page can show. Nothing was changed.',
+  stale_revision: 'Mission settings changed elsewhere since you reviewed them. Nothing was changed; review again.',
+  no_change: 'Nothing would change.',
+  not_found: 'That mission or suggestion is no longer there (it may have changed elsewhere).',
+  disclosure_required: 'Automatic public research needs its sources set up and the disclosure accepted in Ruby\u2019s own local setup first. Nothing was changed.',
+  intent_expired: 'This review expired. Nothing was changed; review again.',
+  intent_invalid: 'This review is no longer valid. Nothing was changed; review again.',
+  unsupported_topology: TOPOLOGY_TEXT,
+  not_ruby_profile: 'Missions belong to the Ruby profile. Switch to it to see them.',
+  not_set_up: 'Missions are not set up yet. Set them up with Ruby\u2019s own local mission setup on this computer first; this page cannot do that.',
+  missions_held: 'Ruby is paused, so Missions cannot be turned on now. Turning them off or cancelling a mission still works. Nothing was changed.',
+  missions_stopped: 'Your STOP pauses Missions, and saving with Missions on cannot resume them. To resume, turn Missions off and save, then turn them on and save. Nothing was changed.',
+  invalidate_failed: 'Ruby could not confirm that the mission approvals it handed to Hands were withdrawn, so it refused this change. Nothing was changed.',
+  bridge_unavailable: 'Ruby\u2019s mission approval bridge did not answer, so Ruby refused this change. Nothing was changed.',
+  unreachable: 'Ruby Controls did not answer. Nothing was changed.'
+}
+// Ruby's own gate codes (optional in the summary) that mean the user paused Ruby or its control state is unreadable.
+const MISSION_HELD_GATES = ['held', 'stop_invalid', 'control_unavailable']
+export const missionErrText = (code) => `${MISSION_CODE_TEXT[code] || 'Ruby refused this change. Nothing was changed.'} (${isStr(code) && code ? code : 'error'})`
+export const missionStateText = (s) => (Object.hasOwn(MISSION_STATE_TEXT, s) ? MISSION_STATE_TEXT[s][0] : 'Unknown state')
+export const missionKindText = (k) => (Object.hasOwn(MISSION_KIND_TEXT, k) ? MISSION_KIND_TEXT[k] : 'Unrecognised kind')
+
+// The summary only counts when every field has the frozen shape; anything else is read-only and unusable.
+export function missionsUsable(m) {
+  if (!m || m.ok !== true || !Number.isInteger(m.revision) || m.revision < 0 || typeof m.enabled !== 'boolean') return false
+  const c = m.capabilities
+  if (!c || typeof c !== 'object' || Array.isArray(c) || Object.keys(c).length !== MISSION_CAPS.length) return false
+  if (!MISSION_CAPS.every((k) => MISSION_MODES.includes(c[k]))) return false
+  if (!Array.isArray(m.missions) || !Array.isArray(m.proposals)) return false
+  if (Object.hasOwn(m, 'gate') && m.gate !== null && !isStr(m.gate)) return false
+  for (const k of ['hold', 'stop', 'held', 'revocations_pending']) if (Object.hasOwn(m, k) && typeof m[k] !== 'boolean') return false
+  return m.missions.every((x) => x && isStr(x.id) && isStr(x.state) && isStr(x.kind)) &&
+    m.proposals.every((x) => x && isStr(x.id) && isStr(x.kind))
+}
+
+// One plain line for the activity count: what Ruby is doing, by state, never by content.
+export function missionCountsText(list) {
+  if (!list.length) return 'No missions.'
+  const n = {}
+  for (const x of list) n[x.state] = (n[x.state] || 0) + 1
+  const parts = Object.entries(n).map(([s, k]) => `${k} ${missionStateText(s).toLowerCase()}`)
+  return `${list.length} mission${list.length === 1 ? '' : 's'}: ${parts.join(', ')}.`
+}
+
+// What Ruby actually does. Held: Ruby's gate reports a hold, or the backend's reading of the markers by Ruby's own
+// rule (`held`; an expired Pause no longer holds). A HOLD marker alone counts only when neither says otherwise.
+// Stopped: Ruby reports that its STOP pauses Missions; they resume only by turning them off, saving, and turning them
+// on again (never by a mode change).
+export function missionGate(m) {
+  const gate = m && Object.hasOwn(m, 'gate') ? m.gate : undefined
+  const rubyClear = gate === null || gate === 'stopped'   // Ruby's gate looked at its HOLD and found none in force
+  return {
+    notSetUp: m.revision === 0,
+    held: MISSION_HELD_GATES.includes(gate) || (typeof m.held === 'boolean' ? m.held : m.hold === true && !rubyClear),
+    stopped: gate === 'stopped',
+    stopOnRecord: m.stop === true && gate === undefined,
+    // any other closing code Ruby reports while Missions are on (environment_changed, firewall_refused, ...)
+    blocked: m.enabled && isStr(gate) && !['disabled', 'not_set_up', 'stopped', ...MISSION_HELD_GATES].includes(gate) ? gate : null,
+    on: m.enabled && gate !== 'stopped'
+  }
+}
+// The switch shows Ruby's own setting; a STOP that pauses Missions is shown beside it.
+const draftOf = (m) => ({ base: m.revision, enabled: m.enabled, capabilities: { ...m.capabilities } })
+const draftDirty = (d, m) => d.enabled !== m.enabled || MISSION_CAPS.some((k) => d.capabilities[k] !== m.capabilities[k])
+const SAFE_ID = /^[A-Za-z0-9._:-]{1,128}$/
+// Short labels that tell missions of the same kind apart: the id without its `m-` / `p-` prefix, cut to the shortest
+// length (at least 6) at which every label in the list is different. Ids are Ruby's random codes, never content.
+export function missionShortIds(list) {
+  const ids = list.map((x) => String(x.id))
+  const base = ids.map((id) => id.replace(/^[a-z]-/, ''))
+  const distinct = new Set(ids).size
+  let n = 6
+  while (n < 128 && new Set(base.map((b, i) => `${ids[i].slice(0, 2)}${b.slice(0, n)}`)).size < distinct) n += 1
+  return new Map(ids.map((id, i) => [id, base[i].slice(0, n)]))
+}
+export const missionReadyCount = (m) => (missionsUsable(m) ? m.missions.filter((x) => x.state === 'complete').length : 0)
+const PENDING_TEXT = 'Ruby has not confirmed that the mission approvals it handed to Hands were withdrawn. What this page shows is Ruby\u2019s state on this computer; nothing outside this computer is confirmed as cancelled.'
+
+export function MissionsPanel({ ctx, m, stale = null, reload }) {
+  const usable = missionsUsable(m)
+  const [draft, setDraft] = useState(usable ? draftOf(m) : null)
+  const [pending, setPending] = useState(null)   // { op, payload, pv, at, label, done }
+  const [busy, setBusy] = useState(false)
+  const [msg, setMsg] = useState(null)
+  const [labels, setLabels] = useState({})
+  const [, setTick] = useState(0)
+  const live = useRef(true)
+  const used = useRef(new Set())
+  const reviewRef = useRef(null)
+  useEffect(() => () => { live.current = false }, [])
+  useEffect(() => { if (pending && reviewRef.current && typeof reviewRef.current.focus === 'function') reviewRef.current.focus() }, [pending && pending.pv.intent])
+  const rev = usable ? m.revision : null
+  // Ruby's revision moved (another tab, the worker, the CLI): an open review is withdrawn; an untouched draft follows.
+  useEffect(() => {
+    if (!usable) return
+    if (pending && pending.payload.revision !== rev) {
+      setPending(null)
+      setMsg({ tone: 'warn', text: 'Mission settings changed in Ruby since you reviewed them, so this review can no longer be confirmed. Nothing was changed; review again.' })
+    }
+    setDraft((d) => (!d || !draftDirty(d, m) ? draftOf(m) : d))   // edits in progress are kept (they stay bound to their base)
+  }, [rev, usable])
+  useEffect(() => {
+    if (stale && pending) {
+      setPending(null)
+      setMsg({ tone: 'warn', text: 'The open review was withdrawn because Ruby could not be reached. Nothing was changed.' })
+    }
+  }, [stale])
+  useEffect(() => {
+    if (!pending || typeof ctx.setTimeout !== 'function') return undefined
+    const left = pending.at + pending.pv.expires_in_s * 1000 - Date.now()
+    const stop = ctx.setTimeout(() => { if (live.current) setTick((n) => n + 1) }, Math.max(0, left) + 50)
+    return () => { if (typeof stop === 'function') stop() }
+  }, [pending])
+
+  const restrictions = e('section', { className: 'rc-card rc-span', 'aria-label': 'Mission restrictions', 'data-rc': 'mission-restrictions' },
+    e('h2', null, 'What missions can never do'),
+    e('ul', { className: 'rc-list' },
+      e('li', null, 'Buy anything or delete anything: never delegated, whatever the settings say.'),
+      e('li', null, 'Send messages, change your calendar or create tasks: not available (Ruby has no qualified way to do it).'),
+      e('li', null, 'Change Todoist: only through Ruby\u2019s existing exact approval, never from this page.'),
+      e('li', null, 'Approve prepared work: only in Ruby\u2019s local tool, with an interactive check. Nothing here approves.'),
+      e('li', null, 'Research the web on its own: public research needs its sources set up and a disclosure accepted in Ruby\u2019s local setup first.'),
+      e('li', null, 'Show mission text, titles or file paths here. Read prepared packets in Ruby\u2019s local viewer.')))
+  const staleBox = stale ? e('div', { className: 'rc-msg rc-span', 'data-tone': 'warn', role: 'alert', 'data-rc': 'stale' },
+    `Ruby Controls could not refresh Missions from Ruby (${stale}). What you see may be out of date; changes are paused until Ruby answers again.`) : null
+  const wrap = (...kids) => e('div', { className: 'rc', role: 'region', 'aria-label': 'Ruby Missions' },
+    e('div', { className: 'rc-head' }, e('h1', null, 'Missions'), e('span', { className: 'rc-chip' }, `Profile: ${TARGET}`)),
+    e('div', { className: 'rc-grid' }, staleBox, ...kids, restrictions))
+
+  if (!m || m.ok !== true) {
+    return wrap(e('section', { className: 'rc-card rc-span', 'aria-label': 'Missions unavailable', 'data-rc': 'missions-unavailable' },
+      e('h2', null, 'Missions are not available'),
+      e('p', null, missionErrText(m && m.code)),
+      e('p', { className: 'rc-muted' }, 'Nothing on this page can start, change or approve a mission while this is shown.')))
+  }
+  if (!usable || !draft) {
+    return wrap(e('div', { className: 'rc-msg rc-span', 'data-tone': 'warn', 'data-rc': 'missions-unreadable' },
+      'Ruby reported missions in a form this page does not understand, so nothing can be changed here.'))
+  }
+
+  const expired = !!(pending && Date.now() >= pending.at + pending.pv.expires_in_s * 1000)
+  const locked = busy || !!pending || !!stale
+  const review = async (op, payload, label, done) => {
+    if (busy || stale) return
+    setBusy(true); setMsg(null)
+    try {
+      const pv = await ctx.rest('/missions/intent', { method: 'POST', body: { target_profile: TARGET, op, payload } })
+      if (!live.current) return
+      if (!pv || pv.ok !== true || !isStr(pv.intent) || !pv.intent || !Array.isArray(pv.effects) || !pv.effects.length ||
+          !pv.effects.every(isStr) || typeof pv.expires_in_s !== 'number' || pv.expires_in_s <= 0) {
+        setMsg({ tone: 'bad', text: 'Ruby Controls did not return a complete review, so this cannot be confirmed. Nothing was changed.' })
+        return
+      }
+      setPending({ op, payload, pv, at: Date.now(), label, done })
+    } catch (err) {
+      if (live.current) setMsg({ tone: 'bad', text: `Not reviewed: ${missionErrText(parseRestError(err).code)}` })
+    } finally { if (live.current) setBusy(false) }
+  }
+  const confirm = async () => {
+    const p = pending
+    if (!p || busy || stale || Date.now() >= p.at + p.pv.expires_in_s * 1000) return
+    if (used.current.has(p.pv.intent) || p.payload.revision !== m.revision) return
+    used.current.add(p.pv.intent)   // one confirmation, one request: never re-sent
+    setBusy(true); setMsg(null)
+    try {
+      const r = await ctx.rest('/missions/commit', { method: 'POST', body: { target_profile: TARGET, op: p.op, payload: p.payload, intent: p.pv.intent } })
+      if (!live.current) return
+      setPending(null)
+      setMsg(r && r.revocations_pending === true
+        ? { tone: 'warn', text: `Done by Ruby on this computer \u2014 ${p.done} ${PENDING_TEXT}` }
+        : { tone: 'ok', text: `Done by Ruby \u2014 ${p.done}` })
+      await reload()
+    } catch (err) {
+      if (live.current) { setPending(null); setMsg({ tone: 'bad', text: `Not changed: ${missionErrText(parseRestError(err).code)}` }) }
+    } finally { if (live.current) setBusy(false) }
+  }
+  const reviewBox = pending ? e('div', { className: 'rc-review rc-span', role: 'group', 'aria-label': 'Review before Ruby changes anything', 'data-review': pending.op, tabIndex: -1, ref: reviewRef },
+    e('p', { className: 'rc-review-head' }, pending.label),
+    e('p', { className: 'rc-muted' }, 'Ruby says this change will:'),
+    e('ul', { className: 'rc-list', 'data-rc': 'effects' }, ...pending.pv.effects.map((t, i) => e('li', { key: String(i) }, t))),
+    expired ? e('p', { className: 'rc-muted', role: 'alert', 'data-rc': 'expired' }, 'This review expired. Cancel and review again.')
+      : e('p', { className: 'rc-muted' }, `Nothing changes unless you confirm. This review is valid for ${Math.max(1, Math.round(pending.pv.expires_in_s / 60))} min.`),
+    e('div', { className: 'rc-row' },
+      e('button', { type: 'button', 'data-kind': 'primary', disabled: busy || !!stale || expired, onClick: confirm }, 'Confirm'),
+      e('button', { type: 'button', disabled: busy, onClick: () => setPending(null) }, 'Cancel'))) : null
+
+  const d = draft.base === m.revision || draftDirty(draft, m) ? draft : draftOf(m)
+  const dirty = draftDirty(d, m)
+  const g = missionGate(m)
+  // A STOP pauses Missions that are on (Ruby says so, or it reports no gate and a STOP is on record): only turning
+  // them off, saving, then on again resumes them; Ruby Controls refuses any other save with them on (missions_stopped).
+  const stopPaused = m.enabled && (g.stopped || g.stopOnRecord)
+  // Not set up: nothing here can change Missions. Held: Missions can be turned off (and modes changed with them
+  // off), never turned on; Ruby Controls refuses that too (missions_held). Stop-paused: modes change only with them off.
+  const capsLocked = locked || g.notSetUp || ((g.held || stopPaused) && d.enabled)
+  const lockReason = g.notSetUp || locked ? null
+    : g.held && d.enabled ? 'Ruby is paused: the modes stay locked while Missions are on. Turn Missions off to change them; turning Missions on waits until Ruby resumes.'
+    : g.held ? 'Ruby is paused, so Missions cannot be turned on until Ruby resumes.'
+    : stopPaused && d.enabled ? 'Your STOP pauses Missions. To resume, turn Missions off and save, then turn them on and save: each step has its own review, and a mode change never resumes them.'
+    : null
+  const setCap = (k) => (ev) => { const v = ev.target.value; setDraft((x) => ({ ...x, capabilities: { ...x.capabilities, [k]: v } })) }
+  const settings = e('section', { className: 'rc-card', 'aria-label': 'Mission settings', 'data-rc': 'mission-settings' },
+    e('h2', null, 'Settings'),
+    e('p', { className: 'rc-muted' }, 'Ruby prepares a finite piece of work \u2014 a conference or meeting packet, a deadline checklist or an options comparison \u2014 before a deadline, and stops at the deadline. Missing settings mean off.'),
+    e('div', { className: 'rc-form' },
+      e('label', { htmlFor: 'rc-ms-enabled' }, 'Missions'),
+      e('div', { className: 'rc-row' }, e('input', { id: 'rc-ms-enabled', type: 'checkbox', checked: d.enabled, disabled: locked || g.notSetUp || (g.held && !d.enabled),
+        onChange: (ev) => { const v = ev.target.checked; setDraft((x) => ({ ...x, enabled: v })) } }), e('span', null, d.enabled ? 'On' : 'Off'),
+        stopPaused && d.enabled ? e('span', { className: 'rc-state', 'data-tone': 'warn', 'data-rc': 'missions-stop-chip' }, 'Paused by your STOP') : null),
+      ...MISSION_CAPS.flatMap((k) => [
+        e('label', { key: `l-${k}`, htmlFor: `rc-ms-${k}` }, MISSION_CAP_TEXT[k][0]),
+        e('div', { key: `c-${k}` },
+          e('select', { id: `rc-ms-${k}`, value: d.capabilities[k], disabled: capsLocked, onChange: setCap(k), 'aria-describedby': `rc-ms-${k}-note` },
+            ...MISSION_MODES.map((v) => e('option', { key: v, value: v }, MISSION_MODE_TEXT[v]))),
+          e('p', { id: `rc-ms-${k}-note`, className: 'rc-muted' }, MISSION_CAP_TEXT[k][1],
+            k === 'public_research' ? ' Automatic stays off until its sources and disclosure are set up in Ruby\u2019s local setup.' : ''))])),
+    e('div', { className: 'rc-row' },
+      e('button', { type: 'button', 'data-kind': 'primary', disabled: locked || !dirty || g.notSetUp || ((g.held || stopPaused) && d.enabled),
+        onClick: () => review('configure', { revision: d.base, enabled: d.enabled, capabilities: { ...d.capabilities } }, 'Change mission settings', 'mission settings saved.') }, 'Review changes'),
+      e('button', { type: 'button', disabled: locked || !dirty, onClick: () => setDraft(draftOf(m)) }, 'Revert')),
+    dirty && d.base !== m.revision ? e('p', { className: 'rc-muted', role: 'status' }, 'Ruby\u2019s mission settings changed while you were editing. Revert to see the current ones, or review to find out whether yours still apply.') : null,
+    g.notSetUp ? e('p', { className: 'rc-muted', 'data-rc': 'missions-setup-note' }, 'Set Missions up first with Ruby\u2019s local mission setup on this computer (ruby_mission_setup.py): the events, sources and limits Ruby may use are chosen there, never on this page.') : null,
+    lockReason ? e('p', { className: 'rc-muted', role: 'note', 'data-rc': 'missions-locked-reason' }, lockReason) : null,
+    !g.notSetUp && !g.held && d.enabled && !m.enabled && m.stop === true ? e('p', { className: 'rc-muted', 'data-rc': 'missions-consent-note' }, 'A STOP is on record. Turning Missions on is your fresh consent from now: that STOP no longer pauses Missions.') : null)
+
+  const shortIds = missionShortIds(m.missions)
+  const row = (x) => {
+    const [stText, tone] = Object.hasOwn(MISSION_STATE_TEXT, x.state) ? MISSION_STATE_TEXT[x.state] : ['Unknown state', 'neutral']
+    const name = `${missionKindText(x.kind)} ${x.id}`
+    const label = Object.hasOwn(labels, x.id) ? labels[x.id] : 'useful'
+    return e('li', { key: x.id, className: 'rc-mission', 'data-mission': x.id, 'data-state': x.state },
+      e('div', { className: 'rc-row' }, e('strong', null, missionKindText(x.kind)),
+        e('span', { className: 'rc-chip', 'data-rc': 'mission-short', title: `Mission ${x.id}` }, `#${shortIds.get(String(x.id))}`),
+        e('span', { className: 'rc-muted' }, x.id),
+        e('span', { className: 'rc-state', 'data-tone': tone }, stText)),
+      x.state === 'waiting_approval' ? e('p', { className: 'rc-muted' }, 'Approve or decline it in Ruby\u2019s local tool. This page cannot approve.') : null,
+      x.state === 'complete' && SAFE_ID.test(String(x.id)) ? e('p', { className: 'rc-muted', 'data-rc': 'mission-viewer' }, 'Read it in Ruby\u2019s local viewer on this computer: ',
+        e('code', null, `ruby_mission_setup.py --data-dir <Ruby workspace> inspect ${x.id}`), ' lists its files, then ',
+        e('code', null, 'ruby_mission_setup.py --data-dir <Ruby workspace> read a-<file id>'), ' shows one in your terminal.') : null,
+      e('div', { className: 'rc-row rc-actions' },
+        MISSION_ACTIVE.includes(x.state) ? e('button', { type: 'button', 'data-kind': 'danger', disabled: locked, 'aria-label': `Cancel ${name}`,
+          onClick: () => review('cancel', { revision: m.revision, id: x.id }, `Cancel ${name}`, `${name} cancelled.`) }, 'Cancel\u2026') : null,
+        x.state === 'complete' ? e('button', { type: 'button', disabled: locked, 'aria-label': `Undo ${name}`,
+          onClick: () => review('undo', { revision: m.revision, id: x.id }, `Undo ${name}`, `${name} undone.`) }, 'Undo\u2026') : null,
+        x.state === 'complete' ? e('select', { 'aria-label': `Feedback for ${name}`, value: label, disabled: locked,
+          onChange: (ev) => { const v = ev.target.value; setLabels((o) => ({ ...o, [x.id]: v })) } },
+        ...MISSION_LABELS.map((v) => e('option', { key: v, value: v }, MISSION_LABEL_TEXT[v]))) : null,
+        x.state === 'complete' ? e('button', { type: 'button', disabled: locked, 'aria-label': `Send feedback for ${name}`,
+          onClick: () => review('feedback', { revision: m.revision, id: x.id, label }, `Feedback for ${name}: ${MISSION_LABEL_TEXT[label]}`, `feedback recorded for ${name}.`) }, 'Send feedback\u2026') : null))
+  }
+  const activity = e('section', { className: 'rc-card', 'aria-label': 'Mission activity', 'data-rc': 'mission-activity' },
+    e('h2', null, 'Activity'),
+    e('p', { className: 'rc-muted', 'data-rc': 'mission-counts' }, missionCountsText(m.missions)),
+    m.missions.length ? e('ul', { className: 'rc-list' }, ...m.missions.map(row))
+      : e('p', { className: 'rc-muted', 'data-rc': 'missions-empty' }, g.notSetUp
+        ? 'No missions. Nothing is set up, so Ruby prepares nothing.'
+        : m.enabled
+        ? 'No missions yet. Ruby starts one only for an event or deadline you set up in Ruby\u2019s own local setup.'
+        : 'Missions are off, so Ruby prepares nothing. Turn them on in Settings to let Ruby prepare work before your deadlines.'))
+  const learning = e('section', { className: 'rc-card', 'aria-label': 'Mission learning', 'data-rc': 'mission-learning' },
+    e('h2', null, 'Learning'),
+    e('p', { className: 'rc-muted' }, 'Ruby learns only from your feedback on finished missions. It suggests a change after repeated feedback of the same kind, and nothing changes until you accept. Learning never widens what Ruby may do.'),
+    m.proposals.length ? e('ul', { className: 'rc-list' }, ...m.proposals.map((q) => {
+      const what = Object.hasOwn(MISSION_PROPOSAL_TEXT, q.kind) ? MISSION_PROPOSAL_TEXT[q.kind] : 'Unrecognised suggestion'
+      return e('li', { key: q.id, 'data-proposal': q.id },
+        e('div', { className: 'rc-row' }, e('strong', null, what), e('span', { className: 'rc-muted' }, q.id)),
+        e('div', { className: 'rc-row rc-actions' },
+          e('button', { type: 'button', disabled: locked || !Object.hasOwn(MISSION_PROPOSAL_TEXT, q.kind), 'aria-label': `Accept suggestion ${q.id}`,
+            onClick: () => review('decide', { revision: m.revision, id: q.id, accept: true }, `Accept: ${what}`, `suggestion ${q.id} accepted.`) }, 'Accept\u2026'),
+          e('button', { type: 'button', disabled: locked, 'aria-label': `Reject suggestion ${q.id}`,
+            onClick: () => review('decide', { revision: m.revision, id: q.id, accept: false }, `Reject: ${what}`, `suggestion ${q.id} rejected.`) }, 'Reject\u2026')))
+    })) : e('p', { className: 'rc-muted', 'data-rc': 'proposals-empty' }, 'No suggestions.'),
+    e('button', { type: 'button', disabled: locked || g.notSetUp, onClick: () => review('reset', { revision: m.revision }, 'Reset mission learning', 'mission learning reset.') }, 'Reset learning\u2026'))
+
+  const [statusText, statusTone] = g.notSetUp
+    ? ['Missions are not set up. Nothing runs until you set them up in Ruby\u2019s own local mission setup.', 'neutral']
+    : g.held ? ['Ruby is paused, so Missions do no work. You can turn Missions off or cancel a mission here; turning them on waits until Ruby resumes.', 'warn']
+    : g.stopped && m.enabled ? ['Missions are stopped: Ruby has done no mission work since your STOP. To resume, turn Missions off and save, then turn them on and save.', 'warn']
+    : g.blocked ? [`Missions are on, but Ruby reports that they cannot run right now (${g.blocked}). Nothing is prepared until Ruby\u2019s own check passes again.`, 'warn']
+    : m.enabled && g.stopOnRecord ? ['Missions are on in settings and a STOP is on record, but Ruby did not report whether that STOP pauses them, so treat them as stopped. To resume, turn Missions off and save, then turn them on and save.', 'warn']
+    : m.enabled ? ['Missions are on. Ruby prepares work only within the settings below and Ruby\u2019s own limits.', 'ok']
+    : ['Missions are off.', 'neutral']
+  const expiredHold = m.hold === true && !g.held && !g.notSetUp
+    ? e('p', { className: 'rc-muted rc-span', 'data-rc': 'missions-hold-expired' }, Object.hasOwn(m, 'gate') && m.gate === null
+      ? 'A pause marker is still on record, but it has expired: Ruby reports that Missions are running.'
+      : 'A pause marker is still on record, but it has expired, so it does not pause Missions.') : null
+  const ready = m.missions.filter((x) => x.state === 'complete').length
+  const readyBox = ready ? e('div', { className: 'rc-msg rc-span', 'data-tone': 'ok', 'data-rc': 'missions-ready' },
+    `${ready} prepared ${ready === 1 ? 'packet is' : 'packets are'} ready to read. Open ${ready === 1 ? 'it' : 'them'} in Ruby\u2019s local viewer on this computer (see each mission below); this page never shows their text.`) : null
+  const pendingBox = m.revocations_pending === true ? e('div', { className: 'rc-msg rc-span', 'data-tone': 'warn', role: 'status', 'data-rc': 'missions-revocations' }, PENDING_TEXT) : null
+  return wrap(
+    e('div', { className: 'rc-msg rc-span', 'data-tone': statusTone, 'data-rc': 'missions-status' }, statusText),
+    expiredHold, pendingBox, readyBox,
+    msg ? e('div', { className: 'rc-msg rc-span', 'data-tone': msg.tone, role: 'status' }, msg.text) : null,
+    reviewBox, settings, activity, learning)
 }
 
 export default {

@@ -1,5 +1,7 @@
 # Quickstart: practice mode
 
+Optional: after setup, try [Missions with offline example data](MISSIONS.md). No message delivery is required.
+
 For Windows, use the [native practice preview](WINDOWS.md). The instructions below are for macOS.
 
 This guide installs Ruby in practice mode, where Ruby prepares offers and briefs and stores them instead of sending

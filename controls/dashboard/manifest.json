@@ -2,7 +2,7 @@
  "name": "ruby-controls",
  "label": "Ruby Controls",
  "description": "Ruby's check-in cadence, nudges, quiet hours and pause",
- "version": "0.5.1",
+ "version": "0.6.0",
  "icon": "SlidersHorizontal",
  "tab": {
   "path": "/ruby-controls",

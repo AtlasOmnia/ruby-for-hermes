@@ -1,4 +1,4 @@
-# Ruby Controls (plugin 0.5.1, Ruby for Hermes v0.1.0-beta.4)
+# Ruby Controls (plugin 0.6.0, Ruby for Hermes v0.1.0-beta.5)
 
 A Hermes unified plugin: a desktop control board for the **Ruby** profile (support intensity, temporary change,
 quiet hours, busy-meeting hold, follow-through preferences, Pause / Stop for today / Resume, plus Goals, Ideas,
@@ -9,7 +9,8 @@ contracts are in `contract/`; each is a byte copy of Ruby's text and both sides 
 * `plugin.yaml` / `__init__.py` — agent half; registers **no** tool, hook or command (no model mutation path).
 * `dashboard/plugin_api.py` — routes under `/api/plugins/ruby-controls/`: `GET /state`, `POST /preview`,
   `POST /commit`, `POST /control/intent`, `POST /control`, and for v5 `GET /v5/state`, `POST /goals/show`,
-  `POST /goals/preview|commit`, `POST /steering/preview|commit`, `POST /ideas/preview|commit`. Auth: the host's
+  `POST /goals/preview|commit`, `POST /steering/preview|commit`, `POST /ideas/preview|commit`, and for Missions
+  (Beta 5) `GET /missions/state`, `POST /missions/intent`, `POST /missions/commit`. Auth: the host's
   documented mandatory plugin-route gate (401 before the route runs); no private Hermes import. Scope: the host's
   per-request profile home must be `profiles/ruby`; writes go through Ruby's installed entry scripts.
   Single-use 120 s intents bind each write to profile home, target, base revision and digest (or action).
@@ -87,6 +88,61 @@ Try Ruby and this page first with nothing sent on your behalf. These steps touch
 6. When you are ready, leave practice mode only through Ruby's own named opt-ins: `rubyctl.py install --live` on a
    fresh install, or `rubyctl.py mode pilot` plus resuming Ruby's paused jobs on an existing one. This page never
    changes Ruby's mode, permissions, sources or grants.
+
+## Missions (Beta 5)
+
+A separate **Missions** tab (shown when the backend has the Missions routes). Ruby prepares a finite piece of work
+(a conference or meeting packet, a deadline checklist, an options comparison) before a deadline. The page shows and
+changes only what Ruby's mission adapter reports in its summary: on/off, the mode of each capability (`local_brief`,
+`local_drafts`, `deadline_check`, `public_research`: Off / Ask each time / Automatic), mission ids with their state
+and kind, and learning suggestions. Mission text, titles and paths are never read or shown. Nothing here approves
+prepared work; approval is Ruby's local tool with an interactive check.
+
+* Adapter: `python <core>/scripts/ruby_mission_control.py --data-dir <profile>/workspace`, one JSON
+  `{"op", "payload"}` on stdin, one JSON object on stdout (exit 0 = success, non-zero = denial). Ops used:
+  `summary`, `configure`, `cancel`, `undo`, `feedback`, `decide`, `reset`. Each mutation payload has exactly its fields
+  plus `revision`; anything else is refused before Ruby runs.
+* Which checkout: only `repo` in Ruby's install manifest `workspace/manifest.json` (written by `rubyctl.py install`),
+  never a request path. The manifest and the repo directories must be physical (no link, junction or other reparse
+  point), outside the profile, owned by you and writable by nobody else: on POSIX the uid and mode bits, on Windows
+  the owner SID and the DACL (only you, SYSTEM and Administrators may hold a write right; a NULL DACL is refused).
+* What runs: never the checkout itself. `dashboard/mission_trust.json` pins the SHA-256 of the adapter **and of every
+  module of the checkout it can import** (the static import closure, bounded: at most 400 files, 1 MiB each, 16 MiB
+  in all). Each listed file is read once (single link, owned, not writable by others), hashed, and the verified bytes
+  are written to a fresh private directory in your temp dir; the adapter runs from there with `-I -B` and the
+  directory is removed afterwards. An edited, missing or linked pinned module is `contract_mismatch` /
+  `unsafe_path`; a planted package directory, `__pycache__` or unlisted module in the checkout is never copied, so
+  it cannot run. A missing or invalid trust manifest is `missions_unpinned`.
+* Repin after any change to Ruby's core (the adapter or anything it imports): run
+  `python controls/scripts/pin_missions.py core` from the repository root, then the backend suite (its drift test runs
+  `pin_missions.py core --check`, which prints every drifted file and exits 1).
+* Not set up (Ruby's summary revision 0): the page says so and offers no change; every write is refused at intent
+  (`not_set_up`). Missions are set up only with Ruby's local mission CLI.
+* HOLD and STOP: only turning Missions on (Off to On) is Ruby's fresh consent; a STOP sent before it no longer
+  pauses Missions. `held` in the state (Ruby's `gate` reports `held` / `stop_invalid` / `control_unavailable`, or the
+  HOLD / STOP markers hold by Ruby's own rule: an expired Pause does not, an operator, malformed or unreadable marker
+  does) means the page can turn Missions off or cancel a mission but never turn them on (`missions_held`). An expired
+  Pause whose marker is still on record is said, not shown as paused. While a STOP pauses Missions that are on
+  (`gate: stopped`, or a STOP on record and no gate reported) any save with them on is refused (`missions_stopped`):
+  the user turns Missions off and saves, then turns them on and saves, and that second review names the STOP on
+  record. A STOP or HOLD that appears or changes after the review voids the confirmation.
+* Hands approvals: every configure, cancel and undo review says that Ruby first withdraws the mission approvals it
+  handed to Hands. When Ruby reports that withdrawal as not yet confirmed (optional `revocations_pending: true` in its
+  summary or in an op's reply) the page and the commit reply say so; nothing outside this computer is ever reported
+  as cancelled.
+* Missions list: each mission shows a short label (`#` and the shortest unique start of its random id), so missions
+  of the same kind can be told apart. Finished packets are counted at the top of the tab and on the tab itself, and
+  each one names the local viewer commands (`ruby_mission_setup.py ... inspect <mission id>`, `read a-<file id>`).
+* Checkout diagnostics (Missions stay refused): `crlf_checkout` when the pinned files only differ by CRLF line endings
+  (a Git for Windows `autocrlf` clone: re-clone with LF or use the release ZIP); `checkout_group_writable` when the
+  checkout is otherwise sound but group or other writable (make a fresh private clone with `umask 077`). On Windows
+  any owner or DACL problem stays `unsafe_path`. The adapter never receives a test clock.
+* Writes: `POST /missions/intent` checks the revision against Ruby's current summary, returns plain effects and a
+  single-use 120 s intent bound to the op, revision and exact payload. `POST /missions/commit` with the same op and
+  payload confirms. Ruby's own compare-and-swap refuses a stale second tab (`stale_revision`).
+* Restrictions are listed on the page. Purchases and deletion are never delegated. Sending, calendar changes and
+  task creation are unavailable. Todoist changes go only through Ruby's exact approval. Automatic public research
+  needs Ruby's separate local source setup and disclosure.
 
 ## Time zone
 Ruby's clock is fixed to `America/New_York` (US Eastern) in this release. Every time on this page (Max support hours,

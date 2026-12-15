@@ -35,6 +35,29 @@ TASK_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,40}$")
 FP_RE = re.compile(r"^[0-9a-f]{16}$")
 UNDO_TOKEN_RE = re.compile(r"^[A-Za-z0-9_-]{16,64}$")
 _DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+# Beta 5 mission namespace (reserved): a request whose id starts with ``msn_`` or whose ``why_ref`` starts with
+# ``mission:`` is a mission request. Hands executes one only with its issuer-published binding
+# (``ruby.hands.mission_guard``); it never falls back to the legacy path. ``build_request`` refuses the namespace.
+MISSION_PREFIX = "msn_"
+MISSION_WHY = "mission:"
+MISSION_REQUEST_ID_RE = re.compile(r"^msn_[0-9a-f]{32}$")
+# Beta 5 rollback fence: every mission-namespace request carries protocol version 3. A Beta 4 (or any pre-mission)
+# executor accepts only ``v == 2`` and rejects it as ``schema:v`` before looking for a grant, so a rolled-back Hands
+# can never run a mission request without its binding / revocation checks. A reserved request at ``v == 2`` is
+# refused here too (``schema:v``): a mission request never downgrades to the legacy contract.
+MISSION_PROTOCOL = 3
+
+
+def is_mission_id(value) -> bool:
+    return isinstance(value, str) and value.startswith(MISSION_PREFIX)
+
+
+def is_reserved(doc) -> bool:
+    """True when ``doc`` claims the mission namespace by either marker (a partial claim is still a mission request)."""
+    if not isinstance(doc, dict):
+        return False
+    why = doc.get("why_ref")
+    return is_mission_id(doc.get("request_id")) or (isinstance(why, str) and why.startswith(MISSION_WHY))
 
 
 class ProtocolError(ValueError):
@@ -180,7 +203,8 @@ def validate_request(doc, now) -> tuple[bool, str]:
     if set(doc) != REQUEST_KEYS:
         return False, "schema:keys"
     version = doc.get("v")
-    if not isinstance(version, int) or isinstance(version, bool) or version != PROTOCOL:
+    expected = MISSION_PROTOCOL if is_reserved(doc) else PROTOCOL
+    if not isinstance(version, int) or isinstance(version, bool) or version != expected:
         return False, "schema:v"
     request_id = doc.get("request_id")
     if not isinstance(request_id, str) or REQUEST_ID_RE.fullmatch(request_id) is None:
@@ -213,9 +237,15 @@ def validate_request(doc, now) -> tuple[bool, str]:
     if doc.get("taint") not in TAINTS or doc.get("taint") != authority.taint_of(sources):
         return False, "schema:taint"    # provenance can be neither dropped nor rewritten at the boundary
 
-    expected_params = {"undo_token"} if action_type == UNDO else {"tasks"}
+    mission_undo = action_type == UNDO and is_mission_id(request_id)
+    expected_params = {"undo_of"} if mission_undo else {"undo_token"} if action_type == UNDO else {"tasks"}
     if not isinstance(params, dict) or set(params) != expected_params:
         return False, "schema:params"
+    if mission_undo:      # a mission undo names its original mission request; it never carries a token
+        target = params.get("undo_of")
+        if not isinstance(target, str) or MISSION_REQUEST_ID_RE.fullmatch(target) is None:
+            return False, "schema:undo_of"
+        return True, "ok"
     if action_type == UNDO:
         token = params.get("undo_token")
         if not isinstance(token, str) or UNDO_TOKEN_RE.fullmatch(token) is None:
@@ -255,14 +285,23 @@ def validate_request(doc, now) -> tuple[bool, str]:
 
 def build_request(action_type, tasks, *, request_id, why_ref, origin_lane, level,
                   now, evidence_sources, ttl_s=REQUEST_TTL_S) -> dict:
-    """Construct and validate the only request shape accepted by Hands (v2: provenance is mandatory)."""
+    """Construct and validate the only request shape accepted by Hands (v2: provenance is mandatory). The mission
+    namespace is reserved for :func:`build_mission_request` (``schema:reserved``)."""
+    if is_reserved({"request_id": request_id, "why_ref": why_ref}):
+        raise ProtocolError("schema:reserved")
+    return _build(action_type, {"tasks": tasks}, request_id=request_id, why_ref=why_ref, origin_lane=origin_lane,
+                  level=level, now=now, evidence_sources=evidence_sources, ttl_s=ttl_s)
+
+
+def _build(action_type, params, *, request_id, why_ref, origin_lane, level, now, evidence_sources, ttl_s,
+           version=PROTOCOL) -> dict:
     now = _require_aware(now)
     sources = authority.clean_sources(evidence_sources)
     doc = {
-        "v": PROTOCOL,
+        "v": version,
         "request_id": request_id,
         "action_type": action_type,
-        "params": {"tasks": tasks},
+        "params": params,
         "why_ref": why_ref,
         "origin_lane": origin_lane,
         "level": level,
@@ -277,8 +316,31 @@ def build_request(action_type, tasks, *, request_id, why_ref, origin_lane, level
     return doc
 
 
+def build_mission_request(action_type, tasks, *, request_id, binding_id, origin_lane, now, evidence_sources,
+                          ttl_s) -> dict:
+    """A mission act request (issuer only): reserved id, ``why_ref = mission:<binding_id>``, level ``ask``."""
+    if not isinstance(request_id, str) or MISSION_REQUEST_ID_RE.fullmatch(request_id) is None:
+        raise ProtocolError("schema:request_id")
+    if action_type not in ALLOWLIST:
+        raise ProtocolError("not_allowlisted")
+    return _build(action_type, {"tasks": tasks}, request_id=request_id, why_ref=MISSION_WHY + str(binding_id),
+                  origin_lane=origin_lane, level="ask", now=now, evidence_sources=evidence_sources, ttl_s=ttl_s,
+                  version=MISSION_PROTOCOL)
+
+
+def build_mission_undo(undo_of, *, request_id, binding_id, origin_lane, now, ttl_s) -> dict:
+    """A separately authorized mission undo (issuer only): names the original mission request, never a token."""
+    if not isinstance(request_id, str) or MISSION_REQUEST_ID_RE.fullmatch(request_id) is None:
+        raise ProtocolError("schema:request_id")
+    return _build(UNDO, {"undo_of": undo_of}, request_id=request_id, why_ref=MISSION_WHY + str(binding_id),
+                  origin_lane=origin_lane, level="undo", now=now, evidence_sources=["user"], ttl_s=ttl_s,
+                  version=MISSION_PROTOCOL)
+
+
 def build_undo(undo_token, *, request_id, why_ref, now, ttl_s=MAX_REQUEST_TTL_S) -> dict:
-    """Construct and validate a personal-lane undo request."""
+    """Construct and validate a personal-lane undo request (never in the reserved mission namespace)."""
+    if is_reserved({"request_id": request_id, "why_ref": why_ref}):
+        raise ProtocolError("schema:reserved")
     now = _require_aware(now)
     doc = {
         "v": PROTOCOL,

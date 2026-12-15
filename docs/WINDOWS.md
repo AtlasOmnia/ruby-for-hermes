@@ -140,3 +140,10 @@ The model is scripted, at the same seam as in the sample briefing. No real model
 
 Installing Ruby (`rubyctl.py`), Hermes itself, cron jobs, real Telegram or iMessage delivery, the Controls plugin,
 the dream cycle, collectors, the session scanner, and Ruby's own test suite. These checks are separate from the installer and backend tests.
+## Optional Missions
+
+See [Missions in PowerShell](MISSIONS.md#before-you-start). Use a fresh clone on local NTFS, outside the
+profile. The checkout must belong to you and not allow other users to write. Keep the repository's LF endings:
+Git applies `.gitattributes` on fresh checkouts. If a previous copy has CRLF, use a new clean checkout of the
+matching version rather than editing the trust manifest. Make sure `tzdata` is available in the interpreter's
+**environment**, not just the user site: isolated scripts ignore the user site. Use a real interactive terminal.

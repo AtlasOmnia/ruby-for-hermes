@@ -570,6 +570,7 @@ def status(home: Path, as_json: bool = False) -> int:
         "credential_present": verification["credential_present"],
         "actions": actions,
         "queue": queue,
+        "missions": {k: v for k, v in _mission_report(P).items() if k != "installed"},   # Beta 5, content-free
     }
     if as_json:
         print(json.dumps(report, indent=1, sort_keys=True))
@@ -585,6 +586,9 @@ def status(home: Path, as_json: bool = False) -> int:
             for row in actions["counts"]:
                 print(f"  {row['action_type']} / {row['status']}: {row['count']}")
         print("queue: " + " ".join(f"{name}={count}" for name, count in queue.items()))
+        m = report["missions"]
+        print("mission dispatch: " + (f"on (profile {m['profile']}, lanes {','.join(m['lanes'])})" if m["enabled"]
+                                      else "off") + (f"; {m['code']}" if m["code"] else ""))
     if not verification["installed"]:
         return 0
     return 0 if verification["ok"] else 1
@@ -636,12 +640,22 @@ def uninstall(home: Path, dry: bool = False) -> int:
         print("DRY RUN\n  remove jobs " + ", ".join(map(str, job_ids))
               + "\n  remove files:\n    " + "\n    ".join(manifest["files"])
               + "\n  archive:\n    " + "\n    ".join(str(path) for path in state)
+              + "\n  first latch a deny-only revocation for every mission binding issued so far"
               + f"\n  archive destination: {archive}")
         return 0
 
     try:
         if P["archive"].is_symlink() or not _inside(P["profile"], P["archive"]):
             raise ValueError(f"unsafe archive path: {P['archive']}")
+        # Beta 5: deny every mission binding issued so far BEFORE the poll job and the queue go away (a restored
+        # archive or a reinstall over it can never revive one).
+        try:
+            latched = switch_off_missions(P, _mission_modules()[0]._now_value())
+        except (sqlite3.Error, RuntimeError, OSError) as exc:   # an unreadable hands.db cannot run anything either
+            latched = 0
+            print(f"mission dispatch: hands.db unreadable ({type(exc).__name__}); archived as is")
+        if latched:
+            print(f"mission dispatch: {latched} profile(s) latched revoked before uninstall")
         cj = rubyctl.cron_api(P["profile"])
         with cj.use_cron_store(P["profile"]):
             for job_id in job_ids:
@@ -686,10 +700,224 @@ def uninstall(home: Path, dry: bool = False) -> int:
         return 1
 
 
-def hands_cmd(home: Path, rest: list[str], dry: bool, as_json: bool, force: bool, activate: bool = False) -> int:
+def _mission_modules():
+    """The Hands package's own modules (same bytes ``verify`` pins in the installed profile)."""
+    from ruby.hands import executor, log, mission_guard, protocol
+    return executor, log, mission_guard, protocol
+
+
+def _read_hands_config(P: dict[str, Path]) -> dict | None:
+    """``hands.json`` as written (None when absent). Linked, non-regular or invalid (per the executor's own
+    ``load_config``) raises ``ValueError``: handsctl never rewrites a config the executor would refuse."""
+    executor, _log, _guard, _protocol = _mission_modules()
+    path = P["workspace"] / "hands.json"
+    if not os.path.lexists(path):
+        return None
+    if path.is_symlink() or not path.is_file() or path.lstat().st_nlink != 1:
+        raise ValueError("hands.json is not a plain file")
+    try:
+        executor.load_config(P["workspace"])
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except (executor.ConfigError, OSError, ValueError) as exc:
+        raise ValueError(f"hands.json invalid ({type(exc).__name__})") from exc
+    return raw
+
+
+def _write_hands_config(P: dict[str, Path], raw: dict) -> None:
+    """Atomic owner-only replace of ``hands.json``; re-read through the executor's ``load_config`` afterwards."""
+    executor, _log, _guard, _protocol = _mission_modules()
+    path = P["workspace"] / "hands.json"
+    temp = P["workspace"] / f".hands.json.{os.getpid()}.tmp"
+    fd = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(json.dumps(raw, indent=1, sort_keys=True) + "\n")
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.replace(temp, path)
+    finally:
+        if temp.exists():
+            temp.unlink()
+    executor.load_config(P["workspace"])
+
+
+def _mission_report(P: dict[str, Path]) -> dict:
+    """Read-only, content-free mission dispatch state (never creates hands.db, hands.json or a mission area)."""
+    executor, _log, guard, _protocol = _mission_modules()
+    out = {"installed": P["manifest"].is_file(), "enabled": False, "profile": None, "environment": None,
+           "lanes": [], "grant_source": False, "areas": guard.available(P["queue"]), "bindings_consumed": 0,
+           "latched_revocations": 0, "receipts": {}, "code": None}
+    try:
+        raw = _read_hands_config(P)
+        cfg = executor.load_config(P["workspace"]) if raw is not None else None
+    except ValueError as exc:
+        out["code"] = str(exc)
+        return out
+    if cfg is not None:
+        m = cfg["missions"]
+        out.update(enabled=m["enabled"], profile=m.get("profile"), environment=m.get("environment"),
+                   lanes=m.get("lanes", []), grant_source=cfg["grant_source"] is not None)
+    database = P["workspace"] / "hands.db"
+    if database.is_file() and not database.is_symlink():
+        connection = None
+        try:
+            connection = sqlite3.connect(database.resolve().as_uri() + "?mode=ro", uri=True, timeout=2)
+            tables = {r[0] for r in connection.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+            if "mission_bindings" in tables:
+                out["bindings_consumed"] = connection.execute("SELECT count(*) FROM mission_bindings").fetchone()[0]
+            if "mission_revocations" in tables:
+                out["latched_revocations"] = connection.execute(
+                    "SELECT count(*) FROM mission_revocations").fetchone()[0]
+        except sqlite3.Error as exc:
+            out["code"] = f"hands.db unavailable ({type(exc).__name__})"
+        finally:
+            if connection is not None:
+                connection.close()
+    receipts = P["queue"] / guard.AREA / guard.RECEIPTS
+    if out["areas"]:
+        for path in sorted(receipts.glob("msn_*.json")):
+            doc = _read_small_json(path)
+            res = doc.get("resolution") if isinstance(doc, dict) else None
+            if isinstance(res, str) and res.isidentifier():
+                out["receipts"][res] = out["receipts"].get(res, 0) + 1
+    return out
+
+
+def _read_small_json(path: Path):
+    try:
+        if path.is_symlink() or not path.is_file() or path.stat().st_size > 64 * 1024:
+            return None
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+
+
+def switch_off_missions(P: dict[str, Path], now: datetime) -> int:
+    """Deny-only: latch a ``kind: all`` revocation in hands.db for every known mission profile (see
+    ``mission_guard.latch_off``), so nothing issued up to ``now`` can run here again. Creates hands.db only when
+    some mission binding exists to deny. -> profiles latched."""
+    executor, log, guard, _protocol = _mission_modules()
+    database = P["workspace"] / "hands.db"
+    bindings = P["queue"] / guard.AREA / guard.BINDINGS
+    if not database.exists() and not (bindings.is_dir() and any(bindings.glob("msn_*.json"))):
+        return 0
+    if database.exists():
+        try:
+            with open(database, "rb") as fh:
+                if fh.read(16) != b"SQLite format 3\x00":
+                    return 0                            # not a journal the executor could run on: left untouched
+        except OSError:
+            return 0
+    try:
+        raw = _read_hands_config(P)
+        config = executor.load_config(P["workspace"])["missions"] if raw is not None else None
+    except ValueError:
+        config = None                                   # a broken config enables nothing; latch what is known
+    conn = log.open_log(P["workspace"])
+    try:
+        return guard.latch_off(conn, P["queue"], now, config=config)
+    finally:
+        conn.close()
+
+
+def missions(home: Path, verb: str, *, profile: str | None, lanes: list[str] | None, dry: bool,
+             as_json: bool) -> int:
+    """Beta 5 Hands-side mission dispatch switch (``hands.json`` ``missions``; absent = off, the install default).
+
+    ``enable --profile P --lane L [--lane L2]``: bounded explicit opt-in — environment is always ``production``,
+    lanes only from the protocol's origin lanes, profile per the binding rule; requires an installed Hands and an
+    existing ``grant_source`` (never written or changed here; no grant is created). Creates Hands' private mission
+    areas so Ruby's bridge can see Hands. ``disable``: latches a deny-only revocation for every binding issued so far
+    (so a later re-enable never revives one), THEN removes the ``missions`` block (off). ``status``: read-only."""
+    executor, _log, guard, _protocol = _mission_modules()
+    P = paths(home)
+    if verb not in ("status", "enable", "disable"):
+        print("usage: handsctl.py missions status|enable|disable [--profile P --lane L] [--dry-run] [--json]")
+        return 2
+    if verb != "enable" and (profile is not None or lanes):
+        print("--profile / --lane apply to `missions enable` only")
+        return 2
+    if verb == "status":
+        report = _mission_report(P)
+        if as_json:
+            print(json.dumps(report, indent=1, sort_keys=True))
+        else:
+            state = (f"on (profile {report['profile']}, {report['environment']}, lanes {','.join(report['lanes'])})"
+                     if report["enabled"] else "off")
+            print(f"mission dispatch: {state}" + (f"; {report['code']}" if report["code"] else ""))
+            print(f"grant source configured: {'yes' if report['grant_source'] else 'no'}; mission areas: "
+                  f"{'present' if report['areas'] else 'absent'}; bindings used {report['bindings_consumed']}; "
+                  f"latched revocations {report['latched_revocations']}; receipts "
+                  + (" ".join(f"{k}={v}" for k, v in sorted(report["receipts"].items())) or "none"))
+        return 0
+    if not P["manifest"].is_file():
+        print("REFUSED: ruby-hands is not installed (no manifest); nothing was changed")
+        return 2
+    bad = _check_skeleton(P)
+    if bad:
+        print("REFUSED:\n  " + "\n  ".join(bad))
+        return 2
+    try:
+        raw = _read_hands_config(P)
+    except ValueError as exc:
+        print(f"REFUSED: {exc}; nothing was changed")
+        return 2
+    now = executor._now_value()                       # Hands' own clock (HANDS_NOW in tests)
+    if verb == "enable":
+        lanes = list(lanes or [])
+        block = {"enabled": True, "profile": profile, "environment": "production", "lanes": lanes}
+        try:
+            block = guard.parse_config(block)
+        except guard.MissionConfigError:
+            print("REFUSED: missions enable needs --profile <name> and --lane personal|business (each lane once); "
+                  "nothing was changed")
+            return 2
+        if raw is None or raw.get("grant_source") is None:
+            print("REFUSED: no grant_source in hands.json: configure the authenticated user who may approve first "
+                  "(handsctl never writes it); nothing was changed")
+            return 2
+        if dry:
+            print(f"DRY RUN MISSIONS enable\n  set hands.json missions = {json.dumps(block, sort_keys=True)}\n"
+                  "  keep every other hands.json key (grant_source, budgets, ruby_workspace) unchanged\n"
+                  f"  create Hands' private mission areas under {P['queue'] / guard.AREA}")
+            return 0
+        if (raw.get("missions") or {}) == block and guard.available(P["queue"]):
+            print("MISSIONS ENABLE OK (nothing to do)")
+            return 0
+        _write_hands_config(P, {**raw, "missions": block})
+        guard.ensure(P["queue"])
+        print(f"MISSIONS ENABLE OK: profile {block['profile']}, production, lanes {','.join(block['lanes'])}. "
+              "Each mission request still needs its own exact authenticated approval, binding and grant.")
+        return 0
+    if verb == "disable":
+        if dry:
+            print("DRY RUN MISSIONS disable\n  latch a deny-only revocation for every mission binding issued so far\n"
+                  "  remove the hands.json missions block (absent = off; other keys unchanged)")
+            return 0
+        latched = switch_off_missions(P, now)
+        if raw is not None and "missions" in raw:
+            # absent = off (the install default); dropping the key also keeps hands.json loadable by a rolled-back
+            # pre-mission (Beta 4) executor, which refuses any unknown key
+            _write_hands_config(P, {k: v for k, v in raw.items() if k != "missions"})
+        print(f"MISSIONS DISABLE OK: dispatch off; {latched} profile(s) latched revoked (nothing issued so far can "
+              "run here, even after a re-enable)")
+        return 0
+    return 2
+
+
+def hands_cmd(home: Path, rest: list[str], dry: bool, as_json: bool, force: bool, activate: bool = False,
+              profile: str | None = None, lanes: list[str] | None = None) -> int:
     """Dispatch a ruby-hands management command for the supplied Hermes home."""
-    usage = ("usage: handsctl.py install|upgrade|status|verify|uninstall [--hermes-home HOME] [--dry-run] [--json] "
-             "[--force] [--activate]")
+    usage = ("usage: handsctl.py install|upgrade|status|verify|uninstall|missions [--hermes-home HOME] [--dry-run] "
+             "[--json] [--force] [--activate]")
+    if rest and rest[0] == "missions":
+        if len(rest) != 2 or activate or force:
+            print("usage: handsctl.py missions status|enable|disable [--profile P --lane L] [--dry-run] [--json]")
+            return 2
+        return missions(home, rest[1], profile=profile, lanes=lanes, dry=dry, as_json=as_json)
+    if profile is not None or lanes:
+        print("--profile / --lane apply to `missions enable` only")
+        return 2
     if not rest or len(rest) != 1 or rest[0] not in ("install", "upgrade", "status", "verify", "uninstall"):
         print(usage)
         return 2
@@ -717,9 +945,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--force", action="store_true")
     parser.add_argument("--activate", action="store_true",
                         help="install: create the poll job active instead of paused (explicit opt-in)")
+    parser.add_argument("--profile", default=None, help="missions enable: the Ruby profile whose bindings may run")
+    parser.add_argument("--lane", dest="lanes", action="append", default=None,
+                        help="missions enable: an origin lane (personal|business); repeat for both")
     args = parser.parse_args(argv)
     return hands_cmd(Path(args.hermes_home).expanduser().resolve(), args.rest,
-                     args.dry_run, args.as_json, args.force, args.activate)
+                     args.dry_run, args.as_json, args.force, args.activate, args.profile, args.lanes)
 
 
 if __name__ == "__main__":

@@ -1,8 +1,15 @@
 # Security policy
 
+## Mission authority
+
+Preparation consent never authorizes a provider change. Mission actions require the separate Hands executor,
+its existing grant source, a qualifying channel, an exact delivered offer and a matching authenticated reply.
+A dashboard confirmation cannot substitute for this reply. Undo needs its own approval. A STOP invalidates older
+consent. Follow [the shutdown order](docs/MISSIONS.md#stopping-and-rolling-back) before downgrading either profile.
+
 ## Supported versions
 
-Ruby for Hermes is a pre-release beta. Only the latest beta (`v0.1.0-beta.4`) receives fixes.
+Ruby for Hermes is a pre-release beta. Only the latest beta (`v0.1.0-beta.5`) receives fixes.
 
 ## Reporting a vulnerability
 

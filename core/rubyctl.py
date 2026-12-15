@@ -22,6 +22,8 @@ Run with Hermes' own Python so the supported cron store API (file-locked, same a
   ~/.hermes/hermes-agent/venv/bin/python rubyctl.py level [--json] | level set <type> <practice|ask|act> [--by NAME] [--override]
   ~/.hermes/hermes-agent/venv/bin/python rubyctl.py hands install|upgrade|status|verify|uninstall [--dry-run] [--json] [--force]
   ~/.hermes/hermes-agent/venv/bin/python rubyctl.py hands undo <undo_token>   (S10: queue an undo for hands)
+  ~/.hermes/hermes-agent/venv/bin/python rubyctl.py missions status|enable|disable|remove|recover [--dry-run] [--json]
+                 (Beta 5: the optional mission job; install never creates it, and registering it authorizes nothing)
   ~/.hermes/hermes-agent/venv/bin/python rubyctl.py patterns list [--all] [--json] | export <file> [--all] | import <file>
                  | retire <id> | learn-gym <outcomes.jsonl>   (S13 learned need-patterns) [--data-dir DIR]
                  | reaudit [--apply] [--json]   (S13.1: remove false recurring-completion misses; dry run by default)
@@ -59,7 +61,7 @@ import shutil
 import stat
 import subprocess
 import sys
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent
@@ -73,6 +75,15 @@ LEGACY_TICK = "*/30 8-22 * * *"   # pre-v4 tick grid: still valid (narrower) unt
 # S10: the executor, its Todoist write adapter and its action log ship only to the ruby-hands profile
 # (``rubyctl hands install``); Ruby's own install carries just the text-free protocol and the queue writer.
 HANDS_ONLY = frozenset({"ruby/hands/executor.py", "ruby/hands/todoist.py", "ruby/hands/log.py"})
+# Beta 5: the optional mission job's registry and the mission ledger are Ruby state too (archived on uninstall).
+MISSION_STATE_NAMES = ("mission_job", "missions")
+MISSION_VERBS = ("status", "enable", "disable", "remove", "recover")
+
+
+def state_names() -> tuple[str, ...]:
+    """Every workspace entry uninstall archives: ruby.paths' names plus the mission ones (deduplicated)."""
+    base = tuple(STATE_NAMES) + tuple(LEGACY_STATE_NAMES)
+    return base + tuple(n for n in MISSION_STATE_NAMES if n not in base)
 
 
 # ---------------------------------------------------------------- platform (native Windows port)
@@ -236,7 +247,8 @@ def sources() -> dict[str, Path]:
            "ruby_goals.py": REPO / "ruby_goals.py",  # Goals Slice 1: the chat agent's goal entry
            "ruby_controls_goals.py": REPO / "ruby_controls_goals.py",  # Controls v5: Goals/Ideas/Steering bridge
            "ruby_ideas_run.py": REPO / "ruby_ideas_run.py",  # Ideas engine v1: fixed no-agent routine runner
-           "ruby_anticipate.py": REPO / "ruby_anticipate.py"}  # P1: anticipation pass (dream external stage, log only)
+           "ruby_anticipate.py": REPO / "ruby_anticipate.py",  # P1: anticipation pass (dream external stage, log only)
+           "ruby_missions.py": REPO / "ruby_missions.py"}  # Beta 5: fixed entry of the optional mission job
     for src in sorted((REPO / "ruby").rglob("*.py")):  # subpackages too (ruby/collectors/ since S2)
         if "__pycache__" not in src.parts and src.relative_to(REPO).as_posix() not in HANDS_ONLY:
             out[src.relative_to(REPO).as_posix()] = src
@@ -287,8 +299,10 @@ def hermes_bin() -> str:
 
 
 def plugin_cli(profile: Path, verb: str) -> tuple[bool, str]:
-    """Supported route: ``hermes plugins enable|disable ruby_feedback`` with HERMES_HOME = the ruby profile."""
-    env = {**os.environ, "HERMES_HOME": str(profile)}
+    """Supported route: ``hermes plugins enable|disable ruby_feedback`` with HERMES_HOME = the ruby profile.
+    ``HERMES_DISABLE_LAZY_INSTALLS=1`` is forced on this child only: enabling one plugin must never let the Hermes
+    CLI auto-install unrelated default plugins (or anything else) into the user's root home."""
+    env = {**os.environ, "HERMES_HOME": str(profile), "HERMES_DISABLE_LAZY_INSTALLS": "1"}
     cmd = [hermes_bin(), "plugins", verb, PLUGIN]
     for timeout in (120, 300):
         try:
@@ -543,6 +557,10 @@ def install(home: Path, dry: bool, shadow: bool = False, live: bool = False, act
     if (P["data"] / ideas.DIRNAME).exists():
         print("REFUSED: unarchived Ideas state; reconcile before reinstall")
         return 2
+    from ruby import mission_jobs
+    if any(os.path.lexists(P["data"] / n) for n in (mission_jobs.DIRNAME, "missions", "mission_authority")):
+        print("REFUSED: unarchived mission state; reconcile before reinstall")
+        return 2
     S = spec()
     if not P["profile"].is_dir():
         print(f"REFUSED: profile {PROFILE!r} does not exist at {P['profile']} (create the profile first)")
@@ -582,6 +600,7 @@ def install(home: Path, dry: bool, shadow: bool = False, live: bool = False, act
     state = "active (explicit opt-in)" if activate else "PAUSED until explicit opt-in"
     plan += [f"create job {j['name']!r} ({j['schedule']}, deliver {j['deliver']}, no_agent {j.get('no_agent')}, {state})"
              for j in S["jobs"]]
+    plan.append("optional mission job: not created (only `rubyctl missions enable` registers it)")
     if dry:
         print("DRY RUN\n  " + "\n  ".join(plan) + f"\n  baseline jobs in profile store: {len(existing)}")
         return 0
@@ -687,16 +706,18 @@ def verify_installed(home: Path, cj=None) -> int:
                 bad.append("interrupted Ideas commit")
         except ideas.IdeasError:
             bad.append("Ideas registry unreadable")
-        expected_ids = [*m["baseline_job_ids"], *m["jobs"].values(), *idea_jobs]
+        mission_ids, mission = _verified_mission_job(P, stored, bad)
+        expected_ids = [*m["baseline_job_ids"], *m["jobs"].values(), *idea_jobs, *mission_ids]
         if set(stored) != set(expected_ids) or len(expected_ids) != len(set(expected_ids)):
-            bad.append("profile job IDs differ from baseline, manifest and verified Ideas ownership")
-        total = len(stored) - len(idea_jobs)
+            bad.append("profile job IDs differ from baseline, manifest and verified Ideas and mission ownership")
+        total = len(stored) - len(idea_jobs) - len(mission_ids)
     if pending:
         print("NOTE reschedule pending (run `rubyctl reschedule`): " + "; ".join(pending))
     expected = len(m["baseline_job_ids"]) + len(m["jobs"])
     print(f"installed: {len(m['files'])} files in {P['scripts']}, jobs {m['jobs']} (commit {m.get('commit')})")
     print(f"profile job count {total} (baseline {len(m['baseline_job_ids'])} + ruby {len(m['jobs'])} = {expected})"
-          + (f"; plus {len(idea_jobs)} Ideas routine job(s)" if idea_jobs else ""))
+          + (f"; plus {len(idea_jobs)} Ideas routine job(s)" if idea_jobs else "")
+          + (f"; plus 1 optional mission job ({mission})" if mission_ids else ""))
     print(f"hold: {'ON' if P['hold'].exists() else 'off'}")
     print(mode_line(P["data"]))
     enabled = plugin_enabled(P)
@@ -712,6 +733,147 @@ def verify_installed(home: Path, cj=None) -> int:
         return 1
     print("VERIFY OK")
     return 0
+
+
+def _verified_mission_job(P: dict, stored: dict, bad: list) -> tuple[list[str], str | None]:
+    """``([job id], state)`` for the optional mission job Ruby owns exactly as registered, else ``([], None)``; a
+    registered job that is missing or changed, or an interrupted registration, is reported in *bad*."""
+    from ruby import mission_jobs
+    try:
+        reg = mission_jobs.load(P["data"])
+        if reg["pending"] is not None:
+            bad.append("interrupted mission job registration (run `rubyctl missions recover`)")
+            return [], None
+        status, _job = mission_jobs.ownership(reg, stored)
+    except mission_jobs.MissionJobError as exc:
+        bad.append(f"mission job registry unreadable ({exc.code})")
+        return [], None
+    if reg["job_id"] is None:
+        return [], None
+    if status != "ok":
+        bad.append(f"mission job missing or changed: {reg['job_id']} ({status})")
+        return [], None
+    return [reg["job_id"]], reg["state"]
+
+
+def mission_line(P: dict) -> str:
+    """One read-only status line for the optional mission job (never creates anything)."""
+    from ruby import mission_jobs
+    st = mission_jobs.status(P["profile"])
+    if not st["ok"]:
+        return f"mission job: unavailable ({st['code']})"
+    if st["job_id"] is None:
+        return "mission job: not registered (optional; `rubyctl missions enable`)" + (
+            f"; interrupted {st['pending']} (run `rubyctl missions recover`)" if st["pending"] else "")
+    return (f"mission job: {st['state']} {st['job_id']} ownership {st['ownership']} scheduler {st['scheduler']} "
+            f"next {st['next_run_at'] or '-'}" + (f"; interrupted {st['pending']}" if st["pending"] else "")
+            + ("" if st["worker_installed"] else "; worker NOT installed (fires refuse)"))
+
+
+def _ruby_now() -> datetime:
+    """Ruby's scheduler clock (``RUBY_NOW`` in tests), the one the mission job and the bridge run on."""
+    from ruby import ideas
+    return ideas._now()
+
+
+def mission_actions_line(P: dict) -> str:
+    """One read-only, content-free line for Beta 5 mission actions (``mission_bridge.status``: never creates
+    anything; unresolved Hands receipts stay visible while mission actions are off)."""
+    from ruby import mission_bridge
+    if not os.path.lexists(P["data"] / mission_bridge.STATE):
+        return "mission actions: not enrolled (off; `scripts/ruby_mission_offer.py enroll` opts in)"
+    try:
+        st = mission_bridge.status(P["data"], now=_ruby_now())
+    except Exception as exc:  # noqa: BLE001 — fixed text only
+        return f"mission actions: unavailable ({type(exc).__name__})"
+    if not st.get("ok"):
+        return f"mission actions: unavailable ({st.get('code')})"
+    offers = st.get("offers") or []
+    live = sum(1 for o in offers if o.get("state") in mission_bridge.LIVE_STATES)
+    unresolved = sum(1 for o in offers if o.get("resolution") in ("unresolved", "in_flight"))
+    return (f"mission actions: {'on' if st.get('enabled') else 'off (' + str(st.get('code')) + ')'}; "
+            f"open offers {live}; unresolved {unresolved}; revocations pending {st.get('revocations_pending', 0)}")
+
+
+def revoke_mission_actions(P: dict) -> tuple[bool, str]:
+    """Beta 5: revoke every outstanding mission approval at Hands (``mission_bridge.invalidate``: a latched ``all``
+    revocation per profile) before mission scheduling is disabled or Ruby is uninstalled. ``(ok, line)``; ok is
+    False only when Hands' queue exists but the revocation could not be proven to reach it. Never enrolls or
+    creates anything: without ``mission_authority`` there is nothing to revoke."""
+    from ruby import mission_bridge
+    if not os.path.lexists(P["data"] / mission_bridge.STATE):
+        return True, "mission actions: not enrolled (nothing to revoke)"
+    try:
+        if mission_bridge.invalidate(P["data"], now=_ruby_now()):
+            return True, "mission actions: every outstanding approval revoked at Hands"
+    except Exception as exc:  # noqa: BLE001 — fixed text only
+        return False, f"mission actions: revocation failed ({type(exc).__name__})"
+    if not os.path.lexists(mission_bridge.queue_root(P["data"])):
+        return True, "mission actions: revocation latched; Hands' queue is absent, so nothing queued can run"
+    return False, "mission actions: revocation NOT confirmed at Hands"
+
+
+def missions_cmd(home: Path, rest: list[str], dry: bool, as_json: bool) -> int:
+    """Beta 5 (G): explicit lifecycle of the optional mission job (see ``ruby/mission_jobs.py``). ``status`` and
+    ``--dry-run`` are read-only; ``enable`` / ``disable`` / ``remove`` / ``recover`` need an installed Ruby."""
+    from ruby import mission_jobs
+    P = paths(home)
+    verb = rest[0] if rest else "status"
+    if verb not in MISSION_VERBS or len(rest) > 1:
+        print("usage: rubyctl.py missions status|enable|disable|remove|recover [--dry-run] [--json]")
+        return 2
+    if not P["profile"].is_dir():
+        print(f"REFUSED: profile {PROFILE!r} does not exist at {P['profile']}")
+        return 2
+    if not _scheduler_safe(P):
+        return 2
+    reason = hermes_incompatibility(P)
+    if reason:
+        print(f"REFUSED: incompatible {reason}")
+        return 2
+    if verb == "status":
+        doc = mission_jobs.status(P["profile"])
+    elif dry:
+        doc = mission_jobs.preview(P["profile"], verb)
+    else:
+        if not P["manifest"].exists():
+            print("REFUSED: Ruby is not installed in this profile (no manifest); nothing was changed")
+            return 2
+        unsafe = tree_problems(P, json.loads(P["manifest"].read_text(encoding="utf-8")))
+        if unsafe:
+            print("REFUSED (nothing was changed):\n  " + "\n  ".join(unsafe))
+            return 2
+        revoked = None
+        if verb in ("disable", "remove"):
+            # Beta 5: outstanding mission approvals are revoked at Hands BEFORE scheduling stops. A revocation that
+            # cannot be confirmed still lets the job stop (that only narrows); it stays latched and every Ruby tick
+            # retries it, and the command reports the failure.
+            revoked = revoke_mission_actions(P)
+            if not as_json:
+                print(revoked[1])
+        doc = getattr(mission_jobs, verb)(P["profile"], cj=cron_api(P["profile"]))
+        if revoked is not None:
+            doc = dict(doc, revoked=revoked[0])
+            if doc.get("ok") and not revoked[0]:
+                doc = dict(doc, ok=False, code="revocation_unconfirmed")
+    if as_json:
+        print(json.dumps(doc, sort_keys=True))
+    elif doc.get("code") == "revocation_unconfirmed":
+        print(f"MISSIONS {verb.upper()} DONE: state {doc['state']}, job {doc['job_id'] or '-'}; but the mission "
+              "revocation is NOT confirmed at Hands (retried by every Ruby tick; HOLD Ruby to stop everything now)")
+    elif not doc.get("ok"):
+        print(f"REFUSED: {doc['code']}" + ("".join(f"\n  {e}" for e in doc.get("effects", []))))
+    elif verb == "status":
+        print(mission_line(P))
+        print(doc["note"])
+    elif dry:
+        print("DRY RUN MISSIONS " + verb + "\n  " + "\n  ".join(doc["effects"]))
+    else:
+        print(f"MISSIONS {verb.upper()} OK: state {doc['state']}, job {doc['job_id'] or '-'}"
+              + ("" if doc["changed"] else " (nothing to do)"))
+        if verb == "enable":
+            print(mission_jobs.NOTE)
+    return 0 if doc.get("ok") else 2
 
 
 def reschedule(home: Path, dry: bool) -> int:
@@ -888,17 +1050,45 @@ def uninstall(home: Path, dry: bool) -> int:
         if ideas.load_registry(P["data"]).get("pending") is not None:
             print("REFUSED: interrupted Ideas operation; reconcile before uninstall")
             return 2
+        from ruby import mission_jobs
+        try:
+            mreg = mission_jobs.load(P["data"])
+        except mission_jobs.MissionJobError as exc:
+            print(f"REFUSED: mission job registry unreadable ({exc.code}); nothing was changed")
+            return 2
+        if mreg["pending"] is not None:
+            print("REFUSED: interrupted mission job registration; run `rubyctl missions recover` before uninstall")
+            return 2
         if dry or not P["manifest"].exists():
-            return _uninstall(P, dry)
+            return _uninstall(P, dry, mission_job=mreg["job_id"])
         # Windows cannot move a file another process holds open: refuse before any job or file is removed.
-        busy = busy_state_files([P["data"] / n for n in STATE_NAMES + LEGACY_STATE_NAMES if (P["data"] / n).exists()])
+        busy = busy_state_files([P["data"] / n for n in state_names() if (P["data"] / n).exists()])
         if busy:
             print("REFUSED: Ruby state is in use by another process (Windows cannot move open files); nothing was "
                   "changed. Hold Ruby and pause its jobs (or stop the ruby profile's gateway), then retry:\n  "
                   + "\n  ".join(busy))
             return 2
+        # Beta 5: every outstanding mission approval is revoked at Hands BEFORE anything is removed; the issuer ledger
+        # is archived below, so a revocation that never reached Hands could not be retried afterwards.
+        ok, line = revoke_mission_actions(P)
+        print(line)
+        if not ok:
+            print("REFUSED: outstanding mission approvals could not be revoked at Hands; nothing was changed. "
+                  "Make Hands' queue reachable (or HOLD Ruby) and retry.")
+            return 2
         post: dict = {}
-        with ideas._locked(P["data"]):
+        with ideas._locked(P["data"]):        # lock order: Ideas -> mission registry -> cron store
+            # The mission job goes first, through its own lifecycle (owned and unchanged only; a hand-edited one is
+            # left in place and reported), and its entry is fenced under the registry lock, so a concurrent or later
+            # `missions enable` can never register a job this uninstall would leave behind. The registry is
+            # archived with the rest of Ruby's state below.
+            res = mission_jobs.retire(P["profile"], cj=cron_api(P["profile"]))
+            if not res.get("fenced"):
+                print(f"UNINSTALL INCOMPLETE: mission job not removed ({res['code']}); nothing else was changed")
+                return 1
+            if mreg["job_id"] is not None or res.get("changed") or res.get("code") == "job_drift":
+                print(f"mission job {mreg['job_id'] or res.get('job_id') or '-'}: " +
+                      ("removed" if res["ok"] else "changed by hand, left in place (review it separately)"))
             rc = _uninstall(P, dry, post)
         return _finish_deferred(post, ideas.LOCK) if rc == 0 and post.get("ideas_dir") else rc
     except (ideas.IdeasError, OSError, AttributeError, RuntimeError, ValueError):
@@ -906,7 +1096,7 @@ def uninstall(home: Path, dry: bool) -> int:
         return 1
 
 
-def _uninstall(P: dict, dry: bool, post: dict | None = None) -> int:
+def _uninstall(P: dict, dry: bool, post: dict | None = None, mission_job: str | None = None) -> int:
     from ruby import ideas
     if not P["manifest"].exists():
         if (P["data"] / ideas.DIRNAME).exists():
@@ -927,10 +1117,13 @@ def _uninstall(P: dict, dry: bool, post: dict | None = None) -> int:
         print(f"UNINSTALL OK: stale {PLUGIN} entry disabled; nothing else was installed")
         return 0
     m = json.loads(P["manifest"].read_text(encoding="utf-8"))
-    state = [P["data"] / n for n in STATE_NAMES + LEGACY_STATE_NAMES if (P["data"] / n).exists()]
+    state = [P["data"] / n for n in state_names() if (P["data"] / n).exists()]
     if dry:
         print("DRY RUN\n  remove jobs " + ", ".join(m["jobs"].values())
               + "\n  remove Ideas routine jobs Ruby set up (registry-listed, unchanged; others are left alone)"
+              + "\n  revoke every outstanding mission approval at Hands first (refused if not confirmed)"
+              + (f"\n  remove optional mission job {mission_job} (owned and unchanged only)" if mission_job else "")
+              + "\n  fence the mission entry (no later `missions enable` can register a job)"
               + f"\n  disable plugin {PLUGIN} (hermes plugins disable, before its files are removed)"
               + "\n  remove files:\n    " + "\n    ".join(m["files"])
               + "\n  archive:\n    " + "\n    ".join(str(s) for s in state))
@@ -1009,6 +1202,9 @@ def _uninstall(P: dict, dry: bool, post: dict | None = None) -> int:
     ok = ["UNINSTALL OK: verified Ruby jobs and package removed; plugin not enabled"]
     if any(job.get("script") == ideas.RUNNER for job in jobs.values()):
         ok.append("NOTE: unowned jobs still reference the removed Ideas runner; review them separately")
+    from ruby import mission_jobs
+    if any(job.get("script") == mission_jobs.ENTRY for job in jobs.values()):
+        ok.append("NOTE: unowned jobs still reference the removed mission entry; review them separately")
     if deferred is not None:
         post["ok"] = ok   # printed by uninstall() once the held Ideas lock is released and its dir removed
         return 0
@@ -2022,13 +2218,14 @@ def main() -> int:
     ap.add_argument("cmd", choices=["install", "upgrade", "reschedule", "uninstall", "status", "verify", "hold", "unhold", "facts",
                                         "bench", "mode", "digest", "bench-export", "questions", "asks", "intake",
                                         "dream", "level", "hands", "patterns", "deferrals", "rhythm",
-                                        "dayplan", "firewall"])
+                                        "dayplan", "firewall", "missions"])
     ap.add_argument("rest", nargs="*", help="facts: list | show <id> | forget <id>; mode: pilot | shadow; "
                                             "questions / asks: list; intake: list | status; "
                                             "dream: status | run --dry-run; level: [set <type> <level>]; "
                                             "hands: install | upgrade | status | verify | uninstall | undo <token>; "
                                             "rhythm: status | set-mode off|shadow|live | unmute <slot>; "
-                                            "dayplan: status | show [--date D] | set-mode off|shadow|live | set-calendar ID")
+                                            "dayplan: status | show [--date D] | set-mode off|shadow|live | set-calendar ID; "
+                                            "missions: status | enable | disable | remove | recover")
     ap.add_argument("--date", dest="day", help="dayplan show: local date YYYY-MM-DD (default today)")
     ap.add_argument("--by", help="mode / level / rhythm set: who is switching (default: the OS user)")
     ap.add_argument("--override", action="store_true",
@@ -2065,7 +2262,7 @@ def main() -> int:
     home = Path(a.hermes_home).expanduser().absolute()
     # Installer, scheduler and hands commands refuse a redirected --hermes-home (``hands undo`` only when its queue
     # comes from the home, i.e. without --data-dir); ``goals`` checks in goals_cmd. hold / unhold are unchanged.
-    home_bound = ("install", "upgrade", "reschedule", "uninstall", "status", "verify", "hands")
+    home_bound = ("install", "upgrade", "reschedule", "uninstall", "status", "verify", "hands", "missions")
     if (a.cmd in home_bound and not (a.cmd == "hands" and a.rest[:1] == ["undo"] and a.data_dir)
             and (refusal := _redirected_home(home))):
         print(refusal)
@@ -2088,6 +2285,10 @@ def main() -> int:
             return hands_undo_cmd(data, a.rest)
         import handsctl  # the ruby-hands profile skeleton (install | upgrade | status | verify | uninstall)
         return handsctl.hands_cmd(home, a.rest, a.dry_run, a.json, a.force)
+    if a.cmd == "missions":
+        if a.data_dir:
+            ap.error("--data-dir does not apply to missions (the job lives in the profile's own cron store)")
+        return missions_cmd(home, a.rest, a.dry_run, a.json)
     if a.cmd == "intake":
         return intake_cmd(data, a.rest, a.json)
     if a.cmd == "dream":
@@ -2134,6 +2335,8 @@ def main() -> int:
             return 0 if a.cmd == "status" else 1
         rc = verify_installed(home)
         if a.cmd == "status":
+            print(mission_line(P))
+            print(mission_actions_line(P))
             print(budgets_report(data))
             print(prompt_report(data))
             print(follow_report(data))

@@ -1015,40 +1015,12 @@ def due_slot(r: dict, now: datetime) -> datetime | None:
 
 @contextlib.contextmanager
 def _ro(data: Path):
-    """Plain mode=ro creates WAL/SHM on an idle Ruby DB. Use immutable only for a stable,
-    sidecar-free read; never ignore a WAL (it may contain protected records)."""
-    from . import store
-    path = store.db_path(data)
-    sidecars = [path.with_name(path.name + suffix) for suffix in ("-wal", "-shm", "-journal")]
-
-    def stamp():
-        for p in (path, *sidecars):
-            _safe_node(p)
-        if any(p.exists() for p in sidecars):
-            return None
-        st = path.stat()
-        return st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns
-
-    if not path.exists() and not path.is_symlink() and not any(os.path.lexists(p) for p in sidecars):
-        yield None
-        return
-    before = stamp()
-    if before is None:
-        from .sqlite_observer import ReadOnlyConnection
-        if sidecars[-1].exists():
-            raise IdeasError("busy")
-        conn = ReadOnlyConnection(path)
-    else:
-        conn = sqlite3.connect(path.as_uri() + "?mode=ro&immutable=1", uri=True, timeout=5)
-        conn.execute("PRAGMA query_only = 1")
-        conn.execute("PRAGMA temp_store = MEMORY")
+    from .stable_read import ReadRefused, stable_read
     try:
-        conn.row_factory = sqlite3.Row
-        yield conn
-        if before is not None and stamp() != before:
-            raise IdeasError("busy")
-    finally:
-        conn.close()
+        with stable_read(data) as conn:
+            yield conn
+    except ReadRefused as exc:
+        raise IdeasError(str(exc)) from exc
 
 
 def _has(conn, table: str) -> bool:

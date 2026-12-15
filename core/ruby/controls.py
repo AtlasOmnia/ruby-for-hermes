@@ -1570,25 +1570,17 @@ def acceptance_view(data: Path, now: datetime) -> dict:
     only from 10 closed nudges). The store is opened read-only and never created or migrated; any problem is a fixed
     code (``{"ok": false, "code": ...}``), never a trace, and never breaks ``status``."""
     import sqlite3
-    import urllib.parse
     from . import outcomes, store
-    path = store.db_path(data)
-    if not path.exists():
-        return {"acceptance": {"ok": False, "code": "no_store"}}
-    conn = None
-    try:   # read-only only: never reopened read-write from the status path (a hot WAL is left for the writers)
-        conn = sqlite3.connect("file:%s?mode=ro" % urllib.parse.quote(str(path)), uri=True, timeout=5)
-        conn.execute("SELECT count(*) FROM sqlite_master").fetchone()
-    except sqlite3.Error:
-        if conn is not None:
-            conn.close()
-        return {"acceptance": {"ok": False, "code": "store_unreadable"}}
-    conn.row_factory = sqlite3.Row
+    from .stable_read import ReadRefused, stable_read
     try:
-        if conn.execute("PRAGMA user_version").fetchone()[0] != store.SCHEMA_VERSION:
-            return {"acceptance": {"ok": False, "code": "store_schema"}}
-        return {"acceptance": {"ok": True, **outcomes.summary(conn, now)}}
-    except sqlite3.Error:
+        # A plain read-only SQLite open can still create WAL/SHM on an idle
+        # store. Share the Ideas reader: immutable only for a stable sidecar-free
+        # store, otherwise require the confined observer or refuse the read.
+        with stable_read(data) as conn:
+            if conn is None:
+                return {"acceptance": {"ok": False, "code": "no_store"}}
+            if conn.execute("PRAGMA user_version").fetchone()[0] != store.SCHEMA_VERSION:
+                return {"acceptance": {"ok": False, "code": "store_schema"}}
+            return {"acceptance": {"ok": True, **outcomes.summary(conn, now)}}
+    except (sqlite3.Error, OSError, ReadRefused):
         return {"acceptance": {"ok": False, "code": "store_unreadable"}}
-    finally:
-        conn.close()
