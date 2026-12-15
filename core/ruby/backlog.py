@@ -330,7 +330,9 @@ def _one_thing(conn, now: datetime) -> str | None:
 
 def maybe_reset(conn, *, data, cfg, dcfg: dict | None, snap: dict, now: datetime, transport, label: str) -> dict:
     """At most one consolidated reset per local day (see the module doc). -> {outcome, reason}."""
-    from . import followups, support_budget as sb
+    from . import followups, support_budget as sb, google_brief
+    if google_brief.covers_calendar(data):
+        return {"outcome": "none", "reason": "private_calendar"}
     day = to_local(now).date().isoformat()
     if conn.execute("SELECT 1 FROM support_resets WHERE local_date = ? AND state IN ('send_claimed','sent',"
                     "'unconfirmed','answered','expired') LIMIT 1", (day,)).fetchone():
@@ -666,6 +668,9 @@ def _on_reply(conn, *, chat_id, message_id, word: str, now: datetime, source: di
     if word == "2" or not opts:                       # the fixed checklist (supported help only)
         promise = _agree_checkback(conn, r, now=now, after=to_utc(now) + CHECKBACK_LATER, data=data)
         return {**out, "confirm": f"{CHECKLIST} {promise}"}
+    from .google_brief import covers_calendar
+    if covers_calendar(data):
+        return {**out, 'reason': 'private_calendar', 'confirm': 'No change. Private calendar coverage is unavailable.'}
     return _apply_choice(conn, r, opts, now=now, source=source, out=out, data=data)
 
 

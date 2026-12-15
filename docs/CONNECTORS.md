@@ -99,8 +99,10 @@ Limits:
   for the `work` lane. The request carries only fixed action names, with no counts or Google text, goes only to
   the Nous Portal with no-training and zero-retention required, is tried once, and falls back to the fixed
   order on any failure. To opt in, set `RUBY_GOOGLE_RANK_MODEL` to your supported Nous model ID and
-  supply `RUBY_GOOGLE_RANK_TOKEN` through a trusted secret manager to the Ruby process only. Never put
-  a token in the JSON file. Without both values the order stays fixed. Hosted inference can incur charges.
+  store the dedicated token in the named profile's `google-rank.token` file (POSIX owner only, mode 0600,
+  outside the workspace). Never put it in the environment or JSON. Without both values the order stays fixed.
+  Hosted inference can incur charges. The private calendar also pauses Max resets and free-evening claims.
+  Check `rubyctl.py dayplan status` for the pause reason.
 - Provider responses and the data-use flags have not been verified with live accounts; tests use synthetic
   pages only.
 

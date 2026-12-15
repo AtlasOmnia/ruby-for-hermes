@@ -26,7 +26,7 @@ file. The only state is the explicit inference binding below.
 
 Inference (opt-in, off by default)
 ----------------------------------
-With ``inference=True`` *and* a binding made by :func:`bind_inference`, and at least two relevant actions, one request
+With ``inference=True``, a profile credential or explicit binding, and at least two relevant actions, one request
 asks a model to order (and optionally thin out) the relevant action ids. The model never writes text Ruby shows:
 
 - Route: exactly one, the Nous Portal chat-completions endpoint :data:`PORTAL_URL` (the installed Hermes Nous
@@ -54,8 +54,8 @@ asks a model to order (and optionally thin out) the relevant action ids. The mod
   real one: one ``POST`` through :mod:`ruby.outbound_http` (direct connection, verified TLS, no proxy, no redirect)
   with ``Authorization: Bearer <token()>``; the token callable is supplied by the binder, never stored here.
 
-Ruby itself never binds inference: the binder (the live parent) must supply the credential callable and an exact model
-id. No lane reaches this module: ``ruby.google_brief`` never passes ``inference=True`` for the ``work`` lane.
+The optional profile binding uses an owner-only token file and an explicit model ID.
+``ruby.google_brief`` never passes ``inference=True`` for the ``work`` lane.
 """
 from __future__ import annotations
 
@@ -362,6 +362,15 @@ def _finish(lines) -> str:
 
 # ---------------------------------------------------------------- inference
 
+def _profile_token():
+    from . import google_brief, paths
+    from .collectors import hosted_read
+    hosted_read._profile()
+    source = paths.profile_home() / 'google-rank.token'
+    value = google_brief._read_private(source, 4096, 'credential_unavailable')
+    return value.decode('ascii').strip() if value else ''
+
+
 def _ranked(actions: list[_Action], slot: str) -> list[_Action]:
     with _lock:
         binding = _binding
@@ -370,9 +379,9 @@ def _ranked(actions: list[_Action], slot: str) -> list[_Action]:
         # provider, connection, profile file, or generic routing configuration.
         import os
         model = os.environ.get("RUBY_GOOGLE_RANK_MODEL", "")
-        if not _MODEL.fullmatch(model) or ".." in model or not os.environ.get("RUBY_GOOGLE_RANK_TOKEN"):
+        if not _MODEL.fullmatch(model) or ".." in model:
             return actions
-        binding = _Binding(portal_transport(lambda: os.environ["RUBY_GOOGLE_RANK_TOKEN"]), model, 10.0)
+        binding = _Binding(portal_transport(_profile_token), model, 10.0)
     try:
         body = _request([(x.id, x.tier) for x in actions], slot, binding.model)
         _check_request(body, binding.model)

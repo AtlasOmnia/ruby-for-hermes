@@ -512,6 +512,9 @@ def apply_plan(conn, plan, now: datetime, *, source: dict | None = None, only=No
 
 def _apply_plan(conn, plan, now: datetime, only=None) -> int:
     data = _data_of(conn)
+    from ..google_brief import covers_calendar
+    if covers_calendar(data):
+        return 0
     try:
         dcfg = load_config(data)
     except ConfigError:
@@ -1937,6 +1940,9 @@ def status(conn, dcfg: dict, now: datetime, data=None) -> list[str]:
              f"dayplan caps {c['weekday']}/weekday {c['weekend']}/weekend-day {c['per_hour']}/hour "
              f"≥{c['min_spacing_min']} min apart, quiet {c['quiet_start']}-{c['quiet_end']}, back-off after "
              f"{c['backoff_after_ignored']} ignored; start nudges {'on' if dcfg['start_nudges'] else 'off'}"]
+    from ..google_brief import covers_calendar
+    if covers_calendar(data if data is not None or conn is None else _data_of(conn)):
+        lines.append('Day planning paused: private calendar enabled or configuration unreadable.')
     if conn is not None:
         local_date = to_local(now).date().isoformat()
         p = conn.execute("SELECT * FROM day_plans WHERE local_date = ? ORDER BY id DESC LIMIT 1",

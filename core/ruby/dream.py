@@ -687,7 +687,9 @@ def _free_evenings(events: list, start: date, days: int) -> list[str]:
 def default_calendar_fn(data: Path):
     """``calendar_fn(now, days) -> records | None`` from ``collectors.json`` (Almanac ``find``); None = no calendar
     (not configured, failed or partial — free evenings are then not claimed)."""
-    from . import planning_boundary, planning_firewall
+    from . import planning_boundary, planning_firewall, google_brief
+    if google_brief.covers_calendar(data):
+        return lambda now, days: None
     try:
         planning_boundary.policy(data)          # planning firewall: a bound store without its policy reads nothing
         ccfg = collectors_config.load(data)

@@ -499,7 +499,7 @@ def test_end_to_end_with_portal_transport_and_fake_socket_layer(monkeypatch, bin
     monkeypatch.setattr(gr.outbound_http, "request", fake_request)
     if binding == "runtime":
         monkeypatch.setenv("RUBY_GOOGLE_RANK_MODEL", MODEL)
-        monkeypatch.setenv("RUBY_GOOGLE_RANK_TOKEN", "synth-token-123")
+        monkeypatch.setattr(gr, "_profile_token", lambda: "synth-token-123")
     else:
         gr.bind_inference(gr.portal_transport(lambda: "synth-token-123"), model=MODEL)
     m, a = ranked_case()
@@ -509,6 +509,22 @@ def test_end_to_end_with_portal_transport_and_fake_socket_layer(monkeypatch, bin
 
 
 # ---------------------------------------------------------------- module hygiene and host policy drift
+
+@pytest.mark.skipif(os.name != 'posix', reason='requires POSIX ownership')
+def test_profile_token_not_inherited_by_children(monkeypatch, tmp_path):
+    monkeypatch.setenv('HERMES_HOME', str(tmp_path))
+    monkeypatch.delenv('RUBY_DATA', raising=False)
+    secret = tmp_path / 'google-rank.token'
+    secret.write_text('synthetic-rank-value')
+    secret.chmod(0o600)
+    assert gr._profile_token() == 'synthetic-rank-value'
+    subprocess.run([sys.executable, '-I', '-c',
+                    'import os; assert "synthetic-rank-value" not in os.environ.values()'], check=True)
+    secret.chmod(0o644)
+    from ruby.google_brief import GoogleBriefError
+    with pytest.raises(GoogleBriefError):
+        gr._profile_token()
+
 
 def test_module_imports_no_storage_logging_router_or_hermes_llm_client():
     tree = ast.parse(Path(gr.__file__).read_text())
