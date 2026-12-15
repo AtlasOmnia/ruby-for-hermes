@@ -59,12 +59,16 @@ def _enabled(home: Path) -> bool | None:
     try:
         import yaml
         doc = yaml.safe_load(text) or {}
-        got = ((doc.get("plugins") or {}).get("enabled") or []) if isinstance(doc, dict) else []
-        return P.PLUGIN in got if isinstance(got, list) else False
-    except ImportError:   # no PyYAML: a conservative text scan
-        return any(line.strip() in (f"- {P.PLUGIN}", f"- '{P.PLUGIN}'", f'- "{P.PLUGIN}"') for line in text.splitlines())
+    except ImportError:
+        try:
+            from ruamel.yaml import YAML
+            doc = YAML(typ="safe").load(text) or {}
+        except ImportError:   # no YAML parser: a conservative text scan
+            return any(line.strip() in (f"- {P.PLUGIN}", f"- '{P.PLUGIN}'", f'- "{P.PLUGIN}"') for line in text.splitlines())
     except Exception:  # noqa: BLE001
         return False
+    got = ((doc.get("plugins") or {}).get("enabled") or []) if isinstance(doc, dict) else []
+    return P.PLUGIN in got if isinstance(got, list) else False
 
 
 class _NoNetwork:

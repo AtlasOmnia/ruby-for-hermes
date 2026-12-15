@@ -105,7 +105,16 @@ def test_almanac_runner_refuses_write_ops_and_missing_app(monkeypatch):
         with pytest.raises(AlmanacError) as exc:
             run({"op": op}, timeout=1)
         assert exc.value.code == "refused"
+    monkeypatch.setattr(almanac.sys, "platform", "darwin")
     monkeypatch.setattr(almanac, "app_path", lambda override=None: None)
     with pytest.raises(AlmanacError) as exc:
         run({"op": "find"}, timeout=1)
     assert exc.value.code == "not_installed"
+
+
+def test_almanac_unsupported_platform_on_non_darwin(monkeypatch):
+    from ruby.collectors import almanac
+    monkeypatch.setattr(almanac.sys, "platform", "linux")
+    res = calendar.collect(CFG, NOW, almanac=almanac.make_runner())
+    assert res.records == []
+    assert res.coverage == {"source": "calendar", "ok": False, "error": "unsupported_platform", "n": 0}

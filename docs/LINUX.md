@@ -1,0 +1,82 @@
+# Linux and Hermes Docker container setup
+
+Ruby for Hermes runs on Linux (tested on Debian 13 inside the Hermes Docker container).
+
+## Prerequisites
+
+- **Hermes root home** (for example `/opt/data` in the container, where profiles live at `/opt/data/profiles/<name>/`, or `~/.hermes` on a standard host install).
+  - `rubyctl.py` resolves the Linux root home in order: `$HERMES_ROOT_HOME` if set; else `$HERMES_HOME` when `<it>/profiles` exists; else `~/.hermes`.
+- **Hermes venv Python** (so `rubyctl.py` can import Hermes' `cron.jobs` store API):
+
+  ```bash
+  export HERMES_PY=/opt/hermes/.venv/bin/python
+  export HERMES_ROOT=/opt/data
+  ```
+
+- **Agent checkout fallback**: if `<root>/hermes-agent` does not exist (as in the container layout where the checkout is `/opt/hermes` and the venv is `/opt/hermes/.venv`), `rubyctl.py` checks `$HERMES_AGENT_DIR` and then falls back to the running interpreter's `sys.prefix` parent or `cron` package location.
+- **YAML availability**: `rubyctl.py` and Ruby's YAML readers try PyYAML (`import yaml`) first and fall back to `ruamel.yaml` (`YAML(typ="safe")`) when PyYAML is absent from the venv. Verify one of them is importable:
+
+  ```bash
+  "$HERMES_PY" -c "import sqlite3, zoneinfo; zoneinfo.ZoneInfo('America/New_York')"
+  "$HERMES_PY" -c "import yaml" 2>/dev/null || "$HERMES_PY" -c "from ruamel.yaml import YAML; print('ruamel.yaml ok')"
+  ```
+
+  If PyYAML is installed in a user site-packages directory outside the venv (for example `/opt/data/home/.local/lib/python3.14/site-packages`), you can also pass `PYTHONPATH` when running tools that need it (such as `pytest`).
+
+## Install and verify
+
+Create a `ruby` profile if one does not exist yet, then dry-run and install:
+
+```bash
+git clone <repo-url> ruby-for-hermes
+cd ruby-for-hermes
+
+hermes profile create ruby   # if not already created
+"$HERMES_PY" core/rubyctl.py install --dry-run --hermes-home "$HERMES_ROOT"
+"$HERMES_PY" core/rubyctl.py install --hermes-home "$HERMES_ROOT"
+```
+
+> **Note on plugin enablement:** On the first run in a container, `hermes plugins enable ruby_feedback` may hit the initial 120s timeout due to uid-drop shim cold start. `rubyctl.py` catches `subprocess.TimeoutExpired` and automatically retries once with a 300s timeout.
+
+Check status and verify the install (expects shadow mode and 3 paused cron jobs):
+
+```bash
+"$HERMES_PY" core/rubyctl.py status --hermes-home "$HERMES_ROOT"
+"$HERMES_PY" core/rubyctl.py verify --hermes-home "$HERMES_ROOT"
+```
+
+## Manual tick, hold/unhold, and uninstall
+
+Run one manual tick in shadow mode, then test `hold` / `unhold`:
+
+```bash
+HERMES_HOME="$HERMES_ROOT/profiles/ruby" "$HERMES_PY" "$HERMES_ROOT/profiles/ruby/scripts/ruby_tick.py"
+
+"$HERMES_PY" core/rubyctl.py hold --hermes-home "$HERMES_ROOT"
+"$HERMES_PY" core/rubyctl.py unhold --hermes-home "$HERMES_ROOT"
+```
+
+To remove Ruby from the profile (disables the plugin, removes Ruby's cron jobs and manifest-tracked files, and archives state):
+
+```bash
+"$HERMES_PY" core/rubyctl.py uninstall --hermes-home "$HERMES_ROOT"
+```
+
+## Running the offline test suite
+
+```bash
+cd core
+RUBY_NO_NETWORK=1 PYTHONPATH=/opt/data/home/.local/lib/python3.14/site-packages \
+  "$HERMES_PY" -m pytest -q
+```
+
+## What does not work on Linux
+
+- **Apple-only collectors & channels**:
+  - **iMessage (`imsgcore`)**: the real `imsg` tool is macOS-only. Ruby spawns whatever `imsg_bin` the binding names, so reconciliation is unaffected by the host OS — it is a no-op when no iMessage binding exists. Use Telegram for delivery.
+  - **Apple Notes (`notes_apple`)**: relies on JXA (`osascript -l JavaScript`). On non-`darwin` it collects nothing and reports coverage error `unsupported_platform`. Use Obsidian (`notes_obsidian`) instead.
+  - **Calendar / Reminders helper app (`almanac`)**: the native `Almanac.app` bridge uses `/usr/bin/open` on macOS. On non-`darwin` (unless `almanac.json_dir` is configured for local JSON fixtures) it collects nothing and reports `unsupported_platform`.
+- **Fixed clock**: Ruby's schedule clock is fixed to `America/New_York` (`zoneinfo`).
+- **Loopback-only model router**: the local model router only accepts loopback URLs (`127.0.0.1`, `::1`, `localhost`).
+
+Telegram delivery, Obsidian notes (`notes_obsidian`), mail, and the local model router remain fully functional on Linux.

@@ -217,7 +217,12 @@ def _yaml():
         import yaml  # Hermes' venv ships PyYAML; without it every ask is refused
         return yaml
     except ImportError:
-        return None
+        try:
+            import ruamel.yaml  # noqa: F401
+            from . import yamlcompat
+            return yamlcompat
+        except ImportError:
+            return None
 
 
 def read_key(home: Path) -> str | None:

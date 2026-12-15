@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import json
 import subprocess
+import sys
 from datetime import datetime
 
 from . import base, notes
@@ -87,6 +88,8 @@ def _body(name: str, text: str | None) -> str | None:
 
 
 def collect(cfg: dict, now: datetime, *, run=None) -> base.Result:
+    if run is None and sys.platform != "darwin":
+        return base.failed(SOURCE, "unsupported_platform")
     run = run or default_run
 
     def body() -> base.Result:

@@ -65,11 +65,48 @@ def test_default_home_windows_without_localappdata(as_windows, monkeypatch, tmp_
 
 
 def test_default_home_posix_unchanged(as_posix, monkeypatch, tmp_path):
+    monkeypatch.setattr(rubyctl.sys, "platform", "darwin")
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "ignored"))
     monkeypatch.setattr(rubyctl.Path, "home", classmethod(lambda cls: tmp_path))
     monkeypatch.delenv("HERMES_AGENT_DIR", raising=False)
     assert rubyctl.default_hermes_home() == tmp_path / ".hermes"
     assert rubyctl.agent_dir() == tmp_path / ".hermes" / "hermes-agent"
+
+
+def test_default_home_linux_resolution(as_posix, monkeypatch, tmp_path):
+    monkeypatch.setattr(rubyctl.sys, "platform", "linux")
+    monkeypatch.setattr(rubyctl.Path, "home", classmethod(lambda cls: tmp_path))
+    monkeypatch.delenv("HERMES_ROOT_HOME", raising=False)
+    monkeypatch.delenv("HERMES_HOME", raising=False)
+    assert rubyctl.default_hermes_home() == tmp_path / ".hermes"
+
+    profile_only = tmp_path / "profile"
+    profile_only.mkdir()
+    monkeypatch.setenv("HERMES_HOME", str(profile_only))
+    assert rubyctl.default_hermes_home() == tmp_path / ".hermes"
+
+    root_home = tmp_path / "opt-data"
+    (root_home / "profiles").mkdir(parents=True)
+    monkeypatch.setenv("HERMES_HOME", str(root_home))
+    assert rubyctl.default_hermes_home() == root_home
+
+    explicit = tmp_path / "explicit-root"
+    monkeypatch.setenv("HERMES_ROOT_HOME", str(explicit))
+    assert rubyctl.default_hermes_home() == explicit
+
+
+def test_agent_dir_linux_fallback_to_sys_prefix(as_posix, monkeypatch, tmp_path):
+    monkeypatch.setattr(rubyctl.sys, "platform", "linux")
+    monkeypatch.delenv("HERMES_AGENT_DIR", raising=False)
+    monkeypatch.delenv("HERMES_ROOT_HOME", raising=False)
+    monkeypatch.delenv("HERMES_HOME", raising=False)
+    monkeypatch.setattr(rubyctl.Path, "home", classmethod(lambda cls: tmp_path))
+    agent = tmp_path / "opt-hermes"
+    (agent / "cron").mkdir(parents=True)
+    venv = agent / ".venv"
+    venv.mkdir()
+    monkeypatch.setattr(rubyctl.sys, "prefix", str(venv))
+    assert rubyctl.agent_dir() == agent
 
 
 def test_agent_dir_override(monkeypatch, tmp_path):
@@ -380,7 +417,19 @@ FAKE_HERMES_PY = r'''
 # $HERMES_HOME/plugins/<name>; enable puts it on plugins.enabled (off .disabled), disable the reverse.
 import os, sys
 from pathlib import Path
-import yaml
+try:
+    import yaml
+    _load = yaml.safe_load
+    _dump = yaml.safe_dump
+except ImportError:
+    import io
+    from ruamel.yaml import YAML
+    _y = YAML(typ="safe")
+    _load = _y.load
+    def _dump(doc):
+        buf = io.StringIO()
+        _y.dump(doc, buf)
+        return buf.getvalue()
 home = Path(os.environ["HERMES_HOME"])
 with open(os.environ["FAKE_HERMES_LOG"], "a", encoding="utf-8") as fh:
     fh.write(str(home) + " " + " ".join(sys.argv[1:]) + "\n")
@@ -389,7 +438,7 @@ if not (home / "plugins" / name / "plugin.yaml").exists():
     print(f"No plugin named '{name}'.")
     sys.exit(1)
 cfg = home / "config.yaml"
-doc = (yaml.safe_load(cfg.read_text(encoding="utf-8")) or {}) if cfg.exists() else {}
+doc = (_load(cfg.read_text(encoding="utf-8")) or {}) if cfg.exists() else {}
 plugins = doc.setdefault("plugins", {})
 enabled, disabled = set(plugins.get("enabled") or ()), set(plugins.get("disabled") or ())
 if verb == "enable":
@@ -397,7 +446,7 @@ if verb == "enable":
 else:
     enabled.discard(name); disabled.add(name)
 plugins.update(enabled=sorted(enabled), disabled=sorted(disabled))
-cfg.write_text(yaml.safe_dump(doc), encoding="utf-8")
+cfg.write_text(_dump(doc), encoding="utf-8")
 '''
 
 
