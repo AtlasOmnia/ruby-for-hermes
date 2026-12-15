@@ -11,6 +11,8 @@ from ruby import sender, yamlcompat
 
 
 def test_yamlcompat_falls_back_to_ruamel(monkeypatch):
+    import pytest
+    pytest.importorskip('ruamel.yaml', reason='optional safe YAML fallback; exercised on Linux')
     monkeypatch.setitem(sys.modules, "yaml", None)
     doc = yamlcompat.safe_load("plugins:\n  enabled:\n  - ruby_feedback\n")
     assert doc == {"plugins": {"enabled": ["ruby_feedback"]}}
