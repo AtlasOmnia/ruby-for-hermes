@@ -112,8 +112,10 @@ def _check_connector(source, given, cfg):
     account = given.get('account')
     if not isinstance(account, str) or not re.fullmatch(r'[a-z0-9][a-z0-9-]{0,31}', account):
         raise ConfigError(f'{source}: explicit connector account alias required')
-    if given.get('connector_lane') not in LANES or type(given.get('enabled', True)) is not bool:
-        raise ConfigError(f'{source}: invalid connector lane or enabled flag')
+    if given.get('connector_lane') not in LANES:
+        raise ConfigError(f'{source}: connector_lane must be personal, business or work')
+    if type(given.get('enabled', True)) is not bool:
+        raise ConfigError(f'{source}: enabled must be true or false')
     for key, maximum in ((window[source], 168), ('limit', 500)):
         if key in given and (type(given[key]) is not int or not 1 <= given[key] <= maximum):
             raise ConfigError(f'{source}: invalid {key}')

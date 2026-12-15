@@ -133,7 +133,7 @@ def _arguments(arguments) -> dict:
 def _profile() -> None:
     """Refuse unless the process is bound to one explicit profile (see the module docstring)."""
     home = os.environ.get("HERMES_HOME", "")
-    if not home or home != home.strip() or not home.isprintable() or not os.path.isabs(home):
+    if not home or home != home.strip() or not home.isprintable() or not os.path.isabs(home) or os.path.expandvars(home) != home:
         raise CollectorError("profile_unbound")
     try:
         bound = Path(home).resolve()

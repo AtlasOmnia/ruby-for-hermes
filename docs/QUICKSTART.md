@@ -186,10 +186,9 @@ To see what a prepared morning brief looks like without connecting anything, run
 
    - **Model:** Ruby expects a llama.cpp router (`GET /models`, `GET /slots`, `POST /v1/chat/completions`).
      Ollama and LM Studio were not tested. Without `router.json` Ruby stays model-free and still runs in practice.
-   - **Calendar and Reminders** need the separate Almanac app, which is not part of this repository. Without it,
-     remove the `calendar`, `reminders` and `travel` sections from your `collectors.json`; a calendar section that
-     cannot be read makes every tick skip.
-   - **Google:** there is no Gmail, Google Calendar or Google Contacts connector.
+   - **Apple Calendar, Reminders and travel** need the separate Almanac app. Without it, omit `reminders`
+     and `travel`. Omit `calendar` too unless using Google Calendar. An unreadable calendar skips the tick.
+   - **Gmail, Google Calendar and Todoist:** see [optional hosted readers](CONNECTORS.md). No Google Contacts.
 
    Optional: once the sources are in place, you can mark this workspace as production. Ruby then
    refuses demo or test inputs, and its store is tied to production:

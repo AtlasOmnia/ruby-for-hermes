@@ -152,19 +152,18 @@ travel `calendar_unavailable`). Travel time only covers calendar events, so remo
 you want the OSRM/Nominatim estimate once a calendar source works. `almanac.json_dir` (an absolute path) reads
 prepared `find.json`, `reminders.json` and `travel.json` files instead of starting any app; it is for synthetic tests.
 
-## Not supported: Google mail, calendar and contacts
+## Optional hosted readers and local alternatives
 
-This beta has no Google connector: no Gmail API, Google Calendar API or Google Contacts reader, and no Google
-sign-in. Ruby holds no Google credential. What exists instead, and what was not tested:
+[Hermes connectors](../docs/CONNECTORS.md) can supply Gmail unread inbox metadata, Google Calendar and
+Todoist tasks in a named profile. These experimental reads do not add a Google sign-in to Ruby.
 
-- **Mail** reads Apple Mail's local index (`Envelope Index`) and `.emlx` files only. Whether mail from a Google
-  account added to Apple Mail appears was not tested with a real account.
-- **Calendar** reads only what Almanac returns (above). A Google calendar shown in Apple Calendar was not tested.
+- **Local mail** uses Apple Mail's index and `.emlx` files. Google accounts in Apple Mail were not tested.
+- **Local calendar** uses Almanac. Google calendars in Apple Calendar were not tested.
 - **Contacts:** there is no contacts collector.
 - The Day Driver's optional `calendar_id` (`<id>@group.calendar.google.com`) is handed to a separate calendar
   executor that is not part of this repository; Ruby only drops text-free requests into its queue.
 
-No Google support is promised for a later release.
+Hosted Google reads have been tested with synthetic responses only.
 
 ## Setup: Notes (optional)
 

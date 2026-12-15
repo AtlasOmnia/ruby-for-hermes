@@ -46,5 +46,7 @@ Google Calendar drops invitations marked declined by you. Ruby checks only the a
 not addresses. Privacy filtering follows the event's explicit visibility, not calendar-wide defaults: default
 visibility can include titles and locations. Choose the lane accordingly. Local mail triage refuses hosted mail
 (`mail_reader_hosted`). Switching between direct and hosted Todoist does not prove old tasks completed;
-the inactive reader's commitments stay open. Removing a reader does not erase previously stored records. Provider payloads and sign-in have not been validated
-with live accounts. Offline tests use synthetic replies and a loopback gateway.
+the inactive reader's commitments, follow-ups, markers and planned blocks stay open rather than being
+marked complete by the switch. Removing a reader does not erase previously stored records.
+Provider payloads and sign-in have not been validated with live accounts. Offline tests use synthetic replies
+and a loopback gateway.

@@ -123,11 +123,12 @@ def test_no_profile_home_is_refused(fake, monkeypatch):
 
 
 @pytest.mark.parametrize("value", ["", "   ", "\t", "{home}  ", " {home}", "{home}\n", "profiles/ruby", "./ruby",
-                                   "~/profiles/ruby", "$HOME/profiles/ruby"])
+                                   "~/profiles/ruby", "$HOME/profiles/ruby", "{home}/$RUBY_TEST_ALIAS"])
 def test_profile_home_must_be_explicit_absolute(fake, monkeypatch, tmp_path, value):
     """Hermes strips and expands ``HERMES_HOME`` (a blank one means the platform default profile): only an explicit
     absolute value is a binding."""
     calls, _ = fake
+    monkeypatch.setenv("RUBY_TEST_ALIAS", "..")
     monkeypatch.setenv("HERMES_HOME", value.format(home=tmp_path / "profiles" / "ruby"))
     assert code_of(lambda: hosted_read.read(GMAIL, {}, account=ACCOUNT, timeout=5)).code == "profile_unbound"
     assert calls == []
