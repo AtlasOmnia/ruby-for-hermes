@@ -146,7 +146,18 @@ def test_production_policy_without_xattr_rule_is_what_leaked(tmp_path):
     assert r['private_xattr'] == ['XATTR-SECRET', 0] and r['private_open'][0] is False, r
 
 
-def test_shadowed_modules_on_sys_path_grant_nothing(tmp_path, monkeypatch):
+@pytest.fixture
+def runtime_policy_fixture(monkeypatch):
+    # Exercise the path checks even on interpreters without a production import list.
+    # Prove the real runtime refuses first; never qualify an interpreter in production.
+    key = tuple(sys.version_info[:2])
+    if key not in observer._WORKER_STDLIB:
+        with pytest.raises(ValueError, match='^observer_interpreter_unqualified$'):
+            observer._runtime_files()
+        monkeypatch.setitem(observer._WORKER_STDLIB, key, ['enum.py'])
+
+
+def test_shadowed_modules_on_sys_path_grant_nothing(tmp_path, monkeypatch, runtime_policy_fixture):
     shadow = tmp_path / 'shadow'
     (shadow / 'json').mkdir(parents=True)
     for name in ('fnmatch.py', 'ipaddress.py', 'enum.py', 'json/__init__.py', 'signal.py'):
@@ -157,7 +168,7 @@ def test_shadowed_modules_on_sys_path_grant_nothing(tmp_path, monkeypatch):
     assert str(stdlib_root() / 'enum.py') in files
 
 
-def test_origin_outside_stdlib_or_symlinked_fails_closed(tmp_path, monkeypatch):
+def test_origin_outside_stdlib_or_symlinked_fails_closed(tmp_path, monkeypatch, runtime_policy_fixture):
     key = tuple(sys.version_info[:2])
     db, w = marker_db(tmp_path / 'fixture')
     w.close()
@@ -183,7 +194,7 @@ def test_origin_outside_stdlib_or_symlinked_fails_closed(tmp_path, monkeypatch):
         observer._runtime_files()
 
 
-def test_symlinked_pyvenv_cfg_is_refused_regular_cfg_is_granted(tmp_path, monkeypatch):
+def test_symlinked_pyvenv_cfg_is_refused_regular_cfg_is_granted(tmp_path, monkeypatch, runtime_policy_fixture):
     venv = tmp_path / 'venv'
     (venv / 'bin').mkdir(parents=True)
     (venv / 'bin' / 'python').write_bytes(b'')

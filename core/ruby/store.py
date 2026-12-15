@@ -1471,7 +1471,8 @@ def _private(data_dir: Path) -> None:
             if current & ~0o600:
                 try:
                     os.chmod(entry, current & 0o600, dir_fd=fd, follow_symlinks=False)
-                except (NotImplementedError, OSError):
+                except (NotImplementedError, OSError, ValueError):
+                    # Some Linux builds reject dir_fd + no-follow on a link swap. Never retry by path.
                     continue
     finally:
         os.close(fd)
