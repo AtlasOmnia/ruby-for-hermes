@@ -364,20 +364,28 @@ def test_model_may_drop_low_value_items_but_not_time_critical_ones():
     assert not any(x.startswith("- Reply queue") for x in acts)
 
 
-@pytest.mark.parametrize("reply", [
-    answer(["mail_send"]),                                         # not a supported action id
-    answer(["cal_conflict"]),                                      # supported id, not relevant now
-    answer(["mail_reply", "mail_reply"]),                          # duplicate
-    answer([]),                                                    # empty selection
-    answer(["mail_reply"], model="other-model"),                   # silent model fallback
-    answer(["mail_reply"], content="Reply to the boss first"),     # free text
-    answer(["mail_reply"], content=json.dumps({"order": ["mail_reply"], "note": SECRET})),
-    answer(["mail_reply"], finish="length"),
-    answer(["mail_reply"], extra={"choices": []}),
-    b"not json", b"", b"[]", b"x" * (gr.MAX_RESPONSE_BYTES + 1),
-    json.dumps({"error": {"code": "data_policy_denied", "message": SECRET}}).encode(),
-    gr.InferenceBlocked("policy_denied"), TimeoutError(SECRET), OSError(SECRET), RuntimeError(SECRET),
-])
+BAD_REPLIES = {
+    "unsupported_id": answer(["mail_send"]),                              # not a supported action id
+    "irrelevant_id": answer(["cal_conflict"]),                            # supported id, not relevant now
+    "duplicate": answer(["mail_reply", "mail_reply"]),
+    "empty_selection": answer([]),
+    "other_model": answer(["mail_reply"], model="other-model"),           # silent model fallback
+    "free_text": answer(["mail_reply"], content="Reply to the boss first"),
+    "extra_note": answer(["mail_reply"], content=json.dumps({"order": ["mail_reply"], "note": SECRET})),
+    "truncated": answer(["mail_reply"], finish="length"),
+    "no_choices": answer(["mail_reply"], extra={"choices": []}),
+    "not_json": b"not json", "empty_body": b"", "json_list": b"[]",
+    "oversized": b"x" * (gr.MAX_RESPONSE_BYTES + 1),
+    "provider_error": json.dumps({"error": {"code": "data_policy_denied", "message": SECRET}}).encode(),
+    "blocked": gr.InferenceBlocked("policy_denied"), "timeout": TimeoutError(SECRET), "os_error": OSError(SECRET),
+    "crash": RuntimeError(SECRET),
+}
+
+
+# Short explicit ids: pytest exports "<node id> (<phase>)" as PYTEST_CURRENT_TEST for every phase, and Windows refuses
+# an environment value over 32767 characters, so a reply's bytes must never become its test id (the oversized reply
+# errored at setup and teardown on the native Windows run).
+@pytest.mark.parametrize("reply", list(BAD_REPLIES.values()), ids=list(BAD_REPLIES))
 def test_blocked_or_invalid_model_falls_back_to_deterministic_without_retry(reply, caplog, capsys):
     m, a = ranked_case()
     expected = gr.compose(m, a, slot="brief")
@@ -389,6 +397,19 @@ def test_blocked_or_invalid_model_falls_back_to_deterministic_without_retry(repl
     assert caplog.records == []
     out = capsys.readouterr()
     assert out.out == "" and out.err == ""
+
+
+WINDOWS_ENV_VALUE_MAX = 32767     # characters Windows accepts for one environment variable value
+GOOGLE_TEST_ID_MAX = 1024          # far below that limit, so a test id stays a readable name, never a payload
+
+
+def test_every_google_test_id_fits_the_windows_test_environment(request):
+    items = [i for i in request.session.items if i.path.name.startswith("test_google")]
+    assert any(i.path.name == "test_google_reason.py" for i in items)
+    assert len(BAD_REPLIES) == 18                  # every refused reply shape stays covered under its short id
+    too_long = {i.nodeid[:120]: len(i.nodeid) for i in items if len(i.nodeid) > GOOGLE_TEST_ID_MAX}
+    assert too_long == {}
+    assert GOOGLE_TEST_ID_MAX + len(" (teardown)") < WINDOWS_ENV_VALUE_MAX
 
 
 def test_tool_calls_in_answer_are_refused():
