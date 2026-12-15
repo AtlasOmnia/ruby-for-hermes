@@ -23,6 +23,77 @@ through this command. Ruby refuses zero-retention, mixed or unknown requirements
 can observe connector calls and results; use only a trusted profile. The scanner excludes sessions with marked
 restricted messages where metadata is present; this cannot retroactively remove copies or detect unmarked text.
 
+## Google: proactive brief (Beta 4, opt-in, off by default)
+
+Installing or upgrading Ruby does not turn this on, and Ruby never turns it on by itself. Nothing reads Gmail
+or Google Calendar for it until you create `google_brief.json` yourself with `"enabled": true`. It is a separate
+path from `collectors.json`: leave restricted Google accounts out of `collectors.json`, where the normal reader
+keeps refusing them.
+
+What it shows: a short brief built from fixed sentences filled in with counts only. For example: how many
+unread, urgent, reply-needed and important messages; how many events are ahead on your primary calendar, minutes
+to the next one, overlaps, and a preparation checklist for the next meeting, review, interview, travel or
+presentation. It never shows a subject, sender, event title, time, date, link or ID, and it never sends,
+drafts, marks as read, changes or schedules anything for you.
+
+1. Use a private, trusted named profile (absolute `HERMES_HOME`, Ruby data in its `workspace`). Connect the
+   Google accounts in Hermes Connections and give each an alias. An alias may not be a profile name.
+2. Create `<workspace>/google_brief.json` and make it readable by you only (`chmod 600`):
+
+   ```json
+   {"enabled": true, "mail": "my-mail", "calendar": "my-calendar", "lane": "personal",
+    "inference": false, "delivery": false}
+   ```
+
+   - `mail` / `calendar`: your aliases. Leave one out to use only the other; at least one is required.
+   - `lane`: required, `personal`, `business` or `work`. A missing or unknown lane is refused, never guessed.
+     `work` and `business` show scheduled lines only in Ruby's weekday band.
+   - `enabled`, `inference`, `delivery`: true or false. Each is false when left out.
+   - Any other key, a group- or world-readable file, a symlink, or an alias that names a profile is refused.
+3. Check it once in a private terminal, from `core/`, with that profile's Hermes Python:
+
+   ```sh
+   python -B -m ruby.private_watch --brief
+   ```
+
+4. Scheduled lines (optional): set `"delivery": true` and keep a second private terminal open with
+
+   ```sh
+   python -B -m ruby.private_watch --companion
+   ```
+
+   Ruby's existing tick then shows the morning brief, midday and wrap-up at your rhythm times, plus at most
+   one time-sensitive nudge per 30 minutes, in that terminal only. Ruby must be in pilot mode, and its jobs must
+   be running. Nothing is shown during quiet hours, do-not-disturb, a pause, HOLD or STOP. No cron, service or
+   sender change is needed. If no companion is open, nothing is read.
+
+To turn it off, set `"enabled": false` or delete the file. You can also delete `<workspace>/google_private/`.
+It holds only the names of the slots tried today.
+
+Limits:
+- Every Google page must carry no data-use requirement or exactly `no_training`; anything else stops the whole
+  brief. When a configured account fails, the brief is not shown at all. A missing calendar is never reported as
+  free time, and the ordinary morning brief then says it couldn't check everything instead of "clear day".
+- Only the primary calendar for the next 24 hours is read. Focus-time hints say other calendars were not
+  checked. Day Driver and other Ruby features do not see this calendar.
+- Gmail is read as message IDs only (unread inbox, drafts, spam and trash excluded), using Gmail search on its
+  own side for stars, importance, categories and fixed subject phrases. Counts are estimates of attention, not
+  a guarantee. Event titles of non-private events are sorted into fixed prep kinds in memory and then dropped.
+- Output goes only to you: your terminal, never Telegram, iMessage, Ruby's database, snapshots, model prompts,
+  logs, feedback or learning. Terminal scrollback or screen recording can keep it. Any process running as your
+  user could read the companion pipe. A line handed to the companion is not proof you saw it, and a missed line
+  is never retried. The same urgent mail can be nudged again in a later 30-minute window (at most 20 attempts
+  a day). The companion needs macOS or Linux.
+- Do not run these commands through an agent, a screen logger or cron. Hermes and its hooks can observe
+  connector calls.
+- `inference: true` lets a model reorder the suggested actions; it never writes text you see. It is never used
+  for the `work` lane. The request carries only fixed action names, with no counts or Google text, goes only to
+  the Nous Portal with no-training and zero-retention required, is tried once, and falls back to the fixed
+  order on any failure. Beta 4 does not connect a model credential for this, so until a live setup binds one,
+  `inference: true` gives the same fixed order as `false`.
+- Provider responses and the data-use flags have not been verified with live accounts; tests use synthetic
+  pages only.
+
 ## Ordinary readers (unrestricted responses only)
 
 Use an existing Hermes connection instead of installing Almanac for Google Calendar. No source is enabled by

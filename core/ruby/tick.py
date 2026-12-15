@@ -210,6 +210,18 @@ def _places_step(data: Path, ccfg: dict | None, now: datetime, collectors) -> No
                                   window=cal.places_window(now))
 
 
+def _google_step(data: Path, rcfg: dict, now: datetime) -> None:
+    """Beta 4 opt-in Google companion (``ruby.google_brief``), after every ordinary step under the same tick lease:
+    the rhythm slot due now (or a safe nudge) is shown only in the owner's private terminal companion. Absent /
+    disabled / delivery-off config = no read and no write. Nothing it reads or derives reaches ``rec``, the store, the
+    router, the sender or a log; a companion failure never changes or fails the tick."""
+    try:
+        from . import google_brief
+        google_brief.tick(data, now, rcfg=rcfg)
+    except Exception:  # noqa: BLE001
+        pass
+
+
 def _support_step(conn, rec: dict, *, data: Path, cfg: dict, ccfg: dict, dpcfg: dict, collectors, now: datetime,
                   transport) -> None:
     """S18 Max support, after the Day Driver under the same tick lease: verify reset outcomes, send due follow-ups
@@ -400,6 +412,8 @@ def _run_loaded(now, data, rec, cfg, ccfg, dcfg, icfg, rcfg, dpcfg, jcfg, judge_
             store.record_tick(conn, rec)
             from . import planning_gaps
             planning_gaps.step(conn, rec, data=data, ccfg=ccfg, now=now)
+            if slot is not None and not dnd:  # Beta 4: opt-in Google companion; never changes or stores into rec
+                _google_step(data, rcfg, now + _elapsed(clock, t_start))
         finally:
             store.release_lease(conn, LEASE_NAME, holder)
         # S3: the session scan has its own cadence and lease; it never changes or fails the tick row.

@@ -659,7 +659,33 @@ def maybe_run(conn, rec: dict, *, data, cfg: dict, rcfg: dict, ccfg: dict, jcfg:
         _update(conn, pk, out)
         rec.update(rhythm_slot=slot, rhythm_outcome=out.get("outcome"), rhythm_items=out.get("items_shown", 0),
                    rhythm_silent_reason=out.get("silent_reason"))
+    _google(data, slot, now, held)
     return out
+
+
+def _google(data, slot: str, now: datetime, held) -> None:
+    """Beta 4: the opt-in protected Google companion for this slot (``ruby.google_brief.scheduled``), after the
+    ordinary run is final. Its reads and text never enter this run's row, snapshot, prompt, cooldown or send; absent /
+    disabled config = no read; a companion failure never changes the run or the tick."""
+    if data is None:
+        return
+    try:
+        from . import google_brief
+        google_brief.scheduled(data, now, slot=slot, held=held)
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def _google_unchecked(data) -> bool:
+    """An enabled ``google_brief.json`` names a Google calendar the ordinary snapshot never reads: the ordinary brief
+    then never calls the day clear (§7.1 \"couldn't check\" wording instead). Absent / disabled config: False."""
+    if data is None:
+        return False
+    try:
+        from . import google_brief
+        return google_brief.covers_calendar(data)
+    except Exception:  # noqa: BLE001 — unknown: no clear-day claim
+        return True
 
 
 def _silent(reason: str, **kw) -> dict:
@@ -739,7 +765,7 @@ def _run(conn, pk: int, run_id: str, slot: str, *, data, rcfg, ccfg, jcfg, route
     messages, refs, _ann, prefix_hash, request_hash, omitted = build_prompt(
         inputs, now, slot=slot, band=band, facts=facts, jcfg=jcfg, lane_label=label, steering=steer)
     gaps = findings.gaps(snap["coverage"], records, dropped=omitted, candidates_ok=cands_ok)   # §7.1 coverage
-    verified = findings.complete(gaps)
+    verified = findings.complete(gaps) and not _google_unchecked(data)   # Beta 4: a Google calendar outside it
     out.update(records_shown=len(refs), prompt_hash=prefix_hash, request_hash=request_hash)
     # R6 r3 (review R2 finding 2, owner decision 3): what the model SAW decides the channel -- any WORK-lane /
     # local_only record or learned fact rendered in this prompt makes the whole message iMessage only

@@ -379,6 +379,10 @@ These are gaps, not plans; none is promised for a later release. Details in [cor
 - **Hosted connectors (experimental, not in beta.3).** [Optional setup](docs/CONNECTORS.md) for Gmail,
   Google Calendar and read-only Todoist through Hermes. No Google Contacts or separate sign-in in Ruby.
   The default mail reader still uses the Apple Mail index.
+- **Proactive Google brief (Beta 4, off by default).** An [opt-in brief](docs/CONNECTORS.md#google-proactive-brief-beta-4-opt-in-off-by-default)
+  of Gmail and primary-calendar counts in fixed sentences, shown only in your own private terminal. Installing
+  Ruby does not enable it; you create `google_brief.json` yourself. It never sends, drafts or changes anything,
+  and it has been tested only with synthetic data.
 - **Ollama, LM Studio and other OpenAI-compatible model servers.** Ruby's model client expects a llama.cpp router
   (`GET /models`, `GET /slots`, `POST /v1/chat/completions`). Other runtimes were not tested; with the default
   settings Ruby reports them `offline`. Without any model Ruby still runs in practice mode and records no-model

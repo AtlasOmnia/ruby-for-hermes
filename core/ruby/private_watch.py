@@ -1,4 +1,5 @@
-"""Local, foreground Google indicators. No model, history, scheduled output or delivery."""
+"""Local, foreground Google indicators. No model, history or delivery. ``--brief`` / ``--companion``: the opt-in
+Google brief (``ruby.google_brief``) shown once, or this private terminal as the owner-only sink of its scheduled lines."""
 import argparse
 import os
 import sys
@@ -37,6 +38,30 @@ def _line(source, result):
     raise ValueError
 
 
+def _google_brief(companion):
+    """``--brief``: one foreground preview (``ruby.google_brief.preview``). ``--companion``: this terminal becomes the
+    owner-only sink of scheduled Google lines (``ruby.google_brief.companion``). Same guards as the counts above;
+    nothing is written but the companion's own FIFO, removed on exit."""
+    from . import google_brief
+    try:
+        data = paths.data_dir()
+        _guard(data, datetime.now(timezone.utc))
+        if companion:
+            google_brief.companion(data, lambda text: print(text, flush=True),
+                                   ready=lambda: print(google_brief.READY, flush=True))
+            return 0
+        text = google_brief.preview(data, datetime.now(timezone.utc))
+        _guard(data, datetime.now(timezone.utc))
+        print(text, flush=True)
+        return 0
+    except KeyboardInterrupt:
+        return 130
+    except Exception:
+        print('Google brief unavailable. Check google_brief.json, profile, connection, policy and holds.',
+              file=sys.stderr)
+        return 1
+
+
 def main(argv=None):
     if not _interactive():
         return 2
@@ -44,7 +69,15 @@ def main(argv=None):
     parser.add_argument('--calendar', metavar='ALIAS')
     parser.add_argument('--mail', metavar='ALIAS')
     parser.add_argument('--watch', action='store_true', help='Refresh every 15 minutes until Ctrl-C or a refusal')
+    parser.add_argument('--brief', action='store_true',
+                        help='Show the opt-in Google brief (google_brief.json) once, from fixed templates')
+    parser.add_argument('--companion', action='store_true',
+                        help='Show scheduled Google brief lines in this private terminal only, until Ctrl-C')
     args = parser.parse_args(argv)
+    if args.brief or args.companion:
+        if (args.brief and args.companion) or args.watch or args.calendar is not None or args.mail is not None:
+            return 2
+        return _google_brief(args.companion)
     selection = {s: {'provider':'hermes', 'account':alias, 'connector_lane':'work'}
                  for s, alias in [('calendar', args.calendar), ('mail', args.mail)] if alias is not None}
     if not selection:

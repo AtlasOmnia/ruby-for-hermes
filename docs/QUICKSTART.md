@@ -189,6 +189,9 @@ To see what a prepared morning brief looks like without connecting anything, run
    - **Apple Calendar, Reminders and travel** need the separate Almanac app. Without it, omit `reminders`
      and `travel`. Omit `calendar` too unless using Google Calendar. An unreadable calendar skips the tick.
    - **Gmail, Google Calendar and Todoist:** see [optional hosted readers](CONNECTORS.md). No Google Contacts.
+   - **Proactive Google brief:** off after install. To try it, follow
+     [the opt-in steps](CONNECTORS.md#google-proactive-brief-beta-4-opt-in-off-by-default); it uses its own
+     `google_brief.json`, not `collectors.json`, and shows lines only in your private terminal.
 
    Optional: once the sources are in place, you can mark this workspace as production. Ruby then
    refuses demo or test inputs, and its store is tied to production:
