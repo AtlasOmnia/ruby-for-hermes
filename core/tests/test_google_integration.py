@@ -15,6 +15,7 @@ import logging
 import os
 import threading
 import time
+import types
 from contextlib import contextmanager
 from datetime import timedelta
 
@@ -38,6 +39,20 @@ TITLE = "SYNTHTITLE"      # in every fake event summary: never in any output or 
 MID = "SYNTHMID"          # in every fake message / thread id
 EID = "SYNTHEVT"          # in every fake event id
 TASK = task(1, "2026-11-23", title="Renew library card")
+# Owner-only proof (uid and mode bits), flock and the FIFO companion are POSIX; without them (Windows) the brief
+# refuses before any dispatch, which test_without_posix_ownership_nothing_is_dispatched checks on every platform.
+POSIX_ONLY = pytest.mark.skipif(
+    os.name != "posix", reason="POSIX owner-only proof, flock and FIFO companion (non-POSIX refusal tested separately)")
+
+
+class NoPosixOwnership(types.ModuleType):
+    """``os`` as ``ruby.google_brief`` sees it on a host without POSIX ownership or FIFOs (natively: Windows)."""
+
+    def __getattr__(self, name):
+        if name in ("getuid", "mkfifo"):
+            raise AttributeError(name)
+        return getattr(os, name)
+
 
 # Synthetic mailbox: (message id, Gmail flags). Same reasoning as test_google_mail_signals: 10 unread,
 # 5 important, 2 need a reply, 3 urgent; the read message never counts.
@@ -231,6 +246,7 @@ def checked_requests(fake):
 
 # ---------- foreground: input -> render ----------
 
+@POSIX_ONLY
 def test_preview_renders_the_real_signals_from_synthetic_pages(ws, host, caplog, capsys):
     caplog.set_level(logging.DEBUG)
     now = et(*MON, 8, 0)
@@ -247,6 +263,7 @@ def test_preview_renders_the_real_signals_from_synthetic_pages(ws, host, caplog,
     assert not [r for r in caplog.records if any(n in r.getMessage() for n in RAW + RENDERED)]
 
 
+@POSIX_ONLY
 def test_private_watch_brief_prints_the_real_render_only(ws, host, monkeypatch, capsys):
     monkeypatch.setattr(private_watch, "_interactive", lambda: True)
     write_cfg(ws, delivery=False)
@@ -260,6 +277,7 @@ def test_private_watch_brief_prints_the_real_render_only(ws, host, monkeypatch, 
     at_rest_clean(ws.parent)
 
 
+@POSIX_ONLY
 def test_mail_only_config_never_speaks_about_the_calendar(ws, host):
     now = et(*MON, 8, 0)
     fake = host(now)
@@ -270,6 +288,7 @@ def test_mail_only_config_never_speaks_about_the_calendar(ws, host):
     assert "calendar" not in lowered and "free" not in lowered and "focus" not in lowered
 
 
+@POSIX_ONLY
 @pytest.mark.parametrize("data_use,want", [
     (frozenset({"zero_retention"}), "calendar_unavailable"),
     (frozenset({"no_training", "zero_retention"}), "calendar_unavailable"),
@@ -287,6 +306,7 @@ def test_restricted_or_unenforced_data_use_fails_the_whole_brief(ws, host, data_
     assert fake.tools().count(GCAL) == 1                            # stopped at the refused page
 
 
+@POSIX_ONLY
 def test_calendar_outage_is_never_free_time_anywhere(ws, host):
     """A configured Google calendar that cannot be read: no Google line at all, and the ordinary brief never says
     the day is clear (it reports partial coverage instead)."""
@@ -311,6 +331,7 @@ def test_calendar_outage_is_never_free_time_anywhere(ws, host):
 
 # ---------- scheduled: real tick and rhythm -> owner-only companion ----------
 
+@POSIX_ONLY
 def test_real_tick_morning_brief_reaches_only_the_companion(ws, host, caplog, capsys):
     caplog.set_level(logging.DEBUG)
     now = et(*MON, 8, 0)
@@ -345,6 +366,7 @@ def test_real_tick_morning_brief_reaches_only_the_companion(ws, host, caplog, ca
     at_rest_clean(ws.parent)
 
 
+@POSIX_ONLY
 def test_real_tick_nudge_between_slots(ws, host):
     now = et(*MON, 10, 0)
     fake = host(now)
@@ -361,6 +383,7 @@ def test_real_tick_nudge_between_slots(ws, host):
     at_rest_clean(ws.parent)
 
 
+@POSIX_ONLY
 def test_delivery_is_off_by_default_and_nothing_is_read(ws, host):
     now = et(*MON, 10, 0)
     fake = host(now)
@@ -430,6 +453,7 @@ REORDERED = "\n".join(BRIEF_TEXT.split("\n")[:3] + [
 ])
 
 
+@POSIX_ONLY
 def test_opt_in_inference_ranks_the_morning_preview(ws, host, monkeypatch):
     now = et(*MON, 8, 0)
     host(now)
@@ -439,6 +463,7 @@ def test_opt_in_inference_ranks_the_morning_preview(ws, host, monkeypatch):
     assert_policy(portal)
 
 
+@POSIX_ONLY
 def test_opt_in_inference_on_the_proactive_tick_path(ws, host, monkeypatch):
     now = et(*MON, 10, 0)
     host(now)
@@ -453,6 +478,7 @@ def test_opt_in_inference_on_the_proactive_tick_path(ws, host, monkeypatch):
     at_rest_clean(ws.parent)
 
 
+@POSIX_ONLY
 def test_inference_off_never_contacts_the_model(ws, host, monkeypatch):
     now = et(*MON, 8, 0)
     host(now)
@@ -461,6 +487,7 @@ def test_inference_off_never_contacts_the_model(ws, host, monkeypatch):
     assert google_brief.preview(ws, now) == BRIEF_TEXT and portal.posts == []
 
 
+@POSIX_ONLY
 def test_work_lane_never_reaches_a_cloud_model(ws, host, monkeypatch):
     """Ruby keeps WORK-lane content local (no cloud host, no Telegram): even with ``inference`` true and a bound
     no-training route, Google signals of a work lane are ranked by the fixed deterministic order only."""
@@ -482,6 +509,7 @@ def test_work_lane_never_reaches_a_cloud_model(ws, host, monkeypatch):
     assert got == [NUDGE_TEXT] and portal.posts == []
 
 
+@POSIX_ONLY
 def test_failed_model_answer_falls_back_to_fixed_templates_once(ws, host, monkeypatch):
     now = et(*MON, 8, 0)
     host(now)
@@ -492,6 +520,7 @@ def test_failed_model_answer_falls_back_to_fixed_templates_once(ws, host, monkey
 
 # ---------- profile boundaries and the ordinary readers ----------
 
+@POSIX_ONLY
 def test_cross_profile_aliases_and_homes_are_refused_before_any_dispatch(ws, home, host, monkeypatch, tmp_path):
     now = et(*MON, 8, 0)
     fake = host(now)
@@ -522,6 +551,7 @@ def test_ordinary_hosted_read_still_refuses_no_training_pages(ws, host):
 
 # ---------- Review0 F2 / F3: the read uses the real clock; running and all-day events are never free time ----------
 
+@POSIX_ONLY
 def test_slow_ordinary_run_never_shows_prep_for_an_event_already_started(ws, host, monkeypatch):
     """The ordinary 08:00 brief's model run takes four minutes; an interview starts at 08:03. The Google brief that
     follows is read at 08:04 through the real readers: the interview is under way, so no "prep now" and no
@@ -565,6 +595,7 @@ def test_slow_ordinary_run_never_shows_prep_for_an_event_already_started(ws, hos
     at_rest_clean(ws.parent)
 
 
+@POSIX_ONLY
 def test_running_and_all_day_events_are_never_free_time(ws, host):
     """Real readers, calendar only: an event under way (60 min left) plus a private one later is never a focus
     window, and a day with only an all-day event is "no timed events", never "no events"."""
@@ -588,3 +619,44 @@ def test_running_and_all_day_events_are_never_free_time(ws, host):
     ])
     assert GMAIL not in fake.tools()
     clean_text(text)
+
+
+# ---------- Gate1 Windows: no POSIX ownership -> nothing dispatched, ordinary brief unchanged in scope ----------
+
+@pytest.mark.parametrize("todo", [False, True])
+def test_without_posix_ownership_nothing_is_dispatched(ws, host, monkeypatch, capsys, todo):
+    """Real readers, real rhythm brief: where owner-only cannot be proven (Windows), an enabled config is refused by
+    preview, ``private_watch --brief`` / ``--companion`` and the scheduled hook before any host dispatch; the
+    ordinary morning brief still sends the Todoist item, and with nothing else to say never calls the day clear over
+    the unchecked Google calendar. Runs on every platform (on POSIX the uid / FIFO calls are hidden from
+    ``ruby.google_brief`` only)."""
+    from ruby import rhythm
+    monkeypatch.setattr(google_brief, "os", NoPosixOwnership("os"))
+    now = et(*MON, 8, 0)
+    fake = host(now)
+    setup(ws)
+    write_cfg(ws)
+    with pytest.raises(google_brief.GoogleBriefError) as info:
+        google_brief.preview(ws, now)
+    assert info.value.code == "config_not_owner_only" and info.value.__cause__ is None
+    monkeypatch.setattr(private_watch, "_interactive", lambda: True)
+    assert private_watch.main(["--brief"]) == 1 and private_watch.main(["--companion"]) == 1
+    tg = FakeTelegram()
+    if todo:
+        r = Routed(rhythm_docs=[rdoc("brief", [("todoist:1", "Library card renewal is due today.")])])
+        rec = run(now, {"todoist": [TASK]}, r, tg)
+    else:
+        rec = run(now, {}, Routed(rhythm_docs=[rdoc("brief")]), tg)
+    assert fake.calls == []                                       # no Google page was ever requested
+    assert rec["rhythm_slot"] == "brief" and rec["rhythm_outcome"] in ("sent", "unconfirmed")
+    texts = tg.texts()
+    assert texts and all(rhythm.CLEAR_DAY not in t for t in texts)
+    if todo:
+        assert any("Library card renewal" in t for t in texts)    # other providers keep their scope
+    else:
+        assert rhythm.PARTIAL_DAY in texts[0]                     # "couldn't check everything", never "clear day"
+    assert not any("google" in k for k in rec) and not (ws / "google_private").exists()
+    out, err = capsys.readouterr()
+    assert out == "" and not any(n in err for n in RAW + (MAIL_ALIAS, CAL_ALIAS))
+    if os.name == "posix":   # nothing was dispatched (above); Windows may refuse reads of files SQLite holds locked
+        at_rest_clean(ws.parent)

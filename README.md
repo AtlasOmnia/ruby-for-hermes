@@ -382,7 +382,7 @@ These are gaps, not plans; none is promised for a later release. Details in [cor
 - **Proactive Google brief (Beta 4, off by default).** An [opt-in brief](docs/CONNECTORS.md#google-proactive-brief-beta-4-opt-in-off-by-default)
   of Gmail and primary-calendar counts in fixed sentences, shown only in your own private terminal. Installing
   Ruby does not enable it; you create `google_brief.json` yourself. It never sends, drafts or changes anything,
-  and it has been tested only with synthetic data.
+  and it has been tested only with synthetic data. macOS and Linux only; on Windows it refuses and reads nothing.
 - **Ollama, LM Studio and other OpenAI-compatible model servers.** Ruby's model client expects a llama.cpp router
   (`GET /models`, `GET /slots`, `POST /v1/chat/completions`). Other runtimes were not tested; with the default
   settings Ruby reports them `offline`. Without any model Ruby still runs in practice mode and records no-model

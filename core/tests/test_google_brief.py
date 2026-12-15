@@ -26,6 +26,20 @@ MARK = "SYNTH7731"   # appears only in the stubbed template text: any copy at re
 MAIL = {"unread": 4, "important": 2, "reply": 1, "urgent": 1}
 AGENDA = {"busy": 3, "next_minutes": 25, "conflicts": 1, "prep_minutes": 20, "prep_kind": "meeting"}
 TASK = task(1, "2026-11-23", title="Renew library card")
+# Owner-only proof (uid and mode bits), flock and the FIFO companion are POSIX. Without them (Windows) every entry
+# refuses before any read or write; that refusal runs on every platform in
+# test_without_posix_ownership_every_entry_refuses_before_any_read, so these are skipped there, never weakened.
+POSIX_REASON = "POSIX owner-only proof, flock and FIFO companion (non-POSIX refusal tested separately)"
+POSIX_ONLY = pytest.mark.skipif(os.name != "posix", reason=POSIX_REASON)
+
+
+class NoPosixOwnership(types.ModuleType):
+    """``os`` as ``ruby.google_brief`` sees it on a host without POSIX ownership or FIFOs (natively: Windows)."""
+
+    def __getattr__(self, name):
+        if name in ("getuid", "mkfifo"):
+            raise AttributeError(name)
+        return getattr(os, name)
 
 
 def gb():
@@ -184,6 +198,7 @@ def test_config_symlink_refused(ws, tmp_path):
     assert code(lambda: gb().load_config(ws)) == "config_not_owner_only"
 
 
+@POSIX_ONLY
 @pytest.mark.parametrize("alias", ["default", "ruby-main", "other-one"])
 def test_alias_is_never_a_profile_name(tmp_path, monkeypatch, alias):
     home = tmp_path / "profiles" / "ruby-main"
@@ -197,6 +212,7 @@ def test_alias_is_never_a_profile_name(tmp_path, monkeypatch, alias):
 
 # ---------- foreground preview ----------
 
+@POSIX_ONLY
 def test_preview_reads_only_through_protected_sections(ws, fake):
     write_cfg(ws, inference=True, delivery=False)
     now = et(*MON, 10, 0)
@@ -211,12 +227,14 @@ def test_preview_reads_only_through_protected_sections(ws, fake):
     assert sorted(p.name for p in ws.iterdir()) == ["google_brief.json"]   # foreground: no state, no files
 
 
+@POSIX_ONLY
 def test_preview_requires_explicit_enable(ws, fake):
     write_cfg(ws, enabled=False)
     assert code(lambda: gb().preview(ws, et(*MON, 10, 0))) == "disabled"
     assert fake.reads == []
 
 
+@POSIX_ONLY
 def test_missing_calendar_is_never_free_time(ws, fake):
     write_cfg(ws, calendar=None)
     fake.mail = {"unread": 0, "important": 0, "reply": 0, "urgent": 0}
@@ -229,6 +247,7 @@ def test_missing_calendar_is_never_free_time(ws, fake):
     assert code(lambda: gb().preview(ws, et(*MON, 10, 0))) == "text_unsafe"
 
 
+@POSIX_ONLY
 @pytest.mark.parametrize("source,value,want", [
     ("mail", {"unread": 1, "important": 2, "reply": 0, "urgent": 0}, "mail_invalid"),     # important > unread
     ("mail", {"unread": True, "important": 0, "reply": 0, "urgent": 0}, "mail_invalid"),
@@ -250,6 +269,7 @@ def test_signals_fail_closed_with_fixed_codes(ws, fake, source, value, want):
     assert fake.composed == []   # a failed configured source never becomes a partial (or "free") answer
 
 
+@POSIX_ONLY
 @pytest.mark.parametrize("text", [
     ["not text"], 7, "x" * 501, "Line one\x1b[2J", "Reply\u202eflipped", "I sent the reply for you.",
     "Write to someone@example.com", "Open https://example.invalid/x", "Due 2026-11-23",
@@ -261,6 +281,7 @@ def test_unsafe_reason_text_is_refused(ws, fake, text):
     assert code(lambda: gb().preview(ws, et(*MON, 10, 0))) in ("text_invalid", "text_unsafe")
 
 
+@POSIX_ONLY
 def test_reason_crash_text_never_leaks(ws, fake):
     write_cfg(ws)
     fake.text = RuntimeError(f"{MARK} private subject")
@@ -285,6 +306,7 @@ def test_guards_refuse_before_any_read(ws, fake, tmp_path, monkeypatch, case):
     assert fake.reads == []
 
 
+@POSIX_ONLY
 def test_hold_during_read_blocks_display(ws, fake):
     write_cfg(ws)
 
@@ -297,8 +319,9 @@ def test_hold_during_read_blocks_display(ws, fake):
 
 # ---------- scheduled companion ----------
 
-@pytest.mark.parametrize("cfg,want", [(None, "disabled"), ({"enabled": False}, "disabled"),
-                                      ({"delivery": False}, "delivery_off")])
+@pytest.mark.parametrize("cfg,want", [(None, "disabled"),
+                                      pytest.param({"enabled": False}, "disabled", marks=POSIX_ONLY),
+                                      pytest.param({"delivery": False}, "delivery_off", marks=POSIX_ONLY)])
 def test_scheduled_off_by_default_reads_nothing(ws, fake, cfg, want):
     pilot(ws)
     if cfg is not None:
@@ -313,6 +336,7 @@ def _null():
     yield None
 
 
+@POSIX_ONLY
 def test_scheduled_codes_and_once_per_slot(ws, fake):
     pilot(ws)
     write_cfg(ws)
@@ -331,6 +355,7 @@ def test_scheduled_codes_and_once_per_slot(ws, fake):
     leak_free(ws.parent)
 
 
+@POSIX_ONLY
 def test_no_listener_reads_nothing_and_claims_nothing(ws, fake):
     pilot(ws)
     write_cfg(ws)
@@ -338,6 +363,7 @@ def test_no_listener_reads_nothing_and_claims_nothing(ws, fake):
     assert fake.reads == [] and not (ws / "google_private" / "state.json").exists()
 
 
+@POSIX_ONLY
 @pytest.mark.parametrize("case,want", [("shadow", "not_pilot"), ("work_weekend", "lane_off_band"),
                                        ("overnight", "quiet"), ("live_firewall", "firewall")])
 def test_scheduled_policy_refusals(ws, fake, case, want):
@@ -353,6 +379,7 @@ def test_scheduled_policy_refusals(ws, fake, case, want):
     assert fake.reads == []
 
 
+@POSIX_ONLY
 def test_personal_lane_runs_on_weekend(ws, fake):
     pilot(ws)
     write_cfg(ws)
@@ -361,6 +388,7 @@ def test_personal_lane_runs_on_weekend(ws, fake):
         assert wait_for(lambda: got)
 
 
+@POSIX_ONLY
 def test_daily_budget(ws, fake, monkeypatch):
     pilot(ws)
     write_cfg(ws)
@@ -371,6 +399,7 @@ def test_daily_budget(ws, fake, monkeypatch):
     assert len(fake.reads) == 2
 
 
+@POSIX_ONLY
 def test_named_slots_are_never_starved_by_nudges(ws, fake, monkeypatch):
     """Review0 F1: the nudge budget never uses up the brief / midday / wrap slots (each still once a day)."""
     pilot(ws)
@@ -388,6 +417,7 @@ def test_named_slots_are_never_starved_by_nudges(ws, fake, monkeypatch):
     assert not errors and len(fake.reads) == 10
 
 
+@POSIX_ONLY
 def test_default_nudge_budget_covers_every_band_window(ws):
     """Every 30-minute window of the default bands (08:00-23:00) can nudge once, and the three named slots on top."""
     from datetime import timedelta
@@ -443,6 +473,7 @@ def test_rhythm_slot_reads_with_the_clock_after_the_ordinary_run(ws, fake, monke
     assert brief[0] - now <= timedelta(seconds=clock.t - t0)
 
 
+@POSIX_ONLY
 def test_unsafe_state_or_sink_fails_closed(ws, fake):
     pilot(ws)
     write_cfg(ws)
@@ -457,6 +488,7 @@ def test_unsafe_state_or_sink_fails_closed(ws, fake):
     assert fake.reads == []
 
 
+@POSIX_ONLY
 def test_companion_drops_malformed_frames_and_refuses_twice(ws, fake):
     pilot(ws)
     write_cfg(ws)
@@ -475,6 +507,7 @@ def test_companion_drops_malformed_frames_and_refuses_twice(ws, fake):
     assert not (ws / "google_private" / "companion.fifo").exists()   # removed on exit
 
 
+@POSIX_ONLY
 def test_companion_drops_line_when_held_before_display(ws, fake):
     pilot(ws)
     write_cfg(ws)
@@ -487,6 +520,7 @@ def test_companion_drops_line_when_held_before_display(ws, fake):
 
 # ---------- real tick and scheduled brief ----------
 
+@POSIX_ONLY
 def test_scheduled_brief_through_real_tick_and_rhythm(ws, fake):
     setup(ws)                     # Ruby pilot, rhythm live, invented collectors, fake router + Telegram
     write_cfg(ws)
@@ -508,6 +542,7 @@ def test_scheduled_brief_through_real_tick_and_rhythm(ws, fake):
     leak_free(ws.parent)                                                   # no DB / log / snapshot copy
 
 
+@POSIX_ONLY
 def test_nudge_through_real_tick_without_rhythm(ws, fake):
     pilot(ws)
     write_cfg(ws)
@@ -530,6 +565,7 @@ def test_tick_unchanged_without_google_config(ws, fake):
     assert fake.reads == [] and not (ws / "google_private").exists()
 
 
+@POSIX_ONLY
 @pytest.mark.parametrize("case", ["outage", "invalid", "crash", "stale"])
 def test_tick_failures_emit_nothing_and_never_retry(ws, fake, monkeypatch, case):
     pilot(ws)
@@ -572,6 +608,7 @@ def tty(monkeypatch):
     monkeypatch.setattr(private_watch, "_interactive", lambda: True)
 
 
+@POSIX_ONLY
 def test_watch_brief_prints_preview_only(ws, fake, tty, capsys):
     write_cfg(ws, delivery=False)
     assert private_watch.main(["--brief"]) == 0
@@ -581,6 +618,7 @@ def test_watch_brief_prints_preview_only(ws, fake, tty, capsys):
     assert sorted(p.name for p in ws.iterdir()) == ["google_brief.json"]
 
 
+@POSIX_ONLY
 def test_watch_brief_refusals(ws, fake, monkeypatch, capsys):
     write_cfg(ws)
     monkeypatch.setattr(private_watch, "_interactive", lambda: False)
@@ -595,3 +633,35 @@ def test_watch_brief_refusals(ws, fake, monkeypatch, capsys):
     out, err = capsys.readouterr()
     assert MARK not in out + err and "private" not in out + err
     assert len(fake.reads) == 2
+
+
+# ---------- hosts without POSIX ownership (Windows) ----------
+
+def test_without_posix_ownership_every_entry_refuses_before_any_read(ws, fake, monkeypatch, capsys):
+    """Gate1 Windows: owner-only cannot be proven without a uid and mode bits, and there is no FIFO companion, so an
+    enabled config is refused by preview, scheduled, tick, the companion and ``private_watch`` with one fixed code,
+    before any read, compose or write; the ordinary tick still runs and no Google state is created. Runs on every
+    platform: natively on Windows ``os`` has neither; on POSIX both are hidden from ``ruby.google_brief`` only."""
+    from ruby import rhythm
+    monkeypatch.setattr(gb(), "os", NoPosixOwnership("os"))
+    pilot(ws)
+    write_cfg(ws)
+    now = et(*MON, 10, 0)
+    assert code(lambda: gb().load_config(ws)) == "config_not_owner_only"
+    assert code(lambda: gb().preview(ws, now)) == "config_not_owner_only"
+    assert gb().scheduled(ws, now, slot="nudge") == "config_not_owner_only"
+    assert gb().scheduled(ws, now, slot="brief") == "config_not_owner_only"
+    assert gb().tick(ws, now, rcfg=rhythm.parse_config(None)) == "config_not_owner_only"
+    assert code(lambda: gb().companion(ws, print)) == "config_not_owner_only"
+    assert gb().covers_calendar(ws) is True                 # unverifiable config: the ordinary brief never says clear
+    monkeypatch.setattr(private_watch, "_interactive", lambda: True)
+    assert private_watch.main(["--brief"]) == 1 and private_watch.main(["--companion"]) == 1
+    rec = tick.run(now=now)
+    assert (rec["decision"], rec["reason"]) == ("ran_noop", "s1_skeleton")   # the ordinary tick is unchanged
+    assert not any("google" in k for k in rec)
+    assert fake.reads == [] and fake.composed == []
+    assert not (ws / "google_private").exists()
+    out, err = capsys.readouterr()
+    assert out == "" and MARK not in err and "synthetic" not in err
+    if os.name == "posix":   # no read happened (above); Windows may refuse byte reads of files SQLite holds locked
+        leak_free(ws.parent)

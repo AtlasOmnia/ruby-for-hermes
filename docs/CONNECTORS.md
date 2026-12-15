@@ -89,7 +89,10 @@ Limits:
   user could read the companion pipe. A line handed to the companion is not proof you saw it, and a missed line
   is never retried. The same urgent mail can be nudged again in a later 30-minute window (at most 30 nudge
   windows a day, which covers Ruby's default 08:00-23:00 hours; with longer custom hours the latest windows of the
-  day are skipped once 30 are used). The companion needs macOS or Linux.
+  day are skipped once 30 are used). The brief and the companion need macOS or Linux. On Windows Ruby cannot
+  check that `google_brief.json` is readable by you alone, so `--brief`, `--companion` and the scheduled lines
+  are refused there and nothing is read; the ordinary brief keeps running and does not call the day clear while
+  the file exists.
 - Do not run these commands through an agent, a screen logger or cron. Hermes and its hooks can observe
   connector calls.
 - `inference: true` lets a model reorder the suggested actions; it never writes text you see. It is never used
