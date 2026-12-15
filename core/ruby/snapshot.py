@@ -43,6 +43,31 @@ DECISION_FIELDS = {
 }
 FAMILY = {"almanac_travel": "travel", "osrm_estimate": "travel"}
 NON_DECISION = {"fetched_at"}
+# Todoist reader -> the ref prefix its records carry. The snapshot's todoist coverage names the active one
+# (``ref_prefix``), so an OK list, even an empty one, vouches only for that reader's refs: a reader switch leaves the
+# other reader's task-linked state alone instead of reading it as completed.
+TODOIST_REF_PREFIXES = ("todoist", "todoist_mcp")
+
+
+def todoist_ref_prefix(cfg: dict) -> str:
+    return "todoist_mcp" if ((cfg or {}).get("todoist") or {}).get("provider") == "hermes" else "todoist"
+
+
+def ok_ref_prefixes(coverage) -> set:
+    """Ref prefixes (text before the first ``:``) whose absence from this snapshot is evidence: one per source that
+    reported OK, named as before by the source itself, except todoist, which vouches only for its ``ref_prefix``
+    (``todoist`` = REST when unmarked; an unknown marker vouches for nothing)."""
+    out = set()
+    for c in coverage or []:
+        if not isinstance(c, dict) or not c.get("ok"):
+            continue
+        if c.get("source") == "todoist":
+            prefix = c.get("ref_prefix", "todoist")
+            if prefix in TODOIST_REF_PREFIXES:
+                out.add(prefix)
+        else:
+            out.add(c.get("source"))
+    return out
 
 
 def _hosted(source, section, now):
@@ -163,6 +188,9 @@ def build(cfg: dict, now: datetime, *, collectors: dict | None = None) -> dict:
     records.sort(key=lambda r: (str(r.get("source")), str(r.get("ref"))))
     cov = sorted((base.coverage(s, bool(res.coverage.get("ok")), res.coverage.get("error"), len(res.records))
                   for s, res in results.items()), key=lambda c: c["source"])
+    for c in cov:
+        if c["source"] == "todoist":
+            c["ref_prefix"] = todoist_ref_prefix(cfg)
     freshness = {}
     for s, res in results.items():
         if res.records:

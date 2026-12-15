@@ -1073,6 +1073,8 @@ def _loop(conn, plan, *, dcfg: dict, now: datetime, snap: dict, counts: dict, li
     events = busy_events(records)
     fps = {r.get("ref"): r.get("fp") for r in records if r.get("source") in TASK_SOURCES and isinstance(r.get("fp"), str)}
     busy_now = _busy_now(events, now)
+    from ..snapshot import ok_ref_prefixes
+    prefixes = ok_ref_prefixes(snap.get("coverage"))
     tasks_ok = all(_source_ok(snap, s) for s in TASK_SOURCES)
     open_refs = {r.get("ref") for r in records if r.get("source") in TASK_SOURCES}
     wait = timedelta(minutes=int(dcfg["no_reply_after_min"]))
@@ -1092,7 +1094,7 @@ def _loop(conn, plan, *, dcfg: dict, now: datetime, snap: dict, counts: dict, li
         if not b["pointer_only"] and fps.get(b["ref"]) and fps[b["ref"]] != b["fp"]:   # hands drift fingerprint
             conn.execute("UPDATE day_blocks SET fp = ? WHERE id = ?", (fps[b["ref"]], b["id"]))
             b = conn.execute("SELECT * FROM day_blocks WHERE id = ?", (b["id"],)).fetchone()
-        if tasks_ok and b["ref"] not in open_refs:            # completed (or gone) in Todoist
+        if tasks_ok and str(b["ref"]).partition(":")[0] in prefixes and b["ref"] not in open_refs:
             _done(conn, plan, b, now)
             continue
         start, end = _dt(b["start"]), _dt(b["end"])

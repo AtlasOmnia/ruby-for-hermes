@@ -433,6 +433,9 @@ def step(conn, *, data, cfg, snap: dict | None, now: datetime, transport, label:
                                  "spans": [[store.iso(s), store.iso(e)] for s, e in busy]}, now)
     busy_now = None if busy is None else any(to_utc(s) <= to_utc(now) < to_utc(e) for s, e in busy)
     present = {r.get("ref") for r in records if r.get("source") == "todoist"} if todo_ok else None
+    from . import snapshot as _snapshot     # only the Todoist reader that ran vouches for its refs (reader switch)
+    gone_prefixes = tuple(p + ":" for p in sorted(_snapshot.ok_ref_prefixes((snap or {}).get("coverage")) &
+                                                  set(_snapshot.TODOIST_REF_PREFIXES)))
     quiet = owner_quiet(data)
     sent_this_tick = False
 
@@ -481,7 +484,7 @@ def step(conn, *, data, cfg, snap: dict | None, now: datetime, transport, label:
             continue
         if to_utc(now) < to_utc(due):
             continue
-        if present is not None and f["ref"] and str(f["ref"]).startswith(("todoist:", "todoist_mcp:")) and f["ref"] not in present:
+        if present is not None and f["ref"] and str(f["ref"]).startswith(gone_prefixes) and f["ref"] not in present:
             # completed / removed in a source that reported ok: close silently (never "done" from a failed source)
             _update(conn, f["id"], now, state="closed", closed_at=store.iso(now), last_reason="gone",
                     last_reason_at=store.iso(now))
@@ -544,7 +547,7 @@ def step(conn, *, data, cfg, snap: dict | None, now: datetime, transport, label:
                     last_reason_at=store.iso(now))
             counts["closed" if _progress(conn, f) else "unanswered"] += 1
             continue
-        if present is not None and f["ref"] and str(f["ref"]).startswith(("todoist:", "todoist_mcp:")) and f["ref"] not in present:
+        if present is not None and f["ref"] and str(f["ref"]).startswith(gone_prefixes) and f["ref"] not in present:
             _update(conn, f["id"], now, state="closed", closed_at=store.iso(now), last_reason="gone",
                     last_reason_at=store.iso(now))
             counts["closed"] += 1

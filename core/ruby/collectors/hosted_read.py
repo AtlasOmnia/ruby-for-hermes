@@ -19,13 +19,18 @@ How a call travels (installed Hermes, ``tools/calls.py`` + ``tools/connectors``)
 - Data-use: a result that carries data-use requirements (``no_training`` / ``zero_retention``) is refused, because
   Ruby cannot pass those guarantees on to what later reads its records.
 
-Bounds: one dispatch in flight per process; the wait is ``min(timeout, MAX_TIMEOUT_S)``. A dispatch that outlives its
-wait is abandoned (Python cannot cancel it; Hermes bounds each gateway request itself) and holds the slot until it
-returns, so later reads fail ``transport_busy`` instead of piling up. Arguments and the result string are size-capped.
+Bounds: at most one dispatch in flight per allowlisted tool (so at most ``len(TOOLS)`` per process); the wait is
+``min(timeout, MAX_TIMEOUT_S)``. A dispatch that outlives its wait is abandoned (Python cannot cancel it; Hermes bounds
+each gateway request itself) and holds its tool's slot until it returns, so later reads of that tool fail
+``transport_busy`` instead of piling up, while reads of the other tools (a calendar read during a stuck Gmail read) go
+ahead. Arguments and the result string are size-capped.
 Nothing here prints or logs; Hermes' warnings are kept off stderr by a ``NullHandler`` when the process has none.
 
-The process must run with ``HERMES_HOME`` set (the Ruby profile whose connector identity is used); without it the read
-is refused rather than falling back to the default profile.
+Profile binding, checked before any dispatch: ``HERMES_HOME`` must be an explicit absolute path (no surrounding
+whitespace, no ``~`` / variables; Hermes would strip a blank value to the platform default profile) that is not the
+platform default root, else ``profile_unbound``; and Ruby's data dir (``RUBY_DATA`` wins) must be
+``<HERMES_HOME>/workspace`` once both are resolved, else ``profile_mismatch``, so the connector identity used is the
+one of the profile whose records Ruby writes.
 """
 from __future__ import annotations
 
@@ -40,6 +45,7 @@ import time
 import uuid
 from pathlib import Path
 
+from .. import paths
 from .base import CollectorError
 
 TOOLS = frozenset({
@@ -74,7 +80,8 @@ ERROR_CODES = {
 # A provider-side result envelope (``{"successful", "data", "error"}``) is unwrapped only when it has no other keys.
 _ENVELOPE_KEYS = frozenset({"successful", "data", "error", "log_id", "logId"})
 
-_slot = threading.Lock()   # held by the running dispatch thread, released when it returns (even after a timeout)
+# One slot per tool, held by the running dispatch thread and released when it returns (even after a timeout).
+_slots = {tool: threading.Lock() for tool in sorted(TOOLS)}
 
 
 def read(tool, arguments, *, account, timeout) -> dict:
@@ -85,8 +92,7 @@ def read(tool, arguments, *, account, timeout) -> dict:
     wait = _timeout(timeout)
     args = _arguments(arguments)
     args["connector_alias"] = account
-    if not os.environ.get("HERMES_HOME"):
-        raise CollectorError("profile_unbound")
+    _profile()
     raw, data_use = _run(tool, args, wait)
     return _unwrap(raw, data_use, account)
 
@@ -124,11 +130,38 @@ def _arguments(arguments) -> dict:
     return json.loads(text)
 
 
+def _profile() -> None:
+    """Refuse unless the process is bound to one explicit profile (see the module docstring)."""
+    home = os.environ.get("HERMES_HOME", "")
+    if not home or home != home.strip() or not home.isprintable() or not os.path.isabs(home):
+        raise CollectorError("profile_unbound")
+    try:
+        bound = Path(home).resolve()
+        root = _platform_root().resolve()
+        data = paths.data_dir().resolve()
+    except (OSError, RuntimeError, ValueError):
+        bound = root = data = None
+    if bound is None or bound == root:
+        raise CollectorError("profile_unbound")
+    if data != bound / "workspace":
+        raise CollectorError("profile_mismatch")
+
+
+def _platform_root() -> Path:
+    """Hermes' platform default home (the default profile), as ``hermes_constants`` derives it."""
+    suffix = os.environ.get("HERMES_DATA_DIR_SUFFIX", "")
+    if sys.platform == "win32":
+        local = os.environ.get("LOCALAPPDATA", "").strip()
+        return (Path(local) if local else Path.home() / "AppData" / "Local") / ("hermes" + suffix)
+    return Path.home() / (".hermes" + suffix)
+
+
 # ---------------------------------------------------------------- dispatch
 
 def _run(tool: str, args: dict, wait: float):
     deadline = time.monotonic() + wait
-    if not _slot.acquire(timeout=wait):
+    slot = _slots[tool]
+    if not slot.acquire(timeout=wait):
         raise CollectorError("transport_busy")
     box: dict = {}
     done = threading.Event()
@@ -144,7 +177,7 @@ def _run(tool: str, args: dict, wait: float):
         except BaseException:  # noqa: BLE001 — host failures become a fixed code; their text may carry content
             box["code"] = "dispatch_failed"
         finally:
-            _slot.release()
+            slot.release()
             done.set()
 
     context = contextvars.copy_context()
@@ -154,7 +187,7 @@ def _run(tool: str, args: dict, wait: float):
     except RuntimeError:
         started = False
     if not started:
-        _slot.release()
+        slot.release()
         raise CollectorError("dispatch_failed")
     if not done.wait(max(0, deadline - time.monotonic())):
         raise CollectorError("timeout")

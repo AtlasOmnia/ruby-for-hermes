@@ -7,9 +7,14 @@ tests) and called only with :data:`TOOL`; this module never routes travel or cal
 
 Request: ``calendarId=primary``, recurring series expanded (``singleEvents``), cancelled events excluded
 (``showDeleted`` false; any that still arrive are dropped), times rendered in the Ruby zone and normalised to local
-ISO, a partial-response ``fields`` selector that never asks for descriptions, attendees, organizers or attachments.
-Every record takes the explicit ``connector_lane``. Transparent ("free") and all-day events are not busy. Events with
-``visibility`` private/confidential keep only their time: title and location are dropped before any output.
+ISO, a partial-response ``fields`` selector that never asks for descriptions, organizers, attachments or attendee
+identities: attendees are requested only as ``attendees(self,responseStatus)`` and read only to find the account's own
+answer. An event the account declined is dropped (never busy, never output); a malformed attendee list, or more than one
+self entry, rejects the whole answer. No attendee data is kept in a record.
+Every record takes the explicit ``connector_lane``. Transparent ("free") and all-day events are not busy. Only an
+explicit ``visibility`` of ``default`` / ``public`` (or none) keeps the title and location; private, confidential or any
+other value keeps only the time. "Private" therefore means the event's own visibility: an event left at ``default`` on a
+calendar whose default is private is not detectable here (the API does not expose that default) and keeps its title.
 """
 from __future__ import annotations
 
@@ -28,8 +33,8 @@ CALENDAR_LABEL = "primary"
 MAX_PAGES = 10
 PAGE_SIZE = 250
 FIELDS = ("kind,nextPageToken,items(id,status,summary,location,start,end,transparency,visibility,"
-          "recurringEventId,originalStartTime)")
-PRIVATE = frozenset({"private", "confidential"})
+          "recurringEventId,originalStartTime,attendees(self,responseStatus))")
+VISIBLE = frozenset({"default", "public"})  # anything else (private, confidential, unknown) keeps only the time
 _CODE = re.compile(r"^[a-z][a-z0-9_]{0,39}$")
 
 
@@ -70,10 +75,28 @@ def _when(v) -> tuple[str, bool]:
     raise base.CollectorError("bad_result")
 
 
+def _declined(attendees) -> bool:
+    """True when the account's own (``self``) attendee entry declined. Malformed or ambiguous lists are rejected."""
+    if attendees is None:
+        return False
+    if not isinstance(attendees, list):
+        raise base.CollectorError("bad_result")
+    own = []
+    for a in attendees:
+        if (not isinstance(a, dict) or not isinstance(a.get("self", False), bool)
+                or not isinstance(a.get("responseStatus", ""), str)):
+            raise base.CollectorError("bad_result")
+        if a.get("self") is True:
+            own.append(a.get("responseStatus"))
+    if len(own) > 1:
+        raise base.CollectorError("bad_result")
+    return own == ["declined"]
+
+
 def _record(e: dict, lane: str, fetched: str) -> dict | None:
     if not isinstance(e, dict) or not isinstance(e.get("id"), str) or not e["id"]:
         raise base.CollectorError("bad_result")
-    if e.get("status") == "cancelled":
+    if e.get("status") == "cancelled" or _declined(e.get("attendees")):
         return None
     start, all_day = _when(e.get("start"))
     end, end_all_day = _when(e.get("end"))
@@ -82,7 +105,8 @@ def _record(e: dict, lane: str, fetched: str) -> dict | None:
     occurrence = start
     if e.get("originalStartTime") is not None:
         occurrence, _ = _when(e.get("originalStartTime"))
-    private = e.get("visibility") in PRIVATE
+    vis = e.get("visibility")
+    private = not (vis is None or (isinstance(vis, str) and vis in VISIBLE))
     title = None if private else base.clip(e.get("summary"))
     location = None if private else base.clip(e.get("location"))
     fields = {

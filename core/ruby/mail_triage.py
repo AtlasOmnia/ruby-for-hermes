@@ -55,6 +55,7 @@ EXCLUDED_BOX_NAMES = {"sent", "sent messages", "sent items", "sent mail", "draft
                       "junk e-mail", "junk email", "spam", "trash", "deleted messages", "deleted items", "bin"}
 CONSUMER_DOMAINS = {"gmail.com", "googlemail.com", "icloud.com", "me.com", "mac.com", "outlook.com", "hotmail.com",
                     "live.com", "msn.com", "yahoo.com", "aol.com", "proton.me", "protonmail.com", "fastmail.com"}
+HOSTED_KEYS = frozenset({"provider", "account", "connector_lane"})  # a mail section with any of these is hosted
 FETCH_CAP = 200  # rows read per lane before the per-lane limit (headroom for exclusions)
 BODY_STATUSES = ("ok", "empty", "missing", "unparseable", "error", "budget_exhausted", "disabled")
 
@@ -129,7 +130,10 @@ def parse_options(personal, business, **opts) -> dict:
 
 
 def read_collectors_mail(data_dir: Path | None) -> dict:
-    """``collectors.json`` mail section (read-only) or {} — used to exclude anything mapped work / ignore."""
+    """``collectors.json`` mail section (read-only) or {} — used to exclude anything mapped work / ignore.
+
+    A hosted (connector) mail section carries no ``accounts`` mapping, so the work / ignore exclusions cannot be applied
+    to local mail: triage is refused (``mail_reader_hosted``) before any policy, store or message is read."""
     if data_dir is None:
         return {}
     path = Path(data_dir).expanduser() / "collectors.json"
@@ -141,6 +145,8 @@ def read_collectors_mail(data_dir: Path | None) -> dict:
         raise TriageError("collectors_config_unreadable") from exc
     sec = doc.get("mail") if isinstance(doc, dict) else None
     sec = sec if isinstance(sec, dict) else {}
+    if HOSTED_KEYS.intersection(sec):  # same test as ``collectors.config`` uses to mark a connector section
+        raise TriageError("mail_reader_hosted")
     policy = None
     if isinstance(doc, dict) and "firewall" in doc:
         try:

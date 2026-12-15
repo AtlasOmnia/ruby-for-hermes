@@ -704,7 +704,8 @@ def _run(conn, pk: int, run_id: str, slot: str, *, data, rcfg, ccfg, jcfg, route
         return {"outcome": "failed", "reason": "snapshot_error"}
     if snap["skip_tick"]:
         return {"outcome": "failed", "reason": f"skipped_source:{snap['skip_reason']}"}
-    ok_sources = {c.get("source") for c in snap["coverage"] if isinstance(c, dict) and c.get("ok")}
+    from .snapshot import ok_ref_prefixes
+    ok_sources = ok_ref_prefixes(snap["coverage"])
     cands_ok = True
     try:
         cands, _ = judge_tick.candidate_records(conn, now, intake_cfg, band=band)

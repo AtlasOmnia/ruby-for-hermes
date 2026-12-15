@@ -90,7 +90,8 @@ def test_request_is_primary_window_expanded_bounded_and_minimal():
     assert args["timeMax"] == end == "2026-11-24T09:00:00-05:00"
     assert args["singleEvents"] is True and args["orderBy"] == "startTime" and args["showDeleted"] is False
     assert args["timeZone"] == "America/New_York" and 1 <= args["maxResults"] <= 2500
-    assert "description" not in args["fields"] and "attendees" not in args["fields"]
+    assert "description" not in args["fields"] and "email" not in args["fields"]
+    assert args["fields"].count("attendees") == 1 and "attendees(self,responseStatus)" in args["fields"]
     assert "organizer" not in args["fields"] and "nextPageToken" in args["fields"]
     assert not ({"pageToken", "syncToken", "query", "q"} & set(args))
 

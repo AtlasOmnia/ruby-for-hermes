@@ -37,5 +37,14 @@ For a valid configuration, a missing host, wrong account, restricted data-use re
 unavailable coverage for that source. Calendar failure also holds the entire check.
 There is no automatic sign-in, account switch or fallback to a different reader. Check coverage before relying on
 briefs. To revert, restore the prior sections or remove the new ones; disconnect separately in Hermes if desired.
-Removing a reader does not erase previously stored records. Provider payloads and sign-in have not been validated
+Use a named profile with an absolute `HERMES_HOME` (not the default root) and its own `workspace`.
+Blank or ambiguous homes are refused (`profile_unbound`); a different data directory gives `profile_mismatch`.
+Each tool has its own slot. A timed-out request may keep that slot until Hermes finishes; a second request to
+that tool may report `transport_busy`. Other tools can proceed independently.
+
+Google Calendar drops invitations marked declined by you. Ruby checks only the attendee self flag and response,
+not addresses. Privacy filtering follows the event's explicit visibility, not calendar-wide defaults: default
+visibility can include titles and locations. Choose the lane accordingly. Local mail triage refuses hosted mail
+(`mail_reader_hosted`). Switching between direct and hosted Todoist does not prove old tasks completed;
+the inactive reader's commitments stay open. Removing a reader does not erase previously stored records. Provider payloads and sign-in have not been validated
 with live accounts. Offline tests use synthetic replies and a loopback gateway.

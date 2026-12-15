@@ -271,8 +271,10 @@ def _prefix(ref: str) -> str:
 
 def observe(conn, records: list, coverage, now: datetime, shadow: bool) -> dict:
     """Track cited items leaving / coming back to a source that reported successfully, and close the commitments of
-    items that are gone (silently). Refs of sources that failed or are not collected are left alone."""
-    ok = {c.get("source") for c in coverage or [] if isinstance(c, dict) and c.get("ok")}
+    items that are gone (silently). Refs of sources that failed or are not collected are left alone, and so are the
+    refs of a Todoist reader that did not run (``snapshot.ok_ref_prefixes``: a reader switch closes nothing)."""
+    from . import snapshot
+    ok = snapshot.ok_ref_prefixes(coverage)
     present = {r.get("ref") for r in records or [] if isinstance(r, dict)}
     since = store.iso(to_utc(now) - timedelta(days=TRACK_DAYS))
     tracked = {r[0] for r in conn.execute("SELECT DISTINCT topic FROM offer_topics WHERE shadow = ? AND created_at >= ?",

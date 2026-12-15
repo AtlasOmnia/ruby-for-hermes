@@ -394,6 +394,14 @@ def test_absence_outside_the_collection_window_is_not_completion(conn):
     assert c["closed"] == 1 and md.get(conn, "todoist:t3")["state"] == "done"
 
 
+def test_reader_change_does_not_close_dates(conn):
+    res = _collect_todoist([_task("t3", "Order school photos", "2026-12-16")], NOW)
+    md.observe(conn, res.records, [res.coverage], NOW)
+    other = dict(res.coverage, ref_prefix="todoist_mcp", n=0)
+    assert md.observe(conn, [], [other], NOW + timedelta(hours=1))["closed"] == 0
+    assert md.get(conn, "todoist:t3")["state"] == "open"
+
+
 def test_calendar_event_moved_is_rescheduled_not_duplicated(conn):
     a = _collect_cal([_event("e1", "School concert", "2026-12-14T18:00:00-05:00")], NOW)
     md.observe(conn, a.records, [a.coverage], NOW)

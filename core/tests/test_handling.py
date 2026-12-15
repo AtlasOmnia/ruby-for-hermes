@@ -386,6 +386,14 @@ def test_done_marker_kept_when_the_source_failed_and_settle_never_creates_the_ta
     assert with_conn(data, lambda c: handling.active(c, later)) == {}
 
 
+def test_reader_change_keeps_done_marker(setup):
+    data = setup()
+    run(T0, [HELD], [decision("silent")], FakeTelegram())
+    mark(data, HELD_REF, T0 + H1, state="done")
+    other = [{"source": "todoist", "ok": True, "ref_prefix": "todoist_mcp"}]
+    assert with_conn(data, lambda c: handling.settle(c, [], other, T0 + 2 * H1)) == 0
+
+
 def _followup(data, now, due):
     return with_conn(data, lambda c: followups.agree(c, kind="commitment", due_at=due, now=now, ref=HELD_REF,
                                                      lane="personal", title="Renew the permit"))

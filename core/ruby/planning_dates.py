@@ -84,7 +84,7 @@ CUT_SORTED = ("todoist", "reminders", "bills")   # collectors that sort by due b
 # now[, at most this many local days ahead]) -- the shipped collector defaults; :func:`windows_for` reads a config
 WINDOWS = {"todoist": (None, 48, TODOIST_SERVER_DAYS), "reminders": (None, 48), "calendar": (0, 24), "bills": (14, 168)}
 WHERE = {"todoist": "tasks", "reminders": "tasks", "calendar": "calendar", "bills": "tasks"}
-_PREFIX_SOURCE = {"todoist": "todoist", "reminder": "reminders", "cal": "calendar", "calevent": "calendar",
+_PREFIX_SOURCE = {"todoist": "todoist", "todoist_mcp": "todoist", "reminder": "reminders", "cal": "calendar", "calevent": "calendar",
                   "bill": "bills", "goal": "goals", "goal-ms": "goals", "followup": "followups"}
 _DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 _CODE = re.compile(r"[^a-z0-9_:-]+")
@@ -604,10 +604,14 @@ def observe(conn, records, coverage=None, now=None, *, windows=None, ccfg=None, 
                 spec["title"] = None
             _upsert(conn, ref, r["source"], spec, now, counts)
             counts["seen"] += 1
+        from .snapshot import ok_ref_prefixes
+        prefixes = ok_ref_prefixes(cov)
         touched = set()
         for ln in conn.execute("SELECT l.*, i.due_date, i.due_at FROM planning_dates_links l JOIN planning_dates_items i ON "
                                "i.id = l.item_id WHERE l.gone_at IS NULL AND l.last_seen IS NOT NULL AND "
                                "i.state = 'open'").fetchall():
+            if ln["source"] == "todoist" and ln["ref"].partition(":")[0] not in prefixes:
+                continue
             due = ln["due"] or _canon(ln["due_date"], ln["due_at"])
             if ln["source"] in ok and ln["ref"] not in present and _in_window(ln["source"], due, now, win) and \
                     _uncut(ln["source"], due, cut):

@@ -232,7 +232,8 @@ def settle(conn, records: list, coverage, now: datetime) -> int:
                                     "AND julianday(until) > julianday(?) ORDER BY id", (at,))]
     if not done:
         return 0
-    ok = {c.get("source") for c in coverage or [] if isinstance(c, dict) and c.get("ok")}
+    from .snapshot import ok_ref_prefixes
+    ok = ok_ref_prefixes(coverage)
     cur = {r.get("ref"): r for r in records or [] if isinstance(r, dict)}
     n = 0
     for m in done:

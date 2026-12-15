@@ -1,7 +1,8 @@
 """Beta 4 hosted connector transport (``ruby.collectors.hosted_read``).
 
 In-process: the allowlist, account / timeout / argument checks, result unwrapping, error-code sanitising, data-use
-refusal, the bounded wait and the one-dispatch slot, against an injected dispatch. Out of process: the REAL installed
+refusal, the profile binding, the bounded wait and the per-tool dispatch slots (also under the real snapshot scheduler),
+against an injected dispatch. Out of process: the REAL installed
 Hermes dispatch (``HERMES_AGENT_DIR``) in a disposable ``HERMES_HOME`` against a fake connector gateway on loopback,
 including a fire through Hermes' own no-agent cron job path. Every child process blocks any network target but the
 fake gateway with an audit hook. Synthetic data and a synthetic guest token only; no provider, no real profile.
@@ -21,7 +22,10 @@ from pathlib import Path
 import pytest
 
 from child_env import child_env
+from collector_helpers import NOW
 from conftest import REPO
+from ruby import snapshot
+from ruby.collectors import config as ccfg
 from ruby.collectors import hosted_read
 from ruby.collectors.base import CollectorError
 
@@ -42,10 +46,17 @@ def ok(data=None, account=ACCOUNT) -> str:
     return json.dumps({"response": PAYLOAD if data is None else data, "account": account})
 
 
+def bind(monkeypatch, home: Path, data=None) -> Path:
+    """Bind the process to the profile *home*: ``HERMES_HOME`` and the Ruby data dir ``<home>/workspace``."""
+    monkeypatch.setenv("HERMES_HOME", str(home))
+    monkeypatch.setenv("RUBY_DATA", str(home / "workspace" if data is None else data))
+    return home
+
+
 @pytest.fixture
 def fake(monkeypatch, tmp_path):
     """Replace the host dispatch; record what it was asked."""
-    monkeypatch.setenv("HERMES_HOME", str(tmp_path / "home"))
+    bind(monkeypatch, tmp_path / "profiles" / "ruby")
     calls = []
     answer = {"raw": ok(), "data_use": frozenset()}
 
@@ -106,7 +117,62 @@ def test_no_profile_home_is_refused(fake, monkeypatch):
     calls, _ = fake
     monkeypatch.delenv("HERMES_HOME")
     assert code_of(lambda: hosted_read.read(GMAIL, {}, account=ACCOUNT, timeout=5)).code == "profile_unbound"
+    monkeypatch.delenv("RUBY_DATA")
+    assert code_of(lambda: hosted_read.read(GMAIL, {}, account=ACCOUNT, timeout=5)).code == "profile_unbound"
     assert calls == []
+
+
+@pytest.mark.parametrize("value", ["", "   ", "\t", "{home}  ", " {home}", "{home}\n", "profiles/ruby", "./ruby",
+                                   "~/profiles/ruby", "$HOME/profiles/ruby"])
+def test_profile_home_must_be_explicit_absolute(fake, monkeypatch, tmp_path, value):
+    """Hermes strips and expands ``HERMES_HOME`` (a blank one means the platform default profile): only an explicit
+    absolute value is a binding."""
+    calls, _ = fake
+    monkeypatch.setenv("HERMES_HOME", value.format(home=tmp_path / "profiles" / "ruby"))
+    assert code_of(lambda: hosted_read.read(GMAIL, {}, account=ACCOUNT, timeout=5)).code == "profile_unbound"
+    assert calls == []
+
+
+@pytest.mark.parametrize("data", ["{tmp}/profiles/other/workspace", "{tmp}/profiles/ruby/data",
+                                  "{tmp}/profiles/ruby/workspace/inner", "{tmp}/profiles/ruby"])
+def test_data_dir_of_another_profile_is_refused(fake, monkeypatch, tmp_path, data):
+    """Ruby's data dir (``RUBY_DATA`` wins) must be ``<HERMES_HOME>/workspace``, or the connector identity and Ruby's
+    records belong to different profiles."""
+    calls, _ = fake
+    monkeypatch.setenv("RUBY_DATA", data.format(tmp=tmp_path))
+    assert code_of(lambda: hosted_read.read(GMAIL, {}, account=ACCOUNT, timeout=5)).code == "profile_mismatch"
+    bind(monkeypatch, tmp_path / "profiles" / "other", data=tmp_path / "profiles" / "ruby" / "workspace")
+    assert code_of(lambda: hosted_read.read(GMAIL, {}, account=ACCOUNT, timeout=5)).code == "profile_mismatch"
+    assert calls == []
+
+
+def test_platform_default_root_is_not_a_profile_binding(fake, monkeypatch, tmp_path):
+    calls, _ = fake
+    user = tmp_path / "userhome"
+    for name in ("HOME", "USERPROFILE"):
+        monkeypatch.setenv(name, str(user))
+    monkeypatch.setenv("LOCALAPPDATA", str(user / "AppData" / "Local"))
+    monkeypatch.delenv("HERMES_DATA_DIR_SUFFIX", raising=False)
+    root = user / "AppData" / "Local" / "hermes" if sys.platform == "win32" else user / ".hermes"
+    bind(monkeypatch, root)
+    assert code_of(lambda: hosted_read.read(GMAIL, {}, account=ACCOUNT, timeout=5)).code == "profile_unbound"
+    assert calls == []
+
+
+def test_equivalent_spellings_of_the_bound_profile_are_accepted(fake, monkeypatch, tmp_path):
+    calls, _ = fake
+    home = tmp_path / "profiles" / "ruby"
+    (home / "workspace").mkdir(parents=True)
+    spellings = [(home, None), (home / ".." / "ruby", home / "workspace")]
+    try:
+        (tmp_path / "alias").symlink_to(home, target_is_directory=True)
+        spellings += [(tmp_path / "alias", home / "workspace"), (home, tmp_path / "alias" / "workspace")]
+    except OSError:   # Windows without the symlink privilege: the plain spellings still run
+        pass
+    for hermes_home, data in spellings:
+        bind(monkeypatch, hermes_home, data=data)
+        assert hosted_read.read(GMAIL, {}, account=ACCOUNT, timeout=5) == PAYLOAD
+    assert len(calls) == len(spellings)
 
 
 # ---------------------------------------------------------------- dispatch and result
@@ -222,7 +288,7 @@ def test_host_exceptions_are_sanitised(fake, raised, code, capfd, caplog):
 
 
 def test_missing_host_is_host_unavailable(monkeypatch, tmp_path):
-    monkeypatch.setenv("HERMES_HOME", str(tmp_path / "home"))
+    bind(monkeypatch, tmp_path / "profiles" / "ruby")
     monkeypatch.setenv("HERMES_AGENT_DIR", str(tmp_path / "no-agent"))
     monkeypatch.setattr(sys, "path", [p for p in sys.path if not (Path(p) / "tools" / "calls.py").exists()])
     for name in [m for m in sys.modules if m == "tools" or m.startswith("tools.")]:
@@ -233,38 +299,90 @@ def test_missing_host_is_host_unavailable(monkeypatch, tmp_path):
     assert code_of(lambda: hosted_read.read(GMAIL, {}, account=ACCOUNT, timeout=5)).code == "host_unavailable"
 
 
-def test_wait_is_bounded_and_a_stuck_dispatch_holds_the_slot(monkeypatch, tmp_path):
-    monkeypatch.setenv("HERMES_HOME", str(tmp_path / "home"))
+def wait_unlocked(slot, seconds=5.0) -> bool:
+    deadline = time.monotonic() + seconds
+    while slot.locked() and time.monotonic() < deadline:
+        time.sleep(0.01)
+    return not slot.locked()
+
+
+def test_one_slot_per_allowlisted_tool():
+    assert set(hosted_read._slots) == hosted_read.TOOLS
+    assert len({id(s) for s in hosted_read._slots.values()}) == len(hosted_read.TOOLS)
+
+
+def test_wait_is_bounded_and_a_stuck_read_holds_only_its_own_tool_slot(monkeypatch, tmp_path):
+    """Both invariants: the same tool never has two dispatches in flight (a second read fails ``transport_busy``
+    without reaching the host), and a stuck read of one tool does not block the other tools."""
+    bind(monkeypatch, tmp_path / "profiles" / "ruby")
     release = threading.Event()
     started = []
 
-    def stuck(tool, args):
+    def dispatch(tool, args):
         started.append(tool)
-        release.wait(30)
+        if tool == GMAIL:
+            release.wait(30)
         return ok(), frozenset()
 
-    monkeypatch.setattr(hosted_read, "_host_dispatch", stuck)
+    monkeypatch.setattr(hosted_read, "_host_dispatch", dispatch)
     try:
         t0 = time.monotonic()
         assert code_of(lambda: hosted_read.read(GMAIL, {}, account=ACCOUNT, timeout=0.3)).code == "timeout"
         assert 0.25 <= time.monotonic() - t0 < 3
-        assert code_of(lambda: hosted_read.read(CAL, {}, account=ACCOUNT, timeout=0.3)).code == "transport_busy"
-        assert started == [GMAIL]                          # the second read never reached the host
+        t0 = time.monotonic()
+        assert code_of(lambda: hosted_read.read(GMAIL, {}, account=ACCOUNT, timeout=0.3)).code == "transport_busy"
+        assert 0.25 <= time.monotonic() - t0 < 3
+        assert started == [GMAIL]                          # the second same-tool read never reached the host
+        assert hosted_read.read(CAL, {}, account=ACCOUNT, timeout=5) == PAYLOAD
+        assert hosted_read.read(TASKS, {}, account=ACCOUNT, timeout=5) == PAYLOAD
+        assert started == [GMAIL, CAL, TASKS]              # other tools run while the Gmail read is stuck
+        assert hosted_read._slots[GMAIL].locked()
+        assert not hosted_read._slots[CAL].locked() and not hosted_read._slots[TASKS].locked()
     finally:
         release.set()
-    deadline = time.monotonic() + 5
-    while hosted_read._slot.locked() and time.monotonic() < deadline:
-        time.sleep(0.01)
-    assert not hosted_read._slot.locked()
-    monkeypatch.setattr(hosted_read, "_host_dispatch", lambda tool, args: (ok(), frozenset()))
+    assert wait_unlocked(hosted_read._slots[GMAIL])
     assert hosted_read.read(GMAIL, {}, account=ACCOUNT, timeout=5) == PAYLOAD
+    assert started == [GMAIL, CAL, TASKS, GMAIL]
+
+
+def test_slow_mail_read_does_not_skip_the_tick(fake, monkeypatch):
+    """Review4 F1 under the real snapshot scheduler: the Gmail read is in flight for the whole two-page calendar read;
+    the calendar must still complete and the tick must not be skipped."""
+    mail_started, calendar_done = threading.Event(), threading.Event()
+    seen = []
+
+    def dispatch(tool, args):
+        alias = args["connector_alias"]
+        if tool == GMAIL:
+            mail_started.set()
+            calendar_done.wait(5)
+            return ok({"messages": []}, account=alias), frozenset()
+        assert tool == CAL
+        if "pageToken" not in args:
+            seen.append(mail_started.wait(2))              # page 1 overlaps the in-flight Gmail read
+            return ok({"kind": "calendar#events", "items": [], "nextPageToken": "p2"}, account=alias), frozenset()
+        seen.append(args["pageToken"])
+        calendar_done.set()
+        return ok({"kind": "calendar#events", "items": []}, account=alias), frozenset()
+
+    monkeypatch.setattr(hosted_read, "_host_dispatch", dispatch)
+    cfg = ccfg.parse({"calendar": {"provider": "hermes", "account": "synth-cal", "connector_lane": "personal"},
+                      "mail": {"provider": "hermes", "account": "synth-mail", "connector_lane": "personal"},
+                      "timeouts_s": {"calendar": 3, "mail": 6}})
+    snap = snapshot.build(cfg, NOW)
+    cov = {c["source"]: c for c in snap["coverage"]}
+    assert seen == [True, "p2"]
+    assert cov["calendar"]["ok"] is True and cov["calendar"]["error"] is None
+    assert cov["mail"]["ok"] is True
+    assert snap["skip_tick"] is False and snap["skip_reason"] is None
+    assert all(wait_unlocked(slot) for slot in hosted_read._slots.values())
 
 
 def test_sequential_reads_reuse_the_slot(fake):
     calls, _ = fake
     for _ in range(20):
         assert hosted_read.read(TASKS, {"filter": "today"}, account=ACCOUNT, timeout=5) == PAYLOAD
-    assert len(calls) == 20 and not hosted_read._slot.locked()
+    assert len(calls) == 20 and not any(slot.locked() for slot in hosted_read._slots.values())
 
 
 # ---------------------------------------------------------------- the real installed host, fake gateway
