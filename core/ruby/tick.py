@@ -145,7 +145,7 @@ def _elapsed(clock, t_start: float):
 
 
 def _rhythm_step(conn, rec: dict, *, data: Path, cfg: dict, rcfg: dict, ccfg: dict, jcfg: dict, router, now: datetime,
-                 collectors, intake_cfg, transport, holder: str, ttl: int) -> None:
+                 collectors, intake_cfg, transport, holder: str, ttl: int, clock=None) -> None:
     """S15a: the Daily Rhythm slot due now (``ruby.rhythm``), after the interrupt step, under the same tick lease
     (renewed for one more router call). Independent of the interrupt slot; never changes the interrupt row's
     decision; a rhythm bug never fails the tick."""
@@ -155,7 +155,7 @@ def _rhythm_step(conn, rec: dict, *, data: Path, cfg: dict, rcfg: dict, ccfg: di
         store.acquire_lease(conn, LEASE_NAME, holder, max(ttl, rttl), now)
         rhythm.maybe_run(conn, rec, data=data, cfg=cfg, rcfg=rcfg, ccfg=ccfg, jcfg=jcfg, router=router, now=now,
                          collectors=collectors, intake_cfg=intake_cfg, transport=transport,
-                         held=lambda: paths.hold_path(data).exists())
+                         held=lambda: paths.hold_path(data).exists(), clock=clock)
     except Exception:  # noqa: BLE001
         pass
 
@@ -393,7 +393,7 @@ def _run_loaded(now, data, rec, cfg, ccfg, dcfg, icfg, rcfg, dpcfg, jcfg, judge_
             if slot is not None and not dnd and jcfg is not None and rcfg["mode"] != "off":
                 _rhythm_step(conn, rec, data=data, cfg=cfg, rcfg=rcfg, ccfg=ccfg, jcfg=jcfg, router=judge_router,
                              now=now + _elapsed(clock, t_start), collectors=collectors, intake_cfg=icfg,
-                             transport=transport, holder=holder, ttl=ttl)
+                             transport=transport, holder=holder, ttl=ttl, clock=clock)
             if slot is not None and not dnd and jcfg is not None and dpcfg["mode"] != "off":
                 _dayplan_step(conn, rec, dpcfg=dpcfg, rcfg=rcfg, ccfg=ccfg, jcfg=jcfg, router=judge_router,
                               now=now + _elapsed(clock, t_start), collectors=collectors, holder=holder, ttl=ttl,

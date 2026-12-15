@@ -47,6 +47,7 @@ import unicodedata
 import uuid
 from datetime import datetime, time, timedelta
 from pathlib import Path
+from time import monotonic as _monotonic
 
 from . import (__version__, cooldown, findings, handling, judge, judge_tick, learned, planning_outlook, paths, prompt, saferender,
                sender, snapshot, steering, store, validate, wake)
@@ -624,9 +625,10 @@ def compose(pk: int, slot: str, shown: list, sugg: str | None, clear_day: bool, 
 
 
 def maybe_run(conn, rec: dict, *, data, cfg: dict, rcfg: dict, ccfg: dict, jcfg: dict, router, now: datetime,
-              collectors=None, intake_cfg=None, transport=None, held=lambda: False) -> dict | None:
+              collectors=None, intake_cfg=None, transport=None, held=lambda: False, clock=None) -> dict | None:
     """Evaluate the rhythm slot due at ``now`` (if any). Never raises past the caller's guard; always leaves one
-    ``rhythm_runs`` row for an evaluated slot and copies slot / outcome / items / silent reason onto the tick row."""
+    ``rhythm_runs`` row for an evaluated slot and copies slot / outcome / items / silent reason onto the tick row.
+    ``clock`` (monotonic seconds, default :func:`time.monotonic`) only dates the Beta 4 Google hook after the run."""
     mode = effective_mode(rcfg, cfg)
     if mode == "off" or held():
         return None
@@ -646,6 +648,11 @@ def maybe_run(conn, rec: dict, *, data, cfg: dict, rcfg: dict, ccfg: dict, jcfg:
            "day_type": day_type(now), "scheduled_for": hhmm, "mode": mode, "outcome": "running", "consumed": 0,
            "prompt_version": PROMPT_VERSION, "created_at": store.iso(now), "ruby_version": __version__}
     pk = _insert(conn, row)
+    mono = clock if callable(clock) else _monotonic
+    try:
+        t0 = mono()
+    except Exception:  # noqa: BLE001 — an unusable injected clock only falls back for the Google hook
+        mono, t0 = _monotonic, _monotonic()
     out = {"outcome": "failed", "reason": "error", "consumed": 0}
     try:
         out = _run(conn, pk, run_id, slot, data=data, rcfg=rcfg, ccfg=ccfg, jcfg=jcfg, router=router, now=now,
@@ -659,8 +666,18 @@ def maybe_run(conn, rec: dict, *, data, cfg: dict, rcfg: dict, ccfg: dict, jcfg:
         _update(conn, pk, out)
         rec.update(rhythm_slot=slot, rhythm_outcome=out.get("outcome"), rhythm_items=out.get("items_shown", 0),
                    rhythm_silent_reason=out.get("silent_reason"))
-    _google(data, slot, now, held)
+    _google(data, slot, _after(now, mono, t0), held)
     return out
+
+
+def _after(now: datetime, mono, t0) -> datetime:
+    """``now`` advanced by the time the ordinary run took (its model call can take minutes): the Google hook reads
+    and words minutes-to-event from the real clock, never the pre-run one (Review0 F2). An unusable clock reading:
+    ``now``."""
+    try:
+        return now + timedelta(seconds=max(0.0, float(mono()) - float(t0)))
+    except Exception:  # noqa: BLE001
+        return now
 
 
 def _google(data, slot: str, now: datetime, held) -> None:

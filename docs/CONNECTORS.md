@@ -31,9 +31,10 @@ path from `collectors.json`: leave restricted Google accounts out of `collectors
 keeps refusing them.
 
 What it shows: a short brief built from fixed sentences filled in with counts only. For example: how many
-unread, urgent, reply-needed and important messages; how many events are ahead on your primary calendar, minutes
-to the next one, overlaps, and a preparation checklist for the next meeting, review, interview, travel or
-presentation. It never shows a subject, sender, event title, time, date, link or ID, and it never sends,
+unread, urgent, reply-needed and important messages; how many timed events your primary calendar has in the next
+24 hours, minutes to the next one, overlaps, and a preparation checklist for the next meeting, review, interview,
+travel or presentation. Counts at the reader's ceiling are shown as "500+". It never shows a subject, sender,
+event title, time, date, link or ID, and it never sends,
 drafts, marks as read, changes or schedules anything for you.
 
 1. Use a private, trusted named profile (absolute `HERMES_HOME`, Ruby data in its `workspace`). Connect the
@@ -63,7 +64,8 @@ drafts, marks as read, changes or schedules anything for you.
    ```
 
    Ruby's existing tick then shows the morning brief, midday and wrap-up at your rhythm times, plus at most
-   one time-sensitive nudge per 30 minutes, in that terminal only. Ruby must be in pilot mode, and its jobs must
+   one time-sensitive nudge per 30 minutes, in that terminal only. The brief, midday and wrap-up are each tried
+   once a day and never count against the nudge limit. Ruby must be in pilot mode, and its jobs must
    be running. Nothing is shown during quiet hours, do-not-disturb, a pause, HOLD or STOP. No cron, service or
    sender change is needed. If no companion is open, nothing is read.
 
@@ -74,16 +76,20 @@ Limits:
 - Every Google page must carry no data-use requirement or exactly `no_training`; anything else stops the whole
   brief. When a configured account fails, the brief is not shown at all. A missing calendar is never reported as
   free time, and the ordinary morning brief then says it couldn't check everything instead of "clear day".
-- Only the primary calendar for the next 24 hours is read. Focus-time hints say other calendars were not
-  checked. Day Driver and other Ruby features do not see this calendar.
+- Only the primary calendar for the next 24 hours is read. Focus-time and prep-block hints say other calendars
+  were not checked. All-day events are not counted, so the brief says "no timed events", never "no events". A
+  focus window is suggested only when the single event in the next 24 hours is the next one, so a meeting that is
+  already under way is never called free time. Minutes to the next event are measured when the calendar is read,
+  after Ruby's ordinary brief has finished. Day Driver and other Ruby features do not see this calendar.
 - Gmail is read as message IDs only (unread inbox, drafts, spam and trash excluded), using Gmail search on its
   own side for stars, importance, categories and fixed subject phrases. Counts are estimates of attention, not
   a guarantee. Event titles of non-private events are sorted into fixed prep kinds in memory and then dropped.
 - Output goes only to you: your terminal, never Telegram, iMessage, Ruby's database, snapshots, model prompts,
   logs, feedback or learning. Terminal scrollback or screen recording can keep it. Any process running as your
   user could read the companion pipe. A line handed to the companion is not proof you saw it, and a missed line
-  is never retried. The same urgent mail can be nudged again in a later 30-minute window (at most 20 attempts
-  a day). The companion needs macOS or Linux.
+  is never retried. The same urgent mail can be nudged again in a later 30-minute window (at most 30 nudge
+  windows a day, which covers Ruby's default 08:00-23:00 hours; with longer custom hours the latest windows of the
+  day are skipped once 30 are used). The companion needs macOS or Linux.
 - Do not run these commands through an agent, a screen logger or cron. Hermes and its hooks can observe
   connector calls.
 - `inference: true` lets a model reorder the suggested actions; it never writes text you see. It is never used

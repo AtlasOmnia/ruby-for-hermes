@@ -59,7 +59,7 @@ AGENDA = [
     (400, 30, f"Cancelled call {TITLE}-f", {"status": "cancelled"}),
 ]
 BRIEF_TEXT = "\n".join([
-    "Calendar: 3 events ahead on your primary Google Calendar, next in 20 min, 2 overlaps.",
+    "Calendar: 3 timed events in the next 24 h on your primary Google Calendar, next in 20 min, 2 overlaps.",
     "Gmail: 10 unread - 3 urgent, 2 need a reply, 5 important.",
     "Next actions:",
     "- Resolve 2 overlaps on your primary Google Calendar: pick which event to attend and tell the other organizer.",
@@ -81,6 +81,7 @@ class FakeHost:
         self.calls: list = []
         self.data_use = {GMAIL: NT, GCAL: NT}
         self.error = {}           # tool -> gateway error code
+        self.agenda = AGENDA      # timed events (offsets from ``base``); one all-day event is always added
 
     def flag(self, query: str):
         hits = [name for name, _labels, terms in google_mail.FLAGS if terms in query]
@@ -96,7 +97,7 @@ class FakeHost:
 
     def gcal(self, args) -> dict:
         items = []
-        for i, (offset, length, summary, extra) in enumerate(AGENDA):
+        for i, (offset, length, summary, extra) in enumerate(self.agenda):
             start = to_local(self.base + timedelta(minutes=offset))
             items.append({"id": f"{EID}{i:02d}", "status": "confirmed", "summary": summary,
                           "start": {"dateTime": start.isoformat()},
@@ -254,7 +255,7 @@ def test_private_watch_brief_prints_the_real_render_only(ws, host, monkeypatch, 
     fake.base = datetime.now(timezone.utc)
     assert private_watch.main(["--brief"]) == 0
     out, err = capsys.readouterr()
-    assert err == "" and out.startswith("Calendar: 3 events ahead") and "Gmail: 10 unread" in out
+    assert err == "" and out.startswith("Calendar: 3 timed events in the next 24 h") and "Gmail: 10 unread" in out
     clean_text(out)
     at_rest_clean(ws.parent)
 
@@ -468,7 +469,7 @@ def test_work_lane_never_reaches_a_cloud_model(ws, host, monkeypatch):
     portal = bind(monkeypatch, ["mail_urgent", "prep_now", "cal_conflict"])
     write_cfg(ws, inference=True, lane="work", delivery=False)
     assert google_brief.preview(ws, now) == "\n".join([
-        "Calendar: 3 events ahead on your primary Google Calendar, next in 20 min, 2 overlaps.",
+        "Calendar: 3 timed events in the next 24 h on your primary Google Calendar, next in 20 min, 2 overlaps.",
         "Gmail: 10 unread - 3 urgent, 2 need a reply, 5 important.",
         "Next actions:"] + ["- " + line for line in NUDGE_TEXT.split("\n")] + [
         "- Urgent mail: 3 unread messages flagged urgent - read and answer these first."])
@@ -517,3 +518,73 @@ def test_ordinary_hosted_read_still_refuses_no_training_pages(ws, host):
             hosted_read.read(tool, args, account=alias, timeout=5)
         assert info.value.code == "data_use_restricted"
     assert len(fake.calls) == 2
+
+
+# ---------- Review0 F2 / F3: the read uses the real clock; running and all-day events are never free time ----------
+
+def test_slow_ordinary_run_never_shows_prep_for_an_event_already_started(ws, host, monkeypatch):
+    """The ordinary 08:00 brief's model run takes four minutes; an interview starts at 08:03. The Google brief that
+    follows is read at 08:04 through the real readers: the interview is under way, so no "prep now" and no
+    minutes-to-start are shown for it (with the pre-run clock it said "Interview in 3 min - prep now")."""
+    from judge_helpers import ROUTER_CFG, collectors
+    from router_helpers import FakeClock
+    from ruby import rhythm, router
+    now = et(*MON, 8, 0)
+    fake = host(now)
+    fake.agenda = [(3, 60, f"Interview {TITLE}-x", {})]
+    setup(ws)
+    write_cfg(ws)
+    clock = FakeClock()
+    real_run = rhythm._run
+
+    def slow_run(*args, **kwargs):
+        out = real_run(*args, **kwargs)
+        clock.t += 240.0
+        return out
+
+    monkeypatch.setattr(rhythm, "_run", slow_run)
+    tg = FakeTelegram()
+    r = router.Router(dict(ROUTER_CFG), transport=Routed(rhythm_docs=[rdoc("brief")]), clock=clock.monotonic,
+                      sleep=clock.sleep)
+    with companion(ws) as (got, errors):
+        rec = tick.run(now=now, collectors=collectors({}), judge_router=r, clock=clock.monotonic, transport=tg)
+        assert wait_for(lambda: got)
+    assert rec["rhythm_slot"] == "brief" and not errors
+    assert got == ["\n".join([
+        "Calendar: 1 timed event in the next 24 h on your primary Google Calendar, all already under way.",
+        "Gmail: 10 unread - 3 urgent, 2 need a reply, 5 important.",
+        "Next actions:",
+        "- Urgent mail: 3 unread messages flagged urgent - read and answer these first.",
+        "- Reply queue: 2 threads waiting on your answer (about 10 min).",
+        "- Important: 5 unread marked important - skim them today.",
+    ])]
+    assert "Interview" not in got[0] and "prep now" not in got[0]
+    gcal = [args for tool, args in fake.calls if tool == GCAL]
+    assert len(gcal) == 1 and gcal[0]["timeMin"].startswith("2026-11-23T08:04:00")
+    clean_text(got[0])
+    at_rest_clean(ws.parent)
+
+
+def test_running_and_all_day_events_are_never_free_time(ws, host):
+    """Real readers, calendar only: an event under way (60 min left) plus a private one later is never a focus
+    window, and a day with only an all-day event is "no timed events", never "no events"."""
+    now = et(*MON, 10, 0)
+    fake = host(now)
+    fake.agenda = [(-60, 120, f"Workshop {TITLE}-w", {}), (150, 30, f"Dentist {TITLE}-p", {"visibility": "private"})]
+    write_cfg(ws, mail=None, delivery=False)
+    text = google_brief.preview(ws, now)
+    assert text == "Calendar: 2 timed events in the next 24 h on your primary Google Calendar, next in 2 h 30 min."
+    assert "focus" not in text.lower()
+    fake.agenda = []
+    text = google_brief.preview(ws, now)
+    assert text == ("Calendar: no timed events in the next 24 h on your primary Google Calendar "
+                    "(all-day events and other calendars not counted).")
+    assert "no events" not in text.lower()
+    fake.agenda = [(150, 30, f"Planning {TITLE}-q", {})]           # one busy event, and it is the next one
+    assert google_brief.preview(ws, now) == "\n".join([
+        "Calendar: 1 timed event in the next 24 h on your primary Google Calendar, next in 2 h 30 min.",
+        "Next actions:",
+        "- Next primary-calendar event starts in 2 h 30 min - a workable focus window (other calendars not checked).",
+    ])
+    assert GMAIL not in fake.tools()
+    clean_text(text)

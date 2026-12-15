@@ -243,7 +243,12 @@ def _agenda(value):
 # ---------------------------------------------------------------- templates
 
 def _n(count: int, one: str, many: str) -> str:
-    return f"{count} {one if count == 1 else many}"
+    return f"{_c(count)} {one if count == 1 else many}"
+
+
+def _c(count: int) -> str:
+    """A count as shown: the readers' ceiling :data:`SIGNAL_MAX` means "that many or more", never an exact value."""
+    return f"{count}+" if count >= SIGNAL_MAX else str(count)
 
 
 def _dur(minutes: int) -> str:
@@ -256,13 +261,17 @@ def _dur(minutes: int) -> str:
 def _calendar_line(a) -> str:
     if a is None:
         return "Calendar: Google Calendar unavailable - free time not confirmed; no scheduling suggestions."
-    if a["busy"] == 0:
-        return "Calendar: no events ahead on your primary Google Calendar (other calendars not checked)."
-    line = f"Calendar: {_n(a['busy'], 'event', 'events')} ahead on your primary Google Calendar"
+    if a["busy"] == 0:   # all-day events are read but never busy: this is "no timed events", not an empty day
+        return ("Calendar: no timed events in the next 24 h on your primary Google Calendar "
+                "(all-day events and other calendars not counted).")
+    # ``busy`` also counts events already under way, so the count is "in the next 24 h", never "ahead"
+    line = f"Calendar: {_n(a['busy'], 'timed event', 'timed events')} in the next 24 h on your primary Google Calendar"
     if a["next_minutes"] == 0:
         line += ", next starts now"
     elif a["next_minutes"] > 0:
         line += f", next in {_dur(a['next_minutes'])}"
+    else:                # busy events but no start at or after now: every one of them started already
+        line += ", all already under way"
     if a["conflicts"]:
         line += f", {_n(a['conflicts'], 'overlap', 'overlaps')}"
     return line + "."
@@ -275,12 +284,12 @@ def _mail_line(m) -> str:
         return "Gmail: no unread mail."
     parts = []
     if m["urgent"]:
-        parts.append(f"{m['urgent']} urgent")
+        parts.append(f"{_c(m['urgent'])} urgent")
     if m["reply"]:
-        parts.append(f"{m['reply']} {'needs' if m['reply'] == 1 else 'need'} a reply")
+        parts.append(f"{_c(m['reply'])} {'needs' if m['reply'] == 1 else 'need'} a reply")
     if m["important"]:
-        parts.append(f"{m['important']} important")
-    return f"Gmail: {m['unread']} unread" + (" - " + ", ".join(parts) if parts else "") + "."
+        parts.append(f"{_c(m['important'])} important")
+    return f"Gmail: {_c(m['unread'])} unread" + (" - " + ", ".join(parts) if parts else "") + "."
 
 
 def _actions(m, a) -> list[_Action]:
@@ -305,9 +314,12 @@ def _actions(m, a) -> list[_Action]:
             else:
                 later = prep > PREP_PLAN_MIN
                 out.append(_Action("prep_plan", "today" if later else "soon", 30 if later else 50,
-                                   f"{label} in {_dur(prep)}: block {lead} min to prep - {CHECKLIST[kind]}."))
-        if conflicts == 0 and FOCUS_MIN <= nxt <= MINUTES_MAX and not any(x.id == "prep_plan" and x.tier == "soon"
-                                                                          for x in out):
+                                   f"{label} in {_dur(prep)}: block {lead} min to prep (other calendars not checked) "
+                                   f"- {CHECKLIST[kind]}."))
+        # A focus window only when nothing can be running now: ``busy`` counts in-progress events too, and with
+        # exactly one busy event that event is the upcoming one (``next_minutes`` >= 0), so the stretch is real.
+        if (a["busy"] == 1 and conflicts == 0 and FOCUS_MIN <= nxt <= MINUTES_MAX
+                and not any(x.id == "prep_plan" and x.tier == "soon" for x in out)):
             out.append(_Action("focus_window", "today", 20,
                                f"Next primary-calendar event starts in {_dur(nxt)} - a workable focus window "
                                "(other calendars not checked)."))
@@ -323,10 +335,10 @@ def _actions(m, a) -> list[_Action]:
                                f"(about {minutes} min)."))
         if m["important"]:
             out.append(_Action("mail_important", "today", 40,
-                               f"Important: {m['important']} unread marked important - skim them today."))
+                               f"Important: {_c(m['important'])} unread marked important - skim them today."))
         if m["unread"] >= SWEEP_UNREAD:
             out.append(_Action("mail_sweep", "today", 15,
-                               f"Inbox: {m['unread']} unread - a 10 minute sweep keeps it manageable."))
+                               f"Inbox: {_c(m['unread'])} unread - a 10 minute sweep keeps it manageable."))
     order = list(ACTIONS)
     return sorted(out, key=lambda x: (-x.score, order.index(x.id)))
 

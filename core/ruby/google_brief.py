@@ -30,7 +30,8 @@ refused; a refusal only stops this companion, never the ordinary tick.
 Gates (all fail closed, fixed codes only): config, profile binding (``HERMES_HOME`` / workspace), HOLD (incl. user
 pause), STOP, collectors config, planning firewall (production input; live output for scheduled), Ruby ``pilot``,
 the user's hours / quiet / off rules (``controls.floor_open`` / ``dnd_active``), the work-lane band rule, a daily
-attempt budget, once per slot, freshness (:data:`STALE_S`), HOLD / STOP again right before output, and on the
+nudge budget (:data:`DAILY_ATTEMPTS` 30-minute windows; ``brief`` / ``midday`` / ``wrap`` are reserved, never counted),
+once per slot, freshness (:data:`STALE_S`), HOLD / STOP again right before output, and on the
 companion side once more right before display. Any configured source that fails or answers out of contract fails
 the whole run: a missing calendar is never "free time", and scheduling / free-time wording is refused whenever the
 calendar was not read.
@@ -67,8 +68,9 @@ TIMEOUT_S = 20
 STALE_S = 75.0
 MAX_TEXT = 500
 SCHEDULED_SLOTS = ("brief", "midday", "wrap", "nudge")
+NAMED_SLOTS = ("brief", "midday", "wrap")   # once a day each, never counted against the nudge budget
 NUDGE_MIN = 30
-DAILY_ATTEMPTS = 20
+DAILY_ATTEMPTS = 30                         # nudge windows a day: the default 08:00-23:00 bands' 30-minute grid
 MAIL_KEYS = ("unread", "important", "reply", "urgent")
 MAIL_MAX = 500
 AGENDA_RANGES = {"busy": (0, 500), "next_minutes": (-1, 1440), "conflicts": (0, 500), "prep_minutes": (-1, 1440)}
@@ -481,7 +483,7 @@ def _state(d: Path, today: str) -> dict:
         doc = None
     if (type(doc) is not dict or set(doc) != {"v", "date", "keys"} or doc["v"] != 1 or type(doc["date"]) is not str
             or not _DATE.fullmatch(doc["date"]) or type(doc["keys"]) is not list
-            or len(doc["keys"]) > DAILY_ATTEMPTS * 2
+            or len(doc["keys"]) > DAILY_ATTEMPTS + len(NAMED_SLOTS) or len(set(doc["keys"])) != len(doc["keys"])
             or any(type(k) is not str or not _KEY.fullmatch(k) for k in doc["keys"])):
         raise GoogleBriefError("state_invalid")
     if doc["date"] != today:
@@ -516,7 +518,9 @@ def _write_state(d: Path, doc: dict) -> None:
 
 
 def _claim(data: Path, now: datetime, key: str) -> bool:
-    """Record ``key`` as attempted today before any read (False: already attempted). Raises ``budget``."""
+    """Record ``key`` as attempted today before any read (False: already attempted). Raises ``budget`` when the
+    day's :data:`DAILY_ATTEMPTS` nudge windows are used up; the named slots (:data:`NAMED_SLOTS`, once a day each)
+    are reserved and never counted, so nudges can never starve the midday or wrap-up line."""
     from .schedule import to_local
     fcntl = _attempt("platform_unsupported", importlib.import_module, "fcntl")
     d = _private_dir(data, create=True)
@@ -530,7 +534,7 @@ def _claim(data: Path, now: datetime, key: str) -> bool:
         doc = _state(d, to_local(now).date().isoformat())
         if key in doc["keys"]:
             return False
-        if len(doc["keys"]) >= DAILY_ATTEMPTS:
+        if key not in NAMED_SLOTS and sum(k not in NAMED_SLOTS for k in doc["keys"]) >= DAILY_ATTEMPTS:
             raise GoogleBriefError("budget")
         doc["keys"].append(key)
         _write_state(d, doc)

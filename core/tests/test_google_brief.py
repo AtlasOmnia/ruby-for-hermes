@@ -371,6 +371,78 @@ def test_daily_budget(ws, fake, monkeypatch):
     assert len(fake.reads) == 2
 
 
+def test_named_slots_are_never_starved_by_nudges(ws, fake, monkeypatch):
+    """Review0 F1: the nudge budget never uses up the brief / midday / wrap slots (each still once a day)."""
+    pilot(ws)
+    write_cfg(ws)
+    monkeypatch.setattr(gb(), "DAILY_ATTEMPTS", 2)
+    with companion(ws) as (got, errors):
+        assert gb().scheduled(ws, et(*MON, 8, 0), slot="brief") == "offered"
+        assert gb().scheduled(ws, et(*MON, 8, 30), slot="nudge") == "offered"
+        assert gb().scheduled(ws, et(*MON, 9, 0), slot="nudge") == "offered"
+        assert gb().scheduled(ws, et(*MON, 9, 30), slot="nudge") == "budget"        # nudges: capped
+        assert gb().scheduled(ws, et(*MON, 11, 30), slot="midday") == "offered"    # named slots: reserved
+        assert gb().scheduled(ws, et(*MON, 18, 0), slot="wrap") == "offered"
+        assert gb().scheduled(ws, et(*MON, 18, 10), slot="wrap") == "repeated"
+        assert wait_for(lambda: len(got) == 5)
+    assert not errors and len(fake.reads) == 10
+
+
+def test_default_nudge_budget_covers_every_band_window(ws):
+    """Every 30-minute window of the default bands (08:00-23:00) can nudge once, and the three named slots on top."""
+    from datetime import timedelta
+    t = et(*MON, 8, 0)
+    keys = []
+    while t < et(*MON, 23, 0):
+        key = gb().slot_key("nudge", t)
+        assert gb()._claim(ws, t, key) is True, key
+        keys.append(key)
+        t += timedelta(minutes=30)
+    assert len(keys) == 30 == gb().DAILY_ATTEMPTS
+    for slot in ("brief", "midday", "wrap"):
+        assert gb()._claim(ws, et(*MON, 22, 45), slot) is True
+    assert gb()._claim(ws, et(*MON, 22, 50), "nudge-2230") is False            # state still valid, once per key
+    with pytest.raises(gb().GoogleBriefError) as info:
+        gb()._claim(ws, et(*MON, 23, 30), "nudge-2330")
+    assert info.value.code == "budget"
+    state = json.loads((ws / "google_private" / "state.json").read_text())
+    assert len(state["keys"]) == 33 and all(gb()._KEY.fullmatch(k) for k in state["keys"])
+
+
+def test_rhythm_slot_reads_with_the_clock_after_the_ordinary_run(ws, fake, monkeypatch):
+    """Review0 F2: the rhythm hook passes the time *after* the ordinary run (its model call can take minutes), so
+    minutes-to-event are never measured from a stale clock."""
+    from datetime import timedelta
+    from judge_helpers import ROUTER_CFG, collectors
+    from router_helpers import FakeClock
+    from ruby import rhythm, router
+    setup(ws)
+    write_cfg(ws)
+    clock = FakeClock()
+    real_run = rhythm._run
+    seen = []
+
+    def slow_run(*args, **kwargs):
+        out = real_run(*args, **kwargs)
+        clock.t += 240.0                       # the ordinary model run took four minutes
+        return out
+
+    def record(data, now, *, slot, held=None):
+        seen.append((slot, now))
+        return "recorded"
+
+    monkeypatch.setattr(rhythm, "_run", slow_run)
+    monkeypatch.setattr(gb(), "scheduled", record)
+    now = et(*MON, 8, 0)
+    r = router.Router(dict(ROUTER_CFG), transport=Routed(rhythm_docs=[rdoc("brief")]), clock=clock.monotonic,
+                      sleep=clock.sleep)
+    t0 = clock.t
+    tick.run(now=now, collectors=collectors({}), judge_router=r, clock=clock.monotonic, transport=FakeTelegram())
+    brief = [n for s, n in seen if s == "brief"]
+    assert brief and brief[0] - now >= timedelta(seconds=240)
+    assert brief[0] - now <= timedelta(seconds=clock.t - t0)
+
+
 def test_unsafe_state_or_sink_fails_closed(ws, fake):
     pilot(ws)
     write_cfg(ws)

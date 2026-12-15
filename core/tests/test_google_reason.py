@@ -142,7 +142,8 @@ def test_morning_brief_summarises_and_prioritises():
     text = check(gr.compose(mail(23, important=4, reply=3, urgent=2), agenda(5, 40, 1, 40, "presentation"),
                             slot="brief"))
     lines = text.split("\n")
-    assert lines[0].startswith("Calendar: 5 events ahead on your primary Google Calendar, next in 40 min, 1 overlap")
+    assert lines[0].startswith("Calendar: 5 timed events in the next 24 h on your primary Google Calendar, "
+                               "next in 40 min, 1 overlap")
     assert lines[1] == "Gmail: 23 unread - 2 urgent, 3 need a reply, 4 important."
     actions = [line for line in lines if line.startswith("- ")]
     assert 1 <= len(actions) <= 3
@@ -154,7 +155,8 @@ def test_morning_brief_summarises_and_prioritises():
 
 def test_brief_with_nothing_on_says_so_without_claiming_other_calendars():
     text = check(gr.compose(mail(), agenda(), slot="brief"))
-    assert "Calendar: no events ahead on your primary Google Calendar (other calendars not checked)." in text
+    assert ("Calendar: no timed events in the next 24 h on your primary Google Calendar (all-day events and other "
+            "calendars not counted).") in text
     assert "focus" not in text.lower()
     assert "Gmail: no unread mail." in text
 
@@ -237,7 +239,7 @@ def test_imminent_event_nudge():
 
 
 def test_focus_window_only_with_calendar_coverage():
-    text = check(gr.compose(None, agenda(2, 180), slot="brief"))
+    text = check(gr.compose(None, agenda(1, 180), slot="brief"))
     assert "Next primary-calendar event starts in 3 h - a workable focus window (other calendars not checked)." in text
     assert "focus" not in gr.compose(None, agenda(2, 60), slot="brief").lower()
     assert gr.compose(None, agenda(2, 180), slot="nudge") == ""
@@ -527,3 +529,49 @@ def test_installed_hermes_nous_profile_matches_the_request_policy(tmp_path):
     assert got["nous"] == gr.PROVIDER_POLICY
     assert got["nous_nt"] == {"data_collection": "deny"}
     assert got["openrouter"] is None
+
+
+# ---------------------------------------------------------------- Review0 F3 / F4: wording accuracy
+
+def test_no_timed_events_is_not_called_no_events():
+    """All-day events never count as busy, so busy 0 means no *timed* events, not an empty calendar (F3)."""
+    text = check(gr.compose(None, agenda(), slot="brief"))
+    assert text == ("Calendar: no timed events in the next 24 h on your primary Google Calendar "
+                    "(all-day events and other calendars not counted).")
+    assert "no events" not in text.lower()
+
+
+def test_count_line_never_says_ahead_for_events_already_under_way():
+    """``busy`` also counts events already in progress; with no later start every one of them is under way."""
+    assert check(gr.compose(None, agenda(1), slot="brief")) == (
+        "Calendar: 1 timed event in the next 24 h on your primary Google Calendar, all already under way.")
+    text = check(gr.compose(None, agenda(3, 40), slot="brief"))
+    assert text.startswith("Calendar: 3 timed events in the next 24 h on your primary Google Calendar, next in 40 min")
+    assert "ahead" not in text
+
+
+@pytest.mark.parametrize("busy", [2, 3, 500])
+def test_focus_window_never_offered_when_an_event_may_be_in_progress(busy):
+    """With more than one busy event and a far next start, one of them may be running right now (F3): no focus
+    window. With exactly one busy event that event is the next one, so the stretch before it is real."""
+    for slot in ("brief", "preview", "midday"):
+        assert "focus" not in gr.compose(None, agenda(busy, 150), slot=slot).lower()
+    one = check(gr.compose(None, agenda(1, 150), slot="brief"))
+    assert "Next primary-calendar event starts in 2 h 30 min - a workable focus window" in one
+
+
+def test_prep_block_suggestion_carries_the_coverage_caveat():
+    text = check(gr.compose(None, agenda(1, 200, 0, 200, "review"), slot="brief"))
+    assert ("- Review in 3 h 20 min: block 30 min to prep (other calendars not checked) - re-read the document "
+            "under review and note your top three comments.") in text
+
+
+def test_saturated_counts_are_shown_as_at_least():
+    """500 is the reader's ceiling ("500 or more"): never shown as an exact count (F4)."""
+    text = check(gr.compose(mail(500, important=500, reply=500, urgent=500), agenda(500, 30, 500), slot="brief"))
+    assert "Gmail: 500+ unread - 500+ urgent, 500+ need a reply, 500+ important." in text
+    assert "Calendar: 500+ timed events in the next 24 h" in text and "500+ overlaps" in text
+    assert not re.search(r"\b500(?!\+)", text)
+    sweep = check(gr.compose(mail(500), None, slot="brief"))
+    assert "- Inbox: 500+ unread - a 10 minute sweep keeps it manageable." in sweep
+    assert "Gmail: 499 unread." in gr.compose(mail(499), None, slot="brief")
