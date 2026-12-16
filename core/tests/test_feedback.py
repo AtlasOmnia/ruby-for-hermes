@@ -265,7 +265,7 @@ def test_plugin_records_reaction_and_never_replies(profile, monkeypatch):
     conn = store.open_store(profile / "workspace")
     oid = live_offer(conn, profile / "workspace")
     mod, ctx = load_plugin(monkeypatch, profile)
-    assert set(ctx.hooks) == {"gateway_platform_event", "pre_gateway_dispatch", "pre_llm_call"}  # S6: replies
+    assert set(ctx.hooks) == {"gateway_platform_event", "pre_gateway_dispatch", "post_gateway_admission", "pre_llm_call"}  # authenticated replies
     cb = ctx.hooks["gateway_platform_event"][0]
     payload = {"emojis": ["👍"], "custom_emoji_ids": [], "chat_id": CHAT, "message_id": "101", "thread_id": None}
     assert cb(platform="telegram", event_type="reaction", payload=payload) is None

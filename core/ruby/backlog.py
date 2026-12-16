@@ -45,7 +45,7 @@ from datetime import date, datetime, time, timedelta
 from pathlib import Path
 
 from . import store
-from .schedule import TZ, to_local, to_utc
+from .schedule import current_zone, to_local, to_utc
 from . import hours as _h
 
 DEFAULT_EST_MIN = 30
@@ -66,7 +66,7 @@ def _dt(v) -> datetime | None:
         d = datetime.fromisoformat(v.replace("Z", "+00:00"))
     except ValueError:
         return None
-    return d if d.tzinfo is not None else d.replace(tzinfo=TZ)
+    return d if d.tzinfo is not None else d.replace(tzinfo=current_zone())
 
 
 def _protected(r: dict) -> bool:
@@ -97,8 +97,8 @@ def busy_spans(records: list) -> list:
 
 def _free_minutes(now: datetime, busy: list) -> int:
     loc = to_local(now)
-    start = max(loc, datetime.combine(loc.date(), RESET_FROM, tzinfo=TZ))
-    end = datetime.combine(loc.date(), DAY_END, tzinfo=TZ)
+    start = max(loc, datetime.combine(loc.date(), RESET_FROM, tzinfo=current_zone()))
+    end = datetime.combine(loc.date(), DAY_END, tzinfo=current_zone())
     if end <= start:
         return 0
     spans = sorted((max(to_utc(s), to_utc(start)), min(to_utc(e), to_utc(end))) for s, e in busy)
@@ -269,7 +269,7 @@ def build_options(a: dict, records: list, blocks: list, *, now: datetime, calend
             busy = busy_spans(records) + [(_dt(x["start"]), _dt(x["end"])) for x in blocks
                                           if x["state"] == "planned" and x["block_id"] != b["block_id"]]
             o = reschedule.propose_block_move(block_dict(b), recs.get(f["ref"]), now=now, calendar_id=calendar_id,
-                                              busy=busy)
+                                              busy=busy, timezone_name=current_zone().key)
             if isinstance(o, reschedule.Option) and _dt(o.params["blocks"][0]["start"]) < _dt(b["start"]):
                 options.append(o)
             else:
@@ -280,7 +280,7 @@ def build_options(a: dict, records: list, blocks: list, *, now: datetime, calend
             continue
         if t["ref"] in planned or t["deferrals"] >= TRIGGER["deferrals"] or t["ref"] in promised:
             continue
-        o = reschedule.propose_todoist_date(recs.get(t["ref"]) or {}, tomorrow, now=now)
+        o = reschedule.propose_todoist_date(recs.get(t["ref"]) or {}, tomorrow, now=now, timezone_name=current_zone().key)
         if isinstance(o, reschedule.Option):
             options.append(o)
         else:

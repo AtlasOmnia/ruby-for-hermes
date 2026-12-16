@@ -37,7 +37,7 @@ from datetime import datetime, time, timedelta
 from . import findings, planning_dates, planning_drafts, planning_gaps, snapshot, validate
 from .collectors import config as _ccfg
 from .collectors import todoist as _todoist
-from .schedule import TZ, WEEKDAY_LANES, to_local, to_utc, weekday_lane_ok
+from .schedule import WEEKDAY_LANES, current_zone, to_local, to_utc, weekday_lane_ok
 
 CONTRACT = "ruby-planning-outlook/v1"
 SOURCES = planning_dates.DATED_SOURCES
@@ -67,7 +67,7 @@ TEMPLATES = {
 def week_end_h(now: datetime) -> float:
     """Hours from ``now`` to the last second of local day :data:`planning_dates.HORIZON_DAYS` (DST-aware)."""
     day = to_local(now).date() + timedelta(days=planning_dates.HORIZON_DAYS + 1)
-    end = datetime.combine(day, time(0), tzinfo=TZ) - timedelta(seconds=1)
+    end = datetime.combine(day, time(0), tzinfo=current_zone()) - timedelta(seconds=1)
     return (to_utc(end) - to_utc(now)).total_seconds() / 3600
 
 

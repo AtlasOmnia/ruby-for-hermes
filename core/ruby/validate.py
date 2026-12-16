@@ -69,6 +69,9 @@ from . import secrets, verbatim
 RULES = ("secret", "pointer_only_question", "pointer_only_template", "work_location", "employee_name",
          "street_address", "completed_action_claim")
 POINTER_LANES = ("work",)
+# W5: provider-neutral task records (``ruby.task_sources.CONTRACT``; kept literal: task_sources imports this module)
+TASK_CONTRACT = "ruby-task-sources/v1"
+TASK_BOOKKEEPING = ("account_ref", "item_id", "task_contract")
 DEFAULT_LANE_LABEL = "WORK"  # S13 seam: ``collectors.json`` ``lane_labels.work`` replaces it (see docs/seams.md)
 LABEL_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 &-]{0,23}$")
 
@@ -461,7 +464,11 @@ def model_view(rec):
     """R6 r3 (finding 1): the copy of a record a model prompt may serialize -- a WORK-lane record without any place field
     (``PLACE_FIELDS``); every other record unchanged. Code keeps the full record (travel time, validator, wake gate).
     R6 r4 (review R3 finding 2): a WORK-lane record's body / text also loses its labelled place values
-    (:func:`strip_body_places`); the rest of the body stays (owner decision 2)."""
+    (:func:`strip_body_places`); the rest of the body stays (owner decision 2).
+    W5: a provider-neutral task record (``ruby.task_sources``) also loses its bookkeeping (account digest, item id,
+    contract tag); the ref already names the item."""
+    if isinstance(rec, dict) and rec.get("task_contract") == TASK_CONTRACT:
+        rec = {k: v for k, v in rec.items() if k not in TASK_BOOKKEEPING}
     if not (isinstance(rec, dict) and rec.get("lane") in POINTER_LANES):
         return rec
     out = None

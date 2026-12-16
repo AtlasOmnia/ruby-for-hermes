@@ -59,7 +59,7 @@ import re
 from datetime import datetime, timedelta
 
 from . import snapshot, store, wake
-from .schedule import TZ, local_day_bounds, to_utc
+from .schedule import current_zone, local_day_bounds, to_utc
 
 DEFAULT_COOLDOWN_DAYS = 3
 DEFAULT_MUTE_DAYS = 14
@@ -180,7 +180,7 @@ def _when(value):
     if dt is not None:
         return to_utc(dt)
     if d is not None:  # a date-only value counts as the end of that local day
-        return to_utc(datetime.combine(d, datetime.max.time(), tzinfo=TZ))
+        return to_utc(datetime.combine(d, datetime.max.time(), tzinfo=current_zone()))
     return None
 
 

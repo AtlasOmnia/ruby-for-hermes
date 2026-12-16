@@ -10,7 +10,8 @@ and both executors still require the user's exact grant (``issuer.issue``) — a
 
 Two distinct kinds, never mixed for one task (:func:`bundle` refuses ``same_ref_twice``):
 
-- ``calendar_block``: move one of Ruby's own calendar blocks to an exact slot **today** (local day, ``schedule.TZ``).
+- ``calendar_block``: move one of Ruby's own calendar blocks to an exact slot **today** (local day: the caller's
+  ``timezone_name``, default the legacy ``schedule.TZ``).
   The Todoist due date is untouched. The duration is kept in real elapsed time, so DST days stay exact; a wall time
   that does not exist (spring-forward gap) is refused. Without ``start`` the earliest free slot comes from
   ``dayplan.placer.next_free_slot``.
@@ -171,8 +172,18 @@ def _canon(value) -> str:
     return authority.canonical_json(value).decode("utf-8")
 
 
-def _iso(value: datetime) -> str:
-    return to_local(value).replace(microsecond=0).isoformat(timespec="seconds")
+def _zone(timezone_name):
+    """``None``: the legacy schedule zone (unchanged behaviour); else the caller's validated setting, normally
+    ``ideas.tz_name(data, now)`` (``ValueError`` for an invalid name)."""
+    return TZ if timezone_name is None else authority.local_zone(timezone_name)
+
+
+def _local(value: datetime, tz) -> datetime:
+    return to_local(value) if tz is TZ else value.astimezone(tz)
+
+
+def _iso(value: datetime, tz=TZ) -> str:
+    return _local(value, tz).replace(microsecond=0).isoformat(timespec="seconds")
 
 
 def _instant(value) -> datetime | None:
@@ -223,11 +234,12 @@ def _option_id(fields: dict) -> str:
     return "o" + hashlib.sha256(authority.canonical_json(fields)).hexdigest()[:24]
 
 
-def _make(kind, ref, lane, params, pre, sources, now) -> Option:
+def _make(kind, ref, lane, params, pre, sources, now, tz=TZ) -> Option:
     fields = {"v": V, "kind": kind, "action_type": ACTIONS[kind], "ref": ref, "origin_lane": lane,
               "params_sha256": authority.params_sha256(params), "precondition": pre,
               "evidence_sources": list(sources), "taint": authority.taint_of(list(sources)),
-              "created_at": _iso(now), "expires_at": _iso(authority.plan_grant_expiry(now))}
+              "created_at": _iso(now, tz),
+              "expires_at": _iso(authority.plan_grant_expiry(now, timezone_name=tz.key), tz)}
     return Option(v=V, option_id=_option_id(fields), kind=kind, action_type=fields["action_type"], ref=ref,
                   origin_lane=lane, params_json=_canon(params), params_sha256=fields["params_sha256"],
                   precondition_json=_canon(pre), evidence_sources=tuple(sources), taint=fields["taint"],
@@ -271,9 +283,12 @@ def _task_pre(record: dict, kind: str):
 
 # ---------- proposals ----------
 
-def propose_todoist_date(record: dict, new_date, *, now: datetime) -> Option | Refusal:
-    """Exact ``todoist.reschedule`` of one date-only, non-recurring personal/business task to ``new_date``."""
+def propose_todoist_date(record: dict, new_date, *, now: datetime,
+                         timezone_name: str | None = None) -> Option | Refusal:
+    """Exact ``todoist.reschedule`` of one date-only, non-recurring personal/business task to ``new_date``. ``today``
+    and the option's expiry (next local midnight, at most 2 h) use ``timezone_name`` (see :func:`_zone`)."""
     now = _aware(now)
+    tz = _zone(timezone_name)
     got = _task_pre(record, KIND_DATE)
     if isinstance(got, Refusal):
         return got
@@ -286,7 +301,7 @@ def propose_todoist_date(record: dict, new_date, *, now: datetime) -> Option | R
         return Refusal("malformed:date", ref, KIND_DATE)
     if pre["deadline_state"] == "unknown":
         return Refusal("deadline_unknown", ref, KIND_DATE)
-    today = to_local(now).date().isoformat()
+    today = _local(now, tz).date().isoformat()
     if pre["deadline"] is not None and max(new, today) > pre["deadline"]:
         return Refusal("past_deadline", ref, KIND_DATE)
     if new < today:
@@ -300,7 +315,7 @@ def propose_todoist_date(record: dict, new_date, *, now: datetime) -> Option | R
                                      origin_lane=record["lane"], level=LEVEL, now=now, evidence_sources=list(sources))
     except protocol.ProtocolError:
         return Refusal("malformed:request", ref, KIND_DATE)
-    return _make(KIND_DATE, ref, record["lane"], doc["params"], pre, sources, now)
+    return _make(KIND_DATE, ref, record["lane"], doc["params"], pre, sources, now, tz)
 
 
 def _real_wall_time(value: datetime) -> bool:
@@ -310,9 +325,11 @@ def _real_wall_time(value: datetime) -> bool:
 
 
 def propose_block_move(block: dict, record: dict | None, *, now: datetime, calendar_id: str, start=None, busy=(),
-                       config: PlacerConfig | None = None) -> Option | Refusal:
-    """Exact ``calendar.block.move`` of one ``on`` Ruby block to a slot today, same elapsed duration."""
+                       config: PlacerConfig | None = None, timezone_name: str | None = None) -> Option | Refusal:
+    """Exact ``calendar.block.move`` of one ``on`` Ruby block to a slot today, same elapsed duration. ``today``, the
+    free-slot search and the option's expiry use ``timezone_name`` (see :func:`_zone`)."""
     now = _aware(now)
+    tz = _zone(timezone_name)
     ref = block.get("ref") if isinstance(block, dict) else None
 
     def no(code):
@@ -338,7 +355,7 @@ def propose_block_move(block: dict, record: dict | None, *, now: datetime, calen
     minutes = duration.total_seconds() / 60
     if not calq.MIN_MIN <= minutes <= calq.MAX_MIN:
         return no("duration")
-    today = to_local(now).date()
+    today = _local(now, tz).date()
     spans = []
     for s, e in busy:
         s, e = _instant(s), _instant(e)
@@ -346,7 +363,7 @@ def propose_block_move(block: dict, record: dict | None, *, now: datetime, calen
             return no("malformed:start")
         spans.append((s, e))
     if start is None:
-        slot = next_free_slot(int(minutes), day=today, tz=TZ, events=tuple(Busy(s, e) for s, e in spans), now=now + SLOT_LEAD,
+        slot = next_free_slot(int(minutes), day=today, tz=tz, events=tuple(Busy(s, e) for s, e in spans), now=now + SLOT_LEAD,
                               config=config)
         if slot is None:
             return no("no_free_slot")
@@ -359,9 +376,9 @@ def propose_block_move(block: dict, record: dict | None, *, now: datetime, calen
     new_end = new_start + duration                       # real elapsed time: exact across DST
     if new_start <= now:
         return no("past_time")
-    if to_local(new_start).date() != today or to_local(new_end - timedelta(microseconds=1)).date() != today:
+    if _local(new_start, tz).date() != today or _local(new_end - timedelta(microseconds=1), tz).date() != today:
         return no("not_today")
-    if dl is not None and to_local(new_end - timedelta(microseconds=1)).date().isoformat() > dl:
+    if dl is not None and _local(new_end - timedelta(microseconds=1), tz).date().isoformat() > dl:
         return no("past_deadline")
     if any(new_start < e and new_end > s for s, e in spans):
         return no("slot_busy")
@@ -372,10 +389,10 @@ def propose_block_move(block: dict, record: dict | None, *, now: datetime, calen
                          evidence_sources=list(sources))
     except calq.RequestError:
         return no("malformed:request")
-    pre = {"block_id": block["block_id"], "block_start": _iso(b_start), "block_end": _iso(b_end),
+    pre = {"block_id": block["block_id"], "block_start": _iso(b_start, tz), "block_end": _iso(b_end, tz),
            "day": today.isoformat(), "deadline_state": state, "deadline": dl,
            "seen": record.get("fp") if isinstance(record, dict) else None}
-    return _make(KIND_BLOCK, ref, block["lane"], doc["params"], pre, sources, now)
+    return _make(KIND_BLOCK, ref, block["lane"], doc["params"], pre, sources, now, tz)
 
 
 def bundle(options) -> dict | Refusal:

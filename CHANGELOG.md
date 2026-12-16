@@ -3,6 +3,14 @@
 All notable changes to Ruby for Hermes are listed here. Releases cover both components in this repository; each
 component also keeps its own version.
 
+## Unreleased
+
+- Add IANA time zones and explicit job rescheduling, plus opt-in summary import and commitment feedback.
+- Add provider choices and read-only Hermes Kanban integration. Model and private channel adapters still need a
+  compatible host. Disconnecting a chosen channel holds delivery instead of resuming an older destination.
+- Context stores migrate on first access. Back up the **entire** `context/` directory including `.tombstone-key`;
+  earlier development builds cannot read the migrated store. See [context retention](docs/CONTEXT.md).
+
 ## v0.1.0-beta.5 — Autonomous Execution
 
 - Opt-in Missions prepare cited conference, meeting, comparison and deadline packets from approved sources.

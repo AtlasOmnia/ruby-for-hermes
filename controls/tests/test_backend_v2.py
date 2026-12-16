@@ -18,7 +18,7 @@ NOW = "2026-11-23T10:05:00-05:00"   # Monday, bands timezone America/New_York
 V1 = "7dba94251eb79c33b64de85c9c7dba54f56924c51529f4368aee613f52fe17e1"
 V2 = "6e9b545151059e375b4d131c5a5f4a2471de33e4deb633dc30fd58102920378c"
 V3 = "bbe1fee2969a13b42362d3c92c0ab29c073a9d9393df99e2978a895a472ec1fc"
-V4 = "d02fdbb511a295a973fa62c73a95c1e17e8fc96b3f1a7ed429f60e077e9b171d"
+V4 = "0376a0e36d413bd76311699e88f39944c357d73c72f9264777e135674794bd78"
 PKG = RUBY_HOME / "plugins" / "ruby-controls"
 BOOST = {"level": "max", "set_at": "2026-11-23T10:05:00-05:00", "expires_at": "2026-11-23T12:05:00-05:00"}
 

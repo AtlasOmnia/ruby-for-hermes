@@ -1,6 +1,6 @@
 """Reminders collector: Almanac ``reminders`` (open reminders), overdue + due within ``horizon_h``.
 
-List -> lane from config. Notes are never collected; undated reminders are skipped (not time-relevant).
+List -> lane from config. Bridge note previews are discarded; undated reminders are skipped (not time-relevant).
 """
 from __future__ import annotations
 
@@ -45,8 +45,11 @@ def collect(cfg: dict, now: datetime, *, almanac) -> base.Result:
                 fields["list"] = base.clip(r.get("list"), 80)
             records.append(base.record(lane, SOURCE, f"reminder:{r.get('id')}", fetched, **fields))
         records.sort(key=lambda x: (x["due"], x["ref"]))
-        records = records[: int(cfg.get("limit", 100))]
-        error = "incomplete_pages" if len(items) >= 200 or doc.get("truncated") else None
+        limit = int(cfg.get("limit", 100))
+        total = doc.get("total")
+        partial = total > len(items) if type(total) is int else len(items) >= 200
+        error = "incomplete_pages" if partial or doc.get("truncated") or len(records) > limit else None
+        records = records[:limit]
         return base.Result(records, base.coverage(SOURCE, True, error, len(records)))
 
     return base.guarded(SOURCE, body)

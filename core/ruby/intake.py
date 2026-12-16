@@ -186,7 +186,7 @@ def _due(value) -> str | None:
     except ValueError as exc:
         raise ItemError("invalid_due") from exc
     if dt.tzinfo is None or dt.utcoffset() is None:
-        dt = dt.replace(tzinfo=schedule.TZ)
+        dt = dt.replace(tzinfo=schedule.current_zone())
     return store.iso(dt)
 
 

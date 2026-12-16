@@ -37,7 +37,7 @@ from datetime import datetime, time, timedelta
 from pathlib import Path
 
 from . import store
-from .schedule import TZ, to_local, to_utc
+from .schedule import current_zone, to_local, to_utc
 from . import hours as _h
 
 GRID_MIN = 30                          # tick grid: jobs ``*/30 8-22`` (controls CHECKS close = 30)
@@ -212,7 +212,7 @@ def _dt(v) -> datetime | None:
         d = datetime.fromisoformat(v)
     except ValueError:
         return None
-    return d if d.tzinfo is not None else d.replace(tzinfo=TZ)
+    return d if d.tzinfo is not None else d.replace(tzinfo=current_zone())
 
 
 # ---------- small state helpers ----------
@@ -947,7 +947,7 @@ def forecast(conn, data, now: datetime, *, extra_due: datetime | None = None, ex
                              (day, known)).fetchone()[0] + len(on_day)
         u = caps.global_used(conn, tick)               # the caps in force at that tick (boost until expiry)
         if n_ck >= sb.KIND_LIMITS["checkin"]["day"] or n_day >= u["day_cap"]:
-            nxt = datetime.combine(to_local(tick).date() + timedelta(days=1), time(0, 0), tzinfo=TZ)
+            nxt = datetime.combine(to_local(tick).date() + timedelta(days=1), time(0, 0), tzinfo=current_zone())
             tick = to_utc(nxt)                         # nothing more today (a boost never spans midnight)
             continue
         n_hour = conn.execute("SELECT count(*) FROM send_ledger WHERE counted = 1 AND at > ? AND at <= ?",

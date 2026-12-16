@@ -74,8 +74,9 @@ def _names(core: Path, path: Path, tree: ast.AST) -> set[str]:
             if base:
                 out.add(base)
             out.update(f"{base}.{a.name}" if base else a.name for a in node.names if a.name != "*")
+        # Runner filenames are data, not dynamic imports of a module named py.
         elif isinstance(node, ast.Constant) and isinstance(node.value, str) and "." in node.value \
-                and _MODNAME.fullmatch(node.value):   # a dotted module name, e.g. importlib.import_module(CONST)
+                and node.value not in {"ruby_ideas_run.py", "ruby_notice.py", "ruby_tick.py"} and _MODNAME.fullmatch(node.value):   # a dotted module name, e.g. importlib.import_module(CONST)
             out.add(node.value)
     return out
 

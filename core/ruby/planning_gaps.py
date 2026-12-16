@@ -126,7 +126,7 @@ def _enumerate(policy, lo: datetime, hi: datetime) -> tuple[dict, dict]:
     if g < _utc(lo):
         g += GRID
     while g < hi:
-        p = _point(policy(g.astimezone(schedule.TZ)), g)
+        p = _point(policy(schedule.to_local(g)), g)
         if p is not None:
             key, kind = p
             s = slots.setdefault(key, {"first": g, "last": g, "kinds": set()})

@@ -59,8 +59,11 @@ def main(argv=None, *, now: datetime | None = None, stores=None, transport=None,
         if stores is None:
             stores = mt.default_stores(mapping, args.mail_home, args.accounts_db)
         open_index, accounts_fn, load_body = stores
-        result = mt.run(opts, now=now or datetime.now(TZ), open_index=open_index, accounts_fn=accounts_fn,
-                        load_body=load_body, mapping=mapping, router=router)
+        from ruby import controls
+        at = now or datetime.now(TZ)
+        with controls.zone_scope(args.data_dir, at):
+            result = mt.run(opts, now=at, open_index=open_index, accounts_fn=accounts_fn,
+                            load_body=load_body, mapping=mapping, router=router)
     except mt.TriageError as exc:
         print(json.dumps({"ok": False, "code": exc.code, "dry_run": True}), file=out)
         return 1

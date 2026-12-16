@@ -26,7 +26,7 @@ from pathlib import Path
 
 from . import caps, paths, store
 from .hands import authority
-from .schedule import TZ, to_local
+from .schedule import current_zone, to_local
 from . import hours as _h
 
 USER_HOLD_BY = ("phone", "ui")  # Controls v0.1: the user's own pause from the phone or the desktop UI
@@ -63,9 +63,9 @@ def parse(text) -> tuple[str, int | None] | None:
 def next_0400(now: datetime) -> datetime:
     """The next local 04:00 strictly after ``now`` (wall clock; DST-safe through zoneinfo)."""
     local = to_local(now)
-    cand = datetime.combine(local.date(), _h.STOP_TODAY_END, tzinfo=TZ)
+    cand = datetime.combine(local.date(), _h.STOP_TODAY_END, tzinfo=current_zone())
     if cand <= local:
-        cand = datetime.combine(local.date() + timedelta(days=1), _h.STOP_TODAY_END, tzinfo=TZ)
+        cand = datetime.combine(local.date() + timedelta(days=1), _h.STOP_TODAY_END, tzinfo=current_zone())
     return cand
 
 

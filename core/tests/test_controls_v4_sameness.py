@@ -45,14 +45,30 @@ def test_describe_bytes_identical(now_result):
 
 
 @pytest.mark.parametrize("name", sorted(g.scenarios()))
-def test_effective_identical_over_grid(now_result, name):
+def test_effective_identical_over_grid(now_result, name, tmp_path):
+    if name == "invalid_file":
+        # A corrupt file has no knowable clock; enforce the new invariant at every instant.
+        from ruby import controls
+        data = g._setup(tmp_path, *g.scenarios()[name])
+        for at in g.grid():
+            eff = controls.effective(data, at)
+            assert eff.fail_closed and not controls.floor_open(eff, at) and not controls.tick_gate(data, at)
+        return
     old, new = GOLD["scenarios"][name]["rows"], now_result["scenarios"][name]["rows"]
     bad = [GOLD["times"][i] for i, (a, b) in enumerate(zip(old, new)) if a != b]
     assert len(old) == len(new) and bad == [], f"{name}: first differing times {bad[:5]}"
 
 
 @pytest.mark.parametrize("name", sorted(g.scenarios()))
-def test_status_and_preview_bytes_identical(now_result, name):
+def test_status_and_preview_bytes_identical(now_result, name, tmp_path):
+    if name == "invalid_file":
+        from ruby import controls
+        data = g._setup(tmp_path, *g.scenarios()[name])
+        for at in g.sparse(g.grid()):
+            status = controls.status(data, at)
+            assert status["settings_state"] == "invalid" and status["next_check"] is None
+        assert now_result["scenarios"][name]["preview"] == GOLD["scenarios"][name]["preview"] == {}
+        return
     assert now_result["scenarios"][name]["status"] == GOLD["scenarios"][name]["status"]
     assert now_result["scenarios"][name]["preview"] == GOLD["scenarios"][name]["preview"]
 

@@ -38,6 +38,7 @@ import os
 import re
 import secrets
 import stat
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, time, timedelta, timezone
 from pathlib import Path
@@ -60,7 +61,7 @@ EFFECTIVE_SCHEMA = "ruby-controls-effective/v1"
 CONTRACT_SHA256 = "7dba94251eb79c33b64de85c9c7dba54f56924c51529f4368aee613f52fe17e1"
 CONTRACT_V2_SHA256 = "6e9b545151059e375b4d131c5a5f4a2471de33e4deb633dc30fd58102920378c"
 CONTRACT_V3_SHA256 = "bbe1fee2969a13b42362d3c92c0ab29c073a9d9393df99e2978a895a472ec1fc"
-CONTRACT_V4_SHA256 = "d02fdbb511a295a973fa62c73a95c1e17e8fc96b3f1a7ed429f60e077e9b171d"
+CONTRACT_V4_SHA256 = "0376a0e36d413bd76311699e88f39944c357d73c72f9264777e135674794bd78"
 SCHEMA_V4_FILE_SHA256 = "e6ff886767d33715fc697f5f851d2a57d05b51c0425af286675c9965133c2b50"   # ruby/schema/controls-v4.schema.json (+ optional follow_through.check_in_style)
 DIRNAME, SETTINGS, EFFECTIVE, LOCK = "controls", "settings.json", "effective.json", ".lock"
 MAX_BYTES = 8192
@@ -616,6 +617,11 @@ class Effective:
     level_until: datetime | None = None
     max_on: bool = False
     off_now: bool = False
+    # safety4 (audit3 F2): a stored ``ruby-controls/v4`` file that no longer validates (malformed, or its zone is not
+    # in this host's tz database) -- or an unparseable file after a v4 acknowledgement -- names a zone Ruby cannot
+    # use. Never the legacy New York clock: ticks, sends, plan grants, approvals and jobs fail closed until a valid
+    # save repairs it. Absent and v1-v3 files keep the legacy behaviour (``False``).
+    fail_closed: bool = False
 
     @property
     def checks(self) -> dict:
@@ -640,7 +646,9 @@ class Effective:
 
     @property
     def hours_open(self) -> bool:
-        """TICK GATE: inside the day's hours and not in an ``off`` rule."""
+        """TICK GATE: inside the day's hours and not in an ``off`` rule (never while :attr:`fail_closed`)."""
+        if self.fail_closed:
+            return False
         return H.is_open(self.hours, self.now) and not self.off_now
 
     @property
@@ -722,11 +730,14 @@ class Effective:
             out.update(level=self.level, level_source=self.level_source, max_on=self.max_on, off_now=self.off_now,
                        hours_open=self.hours_open, hours=self.hours, timings=self.timings,
                        until=until.isoformat(timespec="seconds") if until else None)
+        if self.fail_closed:            # stays visible (and sticky, see :func:`_fails_closed`) in the acknowledgement
+            out["fail_closed"] = True
         return out
 
 
 def effective(data: Path, now: datetime) -> Effective:
-    """What the runtime uses now. Never raises: unreadable / invalid / wrong-profile settings -> current behaviour."""
+    """What the runtime uses now. Never raises: absent / v1-v3-invalid settings -> current behaviour; an invalid v4
+    file (or zone this host cannot load) -> :attr:`Effective.fail_closed` (see :func:`_fails_closed`)."""
     eff = Effective(now=now, profile=profile_of(data))
     norm, state, code = read_settings(data)
     eff.source_state, eff.code = state, code
@@ -736,6 +747,7 @@ def effective(data: Path, now: datetime) -> Effective:
                 eff.revision = read_revision(data)
             except ControlsError:
                 eff.revision = 0
+            eff.fail_closed = _fails_closed(data)
         return eff
     eff.revision, eff.digest = norm["revision"], digest(norm)
     if norm["schema"] == SCHEMA_V4:
@@ -792,6 +804,26 @@ def _effective_v4(eff: Effective, norm: dict, data: Path, now: datetime) -> Effe
     eff.level, eff.level_source, eff.level_until = res.level, res.source, res.until
     eff.max_on, eff.off_now = res.max_on, res.off
     return eff
+
+
+def _fails_closed(data: Path) -> bool:
+    """Only positively identified legacy-only damage can use legacy defaults.
+
+    An unreadable directory can hide both settings and the last acknowledgement.
+    A newly saved zone can be damaged before the very first tick acknowledges it.
+    Neither case is evidence that New York is the right clock.
+    """
+    try:
+        d = _cdir(data, create=False)
+        raw = None if d is None else _read_file(d / SETTINGS)
+    except (ControlsError, OSError):
+        return True
+    if (not isinstance(raw, dict) or not isinstance(raw.get("schema"), str)
+            or raw["schema"] not in ALL_SCHEMAS or raw["schema"] == SCHEMA_V4 or "hours" in raw):
+        return True
+    ack = read_effective(data)
+    applied = ack.get("applied") if ack else None
+    return isinstance(applied, dict) and ("hours" in applied or applied.get("fail_closed") is True)
 
 
 def _held(data: Path, now: datetime) -> bool:
@@ -853,11 +885,50 @@ def read_effective(data: Path) -> dict | None:
 _CTX: dict = {"data": None, "eff": None, "busy_until": None}
 
 
+def shape_of(eff: Effective | None) -> dict | None:
+    """The day shape a runtime scope installs for ``eff``: v4 ``hours`` (its IANA zone and days) or ``None`` = the
+    legacy America/New_York bands (v1-v3 files, no settings, invalid settings)."""
+    return eff.hours if eff is not None and eff.v4 else None
+
+
+@contextmanager
+def zone_scope(data: Path, now: datetime):
+    """W2 zones: run the ``with`` body on the user's day shape (``schedule.current_zone`` = the saved hours zone) and
+    restore the previous shape on exit. For entry points outside the tick (standalone dream / digest / anticipate,
+    status). Settings that cannot be read are the legacy clock, exactly as :func:`effective` reports them."""
+    from . import schedule
+    with schedule.scoped(shape_of(effective(data, now))):
+        yield
+
+
+@contextmanager
+def conn_zone_scope(conn, now: datetime):
+    """:func:`zone_scope` for the data dir owning ``conn`` (send boundary: ``caps`` / ``sender``). A connection whose
+    data dir cannot be resolved (in-memory test stores) keeps the shape already in force."""
+    from . import schedule
+    try:
+        data = _data_of(conn)
+    except Exception:  # noqa: BLE001
+        data = None
+    if data is None:
+        yield
+        return
+    with schedule.scoped(shape_of(effective(data, now))):
+        yield
+
+
+def settings_fail_closed(conn, now: datetime) -> bool:
+    """safety4: ``True`` when the data dir owning ``conn`` has invalid v4 settings (:attr:`Effective.fail_closed`).
+    Reply paths check it before any approval, grant or request; an unresolvable data dir keeps current behaviour."""
+    eff, _ = for_conn(conn, now)
+    return bool(eff is not None and eff.fail_closed)
+
+
 def begin_tick(data: Path, now: datetime, tick_id: str | None) -> Effective:
     from . import schedule
     eff = effective(data, now)
     _CTX.update(data=str(Path(data)), eff=eff, busy_until=None, tick_id=tick_id)
-    schedule.set_shape(eff.hours if eff.v4 else None)
+    schedule.set_shape(shape_of(eff))
     try:
         acknowledge(data, eff, now=now, tick_id=tick_id)
     except (ControlsError, OSError):
@@ -953,7 +1024,9 @@ def send_block(conn, now: datetime, *, surface: str, kind: str) -> str | None:
 def floor_open(eff: Effective, now: datetime) -> bool:
     """The send-boundary floor: the user's hours (and ``off`` rules) checked by :func:`ruby.hours.floor_allows`,
     which shares no code with the tick gate. v1-v3 files: the legacy grid (every day 08:00-23:00 = the installed
-    cron). Any failure -> closed."""
+    cron). Invalid v4 settings (:attr:`Effective.fail_closed`) or any failure -> closed."""
+    if eff.fail_closed:
+        return False
     try:
         h = eff.hours
         off = [r for r in ((eff.model or {}).get("intensity") or {}).get("schedule", ()) if r["level"] == I.OFF]
@@ -982,6 +1055,8 @@ def dream_gate(data: Path, now: datetime) -> str | None:
         eff = effective(data, now)
     except Exception:  # noqa: BLE001
         return None
+    if eff.fail_closed:
+        return "settings_invalid"     # safety4: an unusable v4 zone never dreams on the legacy New York night
     if not eff.v4:
         return None
     if H.is_open(eff.hours, now):
@@ -1138,8 +1213,14 @@ def _hold(data: Path, now: datetime) -> dict:
 
 def next_check(data: Path, now: datetime, conn=None) -> datetime | None:
     """Next local slot start (effective cadence) that is inside a band, outside DND and after any user HOLD expiry.
-    ``None`` while an operator HOLD (no expiry) is on or nothing is found within 3 days."""
-    from . import store
+    ``None`` while an operator HOLD (no expiry) is on or nothing is found within 3 days. Each candidate is computed
+    on the day shape (zone) in force at that candidate."""
+    with zone_scope(data, now):
+        return _next_check(data, now, conn)
+
+
+def _next_check(data: Path, now: datetime, conn=None) -> datetime | None:
+    from . import schedule, store
     hold = _hold(data, now)
     start = now
     if hold["held"]:
@@ -1152,9 +1233,10 @@ def next_check(data: Path, now: datetime, conn=None) -> datetime | None:
         t += timedelta(minutes=30)
     for _ in range(3 * 48):
         eff = effective(data, t)
-        band = _band_for(eff, t)
+        h = shape_of(eff)
+        band = schedule.band_in(t, h)
         if band is not None and not eff.dnd_active and eff.hours_open:
-            slot = slot_at(t, eff.interval(band.name))
+            slot = schedule.slot_in(t, eff.interval(band.name), h)
             if slot is not None and slot.start == t:
                 ran = conn is not None and store.slot_ran(conn, slot.key)
                 if not ran:
@@ -1215,6 +1297,11 @@ def _read_plain(path: Path):
 
 
 def status(data: Path, now: datetime) -> dict:
+    with zone_scope(Path(data), now):        # W2 zones: day caps / next check / views on the user's zone
+        return _status(Path(data), now)
+
+
+def _status(data: Path, now: datetime) -> dict:
     from . import caps, store
     data = Path(data)
     norm, state, code = read_settings(data)

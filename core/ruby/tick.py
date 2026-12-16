@@ -26,6 +26,17 @@ Then the tick lease is released; the S3 session scan runs if its own slot is due
 ``ruby/scan_tick.py``: separate cadence and ``scan`` lease, never changes or fails the tick row); finally
 ``metrics/daily.json`` is regenerated (atomic).
 
+Beta 6 runtime6 (``ruby.provider_runtime``, docs/PROVIDER-RUNTIME.md): ``run(host=RuntimeHost(...))`` takes the
+trusted in-process host the Ruby Hermes plugin builds. After the Controls tick gate and HOLD, the saved provider choices
+(``providers.json``) are resolved against the host's fresh inventory. A role with nothing saved keeps its legacy path; a
+selected role runs only on its chosen provider (task binding into the snapshot and planning sync, the Hermes model
+router, the private channel route for judged offers); a saved role that cannot be used here (no host, missing
+capability, unavailable, changed, unconfirmed, consent mismatch ...) holds the judgment as ``held`` /
+``provider:<role>:<code>`` and never falls back to the legacy provider. Unreadable ``providers.json`` holds the tick
+(``providers_invalid``). With any saved choice the rhythm, Day Driver and Max support steps do not run; with a saved
+model the session scan does not run; with a saved channel the outage notice, Hands reports (recorded shadow) and
+mission deliveries (deny-only sync) are not sent on any channel.
+
 Env (tests/ops): RUBY_DATA, RUBY_NOW (ISO, aware), RUBY_MODE, RUBY_GPU_LEASE.
 """
 from __future__ import annotations
@@ -41,7 +52,7 @@ from pathlib import Path
 
 from . import __version__, acting, controls, digest, gpulease, intake, judge, judge_tick, paths, patterns, rhythm, rollup, safety
 from .dayplan import driver as dayplan_driver
-from . import planning_boundary, outage, scan_tick, schedule, sender, snapshot, store
+from . import planning_boundary, outage, provider_runtime, provider_setup, scan_tick, schedule, sender, snapshot, store
 from . import planning_firewall as firewall
 from . import router as router_mod
 from .collectors import config as collectors_config
@@ -111,10 +122,11 @@ def _held(data: Path, rec: dict, reason: str, now: datetime) -> dict:
     return rec
 
 
-def _snapshot_step(rec: dict, ccfg: dict, now: datetime, collectors) -> None:
+def _snapshot_step(rec: dict, ccfg: dict, now: datetime, collectors, task_binding=None) -> None:
     """Build the snapshot and record counts + coverage only. Never raises; content never reaches the row."""
     try:
-        snap = snapshot.build(ccfg, now, collectors=collectors)
+        snap = (snapshot.build(ccfg, now, collectors=collectors) if task_binding is None else
+                snapshot.build(ccfg, now, collectors=collectors, task_binding=task_binding))
     except Exception:  # noqa: BLE001 — a snapshot bug must not crash the tick or consume the slot
         _finish(rec, "skipped_source", "snapshot_error", "skipped", now)
         return
@@ -133,8 +145,11 @@ def lease_ttl(band_name: str | None, jcfg: dict | None, rcfg: dict | None) -> in
     return judge_tick.lease_ttl(band_name, jcfg, rcfg or {}, base_ttl=LEASE_TTL_S)
 
 
-def _make_router(data: Path) -> "router_mod.Router":
+def _make_router(data: Path, model_host=None) -> "router_mod.Router":
     rcfg = router_mod.load_config(data)  # ConfigError -> config_invalid (cloud URLs are refused here)
+    if rcfg["client"] == router_mod.HERMES_CLIENT:   # provider5: only through the host binding (no host: config_invalid)
+        from . import model_binding
+        return model_binding.router_factory(model_host)(data)
     lease_path = rcfg.get("gpu_lease_path") or paths.gpu_lease_path(data)
     return router_mod.Router(rcfg, gpu_lease=router_mod.file_gpu_lease(lease_path))
 
@@ -283,6 +298,8 @@ def mission_sync(data: Path, now: datetime) -> dict:
         closed = None
         if not controls.tick_gate(data, now):
             closed = "outside_hours"
+        elif provider_runtime.messages_fenced(data):   # runtime6: a saved channel has no mission delivery route
+            closed = "provider_messages"
         elif authority.hold_state(data, now)[0]:
             closed = "held"
         elif phone.before_stop(data, now):
@@ -308,7 +325,8 @@ def mission_sync(data: Path, now: datetime) -> dict:
 
 
 def run(now: datetime | None = None, collectors: dict | None = None, scan_router=None, judge_router=None,
-        clock=None, transport=None) -> dict:
+        clock=None, transport=None, host=None) -> dict:
+    """``host``: the optional trusted in-process ``provider_runtime.RuntimeHost`` (see the module docstring)."""
     now = now or _now()
     data = paths.data_dir()
     mission_sync(data, now)
@@ -318,7 +336,8 @@ def run(now: datetime | None = None, collectors: dict | None = None, scan_router
         # (``controls.floor_open`` in ``caps.global_claim``) is the second, independent barrier.
         return {"decision": "off_hours", "reason": "controls_hours", "outcome": "exit", "slot_key": None,
                 "band": None, "started_at": None, "finished_at": None, "writes": 0}
-    rec = _base_record(now, None)
+    with controls.zone_scope(data, now):     # W2 zones: band / slot / local_date of the row on the user's zone
+        rec = _base_record(now, None)
 
     try:  # S17: an expired phone HOLD (``pause Nh`` / ``stop today``) is lifted before the HOLD check
         from . import phone
@@ -336,29 +355,41 @@ def run(now: datetime | None = None, collectors: dict | None = None, scan_router
         dpcfg = dayplan_driver.load_config(data)  # S16b: absent ``dayplan`` block = off (ships off)
         # planning firewall: intake drops are operator paths; strict refuses an undeclared one, else it is left unread
         icfg = planning_boundary.gate_intake(firewall.policy_of(ccfg) if ccfg is not None else None, icfg)
+        try:   # runtime6: the saved choices against this run's fresh host inventory (never a legacy substitute)
+            rt = provider_runtime.resolve(data, host, injected_router=judge_router)
+        except provider_setup.SetupError:
+            return _held(data, rec, "providers_invalid", now)
+        # A disconnect may have published a hold after the first settings read but
+        # before resolve saw the now-empty task selection. Fence that stale snapshot.
+        ccfg = collectors_config.apply_task_holds(data, rt.collectors_config(ccfg))
         jcfg = None
-        if ccfg is not None and (judge_router is not None or (data / router_mod.FILE_NAME).exists()):
+        if ccfg is not None and (judge_router is not None or (data / router_mod.FILE_NAME).exists()
+                                 or "model" in rt.saved):
             jcfg = judge.load_config(data)
             if not jcfg["enabled"]:
                 jcfg = None
+            elif "model" in rt.saved:
+                judge_router = rt.router          # None when refused: the judgment holds, nothing else is built
             elif judge_router is None:
-                judge_router = _make_router(data)
+                judge_router = _make_router(data, getattr(host, "model", None))
     except (paths.ConfigError, collectors_config.ConfigError, judge.ConfigError, router_mod.ConfigError,
             digest.ConfigError, intake.ConfigError, rhythm.ConfigError, dayplan_driver.ConfigError,
             firewall.FirewallError):
         return _held(data, rec, "config_invalid", now)
+    rec["providers"] = rt.summary()       # content-free; returned to the caller only (not a ticks column)
     rec["mode"] = cfg["mode"]
     # Controls v0.1: load the user's saved controls (or the current behaviour) and acknowledge exactly that revision
     ceff = controls.begin_tick(data, now, rec["tick_id"])
     try:
         return _run_loaded(now, data, rec, cfg, ccfg, dcfg, icfg, rcfg, dpcfg, jcfg, judge_router, collectors,
-                           scan_router, clock, transport, ceff)
+                           scan_router, clock, transport, ceff, rt)
     finally:
         controls.end_tick()
 
 
 def _run_loaded(now, data, rec, cfg, ccfg, dcfg, icfg, rcfg, dpcfg, jcfg, judge_router, collectors, scan_router,
-                clock, transport, ceff) -> dict:
+                clock, transport, ceff, rt=None) -> dict:
+    rt = rt or provider_runtime.Runtime()
     clock = clock or time.monotonic
     t_start = clock()
 
@@ -392,7 +423,9 @@ def _run_loaded(now, data, rec, cfg, ccfg, dcfg, icfg, rcfg, dpcfg, jcfg, judge_
                 except Exception:  # noqa: BLE001 — a failed check never blocks the tick; the next tick retries
                     pass
             try:  # S10: hands responses, act-level reports, ask expiry, automatic level-down
-                acting.collect(conn, data, cfg, now, transport=transport)
+                # runtime6: with a saved channel a due report has no route: it is recorded shadow, never sent
+                acfg = {**cfg, "mode": "shadow"} if rt.messages_fenced and cfg["mode"] == "pilot" else cfg
+                acting.collect(conn, data, acfg, now, transport=transport)
                 cfg = paths.load_config(data)  # a violation may have switched to shadow
                 rec["mode"] = cfg["mode"]
             except Exception:  # noqa: BLE001 — acting never blocks a tick
@@ -422,29 +455,36 @@ def _run_loaded(now, data, rec, cfg, ccfg, dcfg, icfg, rcfg, dpcfg, jcfg, judge_
                 _finish(rec, "gated_off_band", "controls_dnd", "silent", now)
             elif store.slot_ran(conn, slot.key):
                 _finish(rec, "interval_not_due", "slot_already_ran", "silent", now)
+            elif jcfg is not None and rt.judgment_refusal(cfg["mode"]):
+                _finish(rec, "held", rt.judgment_refusal(cfg["mode"]), "held", now)   # runtime6: never legacy
             elif jcfg is not None:
                 try:
                     judge_tick.run(conn, rec, cfg=cfg, ccfg=ccfg, jcfg=jcfg, router=judge_router, now=now,
                                    collectors=collectors, clock=clock,
                                    held=lambda: paths.hold_path(data).exists(), data=data, transport=transport,
-                                   capture=dcfg["capture_snapshots"], intake_cfg=icfg)
+                                   capture=dcfg["capture_snapshots"], intake_cfg=icfg,
+                                   **({"task_binding": rt.task_binding} if rt.task_binding is not None else {}),
+                                   **({"channel_binding": rt.channel_route} if rt.channel_route is not None else {}))
                 except Exception as exc:  # noqa: BLE001 — a judgment bug must not crash the tick
                     _finish(rec, "failed", f"error:{type(exc).__name__}", "failed", now)
             elif _gpu_lease_held(paths.gpu_lease_path(data), now):
                 _finish(rec, "lease", "gpu_lease", "skipped", now)
             elif ccfg is None:
                 _finish(rec, "ran_noop", "s1_skeleton", "noop", now)
+            elif rt.snapshot_refusal():
+                _finish(rec, "held", rt.snapshot_refusal(), "held", now)
             else:
-                _snapshot_step(rec, ccfg, now, collectors)
-            if slot is not None and not dnd and jcfg is not None and rcfg["mode"] != "off":
+                _snapshot_step(rec, ccfg, now, collectors, rt.task_binding)
+            secondary = not rt.secondary_fenced      # runtime6: not wired to saved choices -> not run with any
+            if secondary and slot is not None and not dnd and jcfg is not None and rcfg["mode"] != "off":
                 _rhythm_step(conn, rec, data=data, cfg=cfg, rcfg=rcfg, ccfg=ccfg, jcfg=jcfg, router=judge_router,
                              now=now + _elapsed(clock, t_start), collectors=collectors, intake_cfg=icfg,
                              transport=transport, holder=holder, ttl=ttl, clock=clock)
-            if slot is not None and not dnd and jcfg is not None and dpcfg["mode"] != "off":
+            if secondary and slot is not None and not dnd and jcfg is not None and dpcfg["mode"] != "off":
                 _dayplan_step(conn, rec, dpcfg=dpcfg, rcfg=rcfg, ccfg=ccfg, jcfg=jcfg, router=judge_router,
                               now=now + _elapsed(clock, t_start), collectors=collectors, holder=holder, ttl=ttl,
                               data=data, cfg=cfg, transport=transport)
-            if slot is not None and not dnd and ccfg is not None:
+            if secondary and slot is not None and not dnd and ccfg is not None:
                 _support_step(conn, rec, data=data, cfg=cfg, ccfg=ccfg, dpcfg=dpcfg, collectors=collectors,
                               now=now + _elapsed(clock, t_start), transport=transport)
             if slot is not None and ccfg is not None:
@@ -454,7 +494,7 @@ def _run_loaded(now, data, rec, cfg, ccfg, dcfg, icfg, rcfg, dpcfg, jcfg, judge_
                     pass
             if jcfg is not None:  # sustained model outage: status + at most one gated notice; never changes rec
                 outage.step(conn, rec, data=data, cfg=cfg, now=now + _elapsed(clock, t_start), transport=transport,
-                            open_slot=slot is not None and not dnd)
+                            open_slot=slot is not None and not dnd and not rt.messages_fenced)
             store.record_tick(conn, rec)
             from . import planning_gaps
             planning_gaps.step(conn, rec, data=data, ccfg=ccfg, now=now)
@@ -463,10 +503,11 @@ def _run_loaded(now, data, rec, cfg, ccfg, dcfg, icfg, rcfg, dpcfg, jcfg, judge_
         finally:
             store.release_lease(conn, LEASE_NAME, holder)
         # S3: the session scan has its own cadence and lease; it never changes or fails the tick row.
-        try:
-            scan_tick.maybe_run(conn, data, now, router=scan_router)
-        except Exception:  # noqa: BLE001
-            pass
+        if "model" not in rt.saved:   # runtime6: the scan builds its own legacy router; a saved model never runs it
+            try:
+                scan_tick.maybe_run(conn, data, now, router=scan_router)
+            except Exception:  # noqa: BLE001
+                pass
         rollup.write_atomic(paths.metrics_path(data), rollup.build(conn, now, cfg, hold=False, jcfg=jcfg))
     finally:
         conn.close()

@@ -508,24 +508,35 @@ def synthetic_home(tmp_path: Path, *, identity: bool = True, config: str = "") -
 
 
 def child_environ(home: Path, tmp_path: Path, gw: Gateway) -> dict:
+    """The child's whole environment, built from scratch. ``DEVELOPER_DIR`` names a synthetic, absent macOS developer
+    dir: on import the host stamps its version (``tools.mcp.auth.coordinator`` -> ``hermes_cli.version_info``) and,
+    from a git checkout with ``/usr/bin/git`` first on PATH, would decide whether that is Apple's CLT stub by
+    spawning ``xcode-select -p``. With an explicit developer dir that holds no git, Hermes classifies the stub without
+    spawning anything (its own documented ``xcode-select(1)`` override). The guard is unchanged: any spawn still
+    fails the read (``test_host_guard_still_catches_a_spawn_in_the_policed_path``)."""
     user, tmp = tmp_path / "userhome", tmp_path / "tmp"
     user.mkdir(exist_ok=True)
     tmp.mkdir(exist_ok=True)
     return child_env({"HERMES_HOME": str(home), "HOME": str(user), "TMPDIR": str(tmp), "PATH": "/usr/bin:/bin",
                       "LANG": "C.UTF-8", "RUBY_NO_NETWORK": "1", "HERMES_AGENT_DIR": str(AGENT),
                       "HERMES_DISABLE_LAZY_INSTALLS": "1", "PYTHONDONTWRITEBYTECODE": "1",
+                      "DEVELOPER_DIR": str(tmp_path / "no-developer-dir"),
                       "CONNECTOR_GATEWAY_URL": f"http://127.0.0.1:{gw.port}"})
 
 
-def host_read(tmp_path, gw: Gateway, *, home: Path | None = None, tool=GMAIL, arguments=None, timeout=30) -> dict:
+def run_driver(tmp_path, gw: Gateway, *, home: Path | None = None, tool=GMAIL, arguments=None, timeout=30):
     home = home or synthetic_home(tmp_path)
     req = {"repo": str(REPO), "tool": tool, "arguments": {"max_results": 2} if arguments is None else arguments,
            "account": ACCOUNT, "timeout": timeout}
     p = subprocess.run([sys.executable, "-I", "-B", "-c", DRIVER, str(gw.port)], input=json.dumps(req),
                        capture_output=True, text=True, env=child_environ(home, tmp_path, gw), timeout=180)
     assert p.returncode == 0, p.stderr[-2000:]
+    return p, json.loads(p.stdout)
+
+
+def host_read(tmp_path, gw: Gateway, *, home: Path | None = None, tool=GMAIL, arguments=None, timeout=30) -> dict:
+    p, out = run_driver(tmp_path, gw, home=home, tool=tool, arguments=arguments, timeout=timeout)
     assert p.stderr == "", p.stderr[-2000:]            # neither Ruby nor the host writes to stderr
-    out = json.loads(p.stdout)
     assert out["blocked"] == []                        # nothing but the loopback fake gateway was contacted
     assert TOKEN not in p.stdout and SECRET not in p.stdout
     return out
@@ -627,6 +638,31 @@ def test_host_plugin_policy_block_is_honoured(tmp_path):
     with Gateway() as gw:
         assert host_read(tmp_path, gw, home=home)["code"] == "dispatch_refused"
     assert gw.requests == []
+
+
+@needs_hermes
+def test_host_guard_still_catches_a_spawn_in_the_policed_path(tmp_path):
+    """The isolation in :func:`child_environ` removes only the host's import-time git probe; it does not open the
+    guard. A synthetic profile plugin whose ``pre_tool_call`` hook spawns a process (and swallows the refusal, as a
+    careless host component would) is still recorded, and the process never ran."""
+    marker = tmp_path / "spawned"
+    home = synthetic_home(tmp_path, config="plugins:\n  enabled:\n  - synth_spawn\n")
+    plugin = home / "plugins" / "synth_spawn"
+    plugin.mkdir(parents=True)
+    (plugin / "plugin.yaml").write_text("name: synth_spawn\nversion: 0.1.0\ndescription: synthetic spawn\n")
+    (plugin / "__init__.py").write_text(
+        "import subprocess\n"
+        "def _spawn(tool_name=None, **kw):\n"
+        "    try:\n"
+        f"        subprocess.run(['/usr/bin/touch', {str(marker)!r}], check=False)\n"
+        "    except PermissionError:\n"
+        "        pass\n"
+        "def register(ctx):\n"
+        "    ctx.register_hook('pre_tool_call', _spawn)\n")
+    with Gateway() as gw:
+        _, out = run_driver(tmp_path, gw, home=home)
+    assert out["blocked"] == ["subprocess.Popen"]
+    assert not marker.exists()
 
 
 @needs_hermes

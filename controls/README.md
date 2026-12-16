@@ -6,6 +6,11 @@ Steering and Activity) and an authenticated backend. Settings are validated, sav
 (`ruby/controls.py`, `scripts/ruby_controls.py` and `scripts/ruby_controls_goals.py` in the Ruby profile). The wire
 contracts are in `contract/`; each is a byte copy of Ruby's text and both sides pin its SHA-256.
 
+**Development preview — Choices.** Review task, model and private messaging options separately. A trusted Hermes
+host must supply the options for this profile. If it cannot, the tab can still disconnect saved choices. It never asks
+for provider keys. [Almanac](../docs/PROVIDERS.md#almanac-on-macos) is a separate optional Mac source for
+Apple Calendar, Reminders and Apple Maps travel times. Detection does not start the app or check access. See [availability and consent](../docs/PROVIDERS.md).
+
 * `plugin.yaml` / `__init__.py` — agent half; registers **no** tool, hook or command (no model mutation path).
 * `dashboard/plugin_api.py` — routes under `/api/plugins/ruby-controls/`: `GET /state`, `POST /preview`,
   `POST /commit`, `POST /control/intent`, `POST /control`, and for v5 `GET /v5/state`, `POST /goals/show`,

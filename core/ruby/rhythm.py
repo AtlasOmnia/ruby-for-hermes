@@ -51,7 +51,7 @@ from time import monotonic as _monotonic
 
 from . import (__version__, cooldown, findings, handling, judge, judge_tick, learned, planning_outlook, paths, prompt, saferender,
                sender, snapshot, steering, store, validate, wake)
-from .schedule import TZ, WEEKDAY_LANES, band_at, to_local, weekday_lane_ok
+from .schedule import WEEKDAY_LANES, current_zone, band_at, to_local, weekday_lane_ok
 from . import hours as _h
 
 CONTRACT = "ruby-rhythm/v1"
@@ -234,7 +234,7 @@ def slot_at(now: datetime, rcfg: dict) -> tuple[str, str] | None:
         hhmm = rcfg["slots"][slot][dt]
         if hhmm is None:
             continue
-        start = datetime.combine(local.date(), _hm(hhmm), tzinfo=TZ)
+        start = datetime.combine(local.date(), _hm(hhmm), tzinfo=current_zone())
         if start <= local < start + timedelta(minutes=int(rcfg["window_min"])):
             return slot, hhmm
     return None

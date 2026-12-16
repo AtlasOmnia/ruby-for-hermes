@@ -47,13 +47,39 @@ def valid_source(source) -> dict | None:
     return src if authority.check_source(src) else None
 
 
+def _plan_zone(conn, now: datetime) -> str:
+    """The trusted zone for a plan grant: the user's Controls v4 hours zone for the store behind ``conn``
+    (``ideas.tz_name`` rule; legacy when the store has no or v1-v3 settings; invalid v4 settings refuse). Never from
+    the request."""
+    from . import controls, ideas      # lazy: both import far more than the issuer needs
+    eff, _ = controls.for_conn(conn, now)
+    try:
+        return ideas.effective_tz_name(eff)
+    except ideas.IdeasError as exc:
+        raise IssueError(exc.code) from None
+
+
+def _settings_usable(conn, now: datetime) -> None:
+    """safety4 (audit3 F2): no grant of any kind while the store's Controls v4 settings are invalid (their zone
+    unknown); the legacy New York clock is never put in their place. Absent / v1-v3 settings are unaffected."""
+    from . import controls
+    if controls.settings_fail_closed(conn, now):
+        raise IssueError("settings_invalid")
+
+
 def issue(conn, root: Path, doc: dict, *, source: dict, now: datetime, queue: str, plan: bool = False) -> str:
     """Write the grant for ``doc`` (exact request id, action type and params) into ``<root>/grants`` and record it
-    in ``grants_issued``. Raises :class:`IssueError` (nothing written) when the source or the directory is unusable."""
+    in ``grants_issued``. Raises :class:`IssueError` (nothing written) when the source or the directory is unusable.
+    A plan grant ends at min(now + 2 h, the user's next local midnight) in the trusted zone (:func:`_plan_zone`)."""
     src = valid_source(source)
     if src is None:
         raise IssueError("no_grant_source")
-    expires = authority.plan_grant_expiry(now) if plan else now + authority.GRANT_TTL
+    _settings_usable(conn, now)
+    try:
+        expires = (authority.plan_grant_expiry(now, timezone_name=_plan_zone(conn, now)) if plan
+                   else now + authority.GRANT_TTL)
+    except ValueError as exc:
+        raise IssueError("grants_unavailable") from exc
     try:
         grant = authority.build_grant(request_id=doc["request_id"], action_type=doc["action_type"],
                                       params=doc["params"], source=src, now=now, expires_at=expires)
@@ -76,6 +102,7 @@ def prepare(conn, doc: dict, *, source: dict, now: datetime, queue: str) -> dict
     src = valid_source(source)
     if src is None:
         raise IssueError("no_grant_source")
+    _settings_usable(conn, now)
     try:
         grant = authority.build_grant(request_id=doc["request_id"], action_type=doc["action_type"],
                                       params=doc["params"], source=src, now=now, expires_at=now + authority.GRANT_TTL)

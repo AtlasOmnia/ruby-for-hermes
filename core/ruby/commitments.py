@@ -32,7 +32,7 @@ import unicodedata
 from datetime import date, datetime, time, timedelta
 
 from . import store
-from .schedule import TZ, to_local, to_utc
+from .schedule import current_zone, to_local, to_utc
 
 ASK_LINE = "When do you think you'll get to it?"
 LATER_DELAY = timedelta(hours=2)
@@ -67,7 +67,7 @@ def _norm(text) -> str:
 
 
 def _local(day: date, at: time) -> datetime:
-    return datetime.combine(day, at, tzinfo=TZ)
+    return datetime.combine(day, at, tzinfo=current_zone())
 
 
 def parse_time(text, now: datetime) -> datetime | None:

@@ -14,11 +14,12 @@ from pathlib import Path
 
 import math
 
-from . import acting, asks as asks_mod, caps, questions, safety, validate, win_io
-from .schedule import BANDS, TZ_NAME, local_day_bounds, to_local
+from . import acting, asks as asks_mod, caps, native_offers, questions, safety, validate, win_io
+from .schedule import BANDS, current_zone, local_day_bounds, to_local
 from .store import iso
 
 SCHEMA = 1
+NATIVE_LIKE = native_offers.TRANSPORT_PREFIX + "%"   # deliveries.transport of a native notice handoff
 DECISIONS = ("gated_off_band", "interval_not_due", "held", "lease", "ran_noop", "skipped_source", "gated_silent",
              "model_silent", "offer", "question", "failed", "skipped_busy", "skipped_offline")
 # Ticks that got past the band/slot gates and evaluated something (S4: incl. failed and §8 skips).
@@ -158,8 +159,15 @@ def build(conn, now: datetime, cfg: dict, hold: bool, jcfg: dict | None = None) 
     qcounts = questions.counts(conn, lo, hi)
     facts = conn.execute("SELECT coalesce(sum(inferred = 1), 0) inferred, coalesce(sum(inferred = 0), 0) answered "
                          "FROM learned_facts WHERE learned_at >= ? AND learned_at < ?", (lo, hi)).fetchone()
-    send_failures = conn.execute("SELECT count(*) FROM offers WHERE state = 'unconfirmed' AND updated_at >= ? "
-                                 "AND updated_at < ?", (lo, hi)).fetchone()[0]
+    send_failures = conn.execute("SELECT count(*) FROM offers o WHERE o.state = 'unconfirmed' AND o.updated_at >= ? "
+                                 "AND o.updated_at < ? AND NOT EXISTS (SELECT 1 FROM deliveries d WHERE "
+                                 "d.offer_id = o.id AND d.transport LIKE ?)",   # a native handoff has no receipt
+                                 (lo, hi, NATIVE_LIKE)).fetchone()[0]          # by design: never a send failure
+    native = conn.execute("SELECT coalesce(sum(status = 'unconfirmed' AND error = ?), 0) pending, "
+                          "coalesce(sum(status = 'unconfirmed' AND error = ?), 0) taken, "
+                          "coalesce(sum(status = 'not_sent'), 0) lapsed FROM deliveries WHERE transport LIKE ? "
+                          "AND attempted_at >= ? AND attempted_at < ?",
+                          (native_offers.PENDING, native_offers.TAKEN, NATIVE_LIKE, lo, hi)).fetchone()
 
     # S3 session scan: counts only (outcomes, invalid model output, tokens, new candidates by lane).
     first_day = (local.date() - timedelta(days=13)).isoformat()
@@ -266,7 +274,7 @@ def build(conn, now: datetime, cfg: dict, hold: bool, jcfg: dict | None = None) 
         "schema": SCHEMA,
         "generated_at": iso(now),
         "date": day,
-        "tz": TZ_NAME,
+        "tz": current_zone().key,
         "mode": cfg["mode"],
         "ramp": cfg["ramp"],
         "health": {
@@ -300,6 +308,8 @@ def build(conn, now: datetime, cfg: dict, hold: bool, jcfg: dict | None = None) 
             "offers_sent": sent_live,
             "digest_posted": dig["posted"],
             "digest_unconfirmed": dig["unconfirmed"],
+            # W2 native notices handed off today (counts only): waiting, printed by the notice job, lapsed unsent
+            "native_notices": {"pending": native["pending"], "taken": native["taken"], "lapsed": native["lapsed"]},
             "questions_answered": qcounts["answered"],
             "questions_expired": qcounts["expired"],
             "profile_asks": {"asked": asks["asked"], "answered": asks["answered"], "refused": asks["refused"],

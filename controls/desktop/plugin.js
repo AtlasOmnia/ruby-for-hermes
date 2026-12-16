@@ -91,6 +91,8 @@ const CSS = `
 .rc .rc-grid>*{min-width:0}
 .rc .rc-scroll{overflow-x:auto;max-width:100%}
 .rc .rc-span{grid-column:1/-1}
+.rc .rc-options{border:0;padding:0;margin:10px 0;display:grid;gap:6px;min-width:0}
+.rc .rc-options legend{font-size:12px;color:var(--ui-text-secondary);padding:0;margin-bottom:4px}
 .rc .rc-muted{color:var(--ui-text-secondary);font-size:12px}
 .rc .rc-row{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:6px 0}
 .rc label.rc-check{display:flex;gap:8px;align-items:flex-start;margin:8px 0}
@@ -1119,6 +1121,33 @@ export function ControlsPage({ ctx }) {
 // Every number comes from Ruby's describe / preview / status; every time is shown in Ruby's timezone.
 // ======================================================================================================
 const SCHEMA_V4 = 'ruby-controls/v4'
+
+// W2: the v4 hours zone picker. ICU lists some zones under their old names (Asia/Calcutta, Asia/Katmandu, no UTC);
+// the picker offers the current IANA names instead and keeps the saved zone even when it is not listed. Only names
+// this runtime can format are offered; Ruby validates again on preview and save and refuses anything else.
+const ZONE_RENAMED = { 'Asia/Calcutta': 'Asia/Kolkata', 'Asia/Katmandu': 'Asia/Kathmandu', 'Asia/Saigon': 'Asia/Ho_Chi_Minh',
+  'Asia/Rangoon': 'Asia/Yangon', 'Europe/Kiev': 'Europe/Kyiv', 'America/Godthab': 'America/Nuuk', 'Atlantic/Faeroe': 'Atlantic/Faroe',
+  'Asia/Ulan_Bator': 'Asia/Ulaanbaatar', 'Pacific/Enderbury': 'Pacific/Kanton', 'Pacific/Truk': 'Pacific/Chuuk',
+  'Pacific/Ponape': 'Pacific/Pohnpei', 'Asia/Dacca': 'Asia/Dhaka', 'Asia/Thimbu': 'Asia/Thimphu' }
+const formats = (z) => { try { new Intl.DateTimeFormat('en-US', { timeZone: z }); return true } catch { return false } }
+let HOURS_ZONES = null
+export function hoursZones(current) {
+  if (!HOURS_ZONES) {
+    let list = []
+    try {
+      list = typeof Intl.supportedValuesOf === 'function' ? Intl.supportedValuesOf('timeZone') : []
+    } catch {
+      list = []
+    }
+    const set = new Set(['UTC', 'America/New_York'])
+    for (const z of list.length ? list : ['America/Chicago', 'America/Denver', 'America/Los_Angeles', 'Europe/London']) {
+      const name = ZONE_RENAMED[z] && formats(ZONE_RENAMED[z]) ? ZONE_RENAMED[z] : z
+      set.add(name)
+    }
+    HOURS_ZONES = [...set].sort()
+  }
+  return typeof current === 'string' && current && !HOURS_ZONES.includes(current) ? [...HOURS_ZONES, current].sort() : HOURS_ZONES
+}
 // "22:00" today, "08:00 tomorrow", "09:00 Sat" — Ruby's timezone, never the device's.
 export const rt = (iso, tz, nowMs = Date.now()) => { const w = wallText(iso, tz, nowMs); return typeof w === 'string' ? w : w.day === 'today' ? w.time : `${w.time} ${w.day}` }
 export const LEVELS5 = ['quiet', 'balanced', 'active', 'close', 'max']
@@ -1133,7 +1162,7 @@ const V4_CODE_TEXT = {
   'invalid:intensity_outside_hours': 'a level time sits outside that day\u2019s hours. Change the hours or the level times (Ruby refuses, never trims).',
   'invalid:intensity_schedule': 'two level times overlap, or one ends before it starts.',
   'invalid:hours': 'each day needs a start before its end, on the half hour, at least 30 min long.',
-  'invalid:hours_timezone': 'this release runs on Ruby\u2019s own time zone only.',
+  'invalid:hours_timezone': 'Ruby did not accept that time zone (it must be a valid IANA zone this Ruby runs on). Pick another, or keep the saved one.',
   'invalid:hours_conflict': 'a daily message time (morning brief, midday, wrap-up or digest) would fall outside the new hours.',
   schema_downgrade: 'these settings are newer than this page. Reload the page.',
   field_drop: 'this page would drop your saved check-in style. Reload the page.',
@@ -1421,8 +1450,25 @@ export function beforeUnloadAllowed() {
   return typeof window !== 'undefined' && typeof navigator !== 'undefined' && !/Electron\//.test(navigator.userAgent || '')
 }
 
+// W2: the zone every time on the v4 page is shown in: the one Ruby reports it runs on now (status v4.timezone,
+// from the effective hours), else the saved v4 hours zone, else Ruby's describe default. Never the device's zone,
+// and never a draft zone that is not saved yet. Unknown / unloadable names fall through to the next source.
+export function v4Zone(st, desc) {
+  const saved = st && st.settings && st.settings.schema === SCHEMA_V4 && st.settings.hours ? st.settings.hours.timezone : null
+  for (const z of [st && st.v4 ? st.v4.timezone : null, saved, desc && desc.runtime_timezone]) if (zoneFormatter(z)) return z
+  return desc && desc.runtime_timezone
+}
+
+// W2: the hours card's time zone line. The draft zone is what the card's start/end times mean; when it differs from
+// the zone Ruby runs on, say that it applies only after a save Ruby confirms and that scheduled jobs follow it only
+// after the operator's explicit `rubyctl reschedule` (a save never moves jobs).
+export function zoneNote(draftZone, runningZone) {
+  if (!draftZone || draftZone === runningZone) return null
+  return `Not saved yet: after you save, Ruby uses ${draftZone} for these hours (now ${runningZone}). Ruby\u2019s scheduled jobs keep ${runningZone} until the operator runs rubyctl reschedule on the Mac.`
+}
+
 export function V4Board({ ctx, desc, st, reload }) {
-  const tz = desc.runtime_timezone
+  const tz = v4Zone(st, desc)
   const [draft, setDraft] = useState(() => v4DraftFrom(st, desc))
   const [dirty, setDirty] = useState(false)
   const [confirm, setConfirm] = useState(null)
@@ -1464,6 +1510,10 @@ export function V4Board({ ctx, desc, st, reload }) {
 
   const review = async () => {
     if (draft.upgradeRefused) return
+    if (!zoneFormatter(draft.hours.timezone)) {
+      setMsg({ tone: 'bad', text: `Not saved: ${err({ code: 'invalid:hours_timezone' })}` })
+      return
+    }
     const settings = v4SettingsFromDraft(draft, Date.now(), v && v.today ? v.today.end : null)
     setBusy(true); setMsg(null)
     try {
@@ -1528,7 +1578,13 @@ export function V4Board({ ctx, desc, st, reload }) {
 
   const hoursCard = e('section', { className: 'rc-card rc-span', 'aria-label': 'When is Ruby on' },
     e('h2', null, 'When is Ruby on?'),
-    e('p', { className: 'rc-muted' }, `Time zone: ${tz}. Outside these hours Ruby is fully quiet: no looks, no texts.`),
+    e('p', { className: 'rc-muted', 'data-rc': 'hours-zone' }, `Time zone: ${d.hours.timezone}. Outside these hours Ruby is fully quiet: no looks, no texts.`),
+    e('div', { className: 'rc-row' },
+      e('label', { htmlFor: 'rc-hours-tz' }, 'Change time zone '),
+      sel({ id: 'rc-hours-tz', name: 'hours-timezone', value: d.hours.timezone, disabled: busy || !!d.upgradeRefused,
+        onChange: (ev) => { const z = ev.target.value; edit((x) => { x.hours.timezone = z; return x }) } },
+      hoursZones(d.hours.timezone).map((z) => [z, z]))),
+    zoneNote(d.hours.timezone, tz) ? e('p', { className: 'rc-note', 'data-zone-note': 'true' }, zoneNote(d.hours.timezone, tz)) : null,
     ...rowsSpec.map(([label, days]) => {
       const w = firstOpen(days)
       const allOff = days.every((x) => d.hours.days[x] === 'off')
@@ -1696,6 +1752,7 @@ function sectionIcon(id) {
     steering: 'M3 7h3m6 0h9M3 17h9m6 0h3M12 7a3 3 0 1 1-6 0 3 3 0 1 1 6 0M18 17a3 3 0 1 1-6 0 3 3 0 1 1 6 0',
     activity: 'M2 12h5l3-9 4 18 3-9h5',
     missions: 'M5 21V4m0 0h12l-2.5 4L17 12H5',
+    providers: 'M4 6h16M4 12h16M4 18h16M8 4v4m8 2v4m-6 2v4',
     health: 'M12 21 4 13C-3 5 7-1 12 6c5-7 15-1 8 7Z',
     finance: 'M3 19h18M5 15l6-6 3 3 6-7m-6 0h6v6',
     completed: 'M4 12l5 5L20 6'
@@ -1791,34 +1848,60 @@ export function ControlsRoot({ ctx }) {
       setMs((cur) => (cur ? { ...cur, stale: x.code || 'unreachable' } : null))
     } finally { mflight.current -= 1 }
   }, [ctx])
+  // Provider choices: a separate section with its own route, like Missions. A backend without the route (404) shows
+  // no Choices tab at all; a failed poll keeps the last good view, marked stale (changes blocked).
+  const [pvs, setPvs] = useState(null)
+  const pseq = useRef(0)
+  const pflight = useRef(0)
+  const loadPv = useCallback(async (poll = false) => {
+    if (host.state.profile.get() !== TARGET || (poll === true && pflight.current > 0)) return
+    const n = ++pseq.current
+    const pr = host.state.profile.get()
+    pflight.current += 1
+    try {
+      const r = await ctx.rest('/providers/state')
+      if (n !== pseq.current || host.state.profile.get() !== pr) return
+      const got = r && r.scope && r.scope.state === 'ruby' && r.providers && typeof r.providers === 'object' ? r.providers : null
+      setPvs((cur) => (got ? { p: got } : cur ? { ...cur, stale: (r && r.scope && r.scope.state) || 'unreachable' } : null))
+    } catch (err) {
+      if (n !== pseq.current) return
+      const x = parseRestError(err)
+      setPvs((cur) => (cur ? { ...cur, stale: x.code || 'unreachable' } : null))
+    } finally { pflight.current -= 1 }
+  }, [ctx])
   useEffect(() => {
     seq.current += 1
     mseq.current += 1
+    pseq.current += 1
     setTab('today')
     setV5(null)
     setMs(null)
-    if (profile === TARGET) { load5(); loadMs() }
+    setPvs(null)
+    if (profile === TARGET) { load5(); loadMs(); loadPv() }
     return undefined
-  }, [profile, load5, loadMs])
+  }, [profile, load5, loadMs, loadPv])
   // Opening Missions always re-reads Ruby: a Stop or Pause pressed on Today must show there at once, not at the
   // next poll (the backend refuses enabling either way; this keeps the page from looking more permissive).
   useEffect(() => { if (tab === 'missions') loadMs() }, [tab, loadMs])
+  useEffect(() => { if (tab === 'providers') loadPv() }, [tab, loadPv])
   const live5 = !!(v5 && !v5.off)
   const liveMs = !!ms
+  const livePv = !!pvs
   useEffect(() => {
-    if (tab === 'today' || !(live5 || liveMs)) return undefined
-    const stop = ctx.setInterval(() => (tab === 'missions' ? loadMs(true) : load5()), POLL_MS)
+    if (tab === 'today' || !(live5 || liveMs || livePv)) return undefined
+    const stop = ctx.setInterval(() => (tab === 'missions' ? loadMs(true) : tab === 'providers' ? loadPv(true) : load5()), POLL_MS)
     return () => { if (typeof stop === 'function') stop() }
-  }, [tab, live5, liveMs, ctx, load5, loadMs])
+  }, [tab, live5, liveMs, livePv, ctx, load5, loadMs, loadPv])
   // Until v5 has answered (ok or not) the tab bar is not drawn, so it never grows under the pointer.
-  if (profile !== TARGET || (!live5 && !liveMs) || v5 === null) {
+  if (profile !== TARGET || (!live5 && !liveMs && !livePv) || v5 === null) {
     const off = profile === TARGET && v5 && v5.off ? e('div', { className: 'rc-tabs' }, e('span', { className: 'rc-v5-off' },
       `Goals, Ideas, Steering: ${v5.off === 'needs_v5' ? V5_CODE_TEXT.needs_v5 : unknown(v5.off)}`)) : null
     return e('div', null, off, e(ControlsPage, { ctx }))
   }
   const alerts = live5 ? (v5.st.activity && v5.st.activity.alerts) || 0 : 0
   const readyMs = liveMs && ms.m && ms.m.ok === true ? missionReadyCount(ms.m) : 0
-  const list = [...(live5 ? V5_TABS : [['today', 'Today']]), ...(liveMs ? [['missions', 'Missions']] : [])]
+  const list = [...(live5 ? V5_TABS : [['today', 'Today']]), ...(liveMs ? [['missions', 'Missions']] : []),
+    ...(livePv ? [['providers', 'Choices']] : [])]
   const shown = list.some(([id]) => id === tab) ? tab : 'today'
   const bar = e('div', { className: 'rc-tabs', role: 'tablist', 'aria-label': 'Ruby Controls sections' },
     ...list.map(([id, label]) => e('button', { key: id, type: 'button', role: 'tab', 'data-section': id, 'aria-selected': String(shown === id), onClick: () => setTab(id) },
@@ -1828,6 +1911,7 @@ export function ControlsRoot({ ctx }) {
     `Goals, Ideas, Steering: ${v5.off === 'needs_v5' ? V5_CODE_TEXT.needs_v5 : unknown(v5.off)}`) : null
   const body = shown === 'today' ? e(ControlsPage, { ctx })
     : shown === 'missions' ? e(MissionsPanel, { ctx, m: ms.m, stale: ms.stale || null, reload: loadMs })
+      : shown === 'providers' ? e(ProvidersPanel, { ctx, p: pvs.p, stale: pvs.stale || null, reload: loadPv })
       : e(V5Panel, { ctx, tab: shown, desc: v5.desc, st: v5.st, stale: v5.stale || null, reload: load5 })
   return e('div', { className:'rc-shell', 'data-view':shown }, bar, off5, body)
 }
@@ -2758,6 +2842,591 @@ export function MissionsPanel({ ctx, m, stale = null, reload }) {
     expiredHold, pendingBox, readyBox,
     msg ? e('div', { className: 'rc-msg rc-span', 'data-tone': msg.tone, role: 'status' }, msg.text) : null,
     reviewBox, settings, activity, learning)
+}
+
+// ---------- Provider choices (Beta 6): task manager, model, private messages ----------
+// Ruby's provider_setup service decides through dashboard/plugin_api.py; the options are what this Hermes profile
+// already has connected (supplied by Hermes on the server side, never by this page). Every change is review -> one
+// confirm; nothing here signs in, asks for a credential or grants the model permission.
+
+const PROVIDER_ROLES = [['tasks', 'Task manager'], ['model', 'Model'], ['messages', 'Private messages']]
+const PROVIDER_NOUN = { tasks: 'task manager', model: 'model route', messages: 'private messaging channel' }
+const PROVIDER_FEATURE_TEXT = { read: 'read tasks', edit: 'edit tasks', complete: 'complete tasks', chat: 'answer prompts',
+  structured: 'give structured answers', notify: 'send you private messages', feedback: 'read your replies as feedback' }
+const PROVIDER_STATE_LABEL = { off: 'Not chosen', selected: 'Chosen', unavailable: 'Unavailable', changed: 'Changed in Hermes',
+  needs_confirmation: 'Needs confirmation', unverified: 'Cannot be checked here' }
+const PROVIDER_STATE_TONE = { selected: 'ok', unavailable: 'bad', changed: 'warn', needs_confirmation: 'warn', unverified: 'warn' }
+const PROVIDER_CHANGED_TEXT = { binding: 'what it connects to', location: 'where it runs', rights: 'what it may do' }
+const PROVIDER_GRANT_TEXT = {
+  granted: ['ok', 'Model permission: granted for this exact route. Ruby still checks its daily limits before every request.'],
+  missing: ['warn', 'Not active yet: Ruby has no model permission for this route, so it does not use it. That permission (label, model and daily limits) is granted outside this page.'],
+  stale: ['warn', 'Not active: the model permission no longer matches what it was granted for, so Ruby does not use this model until it is granted again outside this page.'],
+  outdated: ['warn', 'Not active: Ruby\u2019s model permission now names the provider and endpoint, and the one you gave earlier does not. Review the new disclosure and confirm it again outside this page; Ruby uses no model until then.'],
+  other_route: ['warn', 'Not active: Ruby\u2019s model permission is for a different route (another provider or endpoint), so Ruby does not use this one.'],
+  unverified: ['warn', 'Ruby Controls cannot check the model permission here, so this model is not shown as active.'],
+  unreadable: ['bad', 'Ruby could not read its model permission, so it does not use this model.']
+}
+const PROVIDER_LEGACY_TASK = { todoist: 'Todoist collector settings', reminders: 'Reminders collector settings', unreadable: 'collector settings Ruby Controls could not read' }
+const PROVIDER_LEGACY_MODEL = { 'llama.cpp': 'a local model server (llama.cpp)', 'openai-local': 'a local compatible model server', hermes: 'a Hermes model route', unreadable: 'model settings Ruby Controls could not read' }
+const PROVIDER_CODE_TEXT = {
+  needs_providers: 'This Ruby has no provider choices yet (or its install record is missing). Update Ruby, then reload this page.',
+  contract_mismatch: 'Ruby\u2019s provider choice files do not match the version Ruby Controls trusts. Nothing was changed. Update Ruby or Ruby Controls so they match, then reload.',
+  crlf_checkout: 'Ruby\u2019s checkout has Windows line endings, so Ruby Controls does not trust its provider files. Check it out with LF line endings.',
+  checkout_group_writable: 'Ruby\u2019s checkout can be changed by other users, so Ruby Controls does not run its provider code. Remove group and other write permission from it.',
+  unsafe_path: 'A Ruby path is a link or is not private, so Ruby Controls does not use it. Nothing was changed.',
+  invalid_settings: 'Ruby\u2019s saved provider choices (providers.json) are damaged, so Ruby uses none of them. Reset them with \u201crubyctl.py providers disconnect all\u201d.',
+  unsafe_storage: 'Ruby\u2019s saved provider choices are not private to you (or are a link), so Ruby uses none of them. Make providers.json owner-only, or reset it with \u201crubyctl.py providers disconnect all\u201d.',
+  no_workspace: 'Ruby\u2019s workspace is missing. Install or repair Ruby first.',
+  invalid_inventory: 'Hermes supplied provider details that Ruby does not accept, so nothing can be chosen. Nothing was changed.',
+  host_unavailable: 'Hermes has not supplied this profile\u2019s connections to Ruby Controls, so nothing can be chosen right now.',
+  unavailable: 'That option is not connected in this Hermes profile right now. Nothing was changed.',
+  confirm_cloud: 'A cloud model needs its disclosure confirmed first. Nothing was changed.',
+  confirm_cloud_mismatch: 'The cloud disclosure changed since you read it. Read it again and confirm. Nothing was changed.',
+  confirmation_not_applicable: 'Only cloud models need a disclosure confirmation. Nothing was changed.',
+  no_change: 'That is already how it is. Nothing was changed.',
+  intent_invalid: 'Something changed in Ruby or Hermes since you reviewed this, so it was not done. Review again.',
+  intent_expired: 'This review expired. Review again.',
+  unsupported_topology: TOPOLOGY_TEXT,
+  provider_unavailable: 'Ruby could not be reached for provider choices right now. Nothing was changed.',
+  provider_bad_reply: 'Ruby answered in a form this page does not understand, so nothing can be changed here.',
+  provider_host_error: 'Hermes could not supply this profile\u2019s connections right now. Nothing was changed.',
+  ruby_not_installed: 'Ruby is not installed in this profile.',
+  not_ruby_profile: 'Provider choices are only available in the Ruby profile.'
+}
+const providerErrText = (code) => PROVIDER_CODE_TEXT[code] || `Not available (${code || 'unknown'}).`
+const PROVIDER_LIMITS = [
+  'Each choice is optional. Ruby works with any of them left unchosen.',
+  'Choosing is not permission: Ruby checks the account, recipient, cost and content again every time it uses a choice.',
+  'No sign-in here. Ruby reuses what Hermes already authorized, and this page never asks for a password, token or account.',
+  'Ruby never switches to another provider on its own. If a choice stops being available, it shows here and Ruby does not use it.',
+  'Choosing a model does not grant Ruby permission to use it. That permission (label, model and daily limits) is granted outside this page, with \u201crubyctl.py providers permit\u201d. The label is your own name for it, kept in Ruby; it does not choose a Hermes account.',
+  'Ruby treats every Hermes model route as remote, even one on this computer: it cannot verify where an endpoint processes requests. Work and local-only items are never sent to it, and a different provider or endpoint always needs a new confirmation.',
+  'Disconnecting works even when Hermes cannot be reached, and changes nothing in Hermes.'
+]
+
+// control7: where the model permission is granted. This page shows the state only; the owner CLI previews the
+// exact disclosure and grants it only for the code that preview showed (docs/PROVIDERS.md).
+export function providerGrantHow(key, permission, cloud = false) {
+  if (!['missing', 'stale', 'outdated', 'other_route'].includes(permission)) return null
+  const cost = cloud ? ' --daily-cost-usd \u2026 --reserve-usd \u2026' : ''
+  return `To give Ruby this permission, run \u201crubyctl.py providers permit model ${key} --label \u2026 --model \u2026 --scope judge --daily-requests \u2026 --daily-tokens \u2026${cost}\u201d where Ruby is installed. --label is your own name for this permission, kept in Ruby; it is not a Hermes auth profile and is not sent. It shows the exact data-sharing and cost disclosure, naming the provider and endpoint, and a code, and grants nothing until you repeat it with that code. This page does not grant it.`
+}
+
+// controls8: without a host, the same choice from the owner's terminal. Ruby's own rubyctl asks this profile's Hermes
+// directly (the Python that runs Hermes, its checkout on PYTHONPATH, HERMES_HOME = the Ruby profile); tested in
+// tests/test_backend_discovery.py. Shown for the default ~/.hermes install; docs/PROVIDERS.md has the general form.
+export const PROVIDER_CLI = {
+  status: 'HERMES_HOME=~/.hermes/profiles/ruby PYTHONPATH=~/.hermes/hermes-agent ~/.hermes/hermes-agent/venv/bin/python rubyctl.py providers status',
+  select: 'HERMES_HOME=~/.hermes/profiles/ruby PYTHONPATH=~/.hermes/hermes-agent ~/.hermes/hermes-agent/venv/bin/python rubyctl.py providers select tasks <key>',
+  selectModel: 'HERMES_HOME=~/.hermes/profiles/ruby PYTHONPATH=~/.hermes/hermes-agent ~/.hermes/hermes-agent/venv/bin/python rubyctl.py providers select model <key> --confirm-cloud <code>'
+}
+export const PROVIDER_TASKS_EXAMPLE = 'For example, Hermes Kanban appears here once this profile has the kanban toolset turned on in Hermes. Ruby only reads its board.'
+function providerCliBox() {
+  return e('div', { className: 'rc-note rc-span', 'data-rc': 'providers-cli' },
+    e('p', null, 'You can still choose from a terminal, in the folder of Ruby\u2019s checkout. This asks this profile\u2019s Hermes directly and changes only Ruby\u2019s choice:'),
+    e('p', null, e('code', { 'data-rc': 'providers-cli-status' }, PROVIDER_CLI.status)),
+    e('p', null, e('code', { 'data-rc': 'providers-cli-select' }, PROVIDER_CLI.select)),
+    e('p', null, e('code', { 'data-rc': 'providers-cli-select-model' }, PROVIDER_CLI.selectModel)),
+    e('p', { className: 'rc-muted' }, 'Use the key that status lists. For a model, status also shows the provider, the endpoint, the disclosure and its confirmation code; read it, then select with that code. If Hermes is installed somewhere else, use those paths and add --hermes-home <Hermes folder>. Reload this page afterwards to see the choice.'))
+}
+
+// controls11: how a model route's endpoint descriptor is named (the same words as Ruby's hermes_model.endpoint_text).
+export function providerEndpointText(endpoint) {
+  if (!isStr(endpoint) || !endpoint) return 'an endpoint Ruby Controls was not told'
+  return endpoint.startsWith('hermes:') ? `Hermes\u2019 built-in endpoint for provider ${endpoint.slice(7)}` : endpoint
+}
+export function providerRouteText(o) {
+  return isStr(o.provider) && o.provider ? `provider ${o.provider} at ${providerEndpointText(o.endpoint)}` : ''
+}
+export function providerOptionText(role, o) {
+  const where = o.location === 'cloud' ? (role === 'model' ? 'treated as remote' : 'cloud') : o.location === 'local' ? 'local' : ''
+  const route = role === 'model' ? providerRouteText(o) : ''
+  const may = (o.features || []).map((f) => PROVIDER_FEATURE_TEXT[f] || f).join(', ')
+  return `${o.key}${where ? ` \u00b7 ${where}` : ''}${route ? ` \u00b7 ${route}` : ''} \u00b7 may ${may}`
+}
+
+export function providerStateText(role, row, host, permission = null) {
+  const noun = PROVIDER_NOUN[role]
+  const key = row.selected
+  if (row.state === 'off') {
+    if (host !== 'supplied') return `Not chosen. ${host === 'error' ? 'Hermes could not supply' : 'Hermes has not supplied'} this profile\u2019s connections, so no ${noun} can be offered here. You can choose one with the terminal steps above.`
+    return row.options.length ? `Not chosen. Ruby works without a ${noun}; choose one below if you want to.`
+      : `No reviewed ${noun} is connected in this Hermes profile. Connect one in Hermes and it appears here. Ruby works without one.`
+  }
+  if (row.state === 'selected' && role === 'model' && permission !== 'granted') return `Chosen as your model route. Ruby uses \u2018${key}\u2019 only once its model permission covers this exact route (see below).`
+  if (row.state === 'selected') return `Ruby may use \u2018${key}\u2019 within the rights shown below.`
+  if (row.state === 'unavailable') return `\u2018${key}\u2019 is no longer available in this Hermes profile, so Ruby does not use it. Reconnect it in Hermes, or choose another one or disconnect it here. Ruby will not switch on its own.`
+  if (row.state === 'changed') return `\u2018${key}\u2019 changed in Hermes since you chose it (${(row.changed || []).map((c) => PROVIDER_CHANGED_TEXT[c] || c).join(', ') || 'details'}), so Ruby does not use it. Review it and choose it again, or disconnect it.${role === 'model' && (row.changed || []).includes('binding') ? ' For a model route this means its provider or endpoint changed: your earlier confirmation and model permission do not cover the new one.' : ''}`
+  if (row.state === 'needs_confirmation') return `The cloud disclosure for \u2018${key}\u2019 changed, so Ruby does not use it until you read and confirm the new one.`
+  if (row.state === 'unverified') return `Saved as \u2018${key}\u2019, but Hermes has not supplied this profile\u2019s connections, so it cannot be checked here and is not shown as in use. You can still disconnect it.`
+  return unknown(row.state)
+}
+
+function providerLegacyText(role, legacy) {
+  if (role === 'tasks' && legacy.tasks.includes('reminders')) return 'Reminders is configured in collectors.json. Check Almanac below before changing it. A saved Hermes task manager takes priority.'
+  if (role === 'tasks' && legacy.tasks.length) return `Earlier setup found: ${legacy.tasks.map((t) => PROVIDER_LEGACY_TASK[t] || t).join(' and ')}. It is kept as it is; this page does not read its credentials or change it.`
+  if (role === 'model' && legacy.model) return `Earlier setup found: ${PROVIDER_LEGACY_MODEL[legacy.model] || legacy.model} (router.json). It is kept as it is; this page does not change it.`
+  if (role === 'messages') return 'If Ruby was set up before this screen, its earlier delivery settings stay where they are; this page does not read or change them.'
+  return null
+}
+
+const providersUsable = (p) => !!(p && p.ok === true && p.roles && PROVIDER_ROLES.every(([r]) => p.roles[r] && Array.isArray(p.roles[r].options)))
+
+const ALMANAC_STATUS = {
+  detected: 'Almanac detected on this Mac.',
+  absent: 'Almanac was not found on this Mac.',
+  unsupported: 'Almanac is not supported on this system.',
+  custom: 'A custom Almanac setup is in place. Ruby will not replace it.',
+  unavailable: 'Ruby could not check for Almanac.'
+}
+const ALMANAC_BLOCK = {
+  calendar_conflict: 'A Hermes calendar is already configured. Ruby will not replace it.',
+  tasks_conflict: 'Todoist or a saved task choice (even one on hold) is already configured. Ruby will not replace it.',
+  needs_calendar: 'Enable Almanac Calendar first.',
+  legacy_travel: 'Your manual travel setup has an OSRM fallback. If Apple Maps cannot estimate a route, Ruby may use OSRM. Choices leaves that setup intact.',
+  settings_invalid: 'Ruby cannot verify the current settings. Pause jobs and check collectors.json before relying on this status.',
+  unavailable: 'This source is unavailable.',
+  demo: 'You cannot enable this source in demo mode.'
+}
+const ALMANAC_SOURCES = [
+  ['calendar', 'Calendar', 'Ruby reads event titles, times and locations from Apple Calendar, plus calendar and account labels.'],
+  ['reminders', 'Reminders', 'Ruby reads open reminder titles, lists and due dates from Apple Reminders. It discards any note previews returned by Almanac.'],
+  ['travel', 'Travel', 'Almanac uses Apple Maps to estimate travel times from home or a previous event to event locations. Route locations may be sent to Apple Maps, including events Ruby later filters out.']
+]
+
+function almanacCard(a, locked, review) {
+  if (!a) return null
+  const status = Object.hasOwn(ALMANAC_STATUS, a.availability) ? ALMANAC_STATUS[a.availability] : ALMANAC_STATUS.unavailable
+  return e('section', { className: 'rc-card rc-span', 'aria-label': 'Almanac', 'data-rc': 'provider-almanac' },
+    e('h2', null, 'Almanac'),
+    e('p', null, status, ' Access not checked. This page reads settings only. Almanac needs macOS permission for Calendars or Reminders when Ruby reads them. Enabling a source does not grant permission.'),
+    e('p', { className: 'rc-muted' }, 'Read-only. Unmapped calendars and reminder lists default to WORK. Ruby keeps other setups intact. For new Almanac selections in Choices, Ruby does not fall back to another source if a read fails.'),
+    ...ALMANAC_SOURCES.map(([source, title, detail]) => {
+      const row = a.sources?.[source]
+      const on = row?.enabled === true
+      const cascade = on && source === 'calendar' && a.sources.travel?.enabled === true
+      // Refusals apply to enabling only. A saved source can be removed even if Almanac is gone.
+      const blocked = !on && (row?.enabled !== false || row.block !== null || a.availability !== 'detected')
+      const held = on && source === 'reminders' && row.block === 'tasks_conflict'
+      const reason = Object.hasOwn(ALMANAC_BLOCK, row?.block) ? ALMANAC_BLOCK[row.block] : ALMANAC_BLOCK.unavailable
+      const action = `${on ? 'Disconnect' : 'Enable'} Almanac ${title}`
+      return e('div', { key: source, className: 'rc-note', role: 'group', 'aria-label': title, 'data-rc': `almanac-${source}` },
+        e('div', { className: 'rc-row' }, e('strong', null, title),
+          e('span', { className: 'rc-state' }, row?.block === 'settings_invalid' ? 'Unknown' : held ? 'Configured' : on ? 'Enabled' : row?.enabled === false ? 'Off' : 'Unknown'),
+          e('button', { type: 'button', disabled: locked || blocked,
+            onClick: () => review('almanac', { source, enabled: !on },
+              cascade ? `${action} and turn off Almanac Travel` : action,
+              cascade ? 'Almanac Calendar and Travel disconnected.' : `Almanac ${title} ${on ? 'disconnected' : 'enabled'}.`) }, on ? action : `Review: ${action}`)),
+        e('p', null, detail),
+        cascade ? e('p', { className: 'rc-muted' }, 'Disconnecting Calendar also turns off Almanac Travel.') : null,
+        held ? e('p', { className: 'rc-muted' }, 'A saved Hermes task choice may be holding Reminders. Ruby may not read them even though they are configured.') : null,
+        blocked || row?.block === 'legacy_travel' ? e('p', { className: 'rc-muted' }, reason) : null)
+    }))
+}
+
+export function ProvidersPanel({ ctx, p, stale = null, reload }) {
+  const [pick, setPick] = useState({})          // role -> option key being considered
+  const [ack, setAck] = useState({})            // role -> confirm code of the disclosure the user ticked as read
+  const [pending, setPending] = useState(null)  // { op, payload, pv, at, label, done }
+  const [busy, setBusy] = useState(false)
+  const [msg, setMsg] = useState(null)
+  const [, setTick] = useState(0)
+  const live = useRef(true)
+  const used = useRef(new Set())
+  const reviewRef = useRef(null)
+  useEffect(() => () => { live.current = false }, [])
+  useEffect(() => { if (pending && reviewRef.current && typeof reviewRef.current.focus === 'function') reviewRef.current.focus() }, [pending && pending.pv.intent])
+  const fp = p && p.fingerprint
+  // Ruby or Hermes changed what the review was made on: it is withdrawn (the backend refuses it anyway).
+  useEffect(() => {
+    if (pending && pending.fp !== fp) {
+      setPending(null)
+      setMsg({ tone: 'warn', text: 'Provider choices changed in Ruby or Hermes since you reviewed this, so it can no longer be confirmed. Nothing was changed; review again.' })
+    }
+  }, [fp])
+  useEffect(() => {
+    if (stale && pending) {
+      setPending(null)
+      setMsg({ tone: 'warn', text: 'The open review was withdrawn because Ruby could not be reached. Nothing was changed.' })
+    }
+  }, [stale])
+  useEffect(() => {
+    if (!pending || typeof ctx.setTimeout !== 'function') return undefined
+    const left = pending.at + pending.pv.expires_in_s * 1000 - Date.now()
+    const stop = ctx.setTimeout(() => { if (live.current) setTick((n) => n + 1) }, Math.max(0, left) + 50)
+    return () => { if (typeof stop === 'function') stop() }
+  }, [pending])
+
+  const limits = e('section', { className: 'rc-card rc-span', 'aria-label': 'What provider choices do not do', 'data-rc': 'provider-limits' },
+    e('h2', null, 'Good to know'),
+    e('ul', { className: 'rc-list' }, ...PROVIDER_LIMITS.map((t, i) => e('li', { key: String(i) }, t))))
+  const staleBox = stale ? e('div', { className: 'rc-msg rc-span', 'data-tone': 'warn', role: 'alert', 'data-rc': 'stale' },
+    `Ruby Controls could not refresh provider choices (${stale}). What you see may be out of date; changes are paused until Ruby answers again.`) : null
+  const wrap = (...kids) => e('div', { className: 'rc', role: 'region', 'aria-label': 'Ruby Choices' },
+    e('div', { className: 'rc-head' }, e('h1', null, 'Choices'), e('span', { className: 'rc-chip' }, `Profile: ${TARGET}`)),
+    e('p', { className: 'rc-muted' }, 'Choose which task manager, model and private messaging channel Ruby uses, from what this Hermes profile already has connected.'),
+    e('div', { className: 'rc-grid' }, staleBox, ...kids, limits))
+
+  if (!p || p.ok !== true) {
+    return wrap(e('section', { className: 'rc-card rc-span', 'aria-label': 'Provider choices unavailable', 'data-rc': 'providers-unavailable' },
+      e('h2', null, 'Provider choices are not available'),
+      e('p', null, providerErrText(p && p.code)),
+      e('p', { className: 'rc-muted' }, 'Nothing on this page can choose or change a provider while this is shown.')))
+  }
+  if (!providersUsable(p)) {
+    return wrap(e('div', { className: 'rc-msg rc-span', 'data-tone': 'warn', 'data-rc': 'providers-unreadable' },
+      'Ruby reported provider choices in a form this page does not understand, so nothing can be changed here.'))
+  }
+
+  const expired = !!(pending && Date.now() >= pending.at + pending.pv.expires_in_s * 1000)
+  const locked = busy || !!pending || !!stale
+  const review = async (op, payload, label, done) => {
+    if (busy || stale) return
+    setBusy(true); setMsg(null)
+    try {
+      const pv = await ctx.rest('/providers/intent', { method: 'POST', body: { target_profile: TARGET, op, payload } })
+      if (!live.current) return
+      if (!pv || pv.ok !== true || !isStr(pv.intent) || !pv.intent || !Array.isArray(pv.effects) || !pv.effects.length ||
+          !pv.effects.every(isStr) || typeof pv.expires_in_s !== 'number' || pv.expires_in_s <= 0) {
+        setMsg({ tone: 'bad', text: 'Ruby Controls did not return a complete review, so this cannot be confirmed. Nothing was changed.' })
+        return
+      }
+      setPending({ op, payload, pv, at: Date.now(), label, done, fp })
+    } catch (err) {
+      if (live.current) setMsg({ tone: 'bad', text: `Not reviewed: ${providerErrText(parseRestError(err).code)}` })
+    } finally { if (live.current) setBusy(false) }
+  }
+  const confirm = async () => {
+    const q = pending
+    if (!q || busy || stale || Date.now() >= q.at + q.pv.expires_in_s * 1000 || q.fp !== fp) return
+    if (used.current.has(q.pv.intent)) return
+    used.current.add(q.pv.intent)   // one confirmation, one request: never re-sent
+    setBusy(true); setMsg(null)
+    try {
+      const r = await ctx.rest('/providers/commit', { method: 'POST', body: { target_profile: TARGET, op: q.op, payload: q.payload, intent: q.pv.intent } })
+      if (!live.current) return
+      setPending(null)
+      setPick({}); setAck({})
+      setMsg(r && r.model_permission === 'unconfirmed'
+        ? { tone: 'warn', text: `Done by Ruby \u2014 ${q.done} Ruby could not confirm that its model permission was withdrawn; it uses no model it cannot confirm.` }
+        : { tone: 'ok', text: `Done by Ruby \u2014 ${q.done}` })
+      await reload()
+    } catch (err) {
+      if (live.current) { setPending(null); setMsg({ tone: 'bad', text: `Not changed: ${providerErrText(parseRestError(err).code)}` }) }
+    } finally { if (live.current) setBusy(false) }
+  }
+  const reviewBox = pending ? e('div', { className: 'rc-review rc-span', role: 'group', 'aria-label': 'Review before Ruby changes anything', 'data-review': pending.op, tabIndex: -1, ref: reviewRef },
+    e('p', { className: 'rc-review-head' }, pending.label),
+    e('p', { className: 'rc-muted' }, 'Ruby says this change will:'),
+    e('ul', { className: 'rc-list', 'data-rc': 'effects' }, ...pending.pv.effects.map((t, i) => e('li', { key: String(i) }, t))),
+    expired ? e('p', { className: 'rc-muted', role: 'alert', 'data-rc': 'expired' }, 'This review expired. Cancel and review again.')
+      : e('p', { className: 'rc-muted' }, `Nothing changes unless you confirm. This review is valid for ${Math.max(1, Math.round(pending.pv.expires_in_s / 60))} min.`),
+    e('div', { className: 'rc-row' },
+      e('button', { type: 'button', 'data-kind': 'primary', disabled: busy || !!stale || expired, onClick: confirm }, 'Confirm'),
+      e('button', { type: 'button', disabled: busy, onClick: () => setPending(null) }, 'Cancel'))) : null
+
+  const hostBox = p.host === 'supplied' ? null
+    : e('div', { className: 'rc-msg rc-span', 'data-tone': 'warn', role: 'status', 'data-rc': 'providers-host' },
+      p.host === 'error'
+        ? 'Hermes could not supply this profile\u2019s connected tools, gateway platforms and model routes just now, so no Hermes connection can be chosen. Saved choices are not shown as in use. Disconnecting still works.'
+        : 'Hermes has not supplied this profile\u2019s connected tools, gateway platforms and model routes to Ruby Controls, so no Hermes connection can be chosen here yet. Saved choices are shown but cannot be checked. Disconnecting still works; on the command line, \u201crubyctl.py providers status\u201d shows the same.')
+  const cliBox = p.host === 'supplied' ? null : providerCliBox()
+
+  const card = ([role, title]) => {
+    const row = p.roles[role]
+    const opts = row.options
+    const want = pick[role] !== undefined && opts.some((o) => o.key === pick[role]) ? pick[role] : null
+    const opt = want ? opts.find((o) => o.key === want) : null
+    const cloud = !!(opt && opt.location === 'cloud')
+    const acked = cloud && ack[role] === opt.confirm_code
+    const same = want !== null && want === row.selected && row.state === 'selected'
+    const legacy = providerLegacyText(role, p.legacy)
+    const grant = role === 'model' && row.state === 'selected' ? (PROVIDER_GRANT_TEXT[p.model_permission || 'unverified'] || PROVIDER_GRANT_TEXT.unverified) : null
+    // The option text names what the alias is bound to NOW; shown as the current choice only while it is that choice.
+    const chosen = row.selected && row.state === 'selected' ? opts.find((o) => o.key === row.selected) : null
+    const name = `rc-pv-${role}`
+    return e('section', { key: role, className: 'rc-card', 'aria-label': title, 'data-rc': `provider-${role}`, 'data-state': row.state },
+      e('h2', null, title),
+      e('div', { className: 'rc-row' },
+        e('span', { className: 'rc-state', 'data-tone': PROVIDER_STATE_TONE[row.state] || undefined, 'data-rc': 'provider-state' }, PROVIDER_STATE_LABEL[row.state] || unknown(row.state)),
+        row.selected ? e('span', { 'data-rc': 'provider-current' }, chosen ? providerOptionText(role, chosen) : row.selected) : null),
+      e('p', { 'data-rc': 'provider-explain' }, providerStateText(role, row, p.host, p.model_permission)),
+      role === 'tasks' && row.state === 'off' && p.host === 'supplied' && !opts.length
+        ? e('p', { className: 'rc-muted', 'data-rc': 'provider-example' }, PROVIDER_TASKS_EXAMPLE) : null,
+      grant ? e('p', { className: 'rc-msg', 'data-tone': grant[0], 'data-rc': 'model-permission' }, grant[1]) : null,
+      grant && providerGrantHow(row.selected, p.model_permission, !!(chosen && chosen.location === 'cloud')) ? e('p', { className: 'rc-muted', 'data-rc': 'model-permission-how' }, providerGrantHow(row.selected, p.model_permission, !!(chosen && chosen.location === 'cloud'))) : null,
+      legacy ? e('p', { className: 'rc-muted', 'data-rc': `legacy-${role}` }, legacy) : null,
+      role === 'tasks' && p.almanac ? e('p', { className: 'rc-muted' }, 'Disconnecting a Hermes task manager puts older task sources on hold until you explicitly re-enable them.') : null,
+      opts.length ? e('fieldset', { className: 'rc-options', disabled: locked },
+        e('legend', null, `Connected in Hermes (${opts.length})`),
+        ...opts.map((o) => e('label', { key: o.key, className: 'rc-row' },
+          e('input', { type: 'radio', name, value: o.key, checked: want === o.key, disabled: locked,
+            onChange: () => setPick((x) => ({ ...x, [role]: o.key })) }),
+          e('span', null, providerOptionText(role, o), o.key === row.selected ? ' (your choice)' : '')))) : null,
+      cloud ? e('div', { className: 'rc-msg', 'data-tone': 'warn', role: 'group', 'aria-label': `Cloud disclosure for ${opt.key}`, 'data-rc': 'cloud-disclosure' },
+        role === 'model' ? e('p', { 'data-rc': 'model-route' }, `Requests go to ${providerRouteText(opt) || 'a provider Ruby Controls was not told'}. Ruby treats this route as remote, even when the endpoint is on this computer, because it cannot verify where requests are processed. Work and local-only items are never sent to it.`) : null,
+        e('p', null, opt.disclosure),
+        e('label', { className: 'rc-row' },
+          e('input', { type: 'checkbox', 'data-rc': 'cloud-ack', checked: acked, disabled: locked,
+            onChange: (ev) => { const v = ev.target.checked; setAck((x) => ({ ...x, [role]: v ? opt.confirm_code : null })) } }),
+          e('span', null, `I have read this. Confirmation code ${opt.confirm_code}.`))) : null,
+      e('div', { className: 'rc-row' },
+        e('button', { type: 'button', 'data-kind': 'primary', 'data-rc': 'provider-review', disabled: locked || p.host !== 'supplied' || !want || same || (cloud && !acked),
+          onClick: () => review('select', { role, key: want, ...(cloud ? { confirm_cloud: opt.confirm_code } : {}) },
+            row.selected && row.selected !== want ? `Change ${PROVIDER_NOUN[role]} to ${want}` : `Choose ${want} as your ${PROVIDER_NOUN[role]}`,
+            `${PROVIDER_NOUN[role]} set to ${want}.`) }, row.selected && row.selected !== want ? 'Review change' : 'Review choice'),
+        e('button', { type: 'button', 'data-rc': 'provider-disconnect', disabled: locked || !row.selected,
+          onClick: () => review('disconnect', { role }, `Disconnect ${PROVIDER_NOUN[role]} ${row.selected}`, `${PROVIDER_NOUN[role]} disconnected.`) }, 'Disconnect')))
+  }
+  return wrap(hostBox, cliBox,
+    msg ? e('div', { className: 'rc-msg rc-span', 'data-tone': msg.tone, role: 'status' }, msg.text) : null,
+    reviewBox, ...PROVIDER_ROLES.map(card), almanacCard(p.almanac, locked, review),
+    e(NoticesSection, { key: 'notices', ctx, refresh: p, stale, messages: p.roles.messages }))
+}
+
+// native1215: inbox notifications. Instead of Ruby's usual messaging path, Hermes sends one fixed generic alert to
+// the home channel of ONE platform the owner chose; the suggestion itself is read locally (rubyctl notices review).
+// GET /notices -> exactly { state, selected, options: [{ platform, code }], revision }. POST /notices with
+// { target_profile, op: 'select', platform, code } or { target_profile, op: 'disconnect', revision } (the Controls
+// profile guard, as on every other write) -> the refreshed status dict; a refusal is the usual { ok: false, code }.
+// The page sends only the code or revision from the GET a review was made on: never a default, never a retry, never
+// another platform. Codes and revisions are opaque and never drawn; no chat id, target or token ever reaches here.
+export const NOTICE_TEXT = 'Ruby has a suggestion. Open Ruby to review it.'
+const NOTICE_STATES = ['off', 'active', 'changed', 'unavailable', 'invalid', 'held']
+const NOTICE_OPAQUE = /^[A-Za-z0-9_-]{16,128}$/     // the backend's own bound for Ruby's opaque code / revision
+const NOTICE_PLATFORM = /^[a-z][a-z0-9_]{0,31}$/
+const NOTICE_SAFE_CODE = /^[a-z][a-z0-9_]{0,63}(:[a-z][a-z0-9_]{0,63})?$/
+const NOTICE_STATE_LABEL = { off: 'Not chosen', active: 'On', changed: 'Changed in Hermes', unavailable: 'Unavailable', invalid: 'Damaged', held: 'Off and held' }
+const NOTICE_STATE_TONE = { active: 'ok', changed: 'warn', unavailable: 'bad', invalid: 'bad', held: 'warn' }
+const NOTICE_PLATFORM_LABEL = { telegram: 'Telegram', discord: 'Discord', slack: 'Slack', whatsapp: 'WhatsApp', signal: 'Signal',
+  matrix: 'Matrix', mattermost: 'Mattermost', email: 'Email', sms: 'SMS', imessage: 'iMessage' }
+const noticePlatformText = (k) => NOTICE_PLATFORM_LABEL[k] || k
+const NOTICE_ABOUT = [
+  'Optional, and separate from a private messaging channel. Ruby changes nothing until you choose a platform here.',
+  `Instead of Ruby\u2019s usual messages, Hermes sends one fixed, generic alert to the home channel this profile has set for the platform you choose: \u201c${NOTICE_TEXT}\u201d Nothing else is ever in it.`,
+  'Only for personal, non-work suggestions. You read the suggestion itself on this computer with \u201crubyctl.py notices review\u201d; it is never sent.',
+  'The alert is one-way: Ruby reads no replies, and nothing there approves, answers or does anything.',
+  'It goes to the platform\u2019s Hermes home channel, which may be a group: anyone who can see that channel sees the alert.',
+  'Earlier delivery settings (from before this screen) stay where they are; this page does not read or change them. While notices are chosen, Ruby uses neither them nor any other messaging path.',
+  'Ruby never picks a platform for you and never switches to another one. If your choice stops being available, Ruby sends nothing.',
+  'Turning notices off holds Ruby\u2019s messages: nothing is sent anywhere until you explicitly choose a channel again.'
+]
+const NOTICE_ERR_TEXT = {
+  stale_choice: 'Ruby\u2019s notification settings changed since you reviewed this. Review again.',
+  stale_revision: 'Ruby\u2019s notification settings changed since you reviewed this. Review again.',
+  notices_unpinned: 'Ruby Controls does not trust this Ruby\u2019s notification files yet. Update Ruby or Ruby Controls so they match.',
+  unsafe_path: 'A Ruby notification file is a link or is not private, so Ruby Controls does not use it.',
+  not_eligible: 'That platform cannot receive notices in this Hermes profile right now.',
+  unavailable: 'Notifications are not available in this Hermes profile right now.',
+  private_channel_selected: 'A private messaging channel is chosen; disconnect it first.',
+  unsupported_topology: TOPOLOGY_TEXT,
+  intent_invalid: 'Something changed in Ruby or Hermes since you reviewed this. Review again.',
+  intent_expired: 'This review expired. Review again.'
+}
+// A write whose outcome is unknown (no answer, a server error, or a change Ruby made but could not re-read) is never
+// reported as "not changed": the page re-reads and shows what Ruby reports.
+const NOTICE_UNSURE = ['unreachable', 'error', 'refresh_failed']
+const safeNoticeCode = (code) => (isStr(code) && NOTICE_SAFE_CODE.test(code) ? code : 'error')
+const noticeErrText = (code) => {
+  const c = safeNoticeCode(code)
+  if (NOTICE_UNSURE.includes(c)) return `Ruby Controls could not confirm what happened (${c}). What Ruby reports now is shown below.`
+  return `Not changed: ${NOTICE_ERR_TEXT[c] || 'Ruby refused it.'} Nothing was changed. (${c})`
+}
+// Shown for the default ~/.hermes install, the same form as PROVIDER_CLI.
+const NOTICE_CLI_BASE = 'HERMES_HOME=~/.hermes/profiles/ruby PYTHONPATH=~/.hermes/hermes-agent ~/.hermes/hermes-agent/venv/bin/python rubyctl.py notices'
+export const NOTICE_CLI = { status: `${NOTICE_CLI_BASE} status`, select: `${NOTICE_CLI_BASE} select <platform> --confirm <code>`,
+  disconnect: `${NOTICE_CLI_BASE} disconnect --revision <revision>`, review: `${NOTICE_CLI_BASE} review` }
+
+const exactKeys = (o, keys) => !!o && typeof o === 'object' && !Array.isArray(o) && Object.keys(o).length === keys.length && keys.every((k) => Object.hasOwn(o, k))
+// The exact native status dict, or null: an extra key, a duplicate platform or an unknown state is not guessed at.
+export function noticesStatus(s) {
+  if (!exactKeys(s, ['state', 'selected', 'options', 'revision']) || !NOTICE_STATES.includes(s.state) || !isStr(s.selected) ||
+      !isStr(s.revision) || !NOTICE_OPAQUE.test(s.revision) || !Array.isArray(s.options) || s.options.length > 32) return null
+  if ((s.selected && !NOTICE_PLATFORM.test(s.selected)) || (s.state === 'active' && !s.selected) || (s.state === 'off' && s.selected)) return null
+  const seen = new Set()
+  for (const o of s.options) {
+    if (!exactKeys(o, ['platform', 'code']) || !isStr(o.platform) || !NOTICE_PLATFORM.test(o.platform) || !isStr(o.code) ||
+        !NOTICE_OPAQUE.test(o.code) || seen.has(o.platform)) return null
+    seen.add(o.platform)
+  }
+  return { state: s.state, selected: s.selected, options: s.options.map((o) => ({ platform: o.platform, code: o.code })), revision: s.revision }
+}
+
+export function noticesStateText(s) {
+  const name = noticePlatformText(s.selected)
+  if (s.state === 'off') return s.options.length ? 'Not chosen. Nothing changes until you choose a platform below.'
+    : 'No platform with a Hermes home channel Ruby can use is set up in this profile. Set a home channel in Hermes and it appears here. Ruby works without notices.'
+  if (s.state === 'active') return `On: Ruby sends the fixed alert to your ${name} home channel, and no other messages.`
+  if (s.state === 'changed') return `Your ${name} home channel changed in Hermes since you chose it, so Ruby sends nothing. Choose again to keep notices on, or turn them off.`
+  if (s.state === 'unavailable') return s.selected
+    ? `${name} is no longer available in this Hermes profile, so Ruby sends nothing and does not switch to another platform. Reconnect it in Hermes, choose again, or turn notices off.`
+    : 'Notifications are not available in this Hermes profile right now, so nothing can be chosen. Nothing is sent.'
+  if (s.state === 'invalid') return 'Ruby\u2019s notification settings (native-notices.json) are damaged or not private, so Ruby sends no notices and no other messages. Turn notices off to reset them, or check with \u201crubyctl.py notices status\u201d.'
+  return 'Off and held: notices were turned off, so Ruby sends nothing on any channel until you explicitly choose one again.'
+}
+
+function noticesCliBox() {
+  return e('div', { className: 'rc-note', 'data-rc': 'notices-cli' },
+    e('p', null, 'You can do the same from a terminal, in the folder of Ruby\u2019s checkout:'),
+    e('p', null, e('code', { 'data-rc': 'notices-cli-status' }, NOTICE_CLI.status)),
+    e('p', null, e('code', { 'data-rc': 'notices-cli-select' }, NOTICE_CLI.select)),
+    e('p', null, e('code', { 'data-rc': 'notices-cli-disconnect' }, NOTICE_CLI.disconnect)),
+    e('p', null, e('code', { 'data-rc': 'notices-cli-review' }, NOTICE_CLI.review)),
+    e('p', { className: 'rc-muted' }, 'status lists each platform with its confirmation code and the current revision; select or turn off only with the values it shows. review shows waiting suggestions on this computer only. Reload this page afterwards.'))
+}
+
+export function NoticesSection({ ctx, refresh = null, stale = null, messages = null }) {
+  const [st, setSt] = useState(null)              // null = reading | { s } | { err }
+  const [pick, setPick] = useState(null)          // platform being considered; never preset
+  const [pending, setPending] = useState(null)    // { id, op, body, revision, label, effects }
+  const [busy, setBusy] = useState(false)
+  const [msg, setMsg] = useState(null)            // { tone, text, cli }
+  const live = useRef(true)
+  const seq = useRef(0)
+  const rid = useRef(0)
+  const used = useRef(new Set())
+  const reviewRef = useRef(null)
+  useEffect(() => () => { live.current = false }, [])
+  const load = useCallback(async () => {
+    const n = ++seq.current
+    try {
+      const r = await ctx.rest('/notices')
+      if (!live.current || n !== seq.current) return
+      const s = noticesStatus(r)
+      setSt(s ? { s } : { err: r && isStr(r.error) ? r.error : 'notices_bad_reply' })
+    } catch (err) {
+      if (!live.current || n !== seq.current) return
+      const x = parseRestError(err)
+      setSt({ err: x.status === 404 || x.code === 'needs_notices' ? 'notices_unsupported' : x.code })
+    }
+  }, [ctx])
+  // Re-read whenever Choices re-reads (each successful poll hands down a new providers view).
+  useEffect(() => { load() }, [load, refresh])
+  const s = st && st.s ? st.s : null
+  const rev = s ? s.revision : null
+  useEffect(() => {
+    if (pending && pending.revision !== rev) {
+      setPending(null)
+      setMsg({ tone: 'warn', text: 'Ruby\u2019s notification settings changed since you reviewed this, so it can no longer be confirmed. Nothing was changed; review again.' })
+    }
+  }, [rev])
+  useEffect(() => {
+    if (stale && pending) {
+      setPending(null)
+      setMsg({ tone: 'warn', text: 'The open review was withdrawn because Ruby could not be reached. Nothing was changed.' })
+    }
+  }, [stale])
+  useEffect(() => { if (pending && reviewRef.current && typeof reviewRef.current.focus === 'function') reviewRef.current.focus() }, [pending && pending.id])
+
+  const head = e('h2', null, 'Inbox notifications')
+  const about = e('ul', { className: 'rc-list', 'data-rc': 'notices-about' }, ...NOTICE_ABOUT.map((t, i) => e('li', { key: String(i) }, t)))
+  const box = (state, ...kids) => e('section', { className: 'rc-card rc-span', 'aria-label': 'Inbox notifications', 'data-rc': 'notices', 'data-state': state }, head, ...kids, about)
+  if (st === null) return box('reading', e('p', { className: 'rc-muted' }, 'Reading notification choices\u2026'))
+  if (!s) {
+    const code = isStr(st.err) && NOTICE_SAFE_CODE.test(st.err) ? st.err : 'error'
+    const text = code === 'notices_unsupported' ? 'This Ruby Controls does not offer notification choices yet, so nothing here can turn them on.'
+      : code === 'notices_bad_reply' ? 'Ruby reported notification choices in a form this page does not understand, so nothing can be chosen here.'
+        : `Ruby Controls could not read notification choices (${code}), so nothing can be chosen here right now.`
+    return box('unknown', e('p', { className: 'rc-msg', 'data-tone': 'warn', role: 'status', 'data-rc': 'notices-unavailable' }, text), noticesCliBox())
+  }
+
+  const privateChosen = !!(messages && isStr(messages.selected) && messages.selected)
+  const locked = busy || !!pending || !!stale
+  const want = pick && s.options.some((o) => o.platform === pick) ? pick : null
+  const same = want !== null && s.state === 'active' && want === s.selected
+  const canSelect = !locked && !!want && !same && !privateChosen && s.state !== 'invalid'
+  const canOff = !locked && (!!s.selected || s.state === 'invalid')
+
+  const reviewSelect = () => {
+    const o = s.options.find((x) => x.platform === want)
+    if (!o || !canSelect) return
+    const name = noticePlatformText(o.platform)
+    setMsg(null)
+    setPending({ id: ++rid.current, op: 'select', revision: s.revision, body: { target_profile: TARGET, op: 'select', platform: o.platform, code: o.code },
+      label: `Send Ruby notices to your ${name} home channel`,
+      effects: [
+        `Hermes sends only this fixed alert to the home channel this profile has set for ${name}: \u201c${NOTICE_TEXT}\u201d`,
+        'Only for personal, non-work suggestions. The suggestion stays on this computer; read it with \u201crubyctl.py notices review\u201d.',
+        'This replaces Ruby\u2019s usual messaging path: while notices are on, Ruby sends no other messages anywhere.',
+        'Ruby reads no replies there, and nothing there approves, answers or does anything.',
+        `If that home channel changes in Hermes or ${name} stops being available, Ruby sends nothing and does not switch to another platform. Anyone who can see that channel can see the alert.`,
+        ...(s.selected && s.selected !== o.platform ? [`Your current choice, ${noticePlatformText(s.selected)}, is replaced.`] : [])
+      ] })
+  }
+  const reviewOff = () => {
+    if (!canOff) return
+    setMsg(null)
+    setPending({ id: ++rid.current, op: 'disconnect', revision: s.revision, body: { target_profile: TARGET, op: 'disconnect', revision: s.revision },
+      label: s.selected ? `Turn off notices to ${noticePlatformText(s.selected)}` : 'Turn off notices',
+      effects: [
+        'Ruby stops sending notices.',
+        'Ruby\u2019s messages stay held: Ruby sends nothing on any channel, including earlier delivery settings, until you explicitly choose a channel again.',
+        'Earlier delivery settings are not changed or removed.'
+      ] })
+  }
+  const confirm = async () => {
+    const q = pending
+    if (!q || busy || stale || q.revision !== rev || used.current.has(q.id)) return
+    used.current.add(q.id)   // one confirmation, one request: never re-sent
+    setBusy(true); setMsg(null)
+    try {
+      const r = await ctx.rest('/notices', { method: 'POST', body: q.body })
+      if (!live.current) return
+      setPending(null); setPick(null)
+      const s2 = noticesStatus(r)
+      if (!s2) {
+        setMsg({ tone: 'bad', cli: true, text: noticeErrText(r && isStr(r.error) ? r.error : 'error') })
+        await load()
+        return
+      }
+      seq.current += 1   // a read still in flight answers an older state
+      setSt({ s: s2 })
+      const name = noticePlatformText(s2.selected)
+      if (q.op === 'select') {
+        setMsg(s2.state === 'active' && s2.selected === q.body.platform
+          ? { tone: 'ok', text: `Done by Ruby \u2014 notices go to your ${name} home channel. Ruby sends only the fixed alert there.` }
+          : { tone: 'warn', text: `Ruby answered, but notices are not on (${NOTICE_STATE_LABEL[s2.state]}). See below.` })
+      } else {
+        setMsg(s2.state === 'held' || s2.state === 'off'
+          ? { tone: 'ok', text: `Done by Ruby \u2014 notices are off.${s2.state === 'held' ? ' Ruby\u2019s messages are held until you explicitly choose a channel again.' : ''}` }
+          : { tone: 'warn', text: `Ruby answered, but notices are not off (${NOTICE_STATE_LABEL[s2.state]}). See below.` })
+      }
+    } catch (err) {
+      if (!live.current) return
+      setPending(null)
+      setMsg({ tone: 'bad', cli: true, text: noticeErrText(parseRestError(err).code) })
+      await load()
+    } finally { if (live.current) setBusy(false) }
+  }
+
+  const reviewBox = pending ? e('div', { className: 'rc-review', role: 'group', 'aria-label': 'Review before Ruby changes notifications', 'data-rc': 'notices-pending', 'data-review': pending.op, tabIndex: -1, ref: reviewRef },
+    e('p', { className: 'rc-review-head' }, pending.label),
+    e('p', { className: 'rc-muted' }, 'If you confirm:'),
+    e('ul', { className: 'rc-list' }, ...pending.effects.map((t, i) => e('li', { key: String(i) }, t))),
+    e('p', { className: 'rc-muted' }, 'Nothing changes unless you confirm.'),
+    e('div', { className: 'rc-row' },
+      e('button', { type: 'button', 'data-kind': 'primary', disabled: busy || !!stale, onClick: confirm }, 'Confirm'),
+      e('button', { type: 'button', disabled: busy, onClick: () => setPending(null) }, 'Cancel'))) : null
+  return box(s.state,
+    e('div', { className: 'rc-row' },
+      e('span', { className: 'rc-state', 'data-tone': NOTICE_STATE_TONE[s.state] || undefined, 'data-rc': 'notices-state' }, NOTICE_STATE_LABEL[s.state]),
+      s.selected ? e('span', { 'data-rc': 'notices-current' }, `${noticePlatformText(s.selected)} home channel`) : null),
+    e('p', { 'data-rc': 'notices-explain' }, noticesStateText(s)),
+    privateChosen ? e('p', { className: 'rc-msg', 'data-tone': 'warn', 'data-rc': 'notices-conflict' },
+      `You have a private messaging channel chosen (\u2018${messages.selected}\u2019). Notifications replace it and cannot be chosen alongside it: disconnect it above first.`) : null,
+    msg ? e('div', { className: 'rc-msg', 'data-tone': msg.tone, role: msg.tone === 'bad' ? 'alert' : 'status' }, msg.text) : null,
+    msg && msg.cli ? noticesCliBox() : null,
+    reviewBox,
+    s.options.length ? e('fieldset', { className: 'rc-options', disabled: locked },
+      e('legend', null, `Platforms with a Hermes home channel (${s.options.length})`),
+      ...s.options.map((o) => e('label', { key: o.platform, className: 'rc-row' },
+        e('input', { type: 'radio', name: 'rc-notices', value: o.platform, checked: want === o.platform, disabled: locked,
+          onChange: () => setPick(o.platform) }),
+        e('span', null, `${noticePlatformText(o.platform)} \u00b7 its home channel in this Hermes profile`, o.platform === s.selected ? ' (your choice)' : '')))) : null,
+    e('div', { className: 'rc-row' },
+      e('button', { type: 'button', 'data-kind': 'primary', 'data-rc': 'notices-review', disabled: !canSelect, onClick: reviewSelect },
+        s.selected && want && want !== s.selected ? 'Review change' : 'Review choice'),
+      e('button', { type: 'button', 'data-rc': 'notices-disconnect', disabled: !canOff, onClick: reviewOff }, 'Turn off')))
 }
 
 export default {

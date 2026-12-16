@@ -64,15 +64,21 @@ def collect(cfg: dict, now: datetime, events: list, *, almanac, geocode, route, 
         if not cands:
             return base.Result([], base.coverage(SOURCE, True, None, 0))
 
-        items, primary_error = {}, None
+        items, primary_error, truncated = {}, None, False
         try:
-            end = to_utc(now) + timedelta(hours=float(cfg.get("horizon_h", 24)))
+            horizon = float(cfg.get("horizon_h", 24))
+            if not 0 < horizon <= 192:
+                return base.failed(SOURCE, "invalid_window")
+            end = to_utc(now) + timedelta(hours=horizon)
             doc = almanac({"op": "travel", "start": base.local_iso(now), "end": base.local_iso(end), "limit": 25},
                           timeout=max(1.0, min(25.0, deadline - clock())))
+            truncated = bool(doc.get("truncated"))
             for it in doc.get("items") or []:
                 ev = (it or {}).get("event") or {}
                 items[(str(ev.get("id")), str(ev.get("occurrence")))] = it
         except AlmanacError as exc:
+            if exc.code in ("no_access", "denied", "permission_denied"):
+                return base.failed(SOURCE, f"almanac_{exc.code}")
             primary_error = "almanac_unsupported" if exc.unsupported else f"almanac_{exc.code}"
 
         osrm = cfg.get("osrm") or {}
@@ -90,9 +96,9 @@ def collect(cfg: dict, now: datetime, events: list, *, almanac, geocode, route, 
             return geo_cache[query]
 
         def fallback(ev, why):
-            if not osrm.get("enabled", True):
+            if not isinstance(osrm, dict) or osrm.get("enabled") is not True:
                 return rec(ev, SOURCE, reason=why)
-            lanes = set(osrm.get("lanes", ["personal", "business"]))
+            lanes = set(osrm.get("lanes", ["personal", "business"])) & {"personal", "business"}
             if ev["lane"] not in lanes:
                 return rec(ev, SOURCE, reason="osrm_lane_disallowed")
             prev = _previous(ev, events)
@@ -134,7 +140,8 @@ def collect(cfg: dict, now: datetime, events: list, *, almanac, geocode, route, 
                 continue
             it = items.get((ev["event_id"], ev["occurrence"]))
             if it is None:
-                fallback(ev, "not_estimated")
+                # Missing is not consent to geocode a filtered or out-of-window event.
+                rec(ev, SOURCE, reason="truncated" if truncated else "not_estimated")
                 continue
             tr = it.get("travel")
             if isinstance(tr, dict) and tr.get("minutes") is not None:
@@ -145,7 +152,8 @@ def collect(cfg: dict, now: datetime, events: list, *, almanac, geocode, route, 
             else:
                 rec(ev, SOURCE, reason=base.clip(it.get("reason"), 40) or "no_estimate")
 
-        return base.Result(records, base.coverage(SOURCE, primary_error is None, primary_error, len(records)))
+        error = "truncated" if truncated else primary_error
+        return base.Result(records, base.coverage(SOURCE, error is None, error, len(records)))
 
     return base.guarded(SOURCE, body)
 

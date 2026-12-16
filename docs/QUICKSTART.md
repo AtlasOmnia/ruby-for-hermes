@@ -188,7 +188,8 @@ To see what a prepared morning brief looks like without connecting anything, run
 
    - **Model:** Ruby expects a llama.cpp router (`GET /models`, `GET /slots`, `POST /v1/chat/completions`).
      Ollama and LM Studio were not tested. Without `router.json` Ruby stays model-free and still runs in practice.
-   - **Apple Calendar, Reminders and travel** need the separate Almanac app. Without it, omit `reminders`
+   - **Apple Calendar, Reminders and travel** need the separate [Almanac Mac app](https://github.com/AtlasOmnia/almanac#build-and-try-it). Review each under
+     [Controls → Choices → Almanac](PROVIDERS.md#almanac-on-macos). Without it, omit `reminders`
      and `travel`. Omit `calendar` too unless using Google Calendar. An unreadable calendar skips the tick.
    - **Gmail, Google Calendar and Todoist:** see [optional hosted readers](CONNECTORS.md). No Google Contacts.
    - **Proactive Google brief:** off after install. To try it, follow

@@ -450,7 +450,9 @@ def test_rubyctl_uninstall_removes_ideas_routine_jobs_and_keeps_foreign(tmp_path
 
 
 @needs_hermes
-def test_view_and_preview_fail_safe_without_scheduler(home, tmp_path):
+def test_view_and_preview_fail_safe_without_scheduler(home, tmp_path, monkeypatch):
+    # An editable install can supply cron even with a nonexistent agent directory.
+    monkeypatch.setitem(globals(), "DRIVER", "import sys; sys.modules['cron'] = None\n" + DRIVER)
     e = Engine(home, tmp_path, agent=tmp_path / "no-hermes-here")
     v = e.view()
     assert v["engine"] == "v1" and v["capabilities"] == {} and v["routines"] == []
@@ -753,10 +755,19 @@ def test_active_wal_protected_text_not_ignored_or_changed(home, scheduler, monke
         assert (ws / "ruby.db-wal").stat().st_size
         before = {p: p.read_bytes() for p in ws.iterdir()}
         op = op_create(description=records[0]["title"])
-        assert ideas.preview(home, op, ideas.view(home)["revision"])["code"] == "work_content"
+        result = ideas.preview(home, op, ideas.view(home)["revision"])
+        if sys.platform == "darwin":
+            assert result["code"] == "work_content"
+        else:
+            # No confined WAL reader here. Refuse rather than using stale main-file data.
+            with pytest.raises(sqlite3.OperationalError, match="observer_confinement_unavailable"):
+                sqlite_observer.ReadOnlyConnection(ws / "ruby.db")
+            assert result == {"ok": False, "code": "internal:OperationalError"}
         assert before == {p: p.read_bytes() for p in ws.iterdir()}
     finally:
         conn.close()
+    # Once the writer checkpoints, every platform must recognize the protected text.
+    assert ideas.preview(home, op, ideas.view(home)["revision"])["code"] == "work_content"
 
 
 @needs_hermes
@@ -1203,6 +1214,8 @@ def test_exact_verify_and_private_archive_without_install(home, scheduler, monke
     import rubyctl
     root, ws = home.parent.parent, home / "workspace"
     paths = rubyctl.paths(root)
+    # Hermes requires a profile marker for the notice verifier, even with no notice job.
+    (home / "config.yaml").write_text("{}\n", encoding="utf-8")
     # The general fixture includes non-shipping modules; stage only the package map here.
     paths["scripts"].rename(root / "unused-fixture-scripts")
     # Build a synthetic manifest with real job IDs; no install or plugin CLI is run.

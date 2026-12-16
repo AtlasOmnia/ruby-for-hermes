@@ -44,6 +44,29 @@
   ``[{endpoint, outcome, error}]`` in chain order (labels, outcomes and error codes only). In chain mode ``sampler``
   carries ``attempts`` and, only when an entry answered, ``endpoint``, so the tick / scan rows record both. Without
   ``fallbacks`` behaviour is unchanged. No cloud fallback exists anywhere in this module.
+- Beta 6 T3 opt-in local compatible client (``"client": "openai-local"``; the default ``"llama.cpp"`` is the client
+  above, unchanged). ``base_url`` must be exactly ``http://127.0.0.1:<port>``; ``fallbacks``, ``allowed_hosts``,
+  ``api_key_env`` and ``context_limit_tokens`` must be empty / null, the llama.cpp-only knobs (``top_k``,
+  ``enable_thinking``, ``models_path``, ``slots_path``) must stay at their defaults and ``allow_load_when_idle`` must be
+  false or unset. Availability is ``GET /v1/models`` (the model or an alias advertised; a llama.cpp router status is
+  honoured, nothing is loaded); ``/slots`` is never called. Requests are the plain bounded chat of ``local_chat`` (no
+  ``response_format``, tools or thinking switch; the schema is enforced client-side) sent through ``local_transport``
+  (fixed numeric loopback, no proxy, redirect, credential or compression; bounded bodies; ``RUBY_NO_NETWORK=1``
+  refused before any socket). Because a free slot cannot be proven, :meth:`Router.wait_ready` (the idle gate of the
+  judge tick, dream and scan recovery) fails closed with ``busy_timeout`` / ``idle_unprovable``; :meth:`complete` and
+  :meth:`Router.wait_available` need availability only. No fallback of any kind exists in this mode.
+- Beta 6 model4 explicit Hermes model route (``"client": "hermes"``; see ``hermes_model`` and docs/HERMES-MODEL.md).
+  ``router.json`` names only ``model`` and ``hermes: {route, account}`` (reviewed aliases); every URL, host, key, chain,
+  lease-path and llama.cpp knob must stay unset. The request goes to an in-memory ``hermes_model.HermesModel`` the
+  host injects (``Router(cfg, hermes=...)``); without it, or with a mismatched route / account / model, construction
+  is a ``ConfigError``. The llama.cpp and openai-local clients refuse a ``hermes`` binding, so a loopback client can
+  never become a remote one. Every request re-checks ``RUBY_NO_NETWORK``, the user's saved choice, the profile's
+  Hermes inventory, the consent's scope and the request / token / cost budget before the host is called, and the
+  choice and inventory again after it (a revoked answer is discarded). A cloud route takes no GPU lease and no idle
+  poll; it refuses any request not declared ``restricted=False`` (WORK / local-only content never leaves).
+  ``wait_ready`` stays ``idle_unprovable`` unless the consent explicitly includes ``dream``. A host error is final
+  (never re-sent); an answer attributed to another provider or model is ``refused:attribution_mismatch``. Refusals
+  are ``error`` / ``refused:<code>``. No fallback of any kind exists in this mode.
 """
 from __future__ import annotations
 
@@ -95,7 +118,21 @@ DEFAULTS = {
     "failover_grace_s": 10.0,       # offline re-poll before leaving a non-last chain entry
     "health_memory_s": 300.0,       # an entry found unreachable is skipped this long (per process)
     "fallbacks": [],
+    "client": "llama.cpp",          # Beta 6 T3: "openai-local" = the opt-in local compatible client (see docstring)
+    "hermes": None,                 # Beta 6 model4: {"route", "account"} aliases of the explicit Hermes model choice
 }
+LEGACY_CLIENT = "llama.cpp"
+LOCAL_CLIENT = "openai-local"
+HERMES_CLIENT = "hermes"
+HERMES_KEYS = ("route", "account")
+HERMES_UNSET = ("allowed_hosts", "fallbacks", "aliases", "api_key_env", "context_limit_tokens", "gpu_lease_path")
+MAX_HERMES_MESSAGES = 64
+MAX_HERMES_REQUEST_BYTES = 262_144
+MAX_HERMES_REPLY_CHARS = 262_144
+_HERMES_LABEL = re.compile(r"^[a-z0-9][a-z0-9_.-]{0,79}$")
+LOCAL_HOST = "127.0.0.1"
+# llama.cpp-only knobs the openai-local client never sends or uses; they must stay at their defaults there.
+LOCAL_UNUSED = ("top_k", "enable_thinking", "models_path", "slots_path")
 PRIMARY_LABEL = "primary"
 MAX_FALLBACKS = 4
 FALLBACK_REQUIRED = ("label", "base_url", "model")
@@ -234,8 +271,89 @@ def parse_config(doc) -> dict:
             raise ConfigError(f"context_limit_tokens must be an integer in [1024, 2097152] or null: {v!r}")
     _num(cfg, "failover_grace_s", 0, 600)
     _num(cfg, "health_memory_s", 0, 3600)
+    if cfg["client"] not in (LEGACY_CLIENT, LOCAL_CLIENT, HERMES_CLIENT):
+        raise ConfigError(f"client must be {LEGACY_CLIENT!r}, {LOCAL_CLIENT!r} or {HERMES_CLIENT!r}")
+    if cfg["client"] == HERMES_CLIENT:
+        _check_hermes(doc, cfg)
+    elif cfg["hermes"] is not None:
+        raise ConfigError(f"hermes is only used by the {HERMES_CLIENT} client")
+    if cfg["client"] == LOCAL_CLIENT:
+        _check_local(doc, cfg)
     cfg["fallbacks"] = _parse_fallbacks(cfg)
     return cfg
+
+
+def local_port(base_url: str) -> int:
+    """The port of an exact ``http://127.0.0.1:<port>`` base URL; ``ConfigError`` for anything else."""
+    parts = urlsplit(base_url)
+    try:
+        port = parts.port
+    except ValueError:
+        port = None
+    if parts.scheme != "http" or port is None or not 1 <= port <= 65535 \
+            or parts.netloc != f"{LOCAL_HOST}:{port}" or parts.path or parts.query or parts.fragment:
+        raise ConfigError(f"{LOCAL_CLIENT} base_url must be exactly http://{LOCAL_HOST}:<port>")
+    return port
+
+
+def _check_local(doc: dict, cfg: dict) -> None:
+    """Strict rules for the opt-in openai-local client (see the module docstring). Idempotent on a parsed config."""
+    port = local_port(cfg["base_url"])
+    if cfg["fallbacks"] != []:
+        raise ConfigError(f"{LOCAL_CLIENT} has no fallbacks (no remote or other-endpoint fallback)")
+    if cfg["allowed_hosts"] != []:
+        raise ConfigError(f"{LOCAL_CLIENT} allows no other hosts")
+    if cfg["api_key_env"] is not None:
+        raise ConfigError(f"{LOCAL_CLIENT} sends no credentials (api_key_env must be null)")
+    if cfg["context_limit_tokens"] is not None:
+        raise ConfigError(f"{LOCAL_CLIENT} does not use context_limit_tokens")
+    for key in LOCAL_UNUSED:
+        if cfg[key] != DEFAULTS[key] or type(cfg[key]) is not type(DEFAULTS[key]):
+            raise ConfigError(f"{key} is not used by the {LOCAL_CLIENT} client; leave it unset")
+    if doc.get("allow_load_when_idle", False) is not False:
+        raise ConfigError(f"allow_load_when_idle must be false or unset: the {LOCAL_CLIENT} client never loads")
+    cfg["allow_load_when_idle"] = False
+    from . import local_chat  # local import keeps router importable on its own
+    try:
+        local_chat.build_request(port=port, model=cfg["model"], messages=[{"role": "user", "content": "x"}],
+                                 max_tokens=int(cfg["max_tokens"]), temperature=cfg["temperature"],
+                                 top_p=cfg["top_p"])
+    except ValueError:
+        raise ConfigError(f"model id is not accepted by the {LOCAL_CLIENT} client") from None
+
+
+def _check_hermes(doc: dict, cfg: dict) -> None:
+    """Strict rules for the explicit Hermes model route (see the module docstring). Idempotent on a parsed config."""
+    h = cfg["hermes"]
+    if not isinstance(h, dict) or set(h) != set(HERMES_KEYS) \
+            or not all(isinstance(h[k], str) and _HERMES_LABEL.fullmatch(h[k]) for k in HERMES_KEYS):
+        raise ConfigError(f"{HERMES_CLIENT} needs hermes: {{route, account}} reviewed aliases")
+    if cfg["base_url"] != DEFAULTS["base_url"]:
+        raise ConfigError(f"{HERMES_CLIENT} takes no URL: the host owns routing")
+    for key in HERMES_UNSET + LOCAL_UNUSED:
+        if cfg[key] != DEFAULTS[key] or type(cfg[key]) is not type(DEFAULTS[key]):
+            raise ConfigError(f"{key} is not used by the {HERMES_CLIENT} client; leave it unset")
+    if doc.get("allow_load_when_idle", False) is not False:
+        raise ConfigError(f"allow_load_when_idle must be false or unset: the {HERMES_CLIENT} client never loads")
+    cfg["allow_load_when_idle"] = False
+    cfg["hermes"] = dict(h)
+
+
+def _hermes_only(*_a, **_k):
+    """The HTTP transport slot of a hermes Router: never used, and refuses if it ever were."""
+    raise ConnectionRefusedError("hermes client: direct transport disabled")
+
+
+def _hermes_messages_ok(messages) -> bool:
+    if not isinstance(messages, list) or not 1 <= len(messages) <= MAX_HERMES_MESSAGES:
+        return False
+    size = 0
+    for m in messages:
+        if not isinstance(m, dict) or set(m) != {"role", "content"} \
+                or m["role"] not in ("system", "user", "assistant") or not isinstance(m["content"], str):
+            return False
+        size += len(m["content"].encode("utf-8"))
+    return size <= MAX_HERMES_REQUEST_BYTES
 
 
 def _parse_fallbacks(cfg: dict) -> list[dict]:
@@ -511,6 +629,32 @@ class HealthMemory:
 _PROCESS_HEALTH = HealthMemory()  # shared by every Router of one process on the real clock (tick: judge + scan)
 
 
+def _local_only(*_a, **_k):
+    """The llama.cpp transport slot of an openai-local Router: never used, and refuses if it ever were."""
+    raise ConnectionRefusedError("openai-local client: llama.cpp transport disabled")
+
+
+def _strict_json(raw):
+    """Bytes -> JSON value with no duplicate keys or NaN / Infinity; ``None`` for anything else."""
+    def pairs(items):
+        out = {}
+        for k, v in items:
+            if k in out:
+                raise ValueError("duplicate key")
+            out[k] = v
+        return out
+
+    def no_constant(_name):
+        raise ValueError("non-finite number")
+
+    if type(raw) is not bytes:
+        return None
+    try:
+        return json.loads(raw.decode("utf-8"), object_pairs_hook=pairs, parse_constant=no_constant)
+    except ValueError:
+        return None
+
+
 def _fails_over(res: RouterResult) -> bool:
     """Leave this entry for the next one? Only when it could not serve the request and did not answer it."""
     if getattr(res, "_after_response", False):
@@ -522,10 +666,42 @@ def _fails_over(res: RouterResult) -> bool:
 
 class Router:
     def __init__(self, cfg: dict, *, transport=None, clock=time.monotonic, sleep=time.sleep, gpu_lease=None,
-                 health: HealthMemory | None = None):
+                 health: HealthMemory | None = None, local_transport=None, hermes=None):
         cfg = dict(cfg)
         env_file = cfg.pop(ENV_FILE_KEY, None)   # set by load_config only; never a router.json key
         self.cfg = parse_config(cfg)
+        # Beta 6 T3: the opt-in openai-local client has its own raw-bytes loopback transport and never the llama.cpp
+        # one (so an injected legacy transport cannot carry its requests anywhere else).
+        self.local = self.cfg["client"] == LOCAL_CLIENT
+        self.port = None
+        self.local_transport = None
+        self.hermes = None
+        if self.cfg["client"] == HERMES_CLIENT:
+            # Beta 6 model4: only the injected, in-memory host capability; never a transport, URL or key
+            from .hermes_model import HermesModel  # local import keeps router importable on its own
+            if transport is not None or local_transport is not None:
+                raise ConfigError(f"the {HERMES_CLIENT} client takes no transport")
+            if not isinstance(hermes, HermesModel):
+                raise ConfigError(f"the {HERMES_CLIENT} client needs the host's HermesModel capability")
+            c = hermes.consent
+            if (c.route.key, c.account, c.model) != (self.cfg["hermes"]["route"], self.cfg["hermes"]["account"],
+                                                     self.cfg["model"]):
+                raise ConfigError("router.json and the Hermes model consent name different choices")
+            self.hermes = hermes
+            transport = _hermes_only
+            if hermes.location == "cloud":
+                gpu_lease = lambda: False   # noqa: E731 — a cloud route has no GPU or slot requirement
+        elif hermes is not None:
+            raise ConfigError(f"a hermes route is only used by the {HERMES_CLIENT} client")
+        if self.local:
+            if transport is not None:
+                raise ConfigError(f"the {LOCAL_CLIENT} client takes local_transport, not transport")
+            from . import local_transport as _lt  # local import keeps router importable on its own
+            self.port = local_port(self.cfg["base_url"])
+            self.local_transport = local_transport or _lt.request
+            transport = _local_only
+        elif local_transport is not None:
+            raise ConfigError(f"local_transport is only used by the {LOCAL_CLIENT} client")
         self.transport = transport or http_transport
         self.clock = clock
         self.sleep = sleep
@@ -557,8 +733,72 @@ class Router:
     @property
     def sampler(self) -> dict:
         c = self.cfg
+        if self.hermes is not None:   # content-free: aliases and location only, never the account or a binding
+            return {"client": HERMES_CLIENT, "route": c["hermes"]["route"], "location": self.hermes.location,
+                    "temperature": c["temperature"], "max_tokens": c["max_tokens"]}
+        if self.local:   # what the openai-local client actually sends
+            return {"client": LOCAL_CLIENT, "temperature": c["temperature"], "top_p": c["top_p"],
+                    "max_tokens": c["max_tokens"]}
         return {"temperature": c["temperature"], "top_p": c["top_p"], "top_k": c["top_k"],
                 "max_tokens": c["max_tokens"], "enable_thinking": c["enable_thinking"]}
+
+    def _local(self, method: str, body, connect_timeout: float, total_timeout: float):
+        """One openai-local exchange -> ``(status, raw)``. A transport that breaks the contract is a transport error
+        tagged as answered (never re-sent)."""
+        from .local_transport import PATHS  # local import keeps router importable on its own
+        out = self.local_transport(method, self.port, PATHS[method], body, connect_timeout, total_timeout)
+        if not (isinstance(out, tuple) and len(out) == 2 and type(out[0]) is int and type(out[1]) is bytes):
+            exc = ConnectionError("transport_contract")
+            setattr(exc, "ruby_phase", RESPONSE_PHASE)
+            raise exc
+        return out
+
+    def _local_status(self) -> dict:
+        """openai-local poll: ``GET /v1/models`` only. ``available`` = the model (or an alias) is advertised and, when a
+        llama.cpp router status is present, loaded; a free slot is never assumed."""
+        from .local_transport import NetworkRefused  # local import keeps router importable on its own
+        c = self.cfg
+        try:
+            code, raw = self._local("GET", None, c["connect_timeout_s"],
+                                    min(c["connect_timeout_s"] * 2, c["total_timeout_s"]))
+        except OSError as exc:
+            return {"state": "offline", "error": "no_network" if isinstance(exc, NetworkRefused) else "connect"}
+        if code != 200:
+            return {"state": "offline", "error": f"models_http_{code}"}
+        doc = _strict_json(raw)
+        if not isinstance(doc, dict) or not isinstance(doc.get("data"), list):
+            return {"state": "offline", "error": "models_invalid"}
+        entries = [e for e in doc["data"] if isinstance(e, dict) and isinstance(e.get("id"), str)]
+        mine = [e for e in entries if e["id"] in self.names]
+        if not mine:
+            return {"state": "missing"}
+
+        def st(e):
+            s = e.get("status")
+            if isinstance(s, dict):
+                s = s.get("value")
+            return s if isinstance(s, str) else None
+
+        if self.gpu_lease():
+            return {"state": "gpu_lease"}
+        if all(st(e) is None for e in entries):   # a plain compatible server: advertised = available
+            return {"state": "available"}
+        states = [st(e) for e in mine]
+        if "loaded" in states:
+            return {"state": "available"}
+        if "loading" in states:
+            return {"state": "loading"}
+        if any(st(e) in ("loaded", "loading") for e in entries if e["id"] not in self.names):
+            return {"state": "other_model"}
+        return {"state": "idle"}   # not loaded: this client never triggers a load
+
+    def wait_available(self, deadline_s: float, offline_grace_s: float | None = None) -> RouterResult:
+        """Beta 6 T3: wait until a request may be sent, without claiming a free slot. openai-local: the model is
+        advertised (and loaded, when a router status says so) and the GPU lease is free. llama.cpp client: exactly
+        :meth:`wait_ready` (legacy parity). hermes: every pre-request check, no idle claim."""
+        if not self.local and self.hermes is None:
+            return self.wait_ready(deadline_s, offline_grace_s)
+        return self._wait_one(deadline_s, offline_grace_s, need_idle=False)
 
     def _send(self, method: str, url: str, body, connect_timeout: float, total_timeout: float):
         if self._bearer is None:   # no key named: the pre-R7 call, byte for byte
@@ -572,7 +812,16 @@ class Router:
                           min(self.cfg["connect_timeout_s"] * 2, self.cfg["total_timeout_s"]))
 
     def status(self) -> dict:
-        """One poll. ``state``: ready | busy | gpu_lease | other_model | loading | idle | missing | offline."""
+        """One poll. ``state``: ready | busy | gpu_lease | other_model | loading | idle | missing | offline
+        (openai-local: ``available`` instead of ready / busy, which it cannot tell apart; hermes: ``available``,
+        ``gpu_lease`` for a local route, or ``refused`` with a content-free code)."""
+        if self.hermes is not None:
+            why = self.hermes.refusal()
+            if why:
+                return {"state": "refused", "error": why}
+            return {"state": "gpu_lease"} if self.gpu_lease() else {"state": "available"}
+        if self.local:
+            return self._local_status()
         try:
             code, doc = self._get(self.cfg["models_path"])
         except OSError:
@@ -619,7 +868,10 @@ class Router:
         """Single endpoint: :meth:`_wait_one`. R7 chain: the first entry (in order, skipping an unusable key) that
         becomes ready; a busy / leased primary is waited on (no failover). A readiness wait re-polls every entry even
         when the health memory remembers it down (except with a zero deadline); with ``offline_grace_s=None`` (wait up
-        to the deadline) the entries are polled in turn until one is ready or the deadline passes (see _run_chain)."""
+        to the deadline) the entries are polled in turn until one is ready or the deadline passes (see _run_chain).
+        hermes: idle cannot be proven, so this idle gate opens only for a consent that explicitly includes ``dream``."""
+        if self.hermes is not None:
+            return self._wait_one(deadline_s, offline_grace_s, need_idle="dream" not in self.hermes.consent.scopes)
         if self.chain:
             end = self.clock() + max(0.0, float(deadline_s))
             return self._run_chain(end, offline_grace_s, None,
@@ -627,7 +879,7 @@ class Router:
         return self._wait_one(deadline_s, offline_grace_s)
 
     def _wait_one(self, deadline_s: float, offline_grace_s: float | None = None,
-                  busy_cap_s: float | None = None) -> RouterResult:
+                  busy_cap_s: float | None = None, need_idle: bool = True) -> RouterResult:
         """Poll until ready or the deadline. Returns an ``ok`` placeholder result (with wait stats) when ready.
 
         S14.3: ``offline`` (connect error, RemoteDisconnected, non-200 ``/models``) is transient — the link to the
@@ -670,6 +922,16 @@ class Router:
                 self.sleep(min(step, OFFLINE_BACKOFF_MAX_S, self.cfg["poll_interval_s"], left))
                 continue
             offline_since = None
+            if state == "refused":   # hermes only: final, nothing was sent
+                return RouterResult("error", error=f"refused:{s['error']}", wait_ms=waited, polls=polls,
+                                    offline_retries=offline_retries, last_error=last_error)
+            if state == "available":   # openai-local only: a free slot can never be proven
+                if not need_idle:
+                    return RouterResult("ok", wait_ms=waited, polls=polls, wait_reason=reason,
+                                        offline_retries=offline_retries, last_error=last_error)
+                return RouterResult("busy_timeout", error="idle_unprovable", wait_ms=waited, polls=polls,
+                                    wait_reason="idle_unprovable", offline_retries=offline_retries,
+                                    last_error=last_error)
             if state == "ready":
                 return RouterResult("ok", wait_ms=waited, polls=polls, wait_reason=reason,
                                     offline_retries=offline_retries, last_error=last_error)
@@ -687,13 +949,17 @@ class Router:
             self.sleep(min(self.cfg["poll_interval_s"], remaining))
 
     def complete(self, messages: list[dict], schema: dict, schema_name: str = "ruby", deadline_s: float = 0.0, *,
-                 offline_grace_s: float | None = None, transport_retries: int = 0) -> RouterResult:
+                 offline_grace_s: float | None = None, transport_retries: int = 0, purpose: str | None = None,
+                 restricted: bool = True) -> RouterResult:
         """One schema-constrained completion. ``offline_grace_s`` is passed to ``wait_ready``. S14.3:
         ``transport_retries`` (0 or 1) re-sends the request once after a transport error that happened *before any
         response* (RemoteDisconnected, ConnectionReset, refused, connect/first-byte timeout), after ``wait_ready``
         says ready again and only while the deadline has time left. A request the server answered (any status, any
-        body, or an error tagged ``ruby_phase = "response"``) is never re-sent."""
+        body, or an error tagged ``ruby_phase = "response"``) is never re-sent. ``purpose`` / ``restricted`` are read
+        by the hermes client only (the consent scope, and whether WORK / local-only content is in ``messages``)."""
         try:
+            if self.hermes is not None:
+                return self._complete_hermes(messages, schema, deadline_s, offline_grace_s, purpose, restricted)
             retries = max(0, min(1, int(transport_retries)))
             if self.chain:
                 end = self.clock() + max(0.0, float(deadline_s))
@@ -797,6 +1063,8 @@ class Router:
 
     def _complete(self, messages, schema, schema_name, deadline_s, offline_grace_s=None, retries=0,
                   busy_cap_s=None) -> RouterResult:
+        if self.local:
+            return self._complete_local(messages, schema, deadline_s, offline_grace_s, retries)
         end = self.clock() + max(0.0, float(deadline_s))
         res = self.wait_ready(deadline_s, offline_grace_s) if busy_cap_s is None else \
             self._wait_one(deadline_s, offline_grace_s, busy_cap_s)
@@ -853,6 +1121,171 @@ class Router:
             content = doc["choices"][0]["message"]["content"]
             data = parse_content(content)
         except (KeyError, IndexError, TypeError, ValueError):
+            res.outcome, res.error = "invalid_output", "unparseable"
+            return res
+        errs = validate(data, schema)
+        if errs:
+            res.outcome, res.error = "invalid_output", f"schema:{len(errs)}"
+            return res
+        res.data = data
+        return res
+
+    def _complete_local(self, messages, schema, deadline_s, offline_grace_s=None, retries=0) -> RouterResult:
+        """Beta 6 T3 openai-local completion: availability (never an idle claim), one bounded plain chat through the
+        loopback transport, the strict ``local_chat`` reply check, then the same client-side JSON-schema validation
+        as the llama.cpp client. The S14.3 rule is kept: at most one re-send, only after a transport error before any
+        response. There is no fallback: every failure is this endpoint's outcome."""
+        from . import local_chat  # local import keeps router importable on its own
+        end = self.clock() + max(0.0, float(deadline_s))
+        res = self._wait_one(deadline_s, offline_grace_s, need_idle=False)
+        res.sampler = self.sampler
+        if res.outcome != "ok":
+            return res
+        c = self.cfg
+        try:
+            url, body = local_chat.build_request(port=self.port, model=c["model"], messages=messages,
+                                                 max_tokens=int(c["max_tokens"]), temperature=c["temperature"],
+                                                 top_p=c["top_p"])
+        except ValueError:
+            res.outcome, res.error = "error", "request_invalid"
+            return res
+        if url != f"http://{LOCAL_HOST}:{self.port}/v1/chat/completions":   # pragma: no cover — codec invariant
+            res.outcome, res.error = "error", "request_invalid"
+            return res
+        while True:
+            t0 = self.clock()
+            try:
+                code, raw = self._local("POST", body, c["connect_timeout_s"], c["total_timeout_s"])
+            except OSError as exc:
+                timed_out = isinstance(exc, (socket.timeout, TimeoutError))
+                res.latency_ms = int(round((self.clock() - t0) * 1000)) if timed_out else None
+                res.outcome, res.error = ("timeout", "total_timeout") if timed_out else ("offline", type(exc).__name__)
+                res.last_error = res.error
+                answered = getattr(exc, "ruby_phase", None) == RESPONSE_PHASE
+                left = end - self.clock()
+                if answered or res.transport_retries >= retries or left <= 0:
+                    return res
+                again = self._wait_one(left, offline_grace_s, need_idle=False)
+                res.wait_ms += again.wait_ms
+                res.polls += again.polls
+                res.offline_retries += again.offline_retries
+                res.last_error = again.last_error or res.last_error
+                if again.outcome != "ok":
+                    res.outcome, res.error = again.outcome, again.error
+                    res.wait_reason = again.wait_reason or res.wait_reason
+                    return res
+                res.transport_retries += 1
+                res.outcome, res.error, res.latency_ms = "ok", None, None
+                continue
+            break
+        res.latency_ms = int(round((self.clock() - t0) * 1000))
+        if code != 200:   # a 3xx is never followed: it is this endpoint's http_error
+            res.outcome, res.error = "http_error", f"http_{code}"
+            return res
+        try:
+            text = local_chat.parse_response(raw)
+        except ValueError as exc:   # content-free category, e.g. "local_chat: tool or non-text output"
+            res.outcome, res.error = "invalid_output", str(exc)[:64]
+            return res
+        doc = _strict_json(raw)
+        usage = doc.get("usage") if isinstance(doc, dict) and isinstance(doc.get("usage"), dict) else {}
+        tin, tout = usage.get("prompt_tokens"), usage.get("completion_tokens")
+        res.tokens_in = tin if type(tin) is int and tin >= 0 else 0
+        res.tokens_out = tout if type(tout) is int and tout >= 0 else 0
+        model = doc.get("model") if isinstance(doc, dict) else None
+        res.model = model if isinstance(model, str) and len(model) <= local_chat.MAX_MODEL_CHARS else c["model"]
+        try:
+            data = parse_content(text)
+        except ValueError:
+            res.outcome, res.error = "invalid_output", "unparseable"
+            return res
+        errs = validate(data, schema)
+        if errs:
+            res.outcome, res.error = "invalid_output", f"schema:{len(errs)}"
+            return res
+        res.data = data
+        return res
+
+    def _complete_hermes(self, messages, schema, deadline_s, offline_grace_s, purpose, restricted) -> RouterResult:
+        """Beta 6 model4: one request through the injected Hermes capability (see the module docstring)."""
+        from .hermes_model import Refused  # local import keeps router importable on its own
+        hm, c = self.hermes, self.cfg
+
+        def refused(code: str, res: RouterResult | None = None) -> RouterResult:
+            res = res if res is not None else RouterResult("error", sampler=self.sampler)
+            res.outcome, res.error, res.data = "error", f"refused:{code}", None
+            return res
+
+        if purpose is None:
+            return refused("scope_missing")
+        if purpose not in hm.consent.scopes:
+            return refused("scope")
+        if hm.location == "cloud" and restricted is not False:
+            return refused("privacy_excluded")
+        if not _hermes_messages_ok(messages):
+            return refused("messages_invalid")
+        res = self._wait_one(deadline_s, offline_grace_s, need_idle=False)
+        res.sampler = self.sampler
+        if res.outcome != "ok":
+            return res
+        limits, key = hm.consent.limits, hm.consent.key
+        reserve_tokens = estimate_prompt_tokens(messages) + int(c["max_tokens"])
+        reserve_cost = float(limits.reserve_usd_per_request)
+        try:
+            day = hm.day()
+            hm.ledger.charge(key, day, tokens=reserve_tokens, cost=reserve_cost, limits=limits)
+        except Refused as exc:
+            return refused(str(exc), res)
+        except Exception:  # noqa: BLE001 — an unusable ledger never means an unlimited budget
+            return refused("ledger_unreadable", res)
+        # provider5: every charged request carries its cost attribution in the content-free sampler (and so in the
+        # tick row): ``reserved`` until Hermes reports a cost, ``reported`` after, ``local`` for a local route.
+        cloud = hm.location == "cloud"
+        res.sampler = dict(self.sampler, cost_usd=round(reserve_cost, 9), cost_basis="reserved" if cloud else "local")
+        t0 = self.clock()
+        try:
+            out = hm.call(messages, temperature=c["temperature"], max_tokens=int(c["max_tokens"]),
+                          timeout=float(c["total_timeout_s"]), purpose=purpose)
+        except PermissionError:   # e.g. Hermes' PluginLlmTrustError: the host did not authorize this route
+            return refused("host_denied", res)
+        except (TimeoutError, socket.timeout):
+            res.outcome, res.error = "timeout", "host_timeout"
+            return res
+        except Exception as exc:  # noqa: BLE001 — final: the host may have delivered it, so never re-sent
+            res.outcome, res.error = "error", f"host:{type(exc).__name__}"
+            return res
+        res.latency_ms = int(round((self.clock() - t0) * 1000))
+        usage = getattr(out, "usage", None)
+        tin, tout = getattr(usage, "input_tokens", None), getattr(usage, "output_tokens", None)
+        tin = tin if type(tin) is int and tin >= 0 else 0
+        tout = tout if type(tout) is int and tout >= 0 else 0
+        cost = getattr(usage, "cost_usd", None)
+        known_cost = isinstance(cost, (int, float)) and not isinstance(cost, bool) and 0 <= cost < float("inf")
+        try:   # true up to what Hermes reported; anything unreported keeps the reservation
+            hm.ledger.adjust(key, day, tokens=(tin + tout - reserve_tokens) if tin + tout else 0,
+                             cost=(float(cost) - reserve_cost) if known_cost and cloud else 0.0)
+            if known_cost and cloud:
+                res.sampler = dict(res.sampler, cost_usd=round(float(cost), 9), cost_basis="reported")
+            elif known_cost and cost > 0:   # a cost on a "local" route is a misclassification signal: keep it visible
+                res.sampler = dict(res.sampler, cost_usd=round(float(cost), 9), cost_basis="local_reported")
+        except Exception:  # noqa: BLE001 — the reservation stays charged (conservative)
+            pass
+        res.tokens_in, res.tokens_out = tin, tout
+        if hm.refusal():   # revoked / removed / network switched off while the request ran: never used
+            return refused("revoked_during_call", res)
+        if getattr(out, "provider", None) != hm.consent.route.binding or getattr(out, "model", None) != c["model"]:
+            return refused("attribution_mismatch", res)   # a host-side fallback answered: never used
+        res.model = c["model"]
+        text = getattr(out, "text", None)
+        if not isinstance(text, str):
+            res.outcome, res.error = "invalid_output", "no_text"
+            return res
+        if len(text) > MAX_HERMES_REPLY_CHARS:
+            res.outcome, res.error = "invalid_output", "response_too_large"
+            return res
+        try:
+            data = parse_content(text)
+        except ValueError:
             res.outcome, res.error = "invalid_output", "unparseable"
             return res
         errs = validate(data, schema)

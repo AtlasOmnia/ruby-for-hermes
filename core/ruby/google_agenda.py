@@ -55,7 +55,7 @@ from typing import NoReturn
 from . import planning_firewall as firewall
 from .collectors import base, hosted_read
 from .collectors import private_agenda as _pa
-from .schedule import TZ_NAME, to_local, to_utc
+from .schedule import TZ_NAME, to_local, to_utc  # noqa: F401 — TZ_NAME kept: import allowlist pinned by tests
 
 TOOL = _pa.TOOL
 HORIZON_H = 24
@@ -121,9 +121,10 @@ def _window(now) -> tuple[datetime, datetime]:
 
 
 def _fetch(read, account: str, budget: float, limit: int, start: datetime, end: datetime) -> list:
-    args = {"calendarId": "primary", "timeMin": to_local(start).isoformat(timespec="seconds"),
+    lo = to_local(start)                         # the user's zone (schedule.current_zone), also named in timeZone
+    args = {"calendarId": "primary", "timeMin": lo.isoformat(timespec="seconds"),
             "timeMax": to_local(end).isoformat(timespec="seconds"), "singleEvents": True, "orderBy": "startTime",
-            "showDeleted": False, "timeZone": TZ_NAME, "maxResults": min(limit, _pa.PAGE_SIZE), "fields": FIELDS}
+            "showDeleted": False, "timeZone": lo.tzinfo.key, "maxResults": min(limit, _pa.PAGE_SIZE), "fields": FIELDS}
     deadline = _clock() + budget
     items: list = []
     cursor, seen = None, set()

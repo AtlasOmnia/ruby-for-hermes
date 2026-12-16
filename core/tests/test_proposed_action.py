@@ -68,7 +68,15 @@ def test_no_triage_module_or_call_path():
     # store module and nothing in ruby/, plugins, scripts, config, jobs or rubyctl.py refers to it, so the S10
     # acting-triage behaviour stays gone and no tick, job or plugin can reach the dry run.
     dry_run = REPO / "ruby" / "mail_triage.py"
-    hits = [str(p.relative_to(REPO)) for p in code if p != dry_run and re.search(r"triage", p.read_text(encoding="utf-8"), re.I)]
+    def contains_removed_feature(p):
+        text = p.read_text(encoding="utf-8")
+        if p == REPO / "ruby" / "task_sources.py":
+            # Only the reviewed Hermes Kanban status set is data, not an acting path.
+            literal = 'open_values=frozenset({"triage", "todo", "scheduled", "ready", "running", "blocked", "review"})'
+            text = text.replace(literal, "", 1)
+        return re.search(r"triage", text, re.I)
+
+    hits = [str(p.relative_to(REPO)) for p in code if p != dry_run and contains_removed_feature(p)]
     assert hits == []
     if dry_run.exists():
         mods = set()

@@ -77,7 +77,7 @@ def test_v4_roundtrip_and_digest_stable(data):
     (lambda d: d["intensity"].update(schedule=[{**JON_RULE, "end": "23:00"}]), "invalid:intensity_outside_hours"),
     (lambda d: d["intensity"].update(schedule=[JON_RULE, {**JON_RULE, "start": "10:00", "end": "11:00"}]),
      "invalid:intensity_schedule"),
-    (lambda d: d["hours"].update(timezone="Europe/London"), "invalid:hours_timezone"),
+    (lambda d: d["hours"].update(timezone="posix/Europe/London"), "invalid:hours_timezone"),
     (lambda d: d["hours"].update(timezone="Mars/Base"), "invalid:hours_timezone"),
     (lambda d: d["hours"]["days"].update(mon={"start": "08:00", "end": "08:00"}), "invalid:hours"),
     (lambda d: d["hours"]["days"].update(mon={"start": "08:10", "end": "12:00"}), "invalid:hours"),

@@ -23,7 +23,7 @@ from .almanac import AlmanacError
 SOURCE = "calendar"
 PLACES_SOURCE = "calendar_places"
 PLACES_PAST_DAYS, PLACES_AHEAD_DAYS, PLACES_LIMIT = 7, 30, 2000
-_VIRTUAL = re.compile(r"(https?://|\bzoom\.us\b|teams\.microsoft|meet\.google|webex|\bfacetime\b)", re.I)
+_VIRTUAL = re.compile(r"https?://|zoom|teams|meet\.google|webex|facetime|online|virtual|remote", re.I)
 
 
 def is_virtual(location: str | None) -> bool:
@@ -49,6 +49,12 @@ def _record(e: dict, lane: str, fetched: str) -> dict:
         "start": e.get("start"), "end": e.get("end"), "all_day": all_day, "busy": not all_day,
         "location": location, "virtual": is_virtual(location),
     }
+    if all_day:
+        # Preserve the Mac's inclusive calendar days independently of occurrence identity.
+        for key, field in (("startDate", "start_date"), ("endDate", "end_date")):
+            day = e.get(key)
+            if isinstance(day, str) and re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", day):
+                fields[field] = day
     if lane != "work":
         fields["calendar"] = base.clip(e.get("calendar"), 80)
         fields["recurring"] = bool(e.get("recurring"))

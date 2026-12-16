@@ -38,7 +38,7 @@ import re
 import time
 from datetime import date, datetime, timedelta
 
-from ..schedule import TZ_NAME, to_local, to_utc
+from ..schedule import current_zone, to_local, to_utc
 from . import base
 
 TOOL = "connectors__googlecalendar__EVENTS_LIST"
@@ -170,7 +170,7 @@ def _read_code(exc: BaseException) -> str:
 def _fetch(read, account: str, timeout: float, limit: int, start: datetime, end: datetime) -> list:
     args = {"calendarId": "primary", "timeMin": to_local(start).isoformat(timespec="seconds"),
             "timeMax": to_local(end).isoformat(timespec="seconds"), "singleEvents": True, "orderBy": "startTime",
-            "showDeleted": False, "timeZone": TZ_NAME, "maxResults": min(limit, PAGE_SIZE), "fields": FIELDS}
+            "showDeleted": False, "timeZone": current_zone().key, "maxResults": min(limit, PAGE_SIZE), "fields": FIELDS}
     deadline = _clock() + timeout
     items: list = []
     cursor, seen = None, set()

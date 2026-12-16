@@ -41,6 +41,14 @@ Ideas routines (addendum ``ruby-controls/v5-ideas``, ``contract/controls-contrac
 /ideas/preview`` and ``POST /ideas/commit`` use the same nonce scheme, bound to kind ``ideas``, the base revision,
 Ruby's digest and the sha256 of the exact op, and reach Ruby's routine engine only through Ruby's v5 entry. The
 engine is optional: a Ruby without it keeps the read-only Ideas catalog and every Ideas write fails closed.
+
+Provider choices (Beta 6, ``/providers/*``): the task manager, model and private messaging choices of Ruby's
+``provider_setup`` service. The inventory never comes from the request: from a trusted in-process host
+(``set_provider_host``) when one is installed, else from Ruby's own pinned profile host (``HOST_TRUST``,
+``ruby.hermes_host.setup_inventory`` in a child process); without either, saved choices are shown as unverifiable and
+only disconnecting works. Ruby's service
+runs from a private snapshot of the pinned files (``PROVIDER_TRUST``) of the trusted checkout, with the same nonce
+scheme as Missions.
 """
 from __future__ import annotations
 
@@ -48,6 +56,7 @@ import hashlib
 import json
 import math
 import os
+import re
 import secrets
 import shutil
 import stat
@@ -69,7 +78,7 @@ TARGET_PROFILE = "ruby"
 CONTRACT_SHA256 = "7dba94251eb79c33b64de85c9c7dba54f56924c51529f4368aee613f52fe17e1"
 CONTRACT_V2_SHA256 = "6e9b545151059e375b4d131c5a5f4a2471de33e4deb633dc30fd58102920378c"
 CONTRACT_V3_SHA256 = "bbe1fee2969a13b42362d3c92c0ab29c073a9d9393df99e2978a895a472ec1fc"
-CONTRACT_V4_SHA256 = "d02fdbb511a295a973fa62c73a95c1e17e8fc96b3f1a7ed429f60e077e9b171d"
+CONTRACT_V4_SHA256 = "0376a0e36d413bd76311699e88f39944c357d73c72f9264777e135674794bd78"
 CONTRACT_V1, CONTRACT_V2, CONTRACT_V3 = "ruby-controls/v1", "ruby-controls/v2", "ruby-controls/v3"
 CONTRACT_V4 = "ruby-controls/v4"
 CONTRACT_V5 = "ruby-controls/v5"   # 0.5.0: Goals / Ideas / Steering / Activity (separate Ruby entry, separate kind)
@@ -1249,14 +1258,14 @@ def _host_temp(home: Path) -> str | None:
     return None if t == h or t.startswith(h.rstrip("/") + "/") else got
 
 
-def _mission_snapshot(home: Path, files: dict) -> Path | None:
+def _mission_snapshot(home: Path, files: dict, prefix: str = "rc-missions-") -> Path | None:
     """A fresh private directory holding exactly the verified bytes (exclusive creates, no links), or ``None``."""
     base = _host_temp(home)
     if base is None:
         return None
     snap = None
     try:
-        snap = Path(tempfile.mkdtemp(prefix="rc-missions-", dir=base))
+        snap = Path(tempfile.mkdtemp(prefix=prefix, dir=base))
         st = snap.lstat()
         if not _real_dir(st) or not _owned_private(snap, st) or (not _WINDOWS and st.st_mode & 0o077):
             raise PermissionError("snapshot")
@@ -1597,3 +1606,1337 @@ async def missions_commit(request: Request):
     if res.get("revocations_pending", False) is not False:   # anything but absent / false: not confirmed
         out["revocations_pending"] = True
     return out
+
+
+# ---------- Provider choices (Beta 6): task manager, model, private messaging ----------
+# Ruby's ``provider_setup`` service decides; this backend only supplies the host's inventory, binds the explicit
+# review to what was shown and passes back an allowlisted view. The inventory is never taken from a request: it comes
+# from ``set_provider_host`` (trusted in-process wiring), so a browser cannot claim that a tool, platform or model
+# route is connected. Ruby's code runs from a private snapshot of the files pinned in ``PROVIDER_TRUST`` (read from
+# the trusted checkout the install manifest names, exactly as for Missions), never from the profile.
+
+PROVIDER_ROLES = ("tasks", "model", "messages")
+PROVIDER_FEATURES = {"tasks": ("complete", "edit", "read"), "model": ("chat", "structured"),
+                     "messages": ("feedback", "notify")}
+PROVIDER_LOCATIONS = {"tasks": ("",), "model": ("local", "cloud"), "messages": ("",)}
+PROVIDER_STATES = ("off", "selected", "unavailable", "changed", "needs_confirmation", "unverified")
+PROVIDER_CHANGED = ("binding", "location", "rights")
+PROVIDER_GRANTS = ("granted", "missing", "stale", "outdated", "other_route", "unverified", "unreadable")
+PROVIDER_LEGACY_TASKS = ("todoist", "reminders", "unreadable")
+PROVIDER_LEGACY_MODEL = ("llama.cpp", "openai-local", "hermes", "unreadable")
+ALMANAC_SOURCES = ("calendar", "reminders", "travel")
+PROVIDER_OPS = {"almanac": (("source", "enabled"),), "select": (("role", "key"), ("role", "key", "confirm_cloud")), "disconnect": (("role",),)}
+PROVIDER_NOUN = {"tasks": "task manager", "model": "model route", "messages": "private messaging channel"}
+PROVIDER_FEATURE_TEXT = {"read": "read tasks", "edit": "edit tasks", "complete": "complete tasks",
+                         "chat": "answer prompts", "structured": "give structured answers",
+                         "notify": "send you private messages", "feedback": "read your replies as feedback"}
+PROVIDER_DRIVER = "rc_providers.py"
+PROVIDER_TIMEOUT_S = 20.0
+PROVIDER_OUT_MAX = 131072
+PROVIDER_ADAPTERS_MAX = 64
+PROVIDER_NAMES_MAX = 4096
+PROVIDER_DISCLOSURE_MAX = 2000
+_PROVIDER_LABEL_CHARS = frozenset("abcdefghijklmnopqrstuvwxyz0123456789_.-")
+# controls11 (privacy10): a model route's endpoint descriptor, exactly Ruby's ``provider_choices.ENDPOINT``: either
+# ``hermes:<provider id>`` (Hermes' built-in endpoint for that provider) or a normalized http(s) URL without user info,
+# query or fragment (where a credential could hide). Bound into the adapter, the binding digest, the cloud code and the
+# consent; shown to the user. ASCII only here (no look-alike host names on the page); Ruby refuses the rest itself.
+PROVIDER_ENDPOINT = re.compile(r'(hermes:[a-z0-9][a-z0-9_.:-]{0,79}|https?://[^\s/?#@]{1,253}(/[^\s?#@]{0,200})?)')
+PROVIDER_ENDPOINT_MAX = 300
+# Ruby's provider_setup service and its whole static import closure (model_binding for the model permission check).
+# Regenerate after any change to one of these files in Ruby core: sha256 of each file, exactly as committed (LF).
+PROVIDER_TRUST = {
+    "ruby/__init__.py": "f6a33f22f2c4da301841fdc2e311ebaf630ec26677046a2bf0fb44f3b1f7d980",
+    "ruby/almanac_setup.py": "47f39d049d7f9a856f40545627a66f7701f9665d3acf4e14680e2e1930631a8e",
+    "ruby/collectors/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "ruby/collectors/almanac.py": "95b1191399f86fc3cdd3a3eab4480ea24b3bf5183986eb53e97cbe2a4ffe9308",
+    "ruby/collectors/base.py": "2a97df52ca3e16e6f9d4edeffe06f0ec7b2d6132cd2b8ce48abc6688cce3b6c2",
+    "ruby/collectors/config.py": "49abe028befb89db12957c047a6c6f448953050c39255155ac97bbc08918fa26",
+    "ruby/hermes_model.py": "011369961fc61fc6661af831130412170af227047d844055cc4ca17294b9367f",
+    "ruby/hours.py": "02664403c2f3dcbe91da2d17b4007e11a92849ad31154debf3cf68b2403680fe",
+    "ruby/missions/__init__.py": "a357ffc544ad410724c9c3879e0f3deb4328a0fc80e9979d96f80a60852ef71f",
+    "ruby/missions/permissions.py": "00078d033aca56822ddbba80a190e14fcdd1dcc96e3e143cff5740c4626f6511",
+    "ruby/model_binding.py": "a2d141e1db48e6bf363b7e91dfe75719f5753706e95e449b85746434bca12de2",
+    "ruby/paths.py": "bfb596f18049b15cd87015d8f08b9df9ed20ff3509fc654b36620755d86f378c",
+    "ruby/planning_firewall.py": "2aa2726b30ee6db1a4106cbd416a7bbddb52662a605aeb211d0c3bb88d43c3f9",
+    "ruby/provider_choices.py": "905d54282535271870297b19b9bdef5aea5853ff0037bf42f525a9a59480057c",
+    "ruby/provider_setup.py": "28e50d17d096fcf9553bc0d400398fa31d66a102627d4faaa4990a6c8503f858",
+    "ruby/schedule.py": "61e12056c7e9ebc7bce33b4e15fb61b44ada8f5a7a312305348921bfa1680467",
+    "ruby/store.py": "b86a19f1374041b237794056091287dad0cdcca1a57b5dca43255111272a7990",
+    "ruby/win_io.py": "8bf300ad51c41cb7ea85ee920a349e285e6fea7ec58363e2c8c14c2c4c47fb2d"
+}
+STATUS.update({"needs_providers": 501, "provider_unavailable": 503, "provider_bad_reply": 503,
+               "provider_host_error": 503, "host_unavailable": 409})
+
+# The driver Ruby Controls writes into the snapshot beside Ruby's pinned files. It only translates: the host's
+# inventory into ``provider_choices.discover`` and one op into Ruby's ``provider_setup`` call. Legacy settings are
+# reported as fixed codes; their content never leaves the child.
+PROVIDER_DRIVER_SOURCE = r'''"""Ruby Controls provider driver (written by dashboard/plugin_api.py into a private snapshot)."""
+import json
+import os
+import stat
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from ruby import hermes_model as hm, model_binding as mb, provider_choices as pc, provider_setup as ps  # noqa: E402
+
+LEGACY_MAX = 262144
+
+
+class _Registry:
+    def __init__(self, names):
+        self._names = list(names)
+
+    def get_all_tool_names(self):
+        return list(self._names)
+
+
+class _Platform:
+    def __init__(self, value):
+        self.value = value
+
+
+class _Gateway:
+    def __init__(self, values):
+        self._values = list(values)
+
+    def get_connected_platforms(self):
+        return [_Platform(v) for v in self._values]
+
+
+def _inventory(doc):
+    if doc is None:
+        return None
+    adapters = [pc.Adapter(a["role"], a["key"], a["binding"], frozenset(a["features"]), a["location"],
+                           a.get("endpoint", ""))
+                for a in doc["adapters"]]
+    return pc.discover(registry=_Registry(doc["tools"]), gateway=_Gateway(doc["platforms"]),
+                       model_routes=dict(doc["model_routes"]), adapters=adapters)
+
+
+def _plain(path):
+    try:
+        fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+    except FileNotFoundError:
+        return None
+    except OSError:
+        return b""
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            return b""
+        raw = os.read(fd, LEGACY_MAX + 1)
+    finally:
+        os.close(fd)
+    return b"" if len(raw) > LEGACY_MAX else raw
+
+
+def _json(raw):
+    try:
+        return json.loads(raw.decode("utf-8"))
+    except (UnicodeDecodeError, ValueError, RecursionError):
+        return None
+
+
+def _legacy(data):
+    out = {"tasks": [], "model": None}
+    raw = _plain(data / "collectors.json")
+    if raw is not None:
+        doc = _json(raw)
+        if isinstance(doc, dict):
+            out["tasks"] = [s for s in ("todoist", "reminders")
+                            if isinstance(doc.get(s), dict) and doc[s].get("enabled", True) is not False]
+        else:
+            out["tasks"] = ["unreadable"]
+    raw = _plain(data / "router.json")
+    if raw is not None:
+        doc = _json(raw)
+        client = doc.get("client", "llama.cpp") if isinstance(doc, dict) else None
+        out["model"] = client if client in ("llama.cpp", "openai-local", "hermes") else "unreadable"
+    return out
+
+
+def _grant(data, rows, inventory, profile):
+    row = rows["model"]
+    if inventory is None or row["state"] != "selected":
+        return None
+    path = data / mb.CONSENT_FILE
+    if not os.path.lexists(path):
+        return "missing"
+    if not profile or not os.path.lexists(str(path) + ".lock"):
+        return "unverified"   # never create the lock file on a read
+    try:
+        consent = mb.ConsentStore(data).load(profile)
+    except hm.Refused as exc:
+        return {"no_choice": "missing", "consent_stale": "stale", "consent_outdated": "outdated"}.get(str(exc),
+                                                                                                     "unreadable")
+    except (OSError, ValueError):
+        return "unreadable"
+    return "granted" if consent.route == inventory["model"].get(row["selected"]) else "other_route"
+
+
+def _withdraw(data):
+    if not os.path.lexists(data / mb.CONSENT_FILE):
+        return "none"
+    try:
+        return "withdrawn" if mb.ConsentStore(data).revoke() else "none"
+    except (hm.Refused, OSError, ValueError):
+        return "unconfirmed"
+
+
+def main():
+    if len(sys.argv) != 3 or sys.argv[1] != "--data-dir":
+        return 2
+    data = Path(sys.argv[2])
+    req = json.loads(sys.stdin.read())
+    try:
+        inventory = _inventory(req.get("inventory"))
+    except (KeyError, TypeError, ValueError):
+        print(json.dumps({"ok": False, "code": "invalid_inventory"}))
+        return 3
+    op = req.get("op")
+    try:
+        if op == "inspect":
+            rows = ps.inspect(data, inventory)
+            out = {"ok": True, "rows": rows, "legacy": _legacy(data),
+                   "grant": _grant(data, rows, inventory, (req.get("inventory") or {}).get("profile"))}
+            try:
+                from ruby import almanac_setup
+            except (ImportError, KeyError):  # zoneinfo may be unavailable on Windows
+                pass
+            else:
+                out["almanac"] = almanac_setup.inspect(data, rows["tasks"]["state"] != "off")
+        elif op == "almanac":
+            from ruby import almanac_setup
+            almanac_setup.change(data, req["source"], req["enabled"], req["expected"])
+            out = {"ok": True, "result": "saved"}
+        elif op == "select":
+            got = ps.select(data, inventory, req["role"], req["key"], now=datetime.now(timezone.utc),
+                            confirm_cloud=req.get("confirm_cloud"))
+            out = {"ok": True, "result": got["result"]}
+        elif op == "disconnect":
+            got = ps.disconnect(data, req["role"])
+            out = {"ok": True, "result": got["result"], "removed": got["removed"],
+                   "model_permission": _withdraw(data) if req["role"] in ("model", "all") else "none"}
+        else:
+            print(json.dumps({"ok": False, "code": "unknown_op"}))
+            return 3
+    except ps.SetupError as exc:
+        print(json.dumps({"ok": False, "code": exc.code}))
+        return 3
+    print(json.dumps(out, sort_keys=True))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
+'''
+
+_provider_host = None
+
+
+def set_provider_host(fn) -> None:
+    """Install (``None``: remove) the trusted in-process provider host. Only Hermes-side code in this process can call
+    it; no request can. ``fn(home)`` gets the scoped profile home and returns that profile's current inventory::
+
+        {"registry": <initialized tools.registry.ToolRegistry or None>,
+         "gateway": <loaded gateway.config.GatewayConfig or None>,
+         "model_routes": {route id: "local" | "cloud"},            # reviewed processing location
+         "adapters": [{"role", "key", "binding", "features", "location"}, ...],   # the REVIEWED catalog
+         # model adapters also carry "endpoint" (controls11): "hermes:<provider id>" or the exact http(s) URL the
+         # profile configures (no user info, query or fragment); never a credential. Required for model adapters.
+         "profile": <Hermes profile alias the model permission is granted for, or None>}
+
+    It is called on every read and again before every write; an exception or a malformed answer offers nothing."""
+    global _provider_host
+    if fn is not None and not callable(fn):
+        raise TypeError("provider host must be callable")
+    _provider_host = fn
+
+
+def _plabel(v) -> bool:
+    return (isinstance(v, str) and 1 <= len(v) <= 80 and v[0] not in "_.-" and all(c in _PROVIDER_LABEL_CHARS for c in v))
+
+
+def _pbinding(v) -> bool:
+    return isinstance(v, str) and 1 <= len(v) <= 200 and v.isprintable() and v.strip() == v
+
+
+def _pendpoint(v) -> bool:
+    return isinstance(v, str) and 1 <= len(v) <= PROVIDER_ENDPOINT_MAX and v.isascii() and v.isprintable() \
+        and PROVIDER_ENDPOINT.fullmatch(v) is not None
+
+
+def _adapter_doc(a) -> dict | None:
+    """One reviewed catalog entry as plain data, or ``None``. controls11 (privacy10): a model adapter must name its
+    endpoint descriptor (``endpoint``, see :data:`PROVIDER_ENDPOINT`), so the alias, the binding digest, the cloud code
+    and the consent all bind the same endpoint the runtime will dial; other roles never carry one."""
+    get = a.get if isinstance(a, dict) else (lambda k: getattr(a, k, None))
+    base = {"role", "key", "binding", "features", "location"}
+    if isinstance(a, dict) and set(a) not in (base, base | {"endpoint"}):
+        return None
+    role, key, binding, features, location = (get(k) for k in ("role", "key", "binding", "features", "location"))
+    if role not in PROVIDER_ROLES or not _plabel(key) or not _pbinding(binding) or not isinstance(location, str):
+        return None
+    if not isinstance(features, (list, tuple, set, frozenset)) or not 1 <= len(features) <= 8 \
+            or not all(isinstance(f, str) and len(f) <= 32 for f in features):
+        return None
+    endpoint = get("endpoint")
+    if role == "model" and not _pendpoint(endpoint):
+        return None   # an unbound (or unsafe) model endpoint is never offered: nothing could be consented to
+    if role != "model" and endpoint not in (None, ""):
+        return None
+    out = {"role": role, "key": key, "binding": binding, "features": sorted(set(features)), "location": location}
+    if role == "model":
+        out["endpoint"] = endpoint
+    return out
+
+
+def _names(values, limit=PROVIDER_NAMES_MAX) -> set | None:
+    out = set()
+    for v in values:
+        if len(out) >= limit:
+            return None
+        if isinstance(v, str):
+            out.add(v)
+    return out
+
+
+def _inventory_doc(got) -> dict | None:
+    """The host's answer reduced to what Ruby's ``discover`` reads: the reviewed catalog plus, of the host's tools,
+    platforms and routes, only those the catalog names. ``None`` when the answer is not usable."""
+    if not isinstance(got, dict) or not set(got) <= {"registry", "gateway", "model_routes", "adapters", "profile"}:
+        return None
+    raw = got.get("adapters")
+    if not isinstance(raw, (list, tuple)) or len(raw) > PROVIDER_ADAPTERS_MAX:
+        return None
+    adapters = [_adapter_doc(a) for a in raw]
+    if any(a is None for a in adapters):
+        return None
+    want = {role: {a["binding"] for a in adapters if a["role"] == role} for role in PROVIDER_ROLES}
+    reg, gw, routes, profile = got.get("registry"), got.get("gateway"), got.get("model_routes"), got.get("profile")
+    tools = set()
+    if reg is not None:
+        tools = _names(reg.get_all_tool_names())
+    platforms = set()
+    if gw is not None:
+        platforms = _names(getattr(p, "value", p) for p in gw.get_connected_platforms())
+    if tools is None or platforms is None:
+        return None
+    if routes is None:
+        routes = {}
+    if not isinstance(routes, dict) or not all(isinstance(k, str) and v in ("local", "cloud")
+                                                 for k, v in routes.items()):
+        return None
+    if profile is not None and not _plabel(profile):
+        return None
+    return {"adapters": sorted(adapters, key=lambda a: (a["role"], a["key"], a["binding"])),
+            "tools": sorted(tools & want["tasks"]), "platforms": sorted(platforms & want["messages"]),
+            "model_routes": {k: routes[k] for k in sorted(routes) if k in want["model"]}, "profile": profile}
+
+
+def _provider_inventory(home: Path) -> tuple[dict | None, str]:
+    """``(inventory, host)``: host ``supplied`` with the reduced inventory, ``unavailable`` (no host here) or
+    ``error`` (the host raised or answered something unusable): both without an inventory (nothing offered).
+    An in-process host from ``set_provider_host`` wins; without one, Ruby's own pinned profile host answers
+    (:func:`_builtin_host`)."""
+    fn = _provider_host
+    if fn is None:
+        return _builtin_host(home)
+    try:
+        doc = _inventory_doc(fn(home))
+    except Exception:  # noqa: BLE001 - a failing host offers nothing; never a partial inventory
+        return None, "error"
+    return (doc, "supplied") if doc is not None else (None, "error")
+
+
+# ---------- Ruby's own profile host (controls8): discovery without set_provider_host ----------
+# No Hermes component calls ``set_provider_host``, and this package may import only ``hermes_constants``, so the
+# backend cannot read Hermes' registries itself. Instead it runs Ruby's reviewed host,
+# ``ruby.hermes_host.setup_inventory(home)`` (the same answer ``rubyctl providers`` and the scheduled tick use), in a
+# child process: from a private snapshot of the pinned bytes below (the trusted checkout the install manifest names,
+# same rules as Missions and ``PROVIDER_TRUST``), with the interpreter that runs this dashboard, the Hermes checkout
+# that ``hermes_constants`` comes from, and ``HERMES_HOME`` = the request's scoped Ruby profile home. Hermes itself
+# verifies that home as a live profile and reports which reviewed tools its own registry gates expose to it; nothing
+# is enabled, granted, selected or written, and nothing comes from the request.
+HOST_DRIVER = "rc_host.py"
+HOST_TIMEOUT_S = 30.0
+HOST_OUT_MAX = 65536
+HOST_ENTRY = "ruby/hermes_host.py"
+# The module-level import closure of ``ruby.hermes_host`` at the reviewed core (sha256 of each file, LF). Regenerate
+# with every Ruby core change to one of these files, together with ``PROVIDER_TRUST``.
+HOST_TRUST = {
+    "ruby/__init__.py": "f6a33f22f2c4da301841fdc2e311ebaf630ec26677046a2bf0fb44f3b1f7d980",
+    "ruby/collectors/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "ruby/collectors/base.py": "2a97df52ca3e16e6f9d4edeffe06f0ec7b2d6132cd2b8ce48abc6688cce3b6c2",
+    "ruby/collectors/config.py": "49abe028befb89db12957c047a6c6f448953050c39255155ac97bbc08918fa26",
+    "ruby/hermes_host.py": "2f46838a774455ef685ff52bbab74a0045c301df289d864b0f55b0082372b7db",
+    "ruby/hermes_model.py": "011369961fc61fc6661af831130412170af227047d844055cc4ca17294b9367f",
+    "ruby/hours.py": "02664403c2f3dcbe91da2d17b4007e11a92849ad31154debf3cf68b2403680fe",
+    "ruby/model_binding.py": "a2d141e1db48e6bf363b7e91dfe75719f5753706e95e449b85746434bca12de2",
+    "ruby/paths.py": "bfb596f18049b15cd87015d8f08b9df9ed20ff3509fc654b36620755d86f378c",
+    "ruby/planning_dates.py": "2155c0f9d7dd2ed3d0051621c2e3cd36f55cb4bffc2f71d64a4c4e7113e66e1c",
+    "ruby/planning_firewall.py": "2aa2726b30ee6db1a4106cbd416a7bbddb52662a605aeb211d0c3bb88d43c3f9",
+    "ruby/provider_choices.py": "905d54282535271870297b19b9bdef5aea5853ff0037bf42f525a9a59480057c",
+    "ruby/schedule.py": "61e12056c7e9ebc7bce33b4e15fb61b44ada8f5a7a312305348921bfa1680467",
+    "ruby/secrets.py": "b4e97530339effb84b022fd865a8846b4e3e6ac941309df256b7445022f39f48",
+    "ruby/store.py": "b86a19f1374041b237794056091287dad0cdcca1a57b5dca43255111272a7990",
+    "ruby/task_sources.py": "6be4782f0132b7c12e433c933f24ec7e104eaee16176ad67ad236fe274ad5ea1",
+    "ruby/validate.py": "919d10e98020b10c32d4a7dbc6b6da5a97e3023dc1ed89d61ffd08c08aa0f774",
+    "ruby/verbatim.py": "939655dd4f849b51647a97cf22a8bf3c52936b6ace04c6746df9caf510f089d6",
+    "ruby/win_io.py": "8bf300ad51c41cb7ea85ee920a349e285e6fea7ec58363e2c8c14c2c4c47fb2d"
+}
+HOST_REPLY_KEYS = frozenset({"ok", "tools", "platforms", "model_routes", "adapters", "profile"})
+
+# Written beside the pinned files in the snapshot. It only calls Ruby's ``setup_inventory`` and prints the answer as
+# plain JSON (names, the catalog and the verified profile alias): no credential, account or route target exists in it.
+HOST_DRIVER_SOURCE = r'''"""Ruby Controls profile host driver (written by dashboard/plugin_api.py into a private snapshot)."""
+import json
+import os
+import sys
+from pathlib import Path
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+
+
+def _fail(code):
+    print(json.dumps({"ok": False, "code": code}))
+    return 3
+
+
+def main():
+    if len(sys.argv) != 5 or sys.argv[1] != "--home" or sys.argv[3] != "--agent":
+        return 2
+    sys.path[0:0] = [HERE, sys.argv[4]]   # the pinned snapshot first, then the Hermes that runs the dashboard
+    try:
+        from ruby import hermes_host as hh
+    except Exception:  # noqa: BLE001
+        return _fail("host_import")
+    try:
+        doc = hh.setup_inventory(Path(sys.argv[2]))
+    except hh.HostUnavailable as exc:
+        return _fail(exc.code if isinstance(exc.code, str) and len(exc.code) <= 64 else "host_refused")
+    except Exception:  # noqa: BLE001
+        return _fail("host_failed")
+    for name, mod in list(sys.modules.items()):   # every Ruby module came from the verified snapshot
+        if name == "ruby" or name.startswith("ruby."):
+            f = getattr(mod, "__file__", None)
+            if not f or not os.path.abspath(f).startswith(HERE + os.sep):
+                return _fail("host_mixed")
+    try:
+        reg, gw = doc["registry"], doc["gateway"]
+        out = {"ok": True,
+               "tools": sorted(reg.get_all_tool_names()) if reg is not None else [],
+               "platforms": sorted(getattr(p, "value", p) for p in gw.get_connected_platforms()) if gw is not None
+               else [],
+               "model_routes": dict(doc["model_routes"] or {}),
+               "adapters": [{"role": a.role, "key": a.key, "binding": a.binding, "features": sorted(a.features),
+                             "location": a.location, **({"endpoint": a.endpoint} if a.role == "model" else {})}
+                            for a in doc["adapters"]],
+               "profile": doc["profile"]}
+        text = json.dumps(out, sort_keys=True)
+    except Exception:  # noqa: BLE001
+        return _fail("host_bad_answer")
+    print(text)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
+'''
+
+
+class _HostTools:
+    """``get_all_tool_names`` over the child's validated names (what :func:`_inventory_doc` reads)."""
+
+    def __init__(self, names):
+        self._names = list(names)
+
+    def get_all_tool_names(self):
+        return list(self._names)
+
+
+class _HostPlatforms:
+    def __init__(self, values):
+        self._values = list(values)
+
+    def get_connected_platforms(self):
+        return list(self._values)
+
+
+def _host_agent_dir() -> str | None:
+    """The Hermes checkout this dashboard runs from (located by the public ``hermes_constants`` file only), when it
+    has the registry, the built-in Kanban tools and the profile API Ruby's host reads; else ``None``."""
+    try:
+        import hermes_constants
+        repo = Path(hermes_constants.__file__).resolve().parent
+    except Exception:  # noqa: BLE001
+        return None
+    if not all((repo / rel).is_file() for rel in ("tools/registry.py", "tools/kanban_tools.py",
+                                                    "hermes_cli/profiles.py")):
+        return None
+    return str(repo) if _env_dir(str(repo)) else None
+
+
+def _host_names(v, limit=PROVIDER_NAMES_MAX) -> bool:
+    return isinstance(v, list) and len(v) <= limit and all(isinstance(x, str) and 1 <= len(x) <= 200 for x in v)
+
+
+def _host_reply(out, home: Path) -> dict | None:
+    """The child's answer as a ``set_provider_host`` answer, or ``None`` unless it is exactly the expected shape for
+    this profile."""
+    if not isinstance(out, dict) or set(out) != HOST_REPLY_KEYS or out["ok"] is not True:
+        return None
+    if not _host_names(out["tools"]) or not _host_names(out["platforms"]) \
+            or not isinstance(out["model_routes"], dict) or not isinstance(out["adapters"], list) \
+            or out["profile"] != home.name:   # Hermes' own name for this home: never another profile's
+        return None
+    return {"registry": _HostTools(out["tools"]), "gateway": _HostPlatforms(out["platforms"]),
+            "model_routes": out["model_routes"], "adapters": out["adapters"], "profile": out["profile"]}
+
+
+def _builtin_host(home: Path) -> tuple[dict | None, str]:
+    """Ruby's pinned profile host in a child process. ``unavailable`` when this Hermes or Ruby has no such host (no
+    recognised Hermes checkout, no install record, a Ruby without ``ruby/hermes_host.py``); ``error`` when it exists
+    but is not the reviewed version, refuses this profile or answers anything unusable. Never a partial answer."""
+    agent = _host_agent_dir()
+    if agent is None:
+        return None, "unavailable"
+    files, bad = _provider_files(home, HOST_TRUST, optional=HOST_ENTRY)
+    if bad in ("host_absent", "needs_providers"):
+        return None, "unavailable"
+    if bad:
+        return None, "error"
+    env = _child_env(home)
+    if env is None:
+        return None, "error"
+    env["HERMES_DISABLE_LAZY_INSTALLS"] = "1"   # a read never installs anything
+    user_home = _env_dir(os.environ.get("USERPROFILE" if _WINDOWS else "HOME"))
+    if user_home:   # Hermes locates its default root from the account home, as in this dashboard process
+        env["USERPROFILE" if _WINDOWS else "HOME"] = user_home
+    snap = _mission_snapshot(home, {**files, HOST_DRIVER: HOST_DRIVER_SOURCE.encode("utf-8")}, prefix="rc-host-")
+    if snap is None:
+        return None, "error"
+    argv = [_child_python(), "-I", "-B", *(["-X", "utf8"] if _WINDOWS else []), str(snap / HOST_DRIVER),
+            "--home", str(home), "--agent", agent]
+    try:
+        p = subprocess.run(argv, input="", capture_output=True, env=env, timeout=HOST_TIMEOUT_S, cwd=str(home),
+                           **_child_options())
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None, "error"
+    finally:
+        shutil.rmtree(snap, ignore_errors=True)
+    if p.returncode != 0 or len(p.stdout or "") > HOST_OUT_MAX:
+        return None, "error"
+    try:
+        out = json.loads((p.stdout or "").strip().splitlines()[-1], parse_constant=_no_constant,
+                         parse_float=_finite_float)
+    except (ValueError, RecursionError, IndexError):
+        return None, "error"
+    got = _host_reply(out, home)
+    doc = _inventory_doc(got) if got is not None else None
+    return (doc, "supplied") if doc is not None else (None, "error")
+
+
+def _provider_files(home: Path, pins: dict | None = None, optional: str | None = None) \
+        -> tuple[dict | None, str | None]:
+    """``({relative path: verified bytes}, None)`` for the pinned provider files (``pins``, default
+    ``PROVIDER_TRUST``) of the trusted checkout the install manifest names, else ``(None, code)``. Same rules as
+    :func:`_mission_files`; reads only. ``optional``: the one pinned file whose absence means an older checkout
+    without that service (``host_absent``), not a mismatch."""
+    pins = PROVIDER_TRUST if pins is None else pins
+    try:
+        raw = _read_pinned(home / "workspace" / "manifest.json", MANIFEST_MAX)
+    except FileNotFoundError:
+        return None, "needs_providers"
+    except OSError:
+        return None, "unsafe_path"
+    try:
+        doc = json.loads(raw, parse_constant=_no_constant, parse_float=_finite_float)
+    except (ValueError, RecursionError):
+        return None, "needs_providers"
+    repo = doc.get("repo") if isinstance(doc, dict) else None
+    if not isinstance(repo, str) or not repo or "\0" in repo or not os.path.isabs(repo) \
+            or doc.get("profile") != TARGET_PROFILE:
+        return None, "needs_providers"
+    root = Path(repo)
+    if ".." in root.parts or home == root or home in root.parents or root in home.parents:
+        return None, "unsafe_path"
+    checked = set()
+    st = None
+    try:
+        for path in (*reversed(root.parents), root):
+            if not _real_dir(path.lstat()):
+                return None, "unsafe_path"
+        for path in (root, root / "ruby"):
+            st = path.lstat()
+            if not _real_dir(st) or not _owned_private(path, st):
+                return None, _unsafe_code(st, False)
+            checked.add(path)
+    except FileNotFoundError:
+        return None, "needs_providers"
+    except OSError:
+        return None, "unsafe_path"
+    out = {}
+    for rel in sorted(pins, key=lambda r: (r != optional, r)):   # the optional file first: absent = older checkout
+        path = root.joinpath(*rel.split("/"))
+        fst = None
+        try:
+            for d in reversed(path.parents):
+                if d in checked or root not in d.parents:
+                    continue
+                dst = d.lstat()
+                if not _real_dir(dst) or not _owned_private(d, dst):
+                    return None, _unsafe_code(dst, False)
+                checked.add(d)
+            fst = path.lstat()
+            body = _read_pinned(path, MISSION_FILE_MAX)
+        except FileNotFoundError:
+            if rel == optional:
+                return None, "host_absent"
+            return None, "contract_mismatch"   # the checkout is not the pinned version (or predates the service)
+        except OSError:
+            return None, _unsafe_code(fst, True)
+        if hashlib.sha256(body).hexdigest() != pins[rel]:
+            lf = body.replace(b"\r\n", b"\n")
+            return None, "crlf_checkout" if lf != body and hashlib.sha256(lf).hexdigest() == pins[rel] \
+                else "contract_mismatch"
+        out[rel] = body
+    return out, None
+
+
+def _provider_call(home: Path, req: dict) -> dict:
+    """Run Ruby's service once through the driver, from a private snapshot of the verified bytes."""
+    files, bad = _provider_files(home)
+    if bad:
+        return {"ok": False, "code": bad}
+    env = _child_env(home)
+    if env is None:
+        return {"ok": False, "code": "provider_unavailable"}
+    if sys.platform == "darwin":
+        user_home = _env_dir(os.environ.get("HOME"))
+        if user_home:
+            env["HOME"] = user_home
+    snap = _mission_snapshot(home, {**files, PROVIDER_DRIVER: PROVIDER_DRIVER_SOURCE.encode("utf-8")},
+                             prefix="rc-providers-")
+    if snap is None:
+        return {"ok": False, "code": "provider_unavailable"}
+    argv = [_child_python(), "-I", "-B", *(["-X", "utf8"] if _WINDOWS else []), str(snap / PROVIDER_DRIVER),
+            "--data-dir", str(home / "workspace")]
+    try:
+        p = subprocess.run(argv, input=json.dumps(req), capture_output=True, env=env, timeout=PROVIDER_TIMEOUT_S,
+                           cwd=str(home), **_child_options())
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return {"ok": False, "code": "provider_unavailable"}
+    finally:
+        shutil.rmtree(snap, ignore_errors=True)
+    if len(p.stdout or "") > PROVIDER_OUT_MAX:
+        return {"ok": False, "code": "provider_bad_reply"}
+    try:
+        out = json.loads(p.stdout, parse_constant=_no_constant, parse_float=_finite_float)
+    except (ValueError, RecursionError, TypeError):
+        out = None
+    if p.returncode != 0:
+        code = out.get("code") if isinstance(out, dict) and out.get("ok") is False else None
+        return {"ok": False, "code": code if _code_ok(code) else "provider_unavailable"}
+    return out if isinstance(out, dict) and out.get("ok") is True else {"ok": False, "code": "provider_bad_reply"}
+
+
+def _provider_option(role: str, o) -> dict | None:
+    if not isinstance(o, dict):
+        return None
+    cloud = o.get("location") == "cloud"
+    keys = {"key", "features", "location"} | ({"disclosure", "confirm_code"} if cloud else set())
+    feats = o.get("features")
+    if set(o) != keys or not _plabel(o["key"]) or o["location"] not in PROVIDER_LOCATIONS[role] \
+            or not isinstance(feats, list) or not feats or not all(f in PROVIDER_FEATURES[role] for f in feats):
+        return None
+    out = {"key": o["key"], "features": sorted(set(feats)), "location": o["location"]}
+    if cloud:
+        text, code = o["disclosure"], o["confirm_code"]
+        if not isinstance(text, str) or not 1 <= len(text) <= PROVIDER_DISCLOSURE_MAX or not text.isprintable() \
+                or not isinstance(code, str) or len(code) != 12 or not set(code) <= _HEX:
+            return None
+        out["disclosure"], out["confirm_code"] = text, code
+    return out
+
+
+def _endpoint_text(endpoint: str) -> str:
+    """How an endpoint descriptor is named on the page: the same words as Ruby's ``hermes_model.endpoint_text``."""
+    if endpoint.startswith("hermes:"):
+        return f"Hermes' built-in endpoint for provider {endpoint.split(':', 1)[1]}"
+    return endpoint
+
+
+def _model_route(opt: dict, inventory: dict | None) -> dict | None:
+    """controls11: a model option with the provider and endpoint it is bound to, taken from the host inventory the
+    view was read with (never from Ruby's reply or the request); ``None`` when the host did not supply exactly one such
+    adapter, or when a cloud disclosure names any other provider or endpoint."""
+    hits = [a for a in (inventory or {}).get("adapters", ()) if a["role"] == "model" and a["key"] == opt["key"]]
+    if len(hits) != 1 or hits[0]["location"] != opt["location"]:
+        return None
+    provider, endpoint = hits[0]["binding"], hits[0]["endpoint"]
+    if opt["location"] == "cloud" and f"to provider {provider} at {_endpoint_text(endpoint)}. " not in opt["disclosure"]:
+        return None
+    return {**opt, "provider": provider, "endpoint": endpoint}
+
+
+def _almanac_valid(a):
+    if not isinstance(a, dict) or set(a) != {"availability", "sources", "revision"}:
+        return False
+    if a["availability"] not in ("detected", "absent", "unsupported", "custom", "unavailable"):
+        return False
+    rev, rows = a["revision"], a["sources"]
+    if rev is not None and not (isinstance(rev, str) and len(rev) == 64 and set(rev) <= _HEX):
+        return False
+    blocks = (None, "unavailable", "demo", "settings_invalid", "legacy_travel", "calendar_conflict",
+              "tasks_conflict", "needs_calendar")
+    return isinstance(rows, dict) and set(rows) == set(ALMANAC_SOURCES) and all(
+        isinstance(row, dict) and set(row) == {"enabled", "block"} and type(row["enabled"]) is bool
+        and row["block"] in blocks for row in rows.values())
+
+
+def _provider_view(res: dict, host: str, inventory: dict | None = None) -> dict:
+    """Rebuild the reply from the allowlisted fields only (Ruby's remedy text is dropped: the page has its own).
+    Model options also name the provider and endpoint they are bound to (:func:`_model_route`)."""
+    bad = {"ok": False, "code": "provider_bad_reply"}
+    if res.get("ok") is not True:
+        code = res.get("code")
+        return {"ok": False, "code": code if _code_ok(code) else "provider_unavailable"}
+    rows, legacy, grant = res.get("rows"), res.get("legacy"), res.get("grant")
+    if not isinstance(rows, dict) or set(rows) != set(PROVIDER_ROLES) or not isinstance(legacy, dict):
+        return bad
+    roles = {}
+    for role in PROVIDER_ROLES:
+        r = rows[role]
+        if not isinstance(r, dict) or not set(r) <= {"selected", "state", "options", "host", "changed", "remedy"}:
+            return bad
+        sel, state, options, changed = r.get("selected"), r.get("state"), r.get("options"), r.get("changed", [])
+        if (sel is not None and not _plabel(sel)) or state not in PROVIDER_STATES or (sel is None) != (state == "off") \
+                or not isinstance(options, list) or len(options) > PROVIDER_ADAPTERS_MAX \
+                or not isinstance(changed, list) or not all(c in PROVIDER_CHANGED for c in changed):
+            return bad
+        opts = [_provider_option(role, o) for o in options]
+        if role == "model":
+            opts = [None if o is None else _model_route(o, inventory) for o in opts]
+        if any(o is None for o in opts) or len({o["key"] for o in opts}) != len(opts):
+            return bad
+        roles[role] = {"selected": sel, "state": state, "changed": sorted(set(changed)), "options": opts}
+    tasks, model = legacy.get("tasks"), legacy.get("model")
+    if set(legacy) != {"tasks", "model"} or not isinstance(tasks, list) \
+            or not all(t in PROVIDER_LEGACY_TASKS for t in tasks) \
+            or (model is not None and model not in PROVIDER_LEGACY_MODEL):
+        return bad
+    if grant is not None and (grant not in PROVIDER_GRANTS or roles["model"]["state"] != "selected"):
+        return bad
+    view = {"ok": True, "host": host, "roles": roles, "legacy": {"tasks": sorted(set(tasks)), "model": model},
+            "model_permission": grant}
+    if "almanac" in res:
+        if not _almanac_valid(res["almanac"]):
+            return bad
+        view["almanac"] = res["almanac"]
+    view["fingerprint"] = hashlib.sha256(json.dumps(view, sort_keys=True).encode("utf-8")).hexdigest()
+    return view
+
+
+def _provider_read(home: Path) -> tuple[dict, dict | None]:
+    inventory, host = _provider_inventory(home)
+    res = _provider_call(home, {"op": "inspect", "inventory": inventory})
+    return _provider_view(res, host, inventory), inventory
+
+
+def _provider_check(doc: dict) -> tuple[str | None, dict | None, str | None]:
+    op, payload = doc.get("op"), doc.get("payload")
+    if not isinstance(op, str) or op not in PROVIDER_OPS:
+        return None, None, "invalid:op"
+    if not isinstance(payload, dict) or tuple(sorted(payload)) not in {tuple(sorted(s)) for s in PROVIDER_OPS[op]}:
+        return None, None, "invalid:payload"
+    if op == "almanac":
+        if payload["source"] not in ALMANAC_SOURCES or type(payload["enabled"]) is not bool:
+            return None, None, "invalid:payload"
+        return op, payload, None
+    if payload["role"] not in (PROVIDER_ROLES + (("all",) if op == "disconnect" else ())):
+        return None, None, "invalid:role"
+    if op == "select" and not _plabel(payload["key"]):
+        return None, None, "invalid:key"
+    code = payload.get("confirm_cloud")
+    if "confirm_cloud" in payload and not (isinstance(code, str) and len(code) == 12 and set(code) <= _HEX):
+        return None, None, "invalid:confirm_cloud"
+    return op, payload, None
+
+
+def _provider_binding(scope: dict, op: str, payload: dict, view: dict, inventory: dict | None) -> dict:
+    return {"kind": "providers", "home": str(scope["home"]), "target": TARGET_PROFILE, "op": op,
+            "op_sha": _mission_sha(op, payload), "view": view.get("fingerprint"),
+            "inventory": hashlib.sha256(json.dumps(inventory, sort_keys=True).encode("utf-8")).hexdigest()}
+
+
+def _provider_effects(view: dict, op: str, payload: dict) -> tuple[list[str] | None, str | None]:
+    """Plain effects of the op against Ruby's current rows; refuses what cannot apply right now."""
+    roles = view["roles"]
+    if op == "almanac":
+        a, source, enabled = view.get("almanac"), payload["source"], payload["enabled"]
+        if not a or not a["revision"]:
+            return None, "unavailable"
+        row = a["sources"][source]
+        if enabled == row["enabled"]:
+            return None, "no_change"
+        if enabled and (row["block"] or a["availability"] != "detected"):
+            return None, row["block"] or "unavailable"
+        if enabled:
+            detail = {"calendar": "Read Apple Calendar event times, titles, calendars, accounts and locations.",
+                      "reminders": "Read open Apple Reminders, including lists, titles and due dates. Discard note previews.",
+                      "travel": "Use Apple Maps travel times. Route locations, even for events later filtered out by Ruby, may go to Apple. No OSRM fallback."}
+            return [detail[source], "Ruby may open Almanac in the background on future reads. No access is tested "
+                    "or granted here. Ruby uses your existing privacy and delivery settings."], None
+        fx = [f"Stop future Almanac {source} reads in Ruby. Saved history and macOS permissions stay in place."]
+        if source == "calendar" and a["sources"]["travel"]["enabled"]:
+            fx.append("Also turn off travel estimates, which need Calendar.")
+        return fx, None
+    if op == "disconnect":
+        role = payload["role"]
+        names = [r for r in PROVIDER_ROLES if roles[r]["selected"] is not None and role in (r, "all")]
+        if not names:
+            return None, "no_change"
+        fx = [f"Remove your {PROVIDER_NOUN[r]} choice \u2018{roles[r]['selected']}\u2019. Ruby does not pick another "
+              "one in its place." for r in names]
+        if "tasks" in names:
+            fx.append("Older Reminders and Todoist sources stay on hold until explicitly re-enabled.")
+        if "model" in names:
+            fx.append("Ruby also withdraws its model permission, so it uses no model until you choose one and that "
+                      "permission is granted again.")
+        fx.append("Nothing changes in Hermes: the connection stays there, and you can choose it again later.")
+        return fx, None
+    role, key = payload["role"], payload["key"]
+    if view["host"] != "supplied":
+        return None, "host_unavailable"
+    row = roles[role]
+    opt = next((o for o in row["options"] if o["key"] == key), None)
+    if opt is None:
+        return None, "unavailable"
+    if row["selected"] == key and row["state"] == "selected":
+        return None, "no_change"
+    if opt["location"] == "cloud":
+        if "confirm_cloud" not in payload:
+            return None, "confirm_cloud"
+        if payload["confirm_cloud"] != opt["confirm_code"]:
+            return None, "confirm_cloud_mismatch"
+    elif "confirm_cloud" in payload:
+        return None, "confirmation_not_applicable"
+    noun = PROVIDER_NOUN[role]
+    fx = [f"Use \u2018{key}\u2019 as your {noun}." if row["selected"] in (None, key)
+          else f"Change your {noun} from \u2018{row['selected']}\u2019 to \u2018{key}\u2019."]
+    fx.append("It may " + ", ".join(PROVIDER_FEATURE_TEXT[f] for f in opt["features"]) + ", and nothing else.")
+    if opt["location"] == "local":
+        fx.append(f"Requests go through Hermes to provider {opt['provider']} at {_endpoint_text(opt['endpoint'])}. "
+                  "Your Hermes setup reviewed this exact endpoint as local processing.")
+    elif opt["location"] == "cloud":
+        fx.append(opt["disclosure"])
+        fx.append(f"You confirmed this disclosure (code {opt['confirm_code']}). A different provider or endpoint behind "
+                  f"\u2018{key}\u2019 needs a new confirmation; Ruby never uses another route in its place.")
+    if role == "model":
+        fx.append("Choosing a model does not give Ruby permission to use it. Ruby uses a model only with its model "
+                  "permission for this exact provider and endpoint (label, model and daily limits), which this page "
+                  "does not grant. The label is kept in Ruby only; it does not choose a Hermes account.")
+    fx.append("Ruby reuses what Hermes already authorized: nothing here signs in or stores a credential. Ruby checks "
+              "the account, recipient, cost and content again each time, and never switches to another "
+              f"{noun} on its own.")
+    return fx, None
+
+
+@router.get("/providers/state")
+async def providers_state():
+    scope = _scope()
+    out = {"ok": True, "plugin": PLUGIN, "version": VERSION, "scope": _public(scope)}
+    if scope["state"] != "ruby":
+        return out
+    view, _ = await run_in_threadpool(_provider_read, scope["home"])
+    if "almanac" in view:
+        view["almanac"].pop("revision")
+    out["providers"] = view
+    return out
+
+
+@router.post("/providers/intent")
+async def providers_intent(request: Request):
+    doc, err = await _body(request)
+    if err:
+        return _fail(err)
+    scope, fail = _mission_scoped(doc)
+    if fail:
+        return fail
+    op, payload, bad = _provider_check(doc)
+    if bad:
+        return _fail(bad)
+    view, inventory = await run_in_threadpool(_provider_read, scope["home"])
+    if not view["ok"]:
+        return _fail(view["code"])
+    fx, why = _provider_effects(view, op, payload)
+    if why:
+        return _fail(why)
+    nonce = _mint(_provider_binding(scope, op, payload, view, inventory))
+    return {"ok": True, "intent": nonce, "expires_in_s": INTENT_TTL_S, "op": op, "payload": payload, "effects": fx,
+            "target_profile": TARGET_PROFILE}
+
+
+@router.post("/providers/commit")
+async def providers_commit(request: Request):
+    doc, err = await _body(request)
+    if err:
+        return _fail(err)
+    scope, fail = _mission_scoped(doc)
+    if fail:
+        return fail
+    op, payload, bad = _provider_check(doc)
+    if bad:   # nothing to bind against: the nonce is still consumed so it cannot be retried
+        _redeem(doc.get("intent"), {"kind": "providers"})
+        return _fail(bad)
+    view, inventory = await run_in_threadpool(_provider_read, scope["home"])
+    # Bound to the rows and the host inventory the review was made on: any change since is ``intent_invalid``.
+    why = _redeem(doc.get("intent"), _provider_binding(scope, op, payload, view, inventory))
+    if why:
+        return _fail(why)
+    if not view["ok"]:
+        return _fail(view["code"])
+    _, why = _provider_effects(view, op, payload)
+    if why:
+        return _fail(why)
+    req = {"op": op, "inventory": inventory, **payload}
+    if op == "almanac":
+        req["expected"] = view["almanac"]
+    res = await run_in_threadpool(_provider_call, scope["home"], req)
+    if res.get("ok") is not True:
+        code = res.get("code")
+        return _fail(code if _code_ok(code) else "provider_unavailable")
+    if op == "almanac":
+        if res.get("result") != "saved":
+            return _fail("provider_bad_reply")
+        return {"ok": True, "op": op, **payload, "result": "saved"}
+    if op == "select":
+        if res.get("result") not in ("selected", "unchanged"):
+            return _fail("provider_bad_reply")
+        return {"ok": True, "op": op, "role": payload["role"], "key": payload["key"], "result": res["result"]}
+    removed, perm = res.get("removed"), res.get("model_permission")
+    if res.get("result") not in ("disconnected", "unchanged") or not isinstance(removed, list) \
+            or not all(r in PROVIDER_ROLES for r in removed) or perm not in ("withdrawn", "none", "unconfirmed"):
+        return _fail("provider_bad_reply")
+    return {"ok": True, "op": op, "role": payload["role"], "result": res["result"], "removed": sorted(set(removed)),
+            "model_permission": perm}
+
+
+# ---------- Native notices (W2): one opt-in platform for Ruby's fixed generic notice ----------
+# ``GET /notices`` answers Ruby's ``ruby.native_jobs.status(data)`` exactly; ``POST /notices`` runs ``select`` or
+# ``disconnect`` and answers the refreshed status. Ruby's module decides everything (eligibility through the parent's
+# ``native_targets.eligible()``, the private-channel and messages-disconnected fences, the cron job lifecycle); this
+# backend only scopes the request to the Ruby profile, checks the exact body, and reads back an allowlisted view. The
+# Hermes deliver token never leaves the child: a view only ever names a platform key, an opaque code and a revision.
+#
+# Same trust rules as ``HOST_TRUST``: Ruby's code runs only from a private snapshot of the pinned bytes below (read
+# from the trusted checkout the install manifest names), beside the driver source written by this module, with the
+# interpreter that runs this dashboard, the Hermes checkout ``hermes_constants`` comes from and ``HERMES_HOME`` = the
+# scoped Ruby profile home. ``rubyctl notices api`` is not used: running rubyctl would mean pinning rubyctl.py and the
+# import closure of every command it serves.
+#
+# Intent binding: no separate nonce. A ``select`` code is Ruby's opaque digest of profile, platform, target and the
+# current revision, and a ``disconnect`` carries that revision; both come only from an authenticated ``GET /notices``
+# and go stale on any change (Ruby starts a fresh generation on every select), so the confirmed request is bound to
+# exactly what was reviewed and cannot be replayed. The driver also re-reads the status and refuses a code or revision
+# that is not current (``stale_choice`` / ``stale_revision``) before Ruby's own check runs.
+NOTICES_ENTRY = "ruby/native_jobs.py"
+NOTICES_DRIVER = "rc_notices.py"
+NOTICES_TIMEOUT_S = 30.0
+NOTICES_OUT_MAX = 16384
+NOTICES_OPTIONS_MAX = 32
+NOTICES_STATES = ("off", "active", "changed", "unavailable", "invalid", "held")
+NOTICES_STATE_FILES = ("native-notices.json", "native-notices.lock")
+NOTICES_BODY = {"select": frozenset({"target_profile", "op", "platform", "code"}),
+                "disconnect": frozenset({"target_profile", "op", "revision"})}
+_NOTICE_PLATFORM = re.compile(r"[a-z][a-z0-9_]{0,31}")   # native_targets._PLATFORM: never a token, '@' or topic
+_NOTICE_OPAQUE = re.compile(r"[A-Za-z0-9_-]{16,128}")    # Ruby's opaque code / revision (hex or base64url digest)
+# ``ruby.native_jobs`` and ``ruby.paths`` with their whole import closure (module level and lazy ``ruby.*`` imports),
+# sha256 of each file exactly as committed (LF). Empty = unpinned: every notices request is ``notices_unpinned``.
+# Regenerate with every Ruby core change to one of these files.
+NOTICES_TRUST: dict[str, str] = {
+    "ruby/__init__.py": "f6a33f22f2c4da301841fdc2e311ebaf630ec26677046a2bf0fb44f3b1f7d980",
+    "ruby/acting.py": "5481486a2b4560df30a19b97a9890e5e012239d92b7906a4ee24a4d73f3d0e8b",
+    "ruby/actions.py": "4916310c84cad1c62d49f6b2f07580b8a5626f3051600058e834ad3237e5e2c4",
+    "ruby/asks.py": "c9a5a31950d0b56e11c096d8195571b5bf4b2f6dfb8ed6aa2ed11aceb34b36e9",
+    "ruby/backlog.py": "dd5b26ef9810a592218a0dbe84159ce9e846aded5bf921731dd4b454b471daed",
+    "ruby/caps.py": "b60e8a851bf659d85615a9a92430e2da54c8482e987e57a6bab3da64b4bcb0ba",
+    "ruby/changes.py": "54914467f25012b191f891e030927fee198e1ef06504d320c03dff29b8faf332",
+    "ruby/channel_adapter.py": "f7bef7872a226e24d5d15bc85825e60f611a974bd4772717dbf77377ba219f14",
+    "ruby/checkin_style.py": "4ad622c2f918ed8ed7234a2eea73283ec5ffa4fa53cda66f7973a0feda1f10ec",
+    "ruby/collectors/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "ruby/collectors/almanac.py": "95b1191399f86fc3cdd3a3eab4480ea24b3bf5183986eb53e97cbe2a4ffe9308",
+    "ruby/collectors/base.py": "2a97df52ca3e16e6f9d4edeffe06f0ec7b2d6132cd2b8ce48abc6688cce3b6c2",
+    "ruby/collectors/bills.py": "cefac0ea60e4c9a5c7afb39d0c757f80fdc97b25a35aebe522265007290a827f",
+    "ruby/collectors/calendar.py": "598d62c47662340455b905e92103b4ca0190ad1a11205c3f4efcb62eccec2198",
+    "ruby/collectors/config.py": "49abe028befb89db12957c047a6c6f448953050c39255155ac97bbc08918fa26",
+    "ruby/collectors/connector_tasks.py": "4811546445d4c9d7a48de831c2bd0863790cb493a78ad3858e67c7ca065abba0",
+    "ruby/collectors/gmail.py": "43a5728c8ced8c6f315da9dcf4af06a105a9dcbcea2cd131667a565741fab45f",
+    "ruby/collectors/google_calendar.py": "333b458a67a45479951d9859aa241599f14846b2cbc80fc7a745b3126a6bfb8c",
+    "ruby/collectors/hosted_read.py": "26e7f024940b4c74d907d2fc6d87c78b57f94d45f0a3f39e17ac32845c2dbe2a",
+    "ruby/collectors/http.py": "4b88af3086665230809083688dc507d8316b65d6fc0ad06dd819cd2381af7510",
+    "ruby/collectors/mail.py": "b48957d85c15c9b8b77e25ba456fe45951ea8bdcb242d8fc18ba008c60bfb847",
+    "ruby/collectors/mailbody.py": "68aa7be9b994fe81c54c3ede809d25127b2c6e3b200226e89024de29163e2e76",
+    "ruby/collectors/notes.py": "143cf8e618c6eff59d2c2b76354d5034bdd576d6558361725e8383179c5656cb",
+    "ruby/collectors/notes_apple.py": "4c7a374fd0438e5258c53f32dd9122a937decc978ea3c8919ca4a2bfc1bf39ac",
+    "ruby/collectors/notes_obsidian.py": "1911e0dc778ef23845445487d9e233f04cc2ec7cbde4dad83116a7c12705898b",
+    "ruby/collectors/reminders.py": "58e18136c39e84897e6098698aedb179bb537f81a9ce1f352f587c3d86a81b15",
+    "ruby/collectors/task_adapter.py": "323bb87c55acd7da93b6a041ef828110c97c84c880ac1edd610072daba0bb8c0",
+    "ruby/collectors/todoist.py": "af75552dab9ccf94b160dffe7df3ea1b588eb725c8e06abc93c4d2e1fa061992",
+    "ruby/collectors/travel.py": "1358c633b3b07701b1be0a47fe111135d31e85d02e63c2e17346f741ba46926d",
+    "ruby/collectors/weather.py": "5613621c73997bf8a4f762d24b4c229a738b8135533378c992a1c3a7df5b007d",
+    "ruby/commitments.py": "c387fc52887278cfe466a3783f773305d62e3b4c8a24a260c8136ab1c5634b36",
+    "ruby/controls.py": "74d3d685af002c88c8039dd83137670019c9175ea3363172138f448e745213da",
+    "ruby/cooldown.py": "914b553e007f75c50c97ac8a105f3c6071ba72cddc10910934f8aa85e153c974",
+    "ruby/dayplan/__init__.py": "4f1cc96671541e42ffe29e71079261f97fd0062b8a57ccd4318df4e998c323a2",
+    "ruby/dayplan/cadence.py": "59d2c8665b050f6cdc588ae4f9047de68d0b3bea4bb114e3127f031b34c4d16d",
+    "ruby/dayplan/calq.py": "858cf247a23225ae4fc7cc8c03f5c344bb096e006540fe16069be61cfbad6233",
+    "ruby/dayplan/driver.py": "efe9bac5024989eafb590242884f1e3784a8807ead5f6570714751a6366a8600",
+    "ruby/dayplan/placer.py": "855d316aad1978bea298ae3722ba024297fa6f0b873553e0ce10de7105350cfd",
+    "ruby/dayplan/replan.py": "5270548d8e1448453fbf6d1a37480e742d25399b6e02e19bf1671d21ec50d9ad",
+    "ruby/dayplan/replies.py": "b265d361f77c455c8737202df757e135c90783093bb1792731dbb2f909bf0f40",
+    "ruby/dayplan/schema.py": "22c100387e1c00ec904b1f3f16eae9b708b0314fdcc46a8b759b7c1867b3223b",
+    "ruby/digest.py": "cbc056292532f44bd32760c39ea7f8d2ea81db101c278f9916be6d73fb2780ce",
+    "ruby/dream.py": "9877f6a923eb3eeac9dc3d0aba85744c9a51348c25ccccab162756ce1548ada1",
+    "ruby/extract.py": "b5855f4eb3ea72b99beebeaeaa5b7eca09180fefba490fe40297e08ae72eb7ca",
+    "ruby/findings.py": "51a64c860127d967683855f118f88347c11b16958f743a2c0d9f2ae2aa3b7bde",
+    "ruby/followups.py": "2983a6e744ddbf1b2ea0a1a2722f0ae4a2d0b29bab53fbb48732bde35969b661",
+    "ruby/goals.py": "9ba07b32da62ee20c10976f42c2a87450a1663f63c478bcc1c12f5828a0bd534",
+    "ruby/google_brief.py": "149eb58a51c9958162bb82d13b1964ec7d9b0e0efde8c1937428c48bac5325ff",
+    "ruby/gpulease.py": "7eac6023c5b2fca63902324227e0302ad4e20f2e5d46fd788bd7a015f70ff1eb",
+    "ruby/handling.py": "61d73f0adfcfab0604c0250755e4b57f6374ba818c24c16d2e71ced0dbb3f6f5",
+    "ruby/hands/__init__.py": "768a98ab973ba6d09bc1b2d57bf19c1ae943261259d67242df05168c9880ea81",
+    "ruby/hands/authority.py": "8deba97c3cd0a0116fab35f53120ab44e0de7d78cb66bb957e281610281c6aed",
+    "ruby/hands/mission_guard.py": "52d1a75b4de352e64fd611f4ce52fc9c254277199a50bf0e117782e962e819c4",
+    "ruby/hands/protocol.py": "5a3446d8ca9210a75ea96966c7820b007c277363c517ae99ea490cad8f55baa7",
+    "ruby/hands/queue.py": "f9c21addde47e537e753ae9a84a5773e5a7f392265a0ff86826f91b0e6a6f8fe",
+    "ruby/hands/winacl.py": "e370327f8426b9a9611801334b8787509329a81216580d2504263bc1f96d266f",
+    "ruby/hermes_host.py": "2f46838a774455ef685ff52bbab74a0045c301df289d864b0f55b0082372b7db",
+    "ruby/hermes_model.py": "011369961fc61fc6661af831130412170af227047d844055cc4ca17294b9367f",
+    "ruby/hours.py": "02664403c2f3dcbe91da2d17b4007e11a92849ad31154debf3cf68b2403680fe",
+    "ruby/ideas.py": "ea652dbed3610ac5b5cb9041c566b4c5bc32a24aaaeb7ac63bac2022922985a0",
+    "ruby/imsgcore/__init__.py": "8a6df0ce5cd7920f5c083b5ffccb1b7453cb4a7d4c2058a6df320c0321e37aa3",
+    "ruby/imsgcore/config.py": "bf506bc6855f92b19a62c132b21ede47f51d5f25404e62a99c42bf76c4d661cd",
+    "ruby/imsgcore/ledger.py": "a6cb50cbdcd5e89d6b9bb5ee3b84f1992dcb9c16c443adb74d01fb85a50043e3",
+    "ruby/imsgcore/outbound.py": "da0d4c80243d1145f0cc5c6895dcd9701fae9acdb7f9049bb6cc8286453f3b95",
+    "ruby/imsgcore/rpc.py": "15e11326144f6e5c56ae1c29d3a463ceb95371d71616a759d1539c8ee06ecc3c",
+    "ruby/intake.py": "dfa68d8484a9003232ffc2e8b15e0c4ade42296c3bc8449c61271d6ccd03bcd9",
+    "ruby/intensity.py": "d971452ab9dbaf05c5f64096cab2d11181691d0c6b3263a29971f3390f33c9bb",
+    "ruby/issuer.py": "e9ad80133db60ce9055f8453d4dbba80ba349ba8a9f1c09cb1908e17fee9128c",
+    "ruby/judge.py": "ea569327b524751785a19dc5ab515118a2f0cfc6e1397bbbe153ba6aea525688",
+    "ruby/judge_tick.py": "bc412592e0c290f7c2ca68e7349991f857c4956a1f9c03f1c257eb10fda790ee",
+    "ruby/learn.py": "cf9b056db09e48e085e367f9a75aaf8d6f1e12963d2edf1ce06c731210611bc1",
+    "ruby/learned.py": "7415db3bb60306f1dc4574ba50f1182629e05566b13c6b4e83f426213d899ff2",
+    "ruby/local_chat.py": "c57f2dceaa4c3a0bac351462dc026aa1ae67e75a124b54dd2dc6884f8907d607",
+    "ruby/local_transport.py": "66874b0f6d4c42e0212a7359d556be963d26d81826010c5623bbaa624dc99bd9",
+    "ruby/mission_bridge.py": "03f347762bfb2428adf6b87aca184774bdb4047b6a0bcc4a078dfefefb6624fd",
+    "ruby/mission_issuer.py": "2ba5f63434318f61cc45555e9eef9caf23256244fa8aa3ba4a0d0fed3fa201e6",
+    "ruby/missions/__init__.py": "a357ffc544ad410724c9c3879e0f3deb4328a0fc80e9979d96f80a60852ef71f",
+    "ruby/missions/configuration.py": "b2c472fc95e5db59bd8dd5d144212e4acb5d002eccb1129b99dce95d4278a91d",
+    "ruby/missions/permissions.py": "00078d033aca56822ddbba80a190e14fcdd1dcc96e3e143cff5740c4626f6511",
+    "ruby/missions/policy.py": "79b9fe12b29c482de1d47cdcd4aa2ef4e1fdeea45bd8d3c5c617e4ba9832a72f",
+    "ruby/missions/render.py": "525fc2a6e1e586ee29d0f85e79f819939fdb9db0767277a574fe9cac1f459d2b",
+    "ruby/missions/research.py": "360ee74d2a91eb6e1fb5723837cf433b0969ad0f54bb508b46735cdfd9dd087c",
+    "ruby/missions/store.py": "bf79c2d03c3ea211198b60ca4ae558c73f5856e4ff664af1f5f539a3e2c7fe14",
+    "ruby/missions/transport.py": "f1a5b1b73685ffa4eeaf035e47392ee19879661116307e8db205546d848994c2",
+    "ruby/model_binding.py": "a2d141e1db48e6bf363b7e91dfe75719f5753706e95e449b85746434bca12de2",
+    "ruby/native_jobs.py": "6199ccd3192421379f8589b6530e6d3c5b4551f7440264c2e16df9437cb6d4e2",
+    "ruby/native_offers.py": "55c903c82f893ffadc7fdadf9b8e185bafd88e387c59c1b73d259dc0064a9ef7",
+    "ruby/native_targets.py": "534c67d49f63a2db97c9e11fdda3c8424057a13e280542fdd625e2bb9c6075e3",
+    "ruby/outage.py": "71fd91e687b70125f1549cd6f6e3760c44f506908a76346f66db59d80a97ec81",
+    "ruby/outbound_http.py": "b1952013155d4efcabb6a0befb0c321cd41b4a0c1c8e56990e32840e1debd989",
+    "ruby/outcomes.py": "78677ac58cef4708ecca6bd4cb68e0138fbc0a2e5718a5015e42036c4844afda",
+    "ruby/paths.py": "bfb596f18049b15cd87015d8f08b9df9ed20ff3509fc654b36620755d86f378c",
+    "ruby/patterns.py": "912d088038cb550e4a508ff48e74872ef29f3c8f023bf6e6b85a0d3a7b1084fb",
+    "ruby/phone.py": "0d6e0f2ceadbe67a7b1521ef19d4ba11d556599a071d54cfb19ae1f253b046fd",
+    "ruby/planning_boundary.py": "671a3c5586f8b9e3a4471b743d6c9310fb14e478530e4db3c3d5b47e58077333",
+    "ruby/planning_dates.py": "2155c0f9d7dd2ed3d0051621c2e3cd36f55cb4bffc2f71d64a4c4e7113e66e1c",
+    "ruby/planning_drafts.py": "94f639280ed4c140cae7627cfdf8ef2ece9ebbe96862d153b85e377aa3816440",
+    "ruby/planning_firewall.py": "2aa2726b30ee6db1a4106cbd416a7bbddb52662a605aeb211d0c3bb88d43c3f9",
+    "ruby/planning_gaps.py": "9529ffb3bb23964aae97a50a881790adaeaf822a40922abe595a161400433ce3",
+    "ruby/planning_learn.py": "d870a6adabdd854bcf5aaba69a38b6a40b6a045d3c0c48833378a19263eb8e76",
+    "ruby/planning_outlook.py": "64a3a153e7309b94da2c11af356e244421fd263a550e7e95efd2da7ca69a1db2",
+    "ruby/planning_policy.py": "ccc4667d17608cd4af422604e159a707cf575fcb43deee13bc178ecbe80e8487",
+    "ruby/planning_verify.py": "3b479f8ccd20c762b664be90055b344411ac3315fef6b9c3d75134454f331834",
+    "ruby/prompt.py": "07d96da7c3c890acf4dbb204cf8a77dced5bfd5e464ac6a810157bd19bd1b960",
+    "ruby/provider_choices.py": "905d54282535271870297b19b9bdef5aea5853ff0037bf42f525a9a59480057c",
+    "ruby/provider_runtime.py": "0a37d9072864fcfb124c1cd90e622a7e9f325438e0fe78fe83cd12d4be6f1619",
+    "ruby/provider_setup.py": "28e50d17d096fcf9553bc0d400398fa31d66a102627d4faaa4990a6c8503f858",
+    "ruby/questions.py": "44c697ee721d7d43775e0bf5dca0f24ad032116b1ac2d4c69bec2c1a002df016",
+    "ruby/reschedule.py": "2e6d9b144690f58d4ced1b80d9004317a1ab3887dc3869d76f62b6b2aa58e386",
+    "ruby/rhythm.py": "ee858dfbb8809795bc24c0a65e9b4464723489fe6273f4d536ac40c8aa583ac1",
+    "ruby/rollup.py": "ca2fab0ebad936d60b2c5a635c71c644b79b738621735b468ef72c05f76fa7c2",
+    "ruby/router.py": "56df9f8c2279e569e821b47c10df92fb42f5ad0c528bbde83c128672fc340200",
+    "ruby/saferender.py": "24514020ea1c5aed3d98686f1724e763863e9ca23154a952e6cdd53be4ceea83",
+    "ruby/safety.py": "4a0732caae77a80f58a4483cb1836a2106b2d3e94e62df554d059371ff0353fd",
+    "ruby/scan_recovery.py": "6d93139676c9bd86622ca59464ab8f80733ad8a729d7b114fbb7c3bd497896bc",
+    "ruby/scan_tick.py": "24fb5476f473ed2c3e93b3dad205275aab08941da4e82f50e8920be57244eb91",
+    "ruby/scanner.py": "e18f1b98d877e08de25ffa4b2fd65cbfd669776b84e72e1a3af29abc66771bad",
+    "ruby/schedule.py": "61e12056c7e9ebc7bce33b4e15fb61b44ada8f5a7a312305348921bfa1680467",
+    "ruby/secrets.py": "b4e97530339effb84b022fd865a8846b4e3e6ac941309df256b7445022f39f48",
+    "ruby/sender.py": "fdf074ed813827477949196b4b349ad7385f15555901002497d9bcf733446f5f",
+    "ruby/snapshot.py": "9cf193d7088726e9e83813151b79f515182e0dee7baa86e6a152d069c6dabe17",
+    "ruby/sqlite_observer.py": "ea6b6538ce5cd3101e62f58e4f3f80d19e6edd62923d04265565711e31873635",
+    "ruby/stable_read.py": "ecd0470d102b12c08d6a8c976921e4826093a277f72ddf55af9a886b3a2f22be",
+    "ruby/steering.py": "a9a0b482e24f818ceb4b0d9538dd455d90e595370cfd9cac7c9a13762550b337",
+    "ruby/store.py": "b86a19f1374041b237794056091287dad0cdcca1a57b5dca43255111272a7990",
+    "ruby/support_budget.py": "8d4931b0c66d64f42293e195dfe009561d3e9f8285fc7b17c8e430863ac0fb68",
+    "ruby/task_sources.py": "6be4782f0132b7c12e433c933f24ec7e104eaee16176ad67ad236fe274ad5ea1",
+    "ruby/threads.py": "795eae536f55034ec22930af79f99c4223503b21a8e237406361a8274d2192ce",
+    "ruby/tick.py": "99c86bc13fd4a29b72cab76df075f0a60c7d3fa367f02be521134f218846acfd",
+    "ruby/validate.py": "919d10e98020b10c32d4a7dbc6b6da5a97e3023dc1ed89d61ffd08c08aa0f774",
+    "ruby/verbatim.py": "939655dd4f849b51647a97cf22a8bf3c52936b6ace04c6746df9caf510f089d6",
+    "ruby/wake.py": "85aa09e3a2e4cabb9fc1837c42ac69e2117dfc66583ac4238d406b861cf49bae",
+    "ruby/win_io.py": "8bf300ad51c41cb7ea85ee920a349e285e6fea7ec58363e2c8c14c2c4c47fb2d",
+    "ruby/yamlcompat.py": "497162676dbe109b9a44850d8d9f0bc1cab9f9e99d3d531316b4934daae7b21b"
+}
+STATUS.update({"notices_unpinned": 503, "needs_notices": 501, "notices_unavailable": 503, "notices_bad_reply": 503,
+               "notices_failed": 503, "notices_import": 503, "notices_mixed": 503, "refresh_failed": 503,
+               "stale_choice": 409})
+
+# Written beside the pinned files in the snapshot. Prints exactly one JSON line: the status dict or {"error": code}.
+NOTICES_DRIVER_SOURCE = r'''"""Ruby Controls notices driver (written by dashboard/plugin_api.py into a private snapshot)."""
+import json
+import os
+import re
+import sys
+from pathlib import Path
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+CODE = re.compile(r"[a-z][a-z0-9_]{0,63}")
+
+
+def _error(code):
+    print(json.dumps({"error": code}))
+    return 3
+
+
+def _mixed(agent):
+    for name, mod in list(sys.modules.items()):   # every Ruby module came from the verified snapshot
+        if name == "ruby" or name.startswith("ruby."):
+            f = getattr(mod, "__file__", None)
+            if not f or not os.path.abspath(f).startswith(HERE + os.sep):
+                return True
+    hc = sys.modules.get("hermes_constants")
+    return hc is None or Path(hc.__file__).resolve().parent != Path(agent).resolve()
+
+
+def _offered(st, platform, code):
+    opts = st.get("options") if isinstance(st, dict) else None
+    return isinstance(opts, list) and {"platform": platform, "code": code} in opts
+
+
+def _refusal(exc):
+    code = exc.args[0] if exc.args else None
+    return code if isinstance(code, str) and CODE.fullmatch(code) else "notices_refused"
+
+
+def main():
+    if len(sys.argv) != 5 or sys.argv[1] != "--home" or sys.argv[3] != "--agent":
+        return 2
+    home, agent = Path(sys.argv[2]), sys.argv[4]
+    sys.path[0:0] = [HERE, agent]   # the pinned snapshot first, then the Hermes that runs the dashboard
+    raw = sys.stdin.read(4097)
+    try:
+        req = json.loads(raw) if len(raw) <= 4096 else None
+    except ValueError:
+        req = None
+    if not isinstance(req, dict):
+        return _error("bad_request")
+    try:
+        import hermes_constants
+        from ruby import native_jobs as nj, paths
+    except Exception:  # noqa: BLE001
+        return _error("notices_import")
+    if _mixed(agent):
+        return _error("notices_mixed")
+    try:   # the verified profile: Hermes' own home and Ruby's own data dir for it, never a path from the request
+        data = paths.data_dir()
+        if Path(hermes_constants.get_hermes_home()) != home or data != home / "workspace":
+            return _error("wrong_profile")
+    except Exception:  # noqa: BLE001
+        return _error("wrong_profile")
+    op = req.get("op")
+    try:
+        if op == "select":
+            if not _offered(nj.status(data), req.get("platform"), req.get("code")):
+                return _error("stale_choice")
+            nj.select(data, req["platform"], req["code"])
+        elif op == "disconnect":
+            st = nj.status(data)
+            if not isinstance(st, dict) or st.get("revision") != req.get("revision"):
+                return _error("stale_revision")
+            nj.disconnect(data, req["revision"])
+        elif op != "status":
+            return _error("unknown_op")
+    except ValueError as exc:
+        return _error(_refusal(exc))
+    except Exception:  # noqa: BLE001
+        return _error("notices_failed")
+    try:
+        text = json.dumps(nj.status(data), sort_keys=True)
+    except ValueError as exc:
+        return _error(_refusal(exc))
+    except Exception:  # noqa: BLE001
+        return _error("notices_failed" if op == "status" else "refresh_failed")
+    if _mixed(agent):
+        return _error("notices_mixed")
+    print(text)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
+'''
+
+
+def _notices_agent_dir() -> str | None:
+    """The Hermes checkout this dashboard runs from (by the public ``hermes_constants`` file only), when it has the
+    cron store and delivery-target API Ruby's notice lifecycle uses; else ``None``."""
+    try:
+        import hermes_constants
+        repo = Path(hermes_constants.__file__).resolve().parent
+    except Exception:  # noqa: BLE001
+        return None
+    if not all((repo / rel).is_file() for rel in ("cron/jobs.py", "cron/scheduler_delivery.py")):
+        return None
+    return str(repo) if _env_dir(str(repo)) else None
+
+
+def _notices_state_ok(home: Path) -> bool:
+    """Ruby's notices state and lock: each absent or a plain single-link file (lstat only; nothing opened)."""
+    for name in NOTICES_STATE_FILES:
+        try:
+            if not _single_file(home / "workspace" / name):
+                return False
+        except FileNotFoundError:
+            continue
+        except OSError:
+            return False
+    return True
+
+
+def _notices_view(st) -> dict | None:
+    """Ruby's status rebuilt from the contract fields only, or ``None`` unless it is exactly the contract shape:
+    ``{"state", "selected", "options": [{"platform", "code"}], "revision"}``."""
+    if not isinstance(st, dict) or set(st) != {"state", "selected", "options", "revision"}:
+        return None
+    state, sel, opts, rev = st["state"], st["selected"], st["options"], st["revision"]
+    if state not in NOTICES_STATES or not isinstance(sel, str) or (sel and not _NOTICE_PLATFORM.fullmatch(sel)):
+        return None
+    if (state == "off" and sel) or (state in ("active", "changed") and not sel):
+        return None
+    if not isinstance(rev, str) or not _NOTICE_OPAQUE.fullmatch(rev):
+        return None
+    if not isinstance(opts, list) or len(opts) > NOTICES_OPTIONS_MAX:
+        return None
+    out = []
+    for o in opts:
+        if not isinstance(o, dict) or set(o) != {"platform", "code"} or not isinstance(o["platform"], str) \
+                or not _NOTICE_PLATFORM.fullmatch(o["platform"]) or not isinstance(o["code"], str) \
+                or not _NOTICE_OPAQUE.fullmatch(o["code"]):
+            return None
+        out.append({"platform": o["platform"], "code": o["code"]})
+    if len({o["platform"] for o in out}) != len(out) or len({o["code"] for o in out}) != len(out):
+        return None
+    return {"state": state, "selected": sel, "options": out, "revision": rev}
+
+
+def _notices_call(home: Path, req: dict) -> dict:
+    """Run Ruby's ``native_jobs`` once through the driver from a private snapshot of the verified bytes:
+    ``{"ok": True, "status": view}`` or ``{"ok": False, "code": fixed code}``."""
+    if not NOTICES_TRUST:
+        return {"ok": False, "code": "notices_unpinned"}
+    files, bad = _provider_files(home, NOTICES_TRUST, optional=NOTICES_ENTRY)
+    if bad:
+        return {"ok": False, "code": "needs_notices" if bad in ("host_absent", "needs_providers") else bad}
+    agent = _notices_agent_dir()
+    env = _child_env(home)
+    if agent is None or env is None:
+        return {"ok": False, "code": "notices_unavailable"}
+    env["HERMES_DISABLE_LAZY_INSTALLS"] = "1"
+    user_home = _env_dir(os.environ.get("USERPROFILE" if _WINDOWS else "HOME"))
+    if user_home:   # Hermes locates its default root from the account home, as in this dashboard process
+        env["USERPROFILE" if _WINDOWS else "HOME"] = user_home
+    snap = _mission_snapshot(home, {**files, NOTICES_DRIVER: NOTICES_DRIVER_SOURCE.encode("utf-8")},
+                             prefix="rc-notices-")
+    if snap is None:
+        return {"ok": False, "code": "notices_unavailable"}
+    argv = [_child_python(), "-I", "-B", *(["-X", "utf8"] if _WINDOWS else []), str(snap / NOTICES_DRIVER),
+            "--home", str(home), "--agent", agent]
+    try:
+        p = subprocess.run(argv, input=json.dumps(req), capture_output=True, env=env, timeout=NOTICES_TIMEOUT_S,
+                           cwd=str(home), **_child_options())
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return {"ok": False, "code": "notices_unavailable"}
+    finally:
+        shutil.rmtree(snap, ignore_errors=True)
+    if len(p.stdout or "") > NOTICES_OUT_MAX:
+        return {"ok": False, "code": "notices_bad_reply"}
+    try:
+        out = json.loads(p.stdout, parse_constant=_no_constant, parse_float=_finite_float)
+    except (ValueError, RecursionError, TypeError):
+        out = None
+    if p.returncode != 0:
+        code = out.get("error") if isinstance(out, dict) and set(out) == {"error"} else None
+        return {"ok": False, "code": code if _code_ok(code) else "notices_unavailable"}
+    view = _notices_view(out)
+    return {"ok": True, "status": view} if view is not None else {"ok": False, "code": "notices_bad_reply"}
+
+
+def _notices_scope_fail(scope: dict) -> JSONResponse | None:
+    if scope["state"] != "ruby":
+        return _fail(scope["state"])
+    return None if _notices_state_ok(scope["home"]) else _fail("unsafe_path")
+
+
+def _notices_check(doc: dict) -> tuple[dict | None, str | None]:
+    """``(request for the driver, None)`` for exactly one of the two mutation bodies, else ``(None, code)``."""
+    op = doc.get("op")
+    if not isinstance(op, str) or op not in NOTICES_BODY:
+        return None, "invalid:op"
+    if set(doc) != NOTICES_BODY[op]:
+        return None, "invalid:payload"
+    if op == "select":
+        platform, code = doc["platform"], doc["code"]
+        if not isinstance(platform, str) or not _NOTICE_PLATFORM.fullmatch(platform):
+            return None, "invalid:platform"
+        if not isinstance(code, str) or not _NOTICE_OPAQUE.fullmatch(code):
+            return None, "invalid:code"
+        return {"op": op, "platform": platform, "code": code}, None
+    rev = doc["revision"]
+    if not isinstance(rev, str) or not _NOTICE_OPAQUE.fullmatch(rev):
+        return None, "invalid:revision"
+    return {"op": op, "revision": rev}, None
+
+
+@router.get("/notices")
+async def notices_state():
+    scope = _scope()
+    fail = _notices_scope_fail(scope)
+    if fail:
+        return fail
+    res = await run_in_threadpool(_notices_call, scope["home"], {"op": "status"})
+    return res["status"] if res["ok"] else _fail(res["code"])
+
+
+@router.post("/notices")
+async def notices_change(request: Request):
+    doc, err = await _body(request)
+    if err:
+        return _fail(err)
+    scope = _scope()
+    bad = _target_ok(scope, doc)
+    if bad:
+        return _fail(bad)
+    fail = _notices_scope_fail(scope)
+    if fail:
+        return fail
+    req, bad = _notices_check(doc)
+    if bad:
+        return _fail(bad)
+    res = await run_in_threadpool(_notices_call, scope["home"], req)
+    return res["status"] if res["ok"] else _fail(res["code"])

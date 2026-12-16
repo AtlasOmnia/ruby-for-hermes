@@ -23,7 +23,7 @@ import time
 from datetime import date, datetime, time as dtime
 from typing import Callable
 
-from ..schedule import TZ, TZ_NAME, to_local, to_utc
+from ..schedule import current_zone, to_local, to_utc
 from . import base
 from .calendar import SOURCE, event_ref, is_virtual, window
 
@@ -71,7 +71,7 @@ def _when(v) -> tuple[str, bool]:
             d = date.fromisoformat(v["date"])
         except ValueError:
             raise base.CollectorError("bad_result") from None
-        return datetime.combine(d, dtime(0, 0), tzinfo=TZ).isoformat(timespec="seconds"), True
+        return datetime.combine(d, dtime(0, 0), tzinfo=current_zone()).isoformat(timespec="seconds"), True
     raise base.CollectorError("bad_result")
 
 
@@ -127,7 +127,7 @@ def collect(cfg: dict, now: datetime, *, read: Callable, clock: Callable[[], flo
         deadline = clock() + timeout
         start, end = window(now, horizon)
         args = {"calendarId": "primary", "timeMin": start, "timeMax": end, "singleEvents": True,
-                "orderBy": "startTime", "showDeleted": False, "timeZone": TZ_NAME,
+                "orderBy": "startTime", "showDeleted": False, "timeZone": current_zone().key,
                 "maxResults": min(limit, PAGE_SIZE), "fields": FIELDS}
         items: list = []
         token, seen = None, set()

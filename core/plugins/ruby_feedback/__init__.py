@@ -44,6 +44,22 @@ Three supported extension points, nothing else (no tools, no commands, no platfo
   (``ruby.feedback.record_tapback``). It never reaches the reply path, ``acting``, a grant, ``phone.confirm`` or a
   model turn.
 
+- W7 private channel (``ruby.channel_feedback``; Discord, Matrix, Signal only): ``pre_gateway_dispatch`` runs BEFORE
+  gateway auth, so for these platforms it only takes a bounded in-memory note of a private DM (never a label, never
+  the store, never a skip). ``post_gateway_admission`` runs after auth, bot admission and routing; the admitted payload
+  must match its note exactly (``InboundNotes.admit``), and only then is the reply checked against the user's selected
+  channel route (``channel_feedback.gateway_route``: the saved ``messages`` choice resolved by
+  ``provider_runtime.resolve`` on the trusted host that ``<package>/hermes_host.py`` ``build_host(workspace)`` builds;
+  no host module or no usable choice = no label) and recorded with ``feedback.record_channel_reply``. A label or a
+  control word from the bound owner returns ``{"action": "handled"}`` (no model turn; a control word never authorizes
+  anything there); everything else proceeds to the normal turn.
+- W7 legacy fence: while a ``messages`` choice is saved (or ``providers.json`` cannot be read), the Telegram and
+  iMessage paths record no label, answer, grant, undo, handling marker or mission reply. Only the restrictive phone
+  commands ``stop`` / ``stop today`` / ``pause Nh`` still work there (same identity rules); ``resume`` and every
+  consent or control word from the authorized user are skipped (``ruby_legacy_fenced``) so they never reach a model
+  turn. Without a saved choice, a Telegram or iMessage event still never matches a delivery made on another transport
+  (``feedback.foreign_delivery``).
+
 All callbacks are inert unless the active Hermes home is the ``ruby`` profile and Ruby's store already exists at the
 current schema (never creates or migrates it), and all swallow their own errors.
 
@@ -65,6 +81,7 @@ import sys
 import threading
 from datetime import datetime, timezone
 from pathlib import Path
+from types import SimpleNamespace
 
 log = logging.getLogger("ruby_feedback")
 
@@ -78,6 +95,9 @@ CONSENT_WORDS = frozenset({"go", "do it", "yes", "y", "yes please", "ok", "okay"
                            "confirm", "do that", "go ahead"})
 CLARIFY = "To act on something, reply go directly to the exact Ruby message it belongs to."
 _UNBOUND = {"action": "skip", "reason": "ruby_imsg_unbound"}
+_FENCED = {"action": "skip", "reason": "ruby_legacy_fenced"}
+CHANNEL_PLATFORMS = frozenset({"discord", "matrix", "signal"})   # == ruby.channel_adapter.REVIEWED_PLATFORMS
+_notes: dict[str, object] = {}
 
 
 def _home() -> Path | None:
@@ -109,7 +129,9 @@ def _modules(home: Path):
             return _loaded[key]
         if not (pkg / "__init__.py").exists():
             raise ImportError("ruby package not installed")
-        name = f"{_PKG_NAME}_{len(_loaded)}"
+        # A second plugin instance has its own cache but shares sys.modules.
+        from uuid import uuid4
+        name = f"{_PKG_NAME}_{uuid4().hex}"
         spec = importlib.util.spec_from_file_location(name, pkg / "__init__.py", submodule_search_locations=[str(pkg)])
         mod = importlib.util.module_from_spec(spec)
         sys.modules[name] = mod
@@ -118,6 +140,48 @@ def _modules(home: Path):
                      for m in ("store", "feedback", "questions", "sender", "phone"))
         _loaded[key] = mods
         return mods
+
+
+def _pkg_module(home: Path, name: str):
+    """A submodule of the installed Ruby package loaded by :func:`_modules` (same private name)."""
+    store = _modules(home)[0]
+    return importlib.import_module(f"{store.__name__.rsplit('.', 1)[0]}.{name}")
+
+
+def _legacy_fenced(home: Path) -> bool:
+    """W7: a saved ``messages`` choice (or unreadable settings) fences the Telegram / iMessage inbound paths."""
+    try:
+        return bool(_pkg_module(home, "provider_runtime").messages_fenced(home / "workspace"))
+    except Exception:  # noqa: BLE001 — unknown selection state: fenced
+        return True
+
+
+def _inbound_notes(home: Path):
+    """The pre-auth notes for this Ruby package (one bounded in-memory set per loaded package)."""
+    cf = _pkg_module(home, "channel_feedback")
+    with _lock:
+        notes = _notes.get(cf.__name__)
+        if notes is None:
+            notes = _notes[cf.__name__] = cf.InboundNotes()
+        return notes
+
+
+def _channel_host(home: Path):
+    """The trusted in-process ``RuntimeHost`` from the installed package's ``hermes_host.build_host(workspace)``;
+    ``None`` when the package has no host module or it cannot build one (the channel then records nothing)."""
+    try:
+        hh = _pkg_module(home, "hermes_host")
+    except Exception as exc:  # noqa: BLE001 — no host module (or one that cannot load): no channel
+        log.debug("ruby_feedback channel host module unavailable: %s", type(exc).__name__)
+        return None
+    build = getattr(hh, "build_host", None)
+    if not callable(build):
+        return None
+    try:
+        return build(home / "workspace")
+    except Exception as exc:  # noqa: BLE001 — no host, no channel
+        log.debug("ruby_feedback channel host unavailable: %s", type(exc).__name__)
+        return None
 
 
 def _now() -> datetime:
@@ -146,12 +210,14 @@ def on_platform_event(platform=None, event_type=None, payload=None, **_kwargs):
         home = _ruby_home()
         if home is None:
             return None
+        if _legacy_fenced(home):            # W7: a saved private channel; Telegram reactions record nothing
+            return None
         conn, feedback = _open(home)
         if conn is None:
             return None
         try:
             feedback.record_reaction(conn, chat_id=payload.get("chat_id"), message_id=payload.get("message_id"),
-                                     emojis=payload.get("emojis") or [], now=_now())
+                                     emojis=payload.get("emojis") or [], now=_now(), transport="telegram")
         finally:
             conn.close()
     except Exception as exc:  # noqa: BLE001 — an observer must never break the adapter loop
@@ -196,12 +262,15 @@ def _imsg_tapback(home: Path, payload: dict) -> str:
         lconn.close()
     if own is None or own["owner"] != cfg.owner or own["chat_guid"] != cfg.chat_guid:
         return "not_owned"
+    if _legacy_fenced(home):                # W7: a saved private channel; tapbacks record nothing
+        return "legacy_fenced"
     conn = store.open_existing(home / "workspace")
     if conn is None:
         return "no_store"
     try:
         got = feedback.record_tapback(conn, chat_id=cfg.chat_guid, message_id=target,
-                                      reaction_type=payload.get("reaction_type"), is_add=add, now=_now())
+                                      reaction_type=payload.get("reaction_type"), is_add=add, now=_now(),
+                                      transport="imessage")
     finally:
         conn.close()
     return "labelled" if got else "no_label"
@@ -234,6 +303,11 @@ def pre_gateway_dispatch(event=None, **_kwargs):
         if platform == IMSG_PLATFORM:
             home = _reply_home(source)
             return None if home is None else _imsg_dispatch(home, event, source)
+        if platform in CHANNEL_PLATFORMS:   # W7: before auth -> a bounded in-memory note only, never a decision
+            home = _reply_home(source)
+            if home is not None and _legacy_fenced(home):          # only while a messages choice is saved
+                _inbound_notes(home).note(event, now=_now())
+            return None
         if platform != "telegram":
             return None
         home = _reply_home(source)
@@ -247,7 +321,12 @@ def pre_gateway_dispatch(event=None, **_kwargs):
         text = getattr(event, "text", None)
         mid = getattr(event, "message_id", None)
         now = _now()
-        if phone.parse(text) is not None:                 # S17: stop / stop today / pause Nh / resume
+        fenced = _legacy_fenced(home)
+        cmd = phone.parse(text)
+        if cmd is not None and fenced and cmd[0] == "resume":   # W7: only restrictive commands on a fenced channel
+            return _FENCED if phone.authorized(ident, chat_id=getattr(source, "chat_id", None), user_id=uid,
+                                               from_bot=bool(getattr(source, "is_bot", False))) else None
+        if cmd is not None:                               # S17: stop / stop today / pause Nh / resume
             conn = store.open_existing(home / "workspace")
             try:
                 out = phone.handle(home, conn, ident=ident, chat_id=getattr(source, "chat_id", None), user_id=uid,
@@ -257,11 +336,17 @@ def pre_gateway_dispatch(event=None, **_kwargs):
                 if conn is not None:
                     conn.close()
             return {"action": "skip", "reason": "ruby_control"} if out is not None else None
+        if fenced:                                        # W7: no label, answer, grant or action on Telegram now
+            return _fenced_word(home, text) if str(getattr(source, "chat_id", None)) == str(ident["home_chat_id"]) \
+                else None
         reply_to = getattr(event, "reply_to_message_id", None)
         if reply_to is None:
             return None
         conn = store.open_existing(home / "workspace")
         if conn is None:
+            return None
+        if feedback.foreign_delivery(conn, getattr(source, "chat_id", None), reply_to, "telegram"):
+            conn.close()                                  # W7: another transport's message is never Telegram's
             return None
         try:
             kw = dict(home_chat_id=ident["home_chat_id"], chat_id=getattr(source, "chat_id", None),
@@ -271,7 +356,8 @@ def pre_gateway_dispatch(event=None, **_kwargs):
             out = None
             if questions.record_reply(conn, **kw) is None:
                 # v0.11 "too much"; S10 "undo"; S16c Day Driver words; S17 "go" / "do it" (grants)
-                out = feedback.record_text_feedback(conn, message_id=str(mid) if mid is not None else None, **kw)
+                out = feedback.record_text_feedback(conn, message_id=str(mid) if mid is not None else None,
+                                                    transport="telegram", **kw)
             if isinstance(out, dict) and out.get("confirm"):
                 phone.confirm(conn, home, out["confirm"], now, TRANSPORT)
                 return {"action": "skip", "reason": "ruby_consent"}
@@ -285,6 +371,14 @@ def pre_gateway_dispatch(event=None, **_kwargs):
 def _consent_word(text) -> bool:
     norm = " ".join(str(text or "").lower().replace("!", " ").replace(".", " ").replace(",", " ").split())
     return norm in CONSENT_WORDS
+
+
+def _fenced_word(home: Path, text):
+    """W7 fenced legacy chat: a consent / control word is skipped (it never reaches a model turn as an "approval");
+    other text continues to the normal turn."""
+    if _consent_word(text) or _pkg_module(home, "channel_feedback").classify(text)[0] == "control":
+        return _FENCED
+    return None
 
 
 def _imsg_dispatch(home: Path, event, source):
@@ -316,17 +410,26 @@ def _imsg_dispatch(home: Path, event, source):
         elif not cfg.plain_owner:
             return _UNBOUND
         ident = {"home_chat_id": cfg.chat_guid, "allowed_users": {cfg.allowed_sender}}
-        if phone.parse(text) is not None:
+        fenced = _legacy_fenced(home)
+        cmd = phone.parse(text)
+        if cmd is not None and fenced and cmd[0] == "resume":   # W7: only restrictive commands on a fenced channel
+            return _FENCED
+        if fenced and cmd is None:                         # W7: no label, answer, grant or action on iMessage now
+            return _fenced_word(home, text)
+        if cmd is not None:
             out = phone.handle(home, conn, ident=ident, chat_id=chat, user_id=uid, from_bot=False, message_id=mid,
                                text=text, now=now, transport=TRANSPORT)
             return {"action": "skip", "reason": "ruby_control"} if out is not None else None
+        if reply_to is not None and feedback.foreign_delivery(conn, cfg.chat_guid, str(reply_to), "imessage"):
+            return _UNBOUND                                # W7: another transport's message is never iMessage's
         if reply_to is not None:
             kw = dict(home_chat_id=cfg.chat_guid, chat_id=str(chat), chat_type="dm", from_bot=False,
                       reply_to_message_id=str(reply_to), text=text, now=now, sender_id=str(uid),
                       allowed_users={cfg.allowed_sender})
             if questions.record_reply(conn, **kw) is not None:
                 return None
-            out = feedback.record_text_feedback(conn, message_id=str(mid) if mid is not None else None, **kw)
+            out = feedback.record_text_feedback(conn, message_id=str(mid) if mid is not None else None,
+                                                transport="imessage", **kw)
             if isinstance(out, dict) and out.get("confirm"):
                 phone.confirm(conn, home, out["confirm"], now, TRANSPORT)
                 return {"action": "skip", "reason": "ruby_consent"}
@@ -362,7 +465,54 @@ def pre_llm_call(**_kwargs):
         return None
 
 
+def post_gateway_admission(platform=None, source=None, message_id=None, text=None, **_kwargs):
+    """W7: an admitted private-channel reply -> at most one label on the user's selected channel. Runs after gateway
+    auth; acts only when the admitted payload matches its pre-auth note exactly and the selected route verifies it.
+    ``{"action": "handled"}`` for a label or a bound owner's control word (no model turn), else ``None``."""
+    global LAST_CHANNEL_OUTCOME
+    code = "ignored"
+    try:
+        if platform not in CHANNEL_PLATFORMS or not isinstance(source, dict):
+            return None
+        home = _reply_home(SimpleNamespace(profile=source.get("profile")))
+        if home is None:
+            return None
+        now = _now()
+        admitted = _inbound_notes(home).admit(platform=platform, source=source, message_id=message_id, text=text,
+                                              now=now)
+        if isinstance(admitted, str):
+            code = admitted                                   # not_noted / ambiguous: not Ruby's
+            return None
+        route, why = _pkg_module(home, "channel_feedback").gateway_route(home / "workspace", _channel_host(home))
+        if route is None:
+            code = why
+            return None
+        store, feedback, _q, _s, _p = _modules(home)
+        conn = store.open_existing(home / "workspace")
+        if conn is None:
+            code = "no_store"
+            return None
+        try:
+            out = feedback.record_channel_reply(conn, channel_binding=route, admitted=admitted, now=now)
+        finally:
+            conn.close()
+        code = "labelled" if out.get("accepted") else str(out.get("reason"))
+        if out.get("accepted") or out.get("reason") == "no_authority":
+            return {"action": "handled"}
+        return None
+    except Exception as exc:  # noqa: BLE001 — fail open to the normal turn, never a label
+        code = "hook_error:" + type(exc).__name__
+        log.debug("ruby_feedback channel reply not recorded: %s", code)
+        return None
+    finally:
+        LAST_CHANNEL_OUTCOME = code
+
+
+LAST_CHANNEL_OUTCOME: str | None = None   # content-free code of the last admitted private-channel event (diagnostics)
+
+
 def register(ctx) -> None:
     ctx.register_hook("gateway_platform_event", on_platform_event)
     ctx.register_hook("pre_gateway_dispatch", pre_gateway_dispatch)
+    ctx.register_hook("post_gateway_admission", post_gateway_admission)
     ctx.register_hook("pre_llm_call", pre_llm_call)

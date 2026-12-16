@@ -53,7 +53,7 @@ from . import controls, gate, handling, learned, paths, prepstore, store, valida
 from . import hours as _h
 from . import router as router_mod
 from .collectors import notes as cnotes
-from .schedule import TZ, to_local, to_utc
+from .schedule import current_zone, to_local, to_utc
 
 SCHEMA_ID = "ruby-prep/v1"
 NEED_SCHEMA_ID = "ruby-prep-need/v1"
@@ -221,7 +221,7 @@ def dream_window(data: Path) -> tuple[dtime, dtime]:
 
 
 def window_end(night: str, end: dtime) -> datetime:
-    return datetime.combine(date.fromisoformat(night) + timedelta(days=1), end, tzinfo=TZ)
+    return datetime.combine(date.fromisoformat(night) + timedelta(days=1), end, tzinfo=current_zone())
 
 
 def in_window(now: datetime, night: str | None, start: dtime, end: dtime) -> bool:
@@ -229,7 +229,7 @@ def in_window(now: datetime, night: str | None, start: dtime, end: dtime) -> boo
     if not night:
         return False
     try:
-        lo = datetime.combine(date.fromisoformat(night), start, tzinfo=TZ)
+        lo = datetime.combine(date.fromisoformat(night), start, tzinfo=current_zone())
     except ValueError:
         return False
     return to_utc(lo) <= to_utc(now) < to_utc(window_end(night, end))
@@ -442,7 +442,7 @@ def gather(conn, data: Path, now: datetime, cfg: dict, calendar_fn) -> dict:
                 continue
             at = _aware(r.get("due"))
             admit(r, {"key": r["ref"], "type": "task", "kind": "task", "title": r.get("title") or "",
-                      "start": to_local(at) if at else datetime.combine(d, dtime(12, 0), tzinfo=TZ), "day": d,
+                      "start": to_local(at) if at else datetime.combine(d, dtime(12, 0), tzinfo=current_zone()), "day": d,
                       "minutes": None, "priority": prio, "deadline": deadline, "rec": r, "date_only": at is None})
         elif r.get("source") == "mail" and r.get("ref") and r["ref"] not in seen and r.get("needs_reply") \
                 and r.get("sender_role") == "person":
@@ -462,13 +462,13 @@ def gather(conn, data: Path, now: datetime, cfg: dict, calendar_fn) -> dict:
         rec = {"lane": row["lane"], "local_only": bool(row["local_only"]), "text": row["text"] or ""}
         admit(rec, {"key": row["item_ref"], "type": "scan_" + row["kind"], "kind": "scan",
                     "title": (row["text"] or "")[:200], "start": to_local(at) if at else
-                    datetime.combine(d, dtime(12, 0), tzinfo=TZ), "day": d, "minutes": None, "priority": False,
+                    datetime.combine(d, dtime(12, 0), tzinfo=current_zone()), "day": d, "minutes": None, "priority": False,
                     "deadline": row["kind"] == "deadline", "rec": rec, "date_only": at is None})
 
     pool = _pool(conn, snap or [], now)
     for c in cands:
         c["related"] = _related(c, pool)
-    far = datetime.max.replace(tzinfo=TZ)
+    far = datetime.max.replace(tzinfo=current_zone())
     cands.sort(key=lambda c: (0 if c["related"] else 1, to_utc(c["start"]) if c["start"] else to_utc(far - timedelta(days=2)),
                               0 if c["priority"] else 1, 0 if c["deadline"] else 1, c["key"]))
     shown = cands[:MAX_SHOWN]
@@ -702,6 +702,11 @@ def _make_router(data: Path):
 def run_night(data: Path, *, now: datetime, night: str | None, router=None, calendar_fn=None,
               clock=time.monotonic) -> dict:
     data = Path(data)
+    with controls.zone_scope(data, now):      # W2 zones: the night window and day keys on the user's zone
+        return _run_night(data, now=now, night=night, router=router, calendar_fn=calendar_fn, clock=clock)
+
+
+def _run_night(data: Path, *, now: datetime, night: str | None, router, calendar_fn, clock) -> dict:
     t0 = clock()
     try:
         cfg = load_prep(data)
@@ -931,6 +936,11 @@ def _summary(rows: list[dict], nights: list[str]) -> dict:
 def report(data: Path, now: datetime, nights: int = 14) -> dict:
     """Read-only summary of the last ``nights`` nights (each night of that window, with or without a row) and the
     P1 acceptance gate over the last ``GATE_NIGHTS`` nights. Opens the store read-only (never creates it)."""
+    with controls.zone_scope(Path(data), now):
+        return _report(data, now, nights)
+
+
+def _report(data: Path, now: datetime, nights: int = 14) -> dict:
     nights = int(nights)
     last = to_local(now).date() - timedelta(days=1)            # the newest night that can be complete
     window = [(last - timedelta(days=i)).isoformat() for i in range(nights)][::-1]

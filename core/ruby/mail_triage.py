@@ -46,7 +46,7 @@ from urllib.parse import urlsplit
 from . import planning_firewall as firewall
 from . import router as router_mod
 from .collectors import base, mail, mailbody
-from .schedule import TZ, to_utc
+from .schedule import current_zone, to_utc
 
 LANES = ("personal", "business")
 ICLOUD_DOMAINS = ("icloud.com", "me.com", "mac.com")
@@ -432,7 +432,7 @@ def run(opts: dict, *, now: datetime, open_index, accounts_fn, load_body, mappin
             excerpt, cut = sanitize(body["text"], opts["excerpt_chars"])
             domain = address.rsplit("@", 1)[-1].casefold() if address and "@" in address else None
             try:
-                when = datetime.fromtimestamp(int(received), timezone.utc).astimezone(TZ).isoformat(
+                when = datetime.fromtimestamp(int(received), timezone.utc).astimezone(current_zone()).isoformat(
                     timespec="minutes")
             except (TypeError, ValueError, OverflowError, OSError):
                 when = None

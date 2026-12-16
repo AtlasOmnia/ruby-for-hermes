@@ -8,7 +8,7 @@ from __future__ import annotations
 import urllib.parse
 from datetime import datetime, timedelta, timezone
 
-from ..schedule import TZ, to_local, to_utc
+from ..schedule import current_zone, to_local, to_utc
 from . import base
 
 SOURCE = "weather"
@@ -83,10 +83,10 @@ def collect(cfg: dict, now: datetime, *, http) -> base.Result:
                 continue
             temps = [r["temp"] for r in block]
             prob = max((r["prob"] or 0) for r in block)
-            bs = start.astimezone(TZ).isoformat(timespec="seconds")
+            bs = to_local(start).isoformat(timespec="seconds")
             records.append(base.record(
                 "personal", SOURCE, f"weather:{bs}", fetched, block_start=bs,
-                block_end=end.astimezone(TZ).isoformat(timespec="seconds"),
+                block_end=to_local(end).isoformat(timespec="seconds"),
                 precip_bucket=precip_bucket(prob), temp_bucket=temp_bucket(max(temps)),
                 temp_min_f=round(min(temps)), temp_max_f=round(max(temps)), precip_prob_max=prob,
                 alerts=_alerts(block)))

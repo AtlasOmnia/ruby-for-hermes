@@ -21,6 +21,11 @@ dislike = not_useful, question = unsure (stored as the existing label ``tune`` w
 A tapback only ever writes a label: on a confirmed offer delivery (``feedback``, source ``reaction`` like a Telegram
 reaction, so the expiry sweep, the learner and the precision check read it the same way) or on a confirmed rhythm run
 (its label columns). It never undoes, applies, declines, mutes or runs the rhythm mute check.
+
+W7 channel7: every legacy matcher here (reactions, tapbacks, text replies) binds only to deliveries made on its own
+transport (``transport=`` ``telegram`` / ``imessage``; default: the legacy transports). A delivery that Ruby made on a
+selected private channel (``ruby.channel_adapter``: Discord, Matrix, Signal) is never matched by a Telegram or iMessage
+event, even when its chat id and message id happen to be equal: :func:`foreign_delivery` refuses the whole event.
 """
 from __future__ import annotations
 
@@ -40,6 +45,21 @@ CONTEXT_LIMIT = 5
 BENCH_EXPORT = Path("bench") / "shadow-labelled.jsonl"
 
 
+LEGACY_TRANSPORTS = frozenset({"telegram", "imessage"})
+
+
+def foreign_delivery(conn, chat_id, message_id, transport: str | None = None) -> bool:
+    """True when any delivery for ``(chat_id, message_id)`` was made on a transport other than ``transport`` (default:
+    other than the legacy Telegram / iMessage transports). The caller then refuses the event: no label, no answer,
+    no action."""
+    if chat_id is None or message_id is None:
+        return False
+    allowed = LEGACY_TRANSPORTS if transport is None else frozenset({transport})
+    rows = conn.execute("SELECT DISTINCT transport FROM deliveries WHERE chat_id = ? AND message_ref = ?",
+                        (str(chat_id), str(message_id))).fetchall()
+    return any(r[0] not in allowed for r in rows)
+
+
 def _norm(emoji: str) -> str:
     return str(emoji).replace("\ufe0f", "").strip()
 
@@ -54,7 +74,18 @@ def label_for(emojis) -> tuple[str, str | None]:
     return "no_reaction", (emojis[0][:16] if emojis else None)
 
 
-def record_reaction(conn, *, chat_id, message_id, emojis, now: datetime) -> dict | None:
+def record_reaction(conn, *, chat_id, message_id, emojis, now: datetime, transport: str | None = None) -> dict | None:
+    """A Telegram reaction -> one label (or a ↩️ undo / a 👎 decline), on the user's Controls zone (audit3 F1: the
+    Day Driver's same-day check reads the user's local date, never New York's). Never on another transport's
+    delivery (:func:`foreign_delivery`)."""
+    from . import controls
+    if foreign_delivery(conn, chat_id, message_id, transport):
+        return None
+    with controls.conn_zone_scope(conn, now):
+        return _record_reaction(conn, chat_id=chat_id, message_id=message_id, emojis=emojis, now=now)
+
+
+def _record_reaction(conn, *, chat_id, message_id, emojis, now: datetime) -> dict | None:
     if chat_id is None or message_id is None:
         return None
     chat_id, message_id = str(chat_id), str(message_id)
@@ -110,10 +141,21 @@ TAPBACK_LABELS = {"like": ("useful", "👍"), "love": ("useful", "❤️"), "dis
                   "question": ("tune", "❓")}
 
 
-def record_tapback(conn, *, chat_id, message_id, reaction_type, is_add, now: datetime) -> dict | None:
+def record_tapback(conn, *, chat_id, message_id, reaction_type, is_add, now: datetime,
+                   transport: str | None = None) -> dict | None:
     """An iMessage tapback on one of Ruby's own messages (the caller has already bound ``message_id`` to a GUID Ruby
     registered for this chat) -> one label. Removing the same tapback clears it to ``no_reaction`` (as a removed
-    Telegram reaction does); laugh, emphasis and custom emoji change nothing. Label only, nothing else."""
+    Telegram reaction does); laugh, emphasis and custom emoji change nothing. Label only, nothing else. Runs on the
+    user's Controls zone like every reply path (audit3 F1). Never on another transport's delivery."""
+    from . import controls
+    if foreign_delivery(conn, chat_id, message_id, transport):
+        return None
+    with controls.conn_zone_scope(conn, now):
+        return _record_tapback(conn, chat_id=chat_id, message_id=message_id, reaction_type=reaction_type,
+                               is_add=is_add, now=now)
+
+
+def _record_tapback(conn, *, chat_id, message_id, reaction_type, is_add, now: datetime) -> dict | None:
     mapped = TAPBACK_LABELS.get(reaction_type) if isinstance(reaction_type, str) else None
     if mapped is None or chat_id is None or not message_id or not isinstance(is_add, bool):
         return None
@@ -194,11 +236,31 @@ def _hours_doc(conn, now: datetime):
 
 
 def record_text_feedback(conn, *, home_chat_id, chat_id, chat_type, from_bot, reply_to_message_id, text,
-                         now: datetime, sender_id=None, allowed_users=None, message_id=None) -> dict | None:
+                         now: datetime, sender_id=None, allowed_users=None, message_id=None,
+                         transport: str | None = None) -> dict | None:
     """v0.11: a reply of exactly "too much" (or "too many" / "too often") to one of Ruby's live texts labels that
     offer ``not_useful`` (``source = reply``, ``reaction = "too much"``) — the fatigue signal the onboarding line
     promises; it counts toward precision and so toward the automatic step-down. Accepted only in Ruby's home chat,
-    from a non-bot, from the user (same identity rule as question answers). Anything else returns ``None``."""
+    from a non-bot, from the user (same identity rule as question answers). Anything else returns ``None``.
+
+    safety4 (audit3 F1/F2): the whole reply runs on the user's Controls zone (``controls.conn_zone_scope``), so every
+    same-day / local-midnight approval check below reads the user's local date. While the stored v4 settings are
+    invalid (zone unknown) only the label ("too much") and undo replies are handled; every approval, grant, request
+    or marker path is refused with ``reason: settings_invalid`` and nothing is written.
+
+    W7: a reply to another transport's delivery (:func:`foreign_delivery`) is refused before any path runs."""
+    from . import controls
+    if foreign_delivery(conn, chat_id, reply_to_message_id, transport):
+        return None
+    with controls.conn_zone_scope(conn, now):
+        return _record_text_feedback(conn, home_chat_id=home_chat_id, chat_id=chat_id, chat_type=chat_type,
+                                     from_bot=from_bot, reply_to_message_id=reply_to_message_id, text=text, now=now,
+                                     sender_id=sender_id, allowed_users=allowed_users, message_id=message_id)
+
+
+def _record_text_feedback(conn, *, home_chat_id, chat_id, chat_type, from_bot, reply_to_message_id, text,
+                          now: datetime, sender_id=None, allowed_users=None, message_id=None) -> dict | None:
+    from . import controls
     from .questions import _is_the_user  # one identity rule for every reply Ruby acts on
 
     if not home_chat_id or chat_id is None or str(chat_id) != str(home_chat_id):
@@ -206,6 +268,9 @@ def record_text_feedback(conn, *, home_chat_id, chat_id, chat_type, from_bot, re
     if from_bot or reply_to_message_id is None or not _is_the_user(chat_id, chat_type, sender_id, allowed_users):
         return None
     source = grant_source(chat_id, sender_id, allowed_users, message_id)
+    word = _norm_reply(text)
+    if word not in UNDO_WORDS and word not in TOO_MUCH and controls.settings_fail_closed(conn, now):
+        return {"target": "settings", "accepted": False, "reason": "settings_invalid"}
     from . import backlog, followups  # S18 Max: the reset's numbered choice, then replies to Ruby's follow-ups
     out = backlog.on_reply(conn, chat_id=chat_id, message_id=reply_to_message_id, text=text, now=now, source=source)
     if out is not None:
@@ -247,6 +312,22 @@ def record_text_feedback(conn, *, home_chat_id, chat_id, chat_type, from_bot, re
     return {"target": "offer", "offer_id": row["offer_id"], "label": "not_useful"}
 
 
+def record_channel_reply(conn, *, channel_binding, admitted, now: datetime) -> dict:
+    """W5: a reply on the user's selected private channel (``ruby.channel_feedback``) -> at most one label, nothing
+    else: never acting, phone controls, grants, handling markers, day-plan or mission replies.
+
+    ``channel_binding`` is the same ``channel_adapter.ChannelRoute`` the sender used; ``admitted`` must be the
+    ``channel_feedback.AdmittedReply`` that ``InboundNotes.admit`` built from the gateway's ``post_gateway_admission``
+    payload. A raw (pre-auth) gateway event is refused as ``pre_auth``. Returns
+    ``{"target": "offer", "offer_id", "label", "platform", "accepted": True}`` or
+    ``{"target": "channel", "accepted": False, "reason": <fixed code>}``."""
+    from . import channel_feedback
+    out, why = channel_feedback.record_admitted(channel_binding, conn, admitted, now=now)
+    if out is not None:
+        return {**out, "accepted": True}
+    return {"target": "channel", "accepted": False, "reason": why}
+
+
 def _safe_text(conn, offer: dict) -> str:
     """Defense in depth: re-validate the stored text against its tick snapshot (lane-only when none) before it is
     shown to any model; a failure is never shown."""
@@ -263,7 +344,9 @@ def open_offers(conn, now: datetime, limit: int = CONTEXT_LIMIT) -> list[dict]:
     marks = ",".join("?" * len(OPEN_STATES))
     out = []
     for r in conn.execute(f"SELECT id, tag, text, state, lane, kind, item_ref, tick_id, created_at, expires_at FROM offers "
-                          f"WHERE shadow = 0 AND state IN ({marks}) ORDER BY created_at DESC, id DESC", OPEN_STATES):
+                          f"WHERE shadow = 0 AND state IN ({marks}) AND NOT EXISTS (SELECT 1 FROM deliveries d WHERE "
+                          "d.offer_id = offers.id AND d.transport LIKE 'native:%') "  # Local review only.
+                          "ORDER BY created_at DESC, id DESC", OPEN_STATES):
         if r["expires_at"] and to_utc(datetime.fromisoformat(r["expires_at"])) <= to_utc(now):
             continue
         o = dict(r)

@@ -48,7 +48,7 @@ from datetime import date, datetime, time, timezone
 from . import findings, store
 from .collectors.config import SOURCES as _COLLECTOR_SOURCES
 from .collectors.notes import SOURCES as _NOTE_SOURCES
-from .schedule import TZ, local_day_bounds, to_local
+from .schedule import current_zone, local_day_bounds, to_local
 
 OWNER_CLI = "owner-cli"
 REQUIRED = 3
@@ -466,7 +466,7 @@ def _real(conn) -> bool:
 def _verified(conn, day: str, since: str) -> list[tuple]:
     """Verified tick observations on local ``day`` after ``since``: (local time, snapshot records) for every captured
     snapshot whose tick receipt shows a real decision (judged, or gated because records were held back)."""
-    lo, hi = local_day_bounds(datetime.combine(date.fromisoformat(day), time(12, 0), tzinfo=TZ))
+    lo, hi = local_day_bounds(datetime.combine(date.fromisoformat(day), time(12, 0), tzinfo=current_zone()))
     out = []
     for r in _rows(conn, "SELECT s.captured_at, s.records, t.decision, t.reason FROM tick_snapshots s JOIN ticks t "
                          "ON t.tick_id = s.tick_id WHERE s.captured_at >= ? AND s.captured_at < ? AND "

@@ -423,8 +423,8 @@ def test_real_path_no_settings_file_is_adaptive(data_dir, queues):
     assert texts[0].endswith(cs.HINT) and not texts[1].endswith(cs.HINT)
 
 
-def test_real_path_unreadable_settings_are_the_exact_legacy_text(data_dir, queues):
-    """Settings that exist but cannot be used fail to the legacy wording (quick replies, byte for byte)."""
+def test_real_path_unreadable_settings_hold_checks(data_dir, queues):
+    """A broken document can hide a foreign zone; do not send on the legacy clock."""
     from dayplan_helpers import Routed
     from test_dayplan_live import live
     live(data_dir)
@@ -434,7 +434,7 @@ def test_real_path_unreadable_settings_are_the_exact_legacy_text(data_dir, queue
     for hh, mm in ((8, 0),) + tuple(TICKS):
         run(t(hh, mm), w, r, tg)
     texts = [c["text"] for c in _checks(data_dir)]
-    assert texts and all(x.endswith(MENU_SOFT) for x in texts)
+    assert texts == [] and not tg.calls
 
 
 def test_real_path_adaptive_hint_first_and_after_an_unanswered_check(data_dir, queues):

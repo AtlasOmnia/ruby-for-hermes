@@ -31,7 +31,7 @@ from pathlib import Path
 from urllib.parse import unquote
 from urllib.request import pathname2url
 
-from ..schedule import TZ, to_utc
+from ..schedule import current_zone, to_utc
 from .. import scanner
 from . import base, mailbody
 
@@ -264,7 +264,7 @@ def collect(cfg: dict, now: datetime, *, open_index=None, accounts=None, load_bo
             fields = _body_fields(loader, rowid, urls.get(home_box) or urls.get(box), budget, bcfg)
             asks = bool(_ASKS.search(full_subject)) or bool(fields["body"] and _ASKS.search(fields["body"][:500]))
             needs_reply = role == "person" and (bool(flagged) or asks or bool(_PREFIX.match(full_subject)))
-            when = datetime.fromtimestamp(int(received), timezone.utc).astimezone(TZ).isoformat(timespec="seconds")
+            when = datetime.fromtimestamp(int(received), timezone.utc).astimezone(current_zone()).isoformat(timespec="seconds")
             domain = (address or "").rsplit("@", 1)[-1].casefold() if "@" in (address or "") else None
             records.append(base.record(
                 lane, SOURCE, f"mail:{rowid}", fetched, account=base.clip(meta.get("name"), 80),

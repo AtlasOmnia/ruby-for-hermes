@@ -119,7 +119,7 @@ def test_missing_prerequisites_keep_mission_actions_off(tmp_path, monkeypatch):
 
 def test_feedback_reply_path_routes_to_the_bridge_when_wired(w):
     """Runs only once the parent applies evidence/reply/feedback-wiring.patch (feedback.py is outside this lane)."""
-    if "mission_bridge" not in inspect.getsource(feedback.record_text_feedback):
+    if "mission_bridge" not in inspect.getsource(feedback._record_text_feedback):
         pytest.skip("feedback.py wiring not applied in this tree (parent-owned)")
     _, view = w.ready_offer()
     out = feedback.record_text_feedback(w.conn, home_chat_id=CHAT, chat_id=CHAT, chat_type="private", from_bot=False,

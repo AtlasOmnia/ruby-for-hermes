@@ -13,9 +13,11 @@ One fire = one :func:`run`:
    another mission never withhold this one) and enabled, no fence, no HOLD / unreadable STOP / STOP since consent,
    firewall environment and profile as enrolled, inside hours. The engine rechecks it before claim, around ``prepare``, before staging, listing, retention and
    notification; research rechecks it before every source read and before release.
-3. ``engine.run_once`` with the derived settings, the complete authoritative event list and Ruby's runtime zone
-   for the local-day cap (refused ``timezone_unavailable`` when the zone cannot be loaded). ``prepare`` is the
-   research adapter: the enrolled catalog only, the latest-start rule (15 minutes before the decision deadline)
+3. ``engine.run_once`` with the derived settings, the complete authoritative event list and the user's trusted
+   local zone (Controls v4 hours, else Ruby's legacy runtime zone) for the local-day cap (refused
+   ``invalid:hours_timezone`` for an invalid setting, ``timezone_unavailable`` when the zone cannot be loaded).
+   ``prepare`` is the research adapter: the enrolled catalog only, the latest-start rule (15 minutes before the
+   decision deadline)
    added to the gate, public reads only when ``public_research`` is effective and only through
    :class:`ruby.missions.budget.BoundedFetch` (persisted cap across retries). A retryable research refusal becomes
    a transient error (bounded engine retry on a later fire); anything else fails the attempt.
@@ -48,9 +50,12 @@ def _now() -> datetime:
     return ideas._now()
 
 
-def _zone():
-    from ruby import ideas            # Ruby's runtime zone (the hours grid's zone)
-    return ideas._tz()
+def _zone(data=None, now: datetime | None = None):
+    """The local-day zone: the user's trusted Controls v4 hours zone for ``data`` (``ideas.tz_name``), the legacy
+    runtime zone without ``data``. ``ideas.IdeasError`` for an invalid zone setting."""
+    from zoneinfo import ZoneInfo
+    from ruby import ideas
+    return ZoneInfo(ideas.tz_name(data, now)) if data is not None else ideas._tz()
 
 
 def _production_fetch(allowed_hosts):
@@ -129,8 +134,11 @@ def run(data, *, now: datetime, fetch_factory=None, monotonic=None) -> dict:
     code = C.gate_state(data, revision=None, now=now, pin=pin)
     if code is not None:
         return {"status": "gated", "reason": code}
+    from ruby import ideas
     try:
-        zone = _zone()
+        zone = _zone(data, now)
+    except ideas.IdeasError as exc:  # an invalid zone setting: refuse, never fall back to another day
+        return {"status": "refused", "reason": exc.code}
     except Exception:  # noqa: BLE001 — no zone data: the local-day cap cannot be applied
         return {"status": "refused", "reason": "timezone_unavailable"}
     settings = C.engine_settings(doc)

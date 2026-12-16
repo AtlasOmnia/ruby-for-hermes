@@ -27,6 +27,9 @@ Run with Hermes' own Python so the supported cron store API (file-locked, same a
   ~/.hermes/hermes-agent/venv/bin/python rubyctl.py patterns list [--all] [--json] | export <file> [--all] | import <file>
                  | retire <id> | learn-gym <outcomes.jsonl>   (S13 learned need-patterns) [--data-dir DIR]
                  | reaudit [--apply] [--json]   (S13.1: remove false recurring-completion misses; dry run by default)
+  ~/.hermes/hermes-agent/venv/bin/python rubyctl.py notices status|review | select PLATFORM --confirm CODE
+                 | disconnect --revision REV | api   (W2 native notices for the ruby profile; api: one JSON request on
+                 stdin, one status or {"error": code} line on stdout)
   ~/.hermes/hermes-agent/venv/bin/python rubyctl.py goals list|show|create|update|progress|note|milestone-add|milestone-done
                  |complete|delete [options as ruby_goals.py] | import [--apply]   (Goals Slice 1; P0 import dry run by
                  default) [--json] [--data-dir DIR]
@@ -45,6 +48,14 @@ cron store and the root plugins dir are never touched. Uninstall disables the pl
 removing its files (the CLI resolves the plugin from its directory) and verifies it is off ``plugins.enabled``;
 "enabled" follows Hermes' load rule: on ``plugins.enabled`` and not on ``plugins.disabled``.
 
+W9 pack9: the opt-in ``ruby_model`` plugin (docs/HERMES-MODEL.md) ships beside it in the profile's ``plugins/`` and
+is covered by the same manifest, upgrade backups, edit protection, verify and uninstall. Ruby NEVER enables it and
+never writes its trust settings: the user runs ``hermes -p ruby plugins enable ruby_model`` and adds
+``plugins.entries.ruby_model.llm``. Install / upgrade refuse to place its files where Hermes would activate them
+without that step (still listed on ``plugins.enabled`` while its files are gone, a pre-opt-in config that Hermes'
+migration would grandfather, or a copy in the root plugins dir); uninstall takes it off ``plugins.enabled`` through
+the CLI before its files are removed.
+
 Rollback levels:
   1. hold      -> creates workspace/HOLD; the tick records ``held`` and changes nothing else.
   2. uninstall -> removes exactly the jobs/files in the manifest; archives Ruby's state files to
@@ -54,9 +65,12 @@ Rollback levels:
 from __future__ import annotations
 
 import argparse
+import contextlib
 import hashlib
+import io
 import json
 import os
+import re
 import shutil
 import stat
 import subprocess
@@ -70,6 +84,11 @@ from ruby.paths import LEGACY_STATE_NAMES, STATE_NAMES  # noqa: E402  (single so
 
 PROFILE = "ruby"
 PLUGIN = "ruby_feedback"
+MODEL_PLUGIN = "ruby_model"   # W9 pack9: installed with Ruby, enabled only by the user (never by rubyctl)
+PLUGINS = (PLUGIN, MODEL_PLUGIN)
+# Hermes' config schema 21 made plugins opt-in; its 20 -> 21 migration grandfathers every plugin found in the
+# profile's plugins/ dir into plugins.enabled when the config has an explicit older version and no such list.
+HERMES_OPT_IN_CONFIG = 21
 JOB_FIELDS = ("name", "script", "deliver", "enabled_toolsets", "no_agent", "timezone")
 LEGACY_TICK = "*/30 8-22 * * *"   # pre-v4 tick grid: still valid (narrower) until `rubyctl reschedule` widens it
 # S10: the executor, its Todoist write adapter and its action log ship only to the ruby-hands profile
@@ -78,6 +97,12 @@ HANDS_ONLY = frozenset({"ruby/hands/executor.py", "ruby/hands/todoist.py", "ruby
 # Beta 5: the optional mission job's registry and the mission ledger are Ruby state too (archived on uninstall).
 MISSION_STATE_NAMES = ("mission_job", "missions")
 MISSION_VERBS = ("status", "enable", "disable", "remove", "recover")
+# W2 native notices: the guarded no-agent entry ``ruby.native_jobs`` pins its one notice job to (packaged here), the
+# ``notices api`` request bound and the exact status vocabulary it passes through.
+NOTICE_ENTRY = "ruby_notice.py"
+NOTICE_STATES = ("off", "active", "changed", "unavailable", "invalid", "held")
+NOTICE_REQUEST_MAX = 4096
+NOTICE_VALUE_MAX = 256
 
 
 def state_names() -> tuple[str, ...]:
@@ -242,13 +267,15 @@ def sources() -> dict[str, Path]:
     """Installed relative path (under the profile scripts dir) -> repo source. The whole package ships."""
     out = {"ruby_tick.py": REPO / "ruby_tick.py", "ruby_digest.py": REPO / "ruby_digest.py",
            "ruby_dream.py": REPO / "ruby_dream.py",
+           "ruby_context.py": REPO / "ruby_context.py",
            "ruby_controls.py": REPO / "ruby_controls.py",  # Controls v0.1: the plugin's JSON entry
            "ruby_handling.py": REPO / "ruby_handling.py",  # tick focus: handling markers (Ruby's chat agent)
            "ruby_goals.py": REPO / "ruby_goals.py",  # Goals Slice 1: the chat agent's goal entry
            "ruby_controls_goals.py": REPO / "ruby_controls_goals.py",  # Controls v5: Goals/Ideas/Steering bridge
            "ruby_ideas_run.py": REPO / "ruby_ideas_run.py",  # Ideas engine v1: fixed no-agent routine runner
            "ruby_anticipate.py": REPO / "ruby_anticipate.py",  # P1: anticipation pass (dream external stage, log only)
-           "ruby_missions.py": REPO / "ruby_missions.py"}  # Beta 5: fixed entry of the optional mission job
+           "ruby_missions.py": REPO / "ruby_missions.py",  # Beta 5: fixed entry of the optional mission job
+           NOTICE_ENTRY: REPO / NOTICE_ENTRY}  # W2: guarded entry of the native notice job (ruby.native_jobs)
     for src in sorted((REPO / "ruby").rglob("*.py")):  # subpackages too (ruby/collectors/ since S2)
         if "__pycache__" not in src.parts and src.relative_to(REPO).as_posix() not in HANDS_ONLY:
             out[src.relative_to(REPO).as_posix()] = src
@@ -259,10 +286,14 @@ def sources() -> dict[str, Path]:
     return out
 
 
-def plugin_sources() -> dict[str, Path]:
-    """Installed relative path (under the profile plugins dir) -> repo source."""
-    root = REPO / "plugins" / PLUGIN
-    return {f"{PLUGIN}/{p.name}": p for p in sorted(root.iterdir()) if p.is_file() and p.suffix in (".py", ".yaml")}
+def plugin_sources(names: tuple[str, ...] = PLUGINS) -> dict[str, Path]:
+    """Installed relative path (under the profile plugins dir) -> repo source, for each plugin in *names*."""
+    out: dict[str, Path] = {}
+    for name in names:
+        root = REPO / "plugins" / name
+        out.update({f"{name}/{p.name}": p for p in sorted(root.iterdir())
+                    if p.is_file() and p.suffix in (".py", ".yaml")})
+    return out
 
 
 def spec() -> dict:
@@ -276,7 +307,13 @@ def paths(home: Path) -> dict:
             "scripts": profile / "scripts", "package": profile / "scripts" / "ruby",
             "jobs_json": profile / "cron" / "jobs.json", "backups": profile / "cron" / "backups",
             "archive": profile / "ruby-archive", "plugins": profile / "plugins", "plugin_dir": profile / "plugins" / PLUGIN,
-            "config_yaml": profile / "config.yaml", "root_plugin": home / "plugins" / PLUGIN}
+            "model_plugin_dir": profile / "plugins" / MODEL_PLUGIN,
+            "config_yaml": profile / "config.yaml", "root_plugin": home / "plugins" / PLUGIN,
+            "root_model_plugin": home / "plugins" / MODEL_PLUGIN}
+
+
+def _plugin_dir(P: dict, name: str) -> Path:
+    return P["plugin_dir"] if name == PLUGIN else P["model_plugin_dir"]
 
 
 def targets(P: dict) -> dict[str, Path]:
@@ -298,12 +335,15 @@ def hermes_bin() -> str:
     return str(cand) if cand.exists() else (shutil.which("hermes") or "hermes")
 
 
-def plugin_cli(profile: Path, verb: str) -> tuple[bool, str]:
-    """Supported route: ``hermes plugins enable|disable ruby_feedback`` with HERMES_HOME = the ruby profile.
+def plugin_cli(profile: Path, verb: str, name: str = PLUGIN) -> tuple[bool, str]:
+    """Supported route: ``hermes plugins enable|disable <name>`` with HERMES_HOME = the ruby profile.
     ``HERMES_DISABLE_LAZY_INSTALLS=1`` is forced on this child only: enabling one plugin must never let the Hermes
-    CLI auto-install unrelated default plugins (or anything else) into the user's root home."""
+    CLI auto-install unrelated default plugins (or anything else) into the user's root home. rubyctl only ever
+    *enables* ``ruby_feedback``; ``ruby_model`` is only ever disabled here (uninstall), never enabled."""
+    if verb == "enable" and name != PLUGIN:
+        raise ValueError(f"rubyctl never enables {name}")
     env = {**os.environ, "HERMES_HOME": str(profile), "HERMES_DISABLE_LAZY_INSTALLS": "1"}
-    cmd = [hermes_bin(), "plugins", verb, PLUGIN]
+    cmd = [hermes_bin(), "plugins", verb, name]
     for timeout in (120, 300):
         try:
             r = subprocess.run(cmd, capture_output=True, text=True, env=env, stdin=subprocess.DEVNULL, timeout=timeout)
@@ -315,73 +355,144 @@ def plugin_cli(profile: Path, verb: str) -> tuple[bool, str]:
     return False, "TimeoutExpired"
 
 
-def plugin_lists(P: dict) -> tuple[list, list]:
-    """``(plugins.enabled, plugins.disabled)`` from the profile config (read-only; writes go through the CLI)."""
+def _profile_config(P: dict) -> dict | None:
+    """The profile's parsed ``config.yaml`` (read-only), ``{}`` when not a mapping, ``None`` when absent."""
     path = P["config_yaml"]
     if not path.exists():
-        return [], []
+        return None
     from ruby.yamlcompat import safe_load
     doc = safe_load(path.read_text(encoding="utf-8")) or {}
-    plugins = (doc.get("plugins") or {}) if isinstance(doc, dict) else {}
+    return doc if isinstance(doc, dict) else {}
+
+
+def plugin_lists(P: dict) -> tuple[list, list]:
+    """``(plugins.enabled, plugins.disabled)`` from the profile config (read-only; writes go through the CLI)."""
+    doc = _profile_config(P) or {}
+    plugins = doc.get("plugins") or {}
     if not isinstance(plugins, dict):
         return [], []
     lists = [plugins.get(k) for k in ("enabled", "disabled")]
     return tuple(list(v) if isinstance(v, list) else [] for v in lists)  # type: ignore[return-value]
 
 
-def plugin_enabled(P: dict) -> bool:
-    """Hermes' load rule: on the ``plugins.enabled`` allow-list and not on the ``plugins.disabled`` deny-list
-    (an explicit disable wins)."""
+def _effectively_enabled(P: dict, name: str) -> bool:
+    """Hermes' load rule for *name*: on the ``plugins.enabled`` allow-list and not on the ``plugins.disabled``
+    deny-list (an explicit disable wins)."""
     enabled, disabled = plugin_lists(P)
-    return PLUGIN in enabled and PLUGIN not in disabled
+    return name in enabled and name not in disabled
 
 
-def plugin_listed_enabled(P: dict) -> bool:
+def plugin_enabled(P: dict) -> bool:
+    """``ruby_feedback`` is effectively enabled (Hermes' load rule, see :func:`_effectively_enabled`)."""
+    return _effectively_enabled(P, PLUGIN)
+
+
+def model_plugin_enabled(P: dict) -> bool:
+    """``ruby_model`` is effectively enabled: only ever by the user's own step, never by rubyctl."""
+    return _effectively_enabled(P, MODEL_PLUGIN)
+
+
+def plugin_listed_enabled(P: dict, name: str = PLUGIN) -> bool:
     """Still on the allow-list at all (even if the deny-list also names it): uninstall clears this."""
-    return PLUGIN in plugin_lists(P)[0]
+    return name in plugin_lists(P)[0]
 
 
-def disable_plugin(P: dict) -> tuple[bool, str]:
-    """Take ``ruby_feedback`` off the profile's allow-list through the supported CLI, idempotently.
+def model_plugin_hazards(P: dict) -> list[str]:
+    """Why placing (or keeping) the ``ruby_model`` files would let Hermes load it without the user's own enable, or
+    load it outside the ruby profile; ``[]`` when safe. Read-only. Checked by install and upgrade before anything is
+    written, and by verify.
+
+    - a copy in the root plugins dir: the root (default) profile would discover it;
+    - ``ruby_model`` effectively enabled while any of its files is missing: copying them would activate a stale
+      allow-list entry (left by an earlier install, a hand edit or another tool) without a new user step;
+    - a config with an explicit ``_config_version`` below Hermes' opt-in schema and no ``plugins.enabled`` list:
+      Hermes' next config migration grandfathers every plugin in the profile's ``plugins/`` into ``plugins.enabled``.
+    """
+    out = []
+    if os.path.lexists(P["root_model_plugin"]):
+        out.append(f"{MODEL_PLUGIN} is in the root plugins dir ({P['root_model_plugin']}); the root profile would load "
+                   "it. Remove that copy (Ruby installs it for the ruby profile only)")
+    missing = [rel for rel in plugin_sources((MODEL_PLUGIN,)) if not (P["plugins"] / rel).exists()]
+    if missing and model_plugin_enabled(P):
+        out.append(f"{MODEL_PLUGIN} is on plugins.enabled in {P['config_yaml']} but its files are not installed: "
+                   "installing them would activate it without your step. Remove it from plugins.enabled "
+                   "(or run `rubyctl uninstall`, which disables it through Hermes' CLI), then retry")
+    doc = _profile_config(P)
+    if doc is not None:
+        plugins = doc.get("plugins")
+        ver = doc.get("_config_version")
+        listed = isinstance(plugins, dict) and isinstance(plugins.get("enabled"), list)
+        if not listed and isinstance(ver, int) and not isinstance(ver, bool) and ver < HERMES_OPT_IN_CONFIG:
+            out.append(f"{P['config_yaml']} predates Hermes' opt-in plugins (_config_version {ver}) and has no "
+                       f"plugins.enabled list: Hermes' config migration would enable every plugin in {P['plugins']}, "
+                       f"{MODEL_PLUGIN} included. Give it an explicit plugins.enabled list first, then retry")
+    return out
+
+
+def model_trust_present(P: dict) -> bool:
+    """The user's own trust block ``plugins.entries.ruby_model.llm`` exists (Ruby never writes it)."""
+    doc = _profile_config(P) or {}
+    plugins = doc.get("plugins")
+    entries = plugins.get("entries") if isinstance(plugins, dict) else None
+    entry = entries.get(MODEL_PLUGIN) if isinstance(entries, dict) else None
+    return isinstance(entry, dict) and isinstance(entry.get("llm"), dict)
+
+
+def model_plugin_line(P: dict) -> str:
+    """One status line for the opt-in model plugin: installed?, enabled by the user?, trust present?"""
+    if not P["model_plugin_dir"].is_dir():
+        return f"plugin {MODEL_PLUGIN} (opt-in): not installed"
+    if not model_plugin_enabled(P):
+        return (f"plugin {MODEL_PLUGIN} (opt-in): installed, NOT enabled (Ruby never enables it). To use a Hermes "
+                f"model: {with_profile_home(P['profile'], 'hermes plugins enable ' + MODEL_PLUGIN)} and add "
+                f"plugins.entries.{MODEL_PLUGIN}.llm (docs/HERMES-MODEL.md)")
+    return (f"plugin {MODEL_PLUGIN} (opt-in): enabled by you; trust settings "
+            + ("present" if model_trust_present(P) else f"MISSING (plugins.entries.{MODEL_PLUGIN}.llm; Hermes refuses "
+               "every model call until you add them)"))
+
+
+def disable_plugin(P: dict, name: str = PLUGIN) -> tuple[bool, str]:
+    """Take *name* off the profile's allow-list through the supported CLI, idempotently.
 
     The real ``hermes plugins disable`` must resolve the plugin from its directory, so this runs while the
     files exist. When the directory is already gone (deleted by hand, or left by an older rubyctl) but the
     config still lists the plugin, the repo copy is restored first so the CLI can resolve it; the caller
     removes it again. Returns ``(ok, detail)``; ``ok`` means the allow-list no longer names the plugin.
     """
-    if not plugin_listed_enabled(P):
+    if not plugin_listed_enabled(P, name):
         return True, "already not enabled"
     restored = []
-    for rel, src in plugin_sources().items():  # restore only what is missing, so the CLI can resolve it
+    for rel, src in plugin_sources((name,)).items():  # restore only what is missing, so the CLI can resolve it
         dst = P["plugins"] / rel
         if not dst.exists():
             dst.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(src, dst)
             restored.append(dst)
-    ok, out = plugin_cli(P["profile"], "disable")
+    ok, out = plugin_cli(P["profile"], "disable", name)
     if restored:
         for dst in restored:
             dst.unlink(missing_ok=True)
-        _prune_plugin_dir(P)
+        _prune_plugin_dir(P, name)
     if not ok:
         return False, f"hermes plugins disable failed: {out}"
-    if plugin_listed_enabled(P) or plugin_enabled(P):
-        return False, f"hermes plugins disable returned 0 but {PLUGIN} is still on plugins.enabled"
+    if plugin_listed_enabled(P, name) or _effectively_enabled(P, name):
+        return False, f"hermes plugins disable returned 0 but {name} is still on plugins.enabled"
     return True, "disabled via hermes plugins disable" + (" (plugin files restored temporarily)" if restored else "")
 
 
-def _prune_plugin_dir(P: dict) -> None:
+def _prune_plugin_dir(P: dict, name: str = PLUGIN) -> None:
     """Drop __pycache__ and now-empty dirs under the plugin dir; anything else is kept."""
-    if not P["plugin_dir"].exists():
+    root = _plugin_dir(P, name)
+    if not root.exists():
         return
-    for pycache in sorted(P["plugin_dir"].rglob("__pycache__"), reverse=True):
+    for pycache in sorted(root.rglob("__pycache__"), reverse=True):
         shutil.rmtree(pycache)
-    for d in sorted((p for p in P["plugin_dir"].rglob("*") if p.is_dir()), key=lambda p: len(p.parts),
+    for d in sorted((p for p in root.rglob("*") if p.is_dir()), key=lambda p: len(p.parts),
                     reverse=True):
         if not any(d.iterdir()):
             d.rmdir()
-    if not any(P["plugin_dir"].iterdir()):
-        P["plugin_dir"].rmdir()
+    if not any(root.iterdir()):
+        root.rmdir()
 
 
 def cron_api(profile: Path):
@@ -441,11 +552,11 @@ def _linked_below_profile(P: dict, path: Path) -> bool:
 
 
 def _manifest_entry_problem(P: dict, f) -> str | None:
-    """Why a manifest file entry is not a plain path Ruby installed (absolute, no ``..``, inside ``scripts/`` or
-    ``plugins/ruby_feedback/``, no link below the profile), or ``None``."""
+    """Why a manifest file entry is not a plain path Ruby installed (absolute, no ``..``, inside ``scripts/``,
+    ``plugins/ruby_feedback/`` or ``plugins/ruby_model/``, no link below the profile), or ``None``."""
     p = Path(f) if isinstance(f, str) else None
     if (p is None or not p.is_absolute() or ".." in p.parts
-            or not any(root in p.parents for root in (P["scripts"], P["plugin_dir"]))):
+            or not any(root in p.parents for root in (P["scripts"], P["plugin_dir"], P["model_plugin_dir"]))):
         return f"manifest file entry outside the Ruby profile: {f}"
     if _linked_below_profile(P, p):
         return f"manifest file entry goes through a link: {f}"
@@ -454,8 +565,8 @@ def _manifest_entry_problem(P: dict, f) -> str | None:
 
 def tree_problems(P: dict, manifest: dict | None = None) -> list[str]:
     """Fail closed before any install / upgrade / uninstall write: every installed file lands in the profile's own
-    ``scripts/`` or ``plugins/ruby_feedback/`` through real directories (no link anywhere below the profile), and every
-    manifest file entry is such a plain path. Read-only."""
+    ``scripts/``, ``plugins/ruby_feedback/`` or ``plugins/ruby_model/`` through real directories (no link anywhere below
+    the profile), and every manifest file entry is such a plain path. Read-only."""
     out = [f"target path goes through a link: {dst}" for dst in targets(P) if _linked_below_profile(P, Path(dst))]
     if manifest is None:
         return out
@@ -479,10 +590,45 @@ def repo_commit() -> str:
 PAUSED_REASON = "installed paused (practice default); resume explicitly when ready"
 
 
-def _create_job(cj, job: dict, failure_deliver, *, paused: bool = True):
+ZONE_FIX = ("fix the hours in Ruby Controls (one valid save), then run `rubyctl reschedule --dry-run` and "
+            "`rubyctl reschedule`")
+
+
+def job_timezone(P: dict, now: datetime | None = None) -> tuple[str | None, str]:
+    """W2: the IANA zone Ruby's jobs are pinned to in this workspace, and where it came from (for the printed line).
+    Valid ``ruby-controls/v4`` settings -> their ``hours.timezone`` (checked again with ``hours.zone``); absent, v1-v3
+    or invalid v1-v3 / wrong-schema settings -> the legacy default, the ``timezone`` of ``jobs/jobs.json``
+    (America/New_York). safety4 (audit3 F2): invalid v4 settings (``controls.Effective.fail_closed``) or a v4 zone
+    this host cannot load -> ``None`` (zone unknown): callers refuse or fail, never repin the jobs to New York.
+    Read-only: ``controls.effective`` never writes or raises."""
+    from ruby import controls, hours as H
+    legacy = next(j["timezone"] for j in spec()["jobs"] if j.get("timezone"))
+    eff = controls.effective(P["data"], now or datetime.now(timezone.utc))
+    if eff.source_state == "ok" and eff.v4:
+        tz = eff.hours.get("timezone")
+        try:
+            H.zone(tz)
+        except H.HoursError:
+            return None, f"unknown (settings zone unusable here; {ZONE_FIX})"
+        return str(tz), f"settings rev {eff.revision}"
+    if eff.fail_closed:
+        return None, f"unknown (v4 settings refused: {eff.code}; {ZONE_FIX})"
+    if eff.source_state == "invalid":
+        return legacy, f"legacy default (settings refused: {eff.code})"
+    return legacy, "legacy default" + ("" if eff.source_state == "absent" else " (settings before v4)")
+
+
+def _want_tz(job: dict, zone: str) -> str | None:
+    """A job that pins a timezone in ``jobs/jobs.json`` runs on the workspace zone; one that pins none inherits."""
+    return zone if job.get("timezone") else None
+
+
+def _create_job(cj, job: dict, failure_deliver, *, paused: bool = True, zone: str | None = None):
     """Create one Ruby job. Jobs are created PAUSED unless the operator explicitly opted in (``--activate`` /
-    ``--live``): a fresh install schedules nothing and makes no outbound call until then."""
-    extra = {"timezone": job["timezone"]} if job.get("timezone") else {}   # Controls v4: Ruby's clock, pinned per job
+    ``--live``): a fresh install schedules nothing and makes no outbound call until then. *zone*: the workspace
+    zone (:func:`job_timezone`); ``None`` keeps the ``jobs/jobs.json`` default."""
+    tz = _want_tz(job, zone) if zone else job.get("timezone")
+    extra = {"timezone": tz} if tz else {}   # Controls v4: Ruby's clock, pinned per job
     if paused:
         extra.update(paused=True, paused_reason=PAUSED_REASON)
     return cj.create_job(prompt="", schedule=job["schedule"], name=job["name"], deliver=job["deliver"],
@@ -579,11 +725,16 @@ def install(home: Path, dry: bool, shadow: bool = False, live: bool = False, act
             problems.append(f"file exists and differs: {dst}")
     if P["root_plugin"].exists():
         problems.append(f"{PLUGIN} is installed in the root plugins dir ({P['root_plugin']}); it must be ruby-only")
+    problems += model_plugin_hazards(P)
+    model_was_enabled = model_plugin_enabled(P)
     cj = cron_api(P["profile"])
     existing = list(ideas.snapshot(P["profile"]).values())
     tagged = [j["id"] for j in existing if str(j.get("name", "")).startswith(S["tag"])]
     if tagged:
         problems.append(f"jobs already carry the {S['tag']} tag: {tagged}")
+    zone, zsrc = job_timezone(P)
+    if zone is None:
+        problems.append(f"jobs timezone {zsrc}")
     if problems:
         print("REFUSED:\n  " + "\n  ".join(problems))
         return 2
@@ -597,6 +748,7 @@ def install(home: Path, dry: bool, shadow: bool = False, live: bool = False, act
             return 2
         plan += lines
     plan.append(f"enable plugin {PLUGIN} for profile {PROFILE} only ({with_profile_home(P['profile'], 'hermes plugins enable ' + PLUGIN)})")
+    plan.append(f"plugin {MODEL_PLUGIN}: files only, NOT enabled (opt-in: you enable it and add its trust settings)")
     state = "active (explicit opt-in)" if activate else "PAUSED until explicit opt-in"
     plan += [f"create job {j['name']!r} ({j['schedule']}, deliver {j['deliver']}, no_agent {j.get('no_agent')}, {state})"
              for j in S["jobs"]]
@@ -634,11 +786,14 @@ def install(home: Path, dry: bool, shadow: bool = False, live: bool = False, act
         manifest["files"][str(dst)] = sha(dst)
         _save(P, manifest)
     with cj.use_cron_store(P["profile"]):
+        zone, zsrc = job_timezone(P)
+        print(f"jobs: timezone {zone} ({zsrc})")
         for job in S["jobs"]:
-            rec = _create_job(cj, job, S.get("failure_deliver"), paused=not activate)
+            rec = _create_job(cj, job, S.get("failure_deliver"), paused=not activate, zone=zone)
             manifest["jobs"][job["key"]] = rec["id"]
             _save(P, manifest)
     _enable_plugin(P, manifest)
+    _keep_model_opt_in(P, model_was_enabled)
     if not activate:
         print("jobs: created PAUSED (practice default). Nothing runs until you opt in: "
               f"{with_profile_home(P['profile'], 'hermes cron resume <job id>')} for each job listed below.")
@@ -651,6 +806,17 @@ def _enable_plugin(P: dict, manifest: dict) -> None:
     _save(P, manifest)
     if not ok:
         print(f"plugin enable failed: {out}")
+
+
+def _keep_model_opt_in(P: dict, was_enabled: bool) -> None:
+    """``ruby_model`` must end an install / upgrade exactly as enabled as it started: if this command's own Hermes
+    calls (the ``ruby_feedback`` enable, a config migration it triggered) put it on ``plugins.enabled``, take it off
+    again through the CLI. Never enables anything."""
+    if was_enabled or not model_plugin_enabled(P):
+        return
+    ok, detail = disable_plugin(P, MODEL_PLUGIN)
+    print(f"plugin {MODEL_PLUGIN} was enabled as a side effect of this command; " +
+          (f"disabled again ({detail})" if ok else f"could NOT disable it ({detail}): HOLD Ruby and disable it"))
 
 
 def verify_installed(home: Path, cj=None) -> int:
@@ -672,8 +838,20 @@ def verify_installed(home: Path, cj=None) -> int:
         bad.append(f"installed file set differs from repo package: "
                    f"missing {sorted(expected_files - set(m['files']))}, extra {sorted(set(m['files']) - expected_files)}")
     pending: list = []
+    zone, zsrc = job_timezone(P)
     with cj.use_cron_store(P["profile"]):
         stored = ideas.snapshot(P["profile"])
+        # All of Ruby's zone-pinned jobs on one (other) valid zone = an earlier selection the settings have since
+        # moved away from (a Controls save never reschedules). Mixed zones stay a plain fault.
+        # safety4 (audit3 F3): a moved settings zone is no longer a NOTE. Digest and dream fire only on their cron
+        # hours in the job's zone, so jobs left on another zone silently never reach the user's evening / night:
+        # verify FAILS with the exact reschedule step (nothing is repinned here). An unknown zone (invalid v4
+        # settings) fails too. A missing pin stays pending only while the settings zone is the legacy default.
+        legacy = next(j["timezone"] for j in want_jobs.values() if j.get("timezone"))
+        pinned = {(stored.get(m["jobs"].get(k)) or {}).get("timezone") for k, w in want_jobs.items() if w.get("timezone")}
+        moved = len(pinned) == 1 and None not in pinned
+        if zone is None:
+            bad.append(f"jobs timezone {zsrc}")
         for key, want in want_jobs.items():
             jid = m["jobs"].get(key)
             j = stored.get(jid)
@@ -681,10 +859,18 @@ def verify_installed(home: Path, cj=None) -> int:
                 bad.append(f"job missing: {key} {jid}")
                 continue
             expr = (j.get("schedule") or {}).get("expr")
+            want = {**want, "timezone": _want_tz(want, zone)} if "timezone" in want else want
             for field in JOB_FIELDS:
+                if field == "timezone" and zone is None:
+                    continue                                   # reported once above
                 if field in want and j.get(field) != want[field]:
-                    if field == "timezone" and j.get(field) is None:
+                    if field == "timezone" and j.get(field) is None and want[field] == legacy:
                         pending.append(f"job {jid} timezone not pinned yet")   # v4: `rubyctl reschedule` pins it
+                        continue
+                    if field == "timezone" and want[field] and (moved or j.get(field) is None):
+                        bad.append(f"job {key} {jid} timezone {j.get(field)!r}, settings now {want[field]!r}: "
+                                   f"{key} will not run in your hours until you run `rubyctl reschedule` "
+                                   "(preview with `rubyctl reschedule --dry-run`)")
                         continue
                     bad.append(f"job {jid} {field}={j.get(field)!r} want {want[field]!r}")
             if expr != want["schedule"]:
@@ -707,17 +893,21 @@ def verify_installed(home: Path, cj=None) -> int:
         except ideas.IdeasError:
             bad.append("Ideas registry unreadable")
         mission_ids, mission = _verified_mission_job(P, stored, bad)
-        expected_ids = [*m["baseline_job_ids"], *m["jobs"].values(), *idea_jobs, *mission_ids]
+        notice_ids, notice = _native_notice_jobs(P, stored, bad)
+        expected_ids = [*m["baseline_job_ids"], *m["jobs"].values(), *idea_jobs, *mission_ids, *notice_ids]
         if set(stored) != set(expected_ids) or len(expected_ids) != len(set(expected_ids)):
             bad.append("profile job IDs differ from baseline, manifest and verified Ideas and mission ownership")
-        total = len(stored) - len(idea_jobs) - len(mission_ids)
+        total = len(stored) - len(idea_jobs) - len(mission_ids) - len(notice_ids)
     if pending:
         print("NOTE reschedule pending (run `rubyctl reschedule`): " + "; ".join(pending))
     expected = len(m["baseline_job_ids"]) + len(m["jobs"])
     print(f"installed: {len(m['files'])} files in {P['scripts']}, jobs {m['jobs']} (commit {m.get('commit')})")
+    print(f"jobs timezone: {zone or 'unknown'} ({zsrc})")
     print(f"profile job count {total} (baseline {len(m['baseline_job_ids'])} + ruby {len(m['jobs'])} = {expected})"
           + (f"; plus {len(idea_jobs)} Ideas routine job(s)" if idea_jobs else "")
-          + (f"; plus 1 optional mission job ({mission})" if mission_ids else ""))
+          + (f"; plus 1 optional mission job ({mission})" if mission_ids else "")
+          + (f"; plus {len(notice_ids)} native notice job(s)" if notice_ids else ""))
+    print(notice)
     print(f"hold: {'ON' if P['hold'].exists() else 'off'}")
     print(mode_line(P["data"]))
     enabled = plugin_enabled(P)
@@ -726,6 +916,8 @@ def verify_installed(home: Path, cj=None) -> int:
         bad.append(f"plugin not enabled for profile {PROFILE}: {PLUGIN}")
     if P["root_plugin"].exists():
         bad.append(f"{PLUGIN} also present in the root plugins dir: {P['root_plugin']}")
+    print(model_plugin_line(P))
+    bad += model_plugin_hazards(P)
     if total != expected:
         bad.append(f"profile job count {total} != expected {expected}")
     if bad:
@@ -733,6 +925,26 @@ def verify_installed(home: Path, cj=None) -> int:
         return 1
     print("VERIFY OK")
     return 0
+
+
+def _native_notice_jobs(P: dict, stored: dict, bad: list) -> tuple[list[str], str]:
+    """``(ids, status line)`` of the stored jobs that run the packaged notice entry. ``ruby.native_jobs`` owns, pins
+    and guards that job (its entry prints nothing for any other job); verify checks the count against the native
+    status: none without a native choice (``off``), never more than one, and an ``invalid`` state fails. Read-only;
+    the line names the platform only, never the pinned target."""
+    ids = sorted(jid for jid, job in stored.items() if job.get("script") == NOTICE_ENTRY)
+    try:
+        st = _notice_call(P, "status", P["data"])
+    except Exception as exc:  # noqa: BLE001 — reported by code only
+        bad.append(f"native notices status unreadable ({_notice_error(exc)})")
+        return ids, "native notices: unknown"
+    if st["state"] == "off" and ids:
+        bad.append(f"native notice job(s) {ids} without a native notice choice")
+    if len(ids) > 1:
+        bad.append(f"more than one native notice job: {ids}")
+    if st["state"] == "invalid":
+        bad.append("native notice settings invalid (messages stay held; see `rubyctl notices status`)")
+    return ids, f"native notices: {st['state']}" + (f" ({st['selected']})" if st["selected"] else "")
 
 
 def _verified_mission_job(P: dict, stored: dict, bad: list) -> tuple[list[str], str | None]:
@@ -891,6 +1103,10 @@ def reschedule(home: Path, dry: bool) -> int:
     manifest = json.loads(P["manifest"].read_text(encoding="utf-8"))
     cj = cron_api(P["profile"])
     from ruby import ideas
+    zone, zsrc = job_timezone(P)
+    if zone is None:                       # safety4: never move the jobs to New York in place of an unknown zone
+        print(f"REFUSED: jobs timezone {zsrc}; nothing was changed")
+        return 2
     stored = ideas.snapshot(P["profile"])
     plan = []
     with cj.use_cron_store(P["profile"]):
@@ -901,10 +1117,11 @@ def reschedule(home: Path, dry: bool) -> int:
                 print(f"REFUSED: job missing: {job['key']} {jid} (run upgrade first)")
                 return 2
             have = ((cur.get("schedule") or {}).get("expr"), cur.get("timezone"))
-            want = (job["schedule"], job.get("timezone"))
+            want = (job["schedule"], _want_tz(job, zone))
             if have != want:
                 plan.append((jid, job, have, want))
-        print(("DRY RUN RESCHEDULE" if dry else "RESCHEDULE") + (" (nothing to do)" if not plan else ""))
+        print(("DRY RUN RESCHEDULE" if dry else "RESCHEDULE") + (" (nothing to do)" if not plan else "")
+              + f" timezone {zone} ({zsrc})")
         for jid, job, have, want in plan:
             print(f"  reschedule job {job['key']} {jid}: {have[0]!r} tz {have[1]!r} -> {want[0]!r} tz {want[1]!r}")
         if dry:
@@ -941,6 +1158,11 @@ def upgrade(home: Path, dry: bool, force: bool) -> int:
     if unsafe:
         print("REFUSED (nothing was changed):\n  " + "\n  ".join(unsafe))
         return 2
+    hazards = model_plugin_hazards(P)
+    if hazards:
+        print("REFUSED (nothing was changed):\n  " + "\n  ".join(hazards))
+        return 2
+    model_was_enabled = model_plugin_enabled(P)
     current = targets(P)
     conflicts, actions = [], []
     for dst_s, src in current.items():
@@ -960,9 +1182,14 @@ def upgrade(home: Path, dry: bool, force: bool) -> int:
     from ruby import ideas
     existing = ideas.snapshot(P["profile"])
     missing = [j for j in S["jobs"] if manifest["jobs"].get(j["key"]) not in existing]
+    if missing and job_timezone(P)[0] is None:   # safety4: a recreated job is never pinned to New York instead
+        print(f"REFUSED (nothing was changed): jobs timezone {job_timezone(P)[1]}")
+        return 2
     actions += [f"create job {j['name']!r}" for j in missing]
     if not plugin_enabled(P):
         actions.append(f"enable plugin {PLUGIN} for profile {PROFILE} only")
+    actions.append(f"plugin {MODEL_PLUGIN}: " + ("enabled by you; left enabled" if model_was_enabled
+                                                 else "NOT enabled; left off (opt-in: you enable it)"))
     if conflicts:
         print("REFUSED:\n  " + "\n  ".join(conflicts) + "\n  (re-run with --force to back up and replace)")
         return 2
@@ -1001,11 +1228,13 @@ def upgrade(home: Path, dry: bool, force: bool) -> int:
         manifest["files"].pop(f, None)
         _save(P, manifest)
     with cj.use_cron_store(P["profile"]):
+        zone = job_timezone(P)[0] if missing else None
         for job in missing:
-            manifest["jobs"][job["key"]] = _create_job(cj, job, S.get("failure_deliver"))["id"]
+            manifest["jobs"][job["key"]] = _create_job(cj, job, S.get("failure_deliver"), zone=zone)["id"]
             _save(P, manifest)
     if not plugin_enabled(P):
         _enable_plugin(P, manifest)
+    _keep_model_opt_in(P, model_was_enabled)
     manifest.update(repo=str(REPO), commit=repo_commit(),
                     upgraded_at=datetime.now().astimezone().isoformat(timespec="seconds"))
     manifest["upgrade_backups"].append({"at": manifest["upgraded_at"],
@@ -1077,7 +1306,16 @@ def uninstall(home: Path, dry: bool) -> int:
                   "Make Hands' queue reachable (or HOLD Ruby) and retry.")
             return 2
         post: dict = {}
-        with ideas._locked(P["data"]):        # lock order: Ideas -> mission registry -> cron store
+        with ideas._locked(P["data"]):        # lock order: Ideas -> native notices -> mission registry -> cron store
+            # W2: the native notice job goes first, through ruby.native_jobs (its own job only), so nothing can
+            # notify while Ruby's files and state are removed; a refusal leaves everything else in place.
+            try:
+                _notice_call(P, "uninstall", P["data"])
+            except Exception as exc:  # noqa: BLE001 — reported by code only
+                print(f"UNINSTALL INCOMPLETE: native notice job not removed ({_notice_error(exc)}); Ruby's jobs, "
+                      "files and state were left in place")
+                return 1
+            print("native notices: notice job removed through ruby.native_jobs.uninstall")
             # The mission job goes first, through its own lifecycle (owned and unchanged only; a hand-edited one is
             # left in place and reported), and its entry is fenced under the registry lock, so a concurrent or later
             # `missions enable` can never register a job this uninstall would leave behind. The registry is
@@ -1102,19 +1340,27 @@ def _uninstall(P: dict, dry: bool, post: dict | None = None, mission_job: str | 
         if (P["data"] / ideas.DIRNAME).exists():
             print("REFUSED: unarchived Ideas state without a manifest; reconcile before reinstall")
             return 2
-        # Idempotent: a config still naming the plugin (files/manifest already gone) is cleaned up too.
-        if not plugin_listed_enabled(P):
+        # Idempotent: a config still naming a Ruby plugin (files/manifest already gone) is cleaned up too; a stale
+        # ruby_model entry would otherwise activate the plugin the moment a later install copied its files.
+        stale = [n for n in PLUGINS if plugin_listed_enabled(P, n)]
+        if not stale:
             print("nothing to uninstall (no manifest)")
             return 0
         if dry:
-            print(f"DRY RUN\n  no manifest; disable stale plugin entry {PLUGIN} (hermes plugins disable)")
+            print("DRY RUN\n  no manifest; disable stale plugin entr" + ("ies " if len(stale) > 1 else "y ")
+                  + ", ".join(stale) + " (hermes plugins disable)")
             return 0
-        ok, detail = disable_plugin(P)
-        print(f"no manifest; plugin {PLUGIN}: {detail}")
-        if not ok:
-            print(f"UNINSTALL INCOMPLETE: {PLUGIN} still on plugins.enabled in {P['config_yaml']}")
+        failed = []
+        for name in stale:
+            ok, detail = disable_plugin(P, name)
+            print(f"no manifest; plugin {name}: {detail}")
+            if not ok:
+                failed.append(name)
+        if failed:
+            print(f"UNINSTALL INCOMPLETE: {', '.join(failed)} still on plugins.enabled in {P['config_yaml']}")
             return 1
-        print(f"UNINSTALL OK: stale {PLUGIN} entry disabled; nothing else was installed")
+        print(f"UNINSTALL OK: stale {', '.join(stale)} entr{'ies' if len(stale) > 1 else 'y'} disabled; "
+              "nothing else was installed")
         return 0
     m = json.loads(P["manifest"].read_text(encoding="utf-8"))
     state = [P["data"] / n for n in state_names() if (P["data"] / n).exists()]
@@ -1122,9 +1368,13 @@ def _uninstall(P: dict, dry: bool, post: dict | None = None, mission_job: str | 
         print("DRY RUN\n  remove jobs " + ", ".join(m["jobs"].values())
               + "\n  remove Ideas routine jobs Ruby set up (registry-listed, unchanged; others are left alone)"
               + "\n  revoke every outstanding mission approval at Hands first (refused if not confirmed)"
+              + "\n  remove the native notice job through ruby.native_jobs.uninstall (its own job only) before "
+                "anything else"
               + (f"\n  remove optional mission job {mission_job} (owned and unchanged only)" if mission_job else "")
               + "\n  fence the mission entry (no later `missions enable` can register a job)"
               + f"\n  disable plugin {PLUGIN} (hermes plugins disable, before its files are removed)"
+              + (f"\n  disable plugin {MODEL_PLUGIN} (you enabled it; hermes plugins disable, before its files are "
+                 "removed)" if plugin_listed_enabled(P, MODEL_PLUGIN) else "")
               + "\n  remove files:\n    " + "\n    ".join(m["files"])
               + "\n  archive:\n    " + "\n    ".join(str(s) for s in state))
         return 0
@@ -1157,13 +1407,16 @@ def _uninstall(P: dict, dry: bool, post: dict | None = None, mission_job: str | 
         if set(ideas.snapshot(P["profile"])) != set(stored) - targets:
             raise ideas.IdeasError("scheduler_error")
     # Disable first: the supported CLI resolves the plugin from its files, so they must still exist.
-    plugin_ok, plugin_detail = disable_plugin(P)
-    print(f"plugin {PLUGIN}: {plugin_detail}")
+    disabled = {}
+    for name in PLUGINS:
+        disabled[name], detail = disable_plugin(P, name)
+        if name == PLUGIN or detail != "already not enabled":
+            print(f"plugin {name}: {detail}")
     for f, h in m["files"].items():
         p = Path(f)
         if not p.exists():
             continue
-        if not plugin_ok and P["plugin_dir"] in p.parents:
+        if any(not disabled[n] and _plugin_dir(P, n) in p.parents for n in PLUGINS):
             continue  # keep the plugin resolvable so a retried uninstall can still disable it
         if sha(p) != h:  # edited after install: keep a copy instead of deleting work
             base = _base(P, p)
@@ -1171,8 +1424,9 @@ def _uninstall(P: dict, dry: bool, post: dict | None = None, mission_job: str | 
             kept.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(p, kept)
         _unlink(p)
-    if plugin_ok:
-        _prune_plugin_dir(P)
+    for name in PLUGINS:
+        if disabled[name] and any(_plugin_dir(P, name) in Path(f).parents for f in m["files"]):
+            _prune_plugin_dir(P, name)
     if P["package"].exists():
         for pycache in sorted(P["package"].rglob("__pycache__"), reverse=True):
             shutil.rmtree(pycache)
@@ -1193,18 +1447,26 @@ def _uninstall(P: dict, dry: bool, post: dict | None = None, mission_job: str | 
         return 1
     files_left = [f for f in m["files"] if Path(f).exists()]
     still_enabled = plugin_listed_enabled(P)
+    model_left = (any(P["model_plugin_dir"] in Path(f).parents for f in m["files"]) and P["model_plugin_dir"].exists()) \
+        or plugin_listed_enabled(P, MODEL_PLUGIN)
     print(f"archived Ruby state -> {archive}")
     print(f"profile job count now {len(jobs)} (baseline at install {len(m['baseline_job_ids'])})")
-    if left or files_left or P["package"].exists() or P["plugin_dir"].exists() or still_enabled:
+    if left or files_left or P["package"].exists() or P["plugin_dir"].exists() or still_enabled or model_left:
         print(f"UNINSTALL INCOMPLETE: jobs {left}, files {files_left}, package dir exists={P['package'].exists()}, "
-              f"plugin dir exists={P['plugin_dir'].exists()}, plugin still on plugins.enabled={still_enabled}")
+              f"plugin dir exists={P['plugin_dir'].exists()}, plugin still on plugins.enabled={still_enabled}, "
+              f"{MODEL_PLUGIN} left (dir or plugins.enabled)={model_left}")
         return 1
     ok = ["UNINSTALL OK: verified Ruby jobs and package removed; plugin not enabled"]
+    if model_trust_present(P):
+        ok.append(f"NOTE: your trust settings plugins.entries.{MODEL_PLUGIN} in {P['config_yaml']} were left as you "
+                  "wrote them (Ruby never edits them); remove them if you no longer trust the plugin")
     if any(job.get("script") == ideas.RUNNER for job in jobs.values()):
         ok.append("NOTE: unowned jobs still reference the removed Ideas runner; review them separately")
     from ruby import mission_jobs
     if any(job.get("script") == mission_jobs.ENTRY for job in jobs.values()):
         ok.append("NOTE: unowned jobs still reference the removed mission entry; review them separately")
+    if any(job.get("script") == NOTICE_ENTRY for job in jobs.values()):
+        ok.append("NOTE: unowned jobs still reference the removed notice entry; review them separately")
     if deferred is not None:
         post["ok"] = ok   # printed by uninstall() once the held Ideas lock is released and its dir removed
         return 0
@@ -2169,6 +2431,387 @@ def _redirected_home(home: Path) -> str | None:
     return "REFUSED: redirected Hermes home" + detail
 
 
+PERMIT_OPTS = ("label", "model", "scope", "daily_requests", "daily_tokens", "daily_cost_usd", "reserve_usd", "confirm_permission",
+               "switch_router")
+
+
+def setup_host(profile_home: Path):
+    """The trusted host for ``providers``: ``ruby.hermes_host.setup_inventory(profile_home)`` (the same document
+    Controls' ``set_provider_host`` takes), called fresh on every use. ``None`` when this checkout ships no
+    ``ruby.hermes_host``; a module that fails to import is a host that fails (``host_error``), never no host."""
+    import importlib
+    try:
+        hermes_host = importlib.import_module("ruby.hermes_host")
+    except ModuleNotFoundError as exc:
+        if exc.name == "ruby.hermes_host":
+            return None
+        return _failing_host
+    except Exception:  # noqa: BLE001
+        return _failing_host
+    fn = getattr(hermes_host, "setup_inventory", None)
+    if not callable(fn):
+        return _failing_host
+    def inventory():
+        try:
+            return fn(profile_home)
+        except Exception as exc:
+            if isinstance(exc, getattr(hermes_host, "HostUnavailable", ())):
+                return None
+            raise
+    return inventory
+
+
+def _failing_host():
+    raise RuntimeError("ruby.hermes_host is unusable")
+
+
+def providers_cmd(data: Path, argv: list[str], *, host=None) -> int:
+    """``providers [status] | select <role> <key> [--confirm-cloud CODE] | change <role> <key> [...] |
+    disconnect <role>|all | resume-collector <todoist|reminders> | permit model <key> --label L --model M --scope S [...] [--confirm-permission CODE]
+    [--switch-router] | revoke model | rollback router`` over ``<data>/providers.json`` (:mod:`ruby.provider_setup`).
+    Roles: tasks, model, messages. ``host`` is a zero-argument callable returning what the trusted Hermes host supplies
+    (the ``set_provider_host`` document, or a ``provider_choices.discover`` inventory); ``None`` reports the
+    actionable unavailable state. ``permit`` without ``--confirm-permission`` is the preview and writes nothing.
+    Exit 0 done, 1 refused / unavailable, 2 usage or unsafe / malformed settings."""
+    from ruby import hermes_model as hm, provider_setup as ps
+    ap = argparse.ArgumentParser(prog="rubyctl.py providers", allow_abbrev=False)
+    ap.add_argument("verb", nargs="?", default="status",
+                    choices=["status", "preview", "select", "change", "disconnect", "resume-collector", "permit", "revoke", "rollback"])
+    ap.add_argument("args", nargs="*")
+    ap.add_argument("--confirm-cloud", dest="confirm")
+    ap.add_argument("--label", "--auth-profile", dest="label",
+                    help="permit: your name for this model choice, kept in Ruby only (router.json and the budget). It "
+                         "is never sent and does not choose an account: Hermes uses the credentials it already has for "
+                         "the provider. --auth-profile is the old spelling of this option")
+    ap.add_argument("--model", help="permit: the exact model id")
+    ap.add_argument("--scope", action="append", choices=list(hm.SCOPES), help="permit: judge and/or dream")
+    ap.add_argument("--daily-requests", type=int, help="permit: requests per UTC day")
+    ap.add_argument("--daily-tokens", type=int, help="permit: model tokens per UTC day")
+    ap.add_argument("--daily-cost-usd", type=float, default=0.0, help="permit (cloud): USD per UTC day")
+    ap.add_argument("--reserve-usd", type=float, default=0.0, help="permit (cloud): USD reserved per request")
+    ap.add_argument("--confirm-permission", help="permit: the code the preview showed")
+    ap.add_argument("--switch-router", action="store_true", help="permit: replace an existing router.json")
+    ap.add_argument("--json", action="store_true")
+    ap.add_argument("--data-dir")
+    ap.add_argument("--hermes-home")
+    a = ap.parse_args(argv)
+    want = {"status": 0, "preview": 0, "select": 2, "change": 2, "disconnect": 1, "resume-collector": 1, "permit": 2, "revoke": 1,
+            "rollback": 1}[a.verb]
+    fixed = {"permit": ["model"], "revoke": ["model"], "rollback": ["router"]}.get(a.verb)
+    used = [o for o in PERMIT_OPTS if getattr(a, o) not in (None, False, 0.0)]
+    if len(a.args) != want or (fixed and a.args[:1] != fixed) or (a.confirm is not None and a.verb not in (
+            "select", "change")) or (used and a.verb != "permit") or (a.verb == "permit" and not (
+            a.label and a.model and a.scope and a.daily_requests is not None and a.daily_tokens is not None)):
+        ap.error(f"usage: providers {a.verb}" + {
+            "select": " <role> <key>", "change": " <role> <key>", "disconnect": " <role>|all", "resume-collector": " <todoist|reminders>",
+            "permit": " model <key> --label L --model M --scope judge [--scope dream] --daily-requests N "
+                      "--daily-tokens N [--daily-cost-usd C --reserve-usd R] [--confirm-permission CODE] [--switch-router]",
+            "revoke": " model", "rollback": " router"}.get(a.verb, ""))
+
+    def out(doc: dict, rc: int) -> int:
+        if a.json:
+            print(json.dumps(doc, sort_keys=True, ensure_ascii=True))
+            return rc
+        for role, row in doc.get("rows", {}).items():
+            opts = ", ".join(o["key"] + (f" [{o['location']}]" if o["location"] else "") for o in row["options"])
+            print(f"{role:9} {row['state']:18} {row['selected'] or '-':20} options: {opts or 'none'}")
+            for o in row["options"]:
+                if "disclosure" in o:
+                    print(f"          cloud {o['key']}: {o['disclosure']} Confirm code: {o['confirm_code']}")
+            if row.get("changed"):
+                print(f"          changed: {', '.join(row['changed'])}")
+            if row.get("remedy"):
+                print(f"          {row['remedy']}")
+        if doc.get("model_permission"):
+            print(f"model permission: {doc['model_permission']}")
+        if "router" in doc and isinstance(doc["router"], dict) and "client" in doc["router"]:
+            r = doc["router"]
+            print(f"router.json: {r['client'] or 'none'}" + ("; `providers rollback router` restores the earlier one"
+                                                             if r["rollback"] else ""))
+        if "preview" in doc:
+            p = doc["preview"]
+            print("Model permission preview (nothing has been granted or written):")
+            print(p["disclosure"])
+            print(p["router"]["text"])
+            print(f"To grant exactly this, repeat the command with --confirm-permission {p['confirm_permission']}"
+                  + (" --switch-router" if p["router"]["action"] == "switch" else "") + ".")
+        for k in ("result", "error"):
+            if k in doc:
+                print(f"{k}: {doc[k]}" + (f" ({doc['detail']})" if doc.get("detail") else ""))
+        return rc
+
+    got: dict = {}
+
+    def view() -> tuple[dict | None, str | None]:
+        if "inventory" not in got:
+            try:
+                doc = host() if host is not None else None
+            except Exception:  # noqa: BLE001 — a failing host offers nothing; never a partial inventory
+                raise ps.SetupError("host_error") from None
+            got["inventory"], got["profile"] = ps.from_host(doc)
+        return got["inventory"], got["profile"]
+
+    def report(doc: dict) -> int:
+        try:
+            inventory, profile = view()
+        except ps.SetupError as exc:   # the change itself needed no host: report it, rows unverified
+            inventory, profile, doc = None, None, {**doc, "host": exc.code}
+        return out({**doc, "rows": ps.inspect(data, inventory),
+                    "model_permission": ps.permission_state(data, inventory, profile),
+                    "router": ps.router_client(data)}, 0)
+
+    hint = {"confirm_cloud": "cloud route: read the disclosure in `providers status`, then repeat with "
+                             "--confirm-cloud CODE",
+            "confirm_cloud_mismatch": "the route or disclosure changed since that code was shown; check status",
+            "unavailable": "not offered by this Hermes profile; nothing was changed and nothing else was chosen",
+            "invalid_settings": "providers.json is malformed; `providers disconnect all` resets it",
+            "host_unavailable": ps.HOST_REMEDY,
+            "host_error": "the Hermes host failed to report this profile's connections; nothing was changed",
+            "select_first": "choose this model first (providers select model <key>) and check it is `selected`",
+            "profile_unverified": "Hermes did not supply a verified profile for the model permission",
+            "invalid_permission": "label, model, scopes or limits are not valid for this route (a cloud route needs "
+                                  "--daily-cost-usd and --reserve-usd; a local route has no cost)",
+            "permission_mismatch": "the route, disclosure, router.json or profile changed since that code was shown, "
+                                   "or the code is wrong; nothing was granted. Preview again",
+            "router_switch_required": "router.json names another client; repeat with --switch-router to replace it "
+                                      "(rollback: providers rollback router)",
+            "switch_not_applicable": "router.json is not being replaced; drop --switch-router",
+            "router_record_stale": "router.json changed after Ruby's last switch; Ruby will not guess which to keep",
+            "router_changed": "router.json was edited after Ruby's switch; nothing was rolled back",
+            "no_router_switch": "Ruby has not replaced or created router.json; nothing to roll back",
+            "native_notices_present": "native notices are set up (or held after a disconnect) for this profile; a "
+                                      "private channel is never chosen beside them (see `rubyctl notices status`)"}
+    try:
+        if a.verb in ("status", "preview"):
+            view()   # a failing host is an error here, never rows that look checked
+            return report({})
+        if a.verb == "resume-collector":
+            from ruby import almanac_setup
+            almanac_setup.resume_collector(data, a.args[0])
+            return out({"result": "resumed", "source": a.args[0]}, 0)
+        if a.verb == "disconnect":
+            res = ps.disconnect(data, a.args[0])
+            withdrawn = ps.revoke_model_permission(data) if a.args[0] in ("model", "all") else "none"
+            return report({**res, "withdrawn": withdrawn})
+        if a.verb == "revoke":
+            return report({"result": "revoked", "withdrawn": ps.revoke_model_permission(data)})
+        if a.verb == "rollback":
+            res = ps.rollback_router(data)
+            return report({"result": res["result"], "router_action": res["router"], "removed": res["removed"],
+                           "withdrawn": res["model_permission"]})
+        inventory, profile = view()
+        if inventory is None:
+            return out({"error": "host_unavailable", "detail": ps.HOST_REMEDY}, 1)
+        if a.verb == "permit":
+            try:
+                limits = hm.Limits(a.daily_requests, a.daily_tokens, a.daily_cost_usd, a.reserve_usd)
+            except (TypeError, ValueError):
+                raise ps.SetupError("invalid_permission") from None
+            terms = dict(account=a.label, model=a.model, scopes=a.scope, limits=limits)
+            if a.confirm_permission is None:
+                return out({"preview": ps.permit_preview(data, inventory, profile, a.args[1], **terms)}, 0)
+            res = ps.permit(data, inventory, profile, a.args[1], **terms, confirm=a.confirm_permission,
+                            switch_router=a.switch_router, now=datetime.now().astimezone())
+            return report({"result": res["result"], "router_action": res["router"]})
+        res = ps.select(data, inventory, a.args[0], a.args[1], now=datetime.now().astimezone(),
+                        confirm_cloud=a.confirm, require_existing=a.verb == "change")
+        return report(res)
+    except ps.SetupError as exc:
+        return out({"error": exc.code, "detail": hint.get(exc.code)},
+                   2 if exc.code in ("invalid_settings", "unsafe_storage", "invalid_inventory") else 1)
+
+
+# ---------------------------------------------------------------- W2 native notices (``rubyctl notices``)
+
+_NOTICE_ERROR = re.compile(r"[a-z][a-z0-9_]{0,63}")
+_NOTICE_PLATFORM = re.compile(r"[a-z][a-z0-9_]{0,31}")
+_NOTICE_OPAQUE = re.compile(r"[A-Za-z0-9_-]{8,128}")
+_NOTICE_OPS = {"status": {"op"}, "select": {"op", "platform", "code"}, "disconnect": {"op", "revision"}}
+NOTICE_STATE_TEXT = {
+    "off": "not set up; Ruby's usual messaging is unchanged",
+    "active": "the notice job is pinned to the selected platform's home channel",
+    "changed": "that home channel changed in Hermes since you chose it; nothing is sent until you select again",
+    "unavailable": "that platform is not offered by this Hermes profile now; nothing is sent",
+    "invalid": "the native notice settings cannot be read; nothing is sent",
+    "held": "disconnected; Ruby's other messages stay held (never back to the usual path on their own)"}
+
+
+def _notice_call(P: dict, op: str, *args):
+    """``ruby.native_jobs.<op>(*args)`` for the ruby profile only: ``HERMES_HOME`` is the profile home and Hermes' own
+    checkout is importable (as for :func:`cron_api`), so the module verifies exactly that profile. Anything the module
+    prints stays off this process' stdout and stderr. A ``status`` answer is passed through :func:`_notice_status`."""
+    os.environ["HERMES_HOME"] = str(P["profile"])
+    if str(agent_dir()) not in sys.path:
+        sys.path.insert(0, str(agent_dir()))
+    sink = io.StringIO()
+    with contextlib.redirect_stdout(sink), contextlib.redirect_stderr(sink):
+        from ruby import native_jobs
+        out = getattr(native_jobs, op)(*args)
+    return _notice_status(out) if op == "status" else out
+
+
+def _notice_status(st) -> dict:
+    """A fresh copy of a ``native_jobs.status`` answer in exactly the W2 shape (``state``, ``selected``, ``options``
+    of ``{platform, code}``, ``revision``), else ``ValueError("invalid_status")``: no other key, no deliver target and
+    no private text ever passes through."""
+    def text(v, rx):
+        return isinstance(v, str) and type(v) is str and rx.fullmatch(v) is not None
+    try:
+        ok = (type(st) is dict and set(st) == {"state", "selected", "options", "revision"}
+              and st["state"] in NOTICE_STATES and type(st["state"]) is str
+              and (st["selected"] == "" and type(st["selected"]) is str or text(st["selected"], _NOTICE_PLATFORM))
+              and text(st["revision"], _NOTICE_OPAQUE) and type(st["options"]) is list and len(st["options"]) <= 64
+              and all(type(o) is dict and set(o) == {"platform", "code"} and text(o["platform"], _NOTICE_PLATFORM)
+                      and text(o["code"], _NOTICE_OPAQUE) for o in st["options"]))
+    except Exception:  # noqa: BLE001
+        ok = False
+    if not ok:
+        raise ValueError("invalid_status")
+    return {"state": st["state"], "selected": st["selected"], "revision": st["revision"],
+            "options": [{"platform": o["platform"], "code": o["code"]} for o in st["options"]]}
+
+
+def _notice_error(exc: BaseException) -> str:
+    """The content-free code for a refusal: a ``ValueError`` whose single argument is a lower_snake code (else
+    ``refused``), ``unavailable`` when the module cannot be imported, otherwise ``internal_error``."""
+    if isinstance(exc, ImportError):
+        return "unavailable"
+    if isinstance(exc, ValueError):
+        code = exc.args[0] if len(exc.args) == 1 else None
+        return code if type(code) is str and _NOTICE_ERROR.fullmatch(code) else "refused"
+    return "internal_error"
+
+
+def _notice_request(raw: bytes) -> dict:
+    """Exactly ``{"op": "status"}``, ``{"op": "select", "platform": str, "code": str}`` or ``{"op": "disconnect",
+    "revision": str}`` (strict JSON, one object, bounded); anything else raises ``ValueError``."""
+    from ruby import provider_setup
+    if len(raw) > NOTICE_REQUEST_MAX:
+        raise ValueError("too_large")
+    try:
+        doc = provider_setup._strict_json(raw)         # duplicate keys and NaN / Infinity refused
+    except (ValueError, RecursionError):
+        raise ValueError("invalid_request") from None
+    op = doc.get("op") if type(doc) is dict else None
+    if type(op) is not str or op not in _NOTICE_OPS or set(doc) != _NOTICE_OPS[op] or not all(
+            type(v) is str and 0 < len(v) <= NOTICE_VALUE_MAX for v in doc.values()):
+        raise ValueError("invalid_request")
+    return doc
+
+
+def notices_api(home: Path) -> int:
+    """``rubyctl notices api``: one request on stdin, one line on stdout -- the status dict after the operation, or
+    ``{"error": code}``. Exit 0 status, 1 refused, 2 invalid request or redirected home. Never private text."""
+    def out(doc: dict, rc: int) -> int:
+        print(json.dumps(doc, sort_keys=True, ensure_ascii=True))
+        return rc
+    if _redirected_home(home):
+        return out({"error": "redirected_home"}, 2)
+    P = paths(home)
+    try:
+        req = _notice_request(sys.stdin.buffer.read(NOTICE_REQUEST_MAX + 1))
+    except Exception:  # noqa: BLE001
+        return out({"error": "invalid_request"}, 2)
+    if not P["profile"].is_dir():
+        return out({"error": "no_profile"}, 1)
+    try:
+        if req["op"] == "select":
+            _notice_call(P, "select", P["data"], req["platform"], req["code"])
+        elif req["op"] == "disconnect":
+            _notice_call(P, "disconnect", P["data"], req["revision"])
+        return out(_notice_call(P, "status", P["data"]), 0)
+    except (Exception, SystemExit) as exc:  # noqa: BLE001 — a code only, never the module's text
+        return out({"error": _notice_error(exc)}, 1)
+
+
+def _notice_review(data: Path) -> int:
+    """``rubyctl notices review``: the owner reads, in this terminal only, the suggestions behind the notices
+    (``native_offers.review``). Reading changes nothing and is not feedback."""
+    from ruby import native_offers, store
+    try:
+        conn = store.open_existing(data)
+    except Exception as exc:  # noqa: BLE001
+        print(f"REFUSED: Ruby's store cannot be read here ({type(exc).__name__})")
+        return 1
+    lines = []
+    if conn is not None:
+        try:
+            lines = native_offers.review(conn, data=data, now=datetime.now(timezone.utc))
+        finally:
+            conn.close()
+    if not lines:
+        print("nothing to review: no open suggestion is behind a notice")
+        return 0
+    print("Suggestions behind your notices (shown here only; reading changes nothing):")
+    for line in lines:
+        print(f"  {line}")
+    return 0
+
+
+def notices_main(argv: list[str]) -> int:
+    """``notices status | select PLATFORM --confirm CODE | disconnect --revision REV | review | api`` over the ruby
+    profile of ``--hermes-home`` (never ``--data-dir``), through ``ruby.native_jobs``. Status writes nothing; no
+    credential or deliver target is read or printed here."""
+    if argv[:1] == ["api"]:
+        rest = argv[1:]
+        if rest == []:
+            home_s = str(default_hermes_home())
+        elif len(rest) == 2 and rest[0] == "--hermes-home":
+            home_s = rest[1]
+        elif len(rest) == 1 and rest[0].startswith("--hermes-home="):
+            home_s = rest[0].split("=", 1)[1]
+        else:
+            print(json.dumps({"error": "invalid_request"}))
+            return 2
+        return notices_api(Path(home_s).expanduser().absolute())
+    from ruby import native_offers
+    ap = argparse.ArgumentParser(prog="rubyctl.py notices", allow_abbrev=False)
+    ap.add_argument("verb", choices=["status", "select", "disconnect", "review", "api"])
+    ap.add_argument("platform", nargs="?", help="select: the platform key shown by `notices status`")
+    ap.add_argument("--confirm", help="select: the code shown for that platform by `notices status`")
+    ap.add_argument("--revision", help="disconnect: the revision shown by `notices status`")
+    ap.add_argument("--hermes-home", default=str(default_hermes_home()))
+    a = ap.parse_args(argv)
+    if (a.verb == "select") != (a.platform is not None and a.confirm is not None) \
+            or (a.verb != "select" and (a.platform is not None or a.confirm is not None)) \
+            or (a.verb == "disconnect") != (a.revision is not None):
+        ap.error({"select": "usage: notices select PLATFORM --confirm CODE",
+                  "disconnect": "usage: notices disconnect --revision REV"}.get(a.verb, f"usage: notices {a.verb}"))
+    home = Path(a.hermes_home).expanduser().absolute()
+    refusal = _redirected_home(home)
+    if refusal:
+        print(refusal)
+        return 2
+    P = paths(home.resolve())
+    if not P["profile"].is_dir():
+        print(f"REFUSED: profile {PROFILE!r} does not exist at {P['profile']}")
+        return 2
+    if a.verb == "review":
+        return _notice_review(P["data"])
+    try:
+        if a.verb == "select":
+            _notice_call(P, "select", P["data"], a.platform, a.confirm)
+        elif a.verb == "disconnect":
+            _notice_call(P, "disconnect", P["data"], a.revision)
+        st = _notice_call(P, "status", P["data"])
+    except (Exception, SystemExit) as exc:  # noqa: BLE001
+        print(f"error: {_notice_error(exc)} (see `rubyctl notices status`; use the code or revision it shows now)")
+        return 1
+    print(f"native notices: {st['state']} ({NOTICE_STATE_TEXT[st['state']]})")
+    print(f"selected: {st['selected'] or 'none'}")
+    for o in st["options"]:
+        print(f"option {o['platform']} home channel: rubyctl notices select {o['platform']} --confirm {o['code']}")
+    if not st["options"]:
+        print("options: none (Ruby offers only a platform whose single home channel Hermes resolves exactly)")
+    if st["state"] != "off":
+        print(f"disconnect: rubyctl notices disconnect --revision {st['revision']}")
+    print(f"What a notice is: for a personal (non-work) suggestion, the chosen home channel gets only the fixed alert "
+          f"\"{native_offers.NOTICE}\" Read the suggestion here with `rubyctl notices review`. Replies or reactions "
+          "to the alert do nothing, and nothing is approved from it. It replaces Ruby's usual message delivery for "
+          "this profile; after a disconnect Ruby's messages stay held.")
+    return 0
+
+
 def goals_cmd(argv: list[str]) -> int:
     """Goals Slice 1 for the operator: the same verbs as ``ruby_goals.py`` (actor ``controls``: the human, so every
     write is ``told``) plus ``import [--apply]`` of P0 goal folders (dry run by default). Never creates or migrates the
@@ -2214,11 +2857,13 @@ def main() -> int:
     _safe_console()
     if sys.argv[1:2] == ["goals"]:   # its own option set (goal options would trip the shared parser below)
         return goals_cmd(sys.argv[2:])
+    if sys.argv[1:2] == ["notices"]:   # W2 native notices: its own option set, the ruby profile only
+        return notices_main(sys.argv[2:])
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("cmd", choices=["install", "upgrade", "reschedule", "uninstall", "status", "verify", "hold", "unhold", "facts",
-                                        "bench", "mode", "digest", "bench-export", "questions", "asks", "intake",
+                                        "bench", "mode", "digest", "bench-export", "questions", "asks", "intake", "context",
                                         "dream", "level", "hands", "patterns", "deferrals", "rhythm",
-                                        "dayplan", "firewall", "missions"])
+                                        "dayplan", "firewall", "missions", "providers"])
     ap.add_argument("rest", nargs="*", help="facts: list | show <id> | forget <id>; mode: pilot | shadow; "
                                             "questions / asks: list; intake: list | status; "
                                             "dream: status | run --dry-run; level: [set <type> <level>]; "
@@ -2251,7 +2896,38 @@ def main() -> int:
                     help="install: create Ruby's jobs active instead of paused (explicit opt-in; mode unchanged)")
     ap.add_argument("--production", action="store_true",
                     help="install: strict production firewall (collectors.json policy + ruby.db binding)")
+    if sys.argv[1:2] == ["context"]:
+        # Keep context-only flags out of the main parser; do not swallow --dry-run.
+        from ruby_context import run_safe
+        target = argparse.ArgumentParser(add_help=False, allow_abbrev=False)
+        target.add_argument("--data-dir")
+        target.add_argument("--hermes-home", default=str(default_hermes_home()))
+        opts, rest = target.parse_known_args(sys.argv[2:])
+        home = Path(opts.hermes_home).expanduser().absolute()
+        if not opts.data_dir and _redirected_home(home):
+            ap.error("context requires an unredirected home")
+        workspace = Path(opts.data_dir).expanduser() if opts.data_dir else paths(home)["data"]
+        result, rc = run_safe(rest, workspace=workspace)
+        print(json.dumps(result, sort_keys=True, ensure_ascii=True))
+        return rc
+    if sys.argv[1:2] == ["providers"]:
+        # Own option set (--confirm-cloud, permit options). The host is Ruby's own in-process Hermes binding
+        # (``ruby.hermes_host.setup_inventory``) when this checkout has it; without it choices can be inspected,
+        # disconnected, revoked and rolled back, but not selected or granted (see providers_cmd).
+        target = argparse.ArgumentParser(prog="rubyctl.py providers", allow_abbrev=False)
+        target.add_argument("--data-dir")
+        target.add_argument("--hermes-home", default=str(default_hermes_home()))
+        opts, _ = target.parse_known_args(sys.argv[2:])
+        home = Path(opts.hermes_home).expanduser().absolute()
+        if not opts.data_dir and _redirected_home(home):
+            ap.error("providers requires an unredirected home")
+        workspace = Path(opts.data_dir).expanduser() if opts.data_dir else paths(home)["data"]
+        return providers_cmd(workspace, sys.argv[2:], host=setup_host(paths(home)["profile"]))
     a = ap.parse_args()
+    if a.cmd == "context":
+        ap.error("put context before its options")
+    if a.cmd == "providers":
+        ap.error("put providers before its options")
     if (a.shadow or a.live or a.activate) and a.cmd != "install":
         ap.error("--shadow/--live/--activate apply to install only "
                  "(use `rubyctl.py mode pilot|shadow` and `hermes cron resume` on an existing install)")

@@ -86,7 +86,16 @@ def _digest_time(cfg: dict) -> time:
 
 
 def due(conn, now: datetime, cfg: dict) -> bool:
-    """Scheduled digest: local time within [time, 23:00) and no scheduled run yet today."""
+    """Scheduled digest: local time within [time, 23:00) and no scheduled run yet today (the user's zone). Never due
+    while the stored v4 settings are invalid (safety4: no New York evening in place of the user's)."""
+    from . import controls
+    if controls.settings_fail_closed(conn, now):
+        return False
+    with controls.conn_zone_scope(conn, now):
+        return _due(conn, now, cfg)
+
+
+def _due(conn, now: datetime, cfg: dict) -> bool:
     local = to_local(now)
     if not (_digest_time(cfg) <= local.time() < BAND_END):
         return False
@@ -275,10 +284,22 @@ def _claim(conn, kind, offer_id, tick_id, text, now: datetime, rhythm_run_id=Non
 
 def run(conn, data: Path, now: datetime, *, trigger: str, transport, creds=None, report=None, cfg: dict | None = None,
         silent_samples: int | None = None, timeout: float = sender.DEFAULT_TIMEOUT_S) -> dict:
-    """Compose and post the digest. Returns counts only (never message text)."""
+    """Compose and post the digest. Returns counts only (never message text). Runs on the user's day shape zone."""
     if trigger not in ("scheduled", "manual"):
         raise ValueError("trigger must be scheduled|manual")
     data = Path(data)
+    from . import controls
+    from . import provider_runtime
+    if provider_runtime.messages_fenced(data):
+        return {"outcome": "held", "posted": 0, "unconfirmed": 0, "skipped_validator": 0, "not_shown": 0}
+    if controls.effective(data, now).fail_closed:     # safety4: invalid v4 settings -> nothing composed or posted
+        return {"outcome": "settings_invalid", "posted": 0, "unconfirmed": 0, "skipped_validator": 0, "not_shown": 0}
+    with controls.zone_scope(data, now):
+        return _run(conn, data, now, trigger=trigger, transport=transport, creds=creds, report=report, cfg=cfg,
+                    silent_samples=silent_samples, timeout=timeout)
+
+
+def _run(conn, data: Path, now: datetime, *, trigger, transport, creds, report, cfg, silent_samples, timeout) -> dict:
     out = {"outcome": None, "posted": 0, "unconfirmed": 0, "skipped_validator": 0, "not_shown": 0}
     if paths.hold_path(data).exists():
         return {**out, "outcome": "held"}

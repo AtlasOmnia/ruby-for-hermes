@@ -38,7 +38,8 @@ def app_path(override: str | None = None) -> Path | None:
     cands = [Path(override).expanduser()] if override else []
     cands += [Path.home() / "Applications" / "Almanac.app", Path("/Applications/Almanac.app")]
     for c in cands:
-        if (c / "Contents" / "MacOS" / "Almanac").exists():
+        binary = c / "Contents" / "MacOS" / "Almanac"
+        if binary.is_file() and os.access(binary, os.X_OK):
             return c
     return None
 

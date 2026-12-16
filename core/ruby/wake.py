@@ -21,17 +21,24 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 
 from . import snapshot
-from .schedule import TZ, to_local, to_utc
+from .schedule import current_zone, to_local, to_utc
 from .store import iso
 
 MAX_SILENCE_S = 3 * 3600
 BUCKETS = ("event_2h", "event_60m", "leave_by", "task_due_today", "task_overdue", "bill_due_3d", "bill_due_today",
            "bill_overdue")
 TASK_SOURCES = ("todoist", "reminders", "session_scan")
+# runtime6: a provider-neutral task source (``ruby.task_sources`` ``task_<16 hex>``) gets the same task buckets
+NEUTRAL_TASK_SOURCE = re.compile(r"task_[0-9a-f]{16}", re.ASCII)
+
+
+def is_task_source(src) -> bool:
+    return src in TASK_SOURCES or (isinstance(src, str) and NEUTRAL_TASK_SOURCE.fullmatch(src) is not None)
 TRAVEL_SOURCES = ("travel", "almanac_travel", "osrm_estimate")
 REASONS = ("first_run", "material_change", "time_bucket", "band_transition", "not_before_reached", "source_recovery",
            "profile_changed", "rules_changed", "max_silence")
@@ -57,7 +64,7 @@ def parse_when(value) -> tuple[datetime | None, date | None]:
     except ValueError:
         return None, None
     if dt.tzinfo is None:
-        dt = dt.replace(tzinfo=TZ)
+        dt = dt.replace(tzinfo=current_zone())
     return dt, None
 
 
@@ -74,7 +81,7 @@ def item_time(rec: dict, by_ref: dict | None = None) -> datetime | None:
     if src in TRAVEL_SOURCES:
         ev = (by_ref or {}).get(rec.get("event_ref"))
         return parse_when(ev.get("start"))[0] if ev else None
-    if src in TASK_SOURCES:
+    if is_task_source(src):
         return parse_when(rec.get("due"))[0]
     return None
 
@@ -95,7 +102,7 @@ def _buckets(rec: dict, now: datetime, today: date, by_ref: dict) -> list[str]:
         start = item_time(rec, by_ref)
         if depart is not None and to_utc(depart) <= to_utc(now) and (start is None or to_utc(start) > to_utc(now)):
             out.append("leave_by")
-    elif src in TASK_SOURCES:
+    elif is_task_source(src):
         dt, d = parse_when(rec.get("due"))
         if dt is not None:
             if to_utc(dt) < to_utc(now) or rec.get("overdue"):

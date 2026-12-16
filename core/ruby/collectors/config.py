@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import copy
 import json
+import math
 from pathlib import Path
 import re
 from urllib.parse import urlsplit
@@ -131,7 +132,7 @@ def parse(doc) -> dict:
         raise ConfigError(f"schema must be {SCHEMA}")
     cfg: dict = {"schema": SCHEMA}
     timeouts = doc.get("timeouts_s", {})
-    if not isinstance(timeouts, dict) or not all(isinstance(v, (int, float)) and v > 0 for v in timeouts.values()):
+    if not isinstance(timeouts, dict) or not all(_is_num(v) and v > 0 for v in timeouts.values()):
         raise ConfigError("timeouts_s must map source -> positive seconds")
     cfg["timeouts_s"] = {**DEFAULT_TIMEOUTS, **timeouts}
     alm = doc.get("almanac", {})
@@ -184,8 +185,11 @@ def parse(doc) -> dict:
             raise ConfigError(f"{source}.unmapped_lane must be one of {LANES + (IGNORE,)}")
         if source == "travel":
             osrm = sec["osrm"]
-            if not set(osrm.get("lanes", [])) <= set(LANES):
-                raise ConfigError("travel.osrm.lanes must be lanes")
+            if not isinstance(osrm, dict) or type(osrm.get("enabled")) is not bool:
+                raise ConfigError("travel.osrm must be an object with a boolean enabled flag")
+            lanes = osrm.get("lanes")
+            if not isinstance(lanes, list) or any(lane not in ("personal", "business") for lane in lanes):
+                raise ConfigError("travel.osrm.lanes must list only personal or business")
             hc = osrm.get("home_coords")
             if hc is not None and not (isinstance(hc, dict) and _is_num(hc.get("lat")) and _is_num(hc.get("lon"))):
                 raise ConfigError("travel.osrm.home_coords must be {lat, lon} or null")
@@ -226,11 +230,66 @@ def _check_notes(source: str, sec: dict) -> None:
 
 
 def _is_num(v) -> bool:
-    return isinstance(v, (int, float)) and not isinstance(v, bool)
+    try:
+        return type(v) in (int, float) and math.isfinite(v)
+    except OverflowError:
+        return False
 
 
 def path(data_dir: Path) -> Path:
     return data_dir / FILE_NAME
+
+
+MAX_SETTINGS = 262144
+
+
+def decode(raw: bytes) -> dict:
+    """Choices and scheduled reads must agree on what constitutes a valid document."""
+    def unique(pairs):
+        obj = dict(pairs)
+        if len(obj) != len(pairs):
+            raise ConfigError("duplicate collector setting")
+        return obj
+
+    def invalid(_):
+        raise ConfigError("non-finite collector setting")
+
+    def finite_float(value):
+        number = float(value)
+        if not math.isfinite(number):
+            raise ConfigError("non-finite collector setting")
+        return number
+
+    if len(raw) > MAX_SETTINGS:
+        raise ConfigError("collector settings too large")
+    try:
+        doc = json.loads(raw.decode("utf-8"), object_pairs_hook=unique, parse_constant=invalid,
+                         parse_float=finite_float)
+    except (ValueError, RecursionError) as exc:
+        raise ConfigError("collectors.json unreadable") from exc
+    if not isinstance(doc, dict):
+        raise ConfigError("collector settings must be an object")
+    for name in ("calendar", "reminders", "travel", "todoist"):
+        if isinstance(doc.get(name), dict) and type(doc[name].get("enabled", False)) is not bool:
+            raise ConfigError("invalid collector flag")
+    return doc
+
+
+def apply_task_holds(data_dir, cfg):
+    if cfg is None:
+        return None
+    out = dict(cfg)
+    for name in ("reminders", "todoist"):
+        if name not in cfg:
+            continue
+        try:
+            (data_dir / (name + "-disconnected")).lstat()
+        except FileNotFoundError:
+            continue
+        except OSError as exc:
+            raise ConfigError("task hold unreadable") from exc
+        out[name] = {**cfg[name], "enabled": False}
+    return out
 
 
 def load(data_dir: Path) -> dict | None:
@@ -239,10 +298,11 @@ def load(data_dir: Path) -> dict | None:
     if not p.exists():
         return None
     try:
-        doc = json.loads(p.read_text())
-    except (OSError, json.JSONDecodeError) as exc:
+        with p.open("rb") as fh:
+            doc = decode(fh.read(MAX_SETTINGS + 1))
+    except OSError as exc:
         raise ConfigError("collectors.json unreadable") from exc
-    return parse(doc)
+    return apply_task_holds(data_dir, parse(doc))
 
 
 def enabled(cfg: dict, source: str) -> bool:

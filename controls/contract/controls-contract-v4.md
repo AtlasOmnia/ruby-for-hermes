@@ -29,7 +29,7 @@ Stored files add `revision`, `saved_at`, `saved_via`. Unknown fields are refused
 - Hours: one end time per day; Ruby is fully quiet outside the hours. Enforced twice and independently: the tick gate
   (early exit before lease / store / tick row) and the send floor in `caps.global_claim` (fails closed).
   Confirmation replies to the user's own commands are not blocked (unchanged since v1).
-- `hours.timezone` must equal Ruby's clock zone (`America/New_York`) in this release; other zones arrive in Phase 2.
+- `hours.timezone` must be an installed IANA zone such as `Asia/Kathmandu`. The default remains `America/New_York`. Save hours, then run `rubyctl.py reschedule --dry-run` and `rubyctl.py reschedule` to align existing jobs; saving alone does not move jobs.
 - Rules must sit inside each listed day's hours; configured rhythm / digest times must sit inside the hours; both are
   refused, never clipped (`invalid:intensity_outside_hours`, `invalid:hours_conflict`).
 - Stop for today (Controls) ends at the next day's start. The dream runs only while the hours are closed and skips a

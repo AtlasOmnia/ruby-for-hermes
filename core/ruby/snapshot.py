@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import threading
 import time
 from datetime import datetime, timezone
@@ -42,6 +43,10 @@ DECISION_FIELDS = {
     "notes_apple": ("lane", "pointer_only", "title_hash", "modified"),
 }
 FAMILY = {"almanac_travel": "travel", "osrm_estimate": "travel"}
+# provider-neutral task sources (``ruby.task_sources``): dynamic per-(alias, account) names, the same decision fields
+# as todoist (provider alias, account digest, item id and contract tag are bookkeeping, not decisions)
+TASK_SOURCE = re.compile(r"task_[0-9a-f]{16}", re.ASCII)
+TASK_DECISION_FIELDS = ("lane", "title", "due", "overdue", "priority")
 NON_DECISION = {"fetched_at"}
 # Todoist reader -> the ref prefix its records carry. The snapshot's todoist coverage names the active one
 # (``ref_prefix``), so an OK list, even an empty one, vouches only for that reader's refs: a reader switch leaves the
@@ -61,6 +66,8 @@ def ok_ref_prefixes(coverage) -> set:
     for c in coverage or []:
         if not isinstance(c, dict) or not c.get("ok"):
             continue
+        if c.get("task_contract") is not None and c.get("complete") is not True:
+            continue    # a provider-neutral task source vouches for its absences only when its answer was complete
         if c.get("source") == "todoist":
             prefix = c.get("ref_prefix", "todoist")
             if prefix in TODOIST_REF_PREFIXES:
@@ -149,7 +156,30 @@ def _section(cfg: dict, source: str, timeout: float) -> dict:
     return sec
 
 
-def build(cfg: dict, now: datetime, *, collectors: dict | None = None) -> dict:
+def _task_job(cfg: dict, binding, now: datetime):
+    """-> (source, started _Job | failed Result) for one host task binding (see :func:`build`)."""
+    from . import task_sources
+    from .collectors import task_adapter
+    if not isinstance(binding, task_sources.TaskBinding):
+        return task_adapter.SOURCE, base.failed(task_adapter.SOURCE, "bad_task_binding")
+    label, sec = binding.label, binding.section()
+    policy = firewall.policy_of(cfg)
+    if policy is not None:
+        prov = policy["sources"].get(task_adapter.SOURCE) or firewall.UNKNOWN
+        ok, reason = firewall.admit(policy, prov)
+        sec[firewall.KEY] = firewall.Admission(source=task_adapter.SOURCE, provenance=prov, admitted=ok, reason=reason,
+                                               environment=policy["environment"])
+
+    def run(sec, now):
+        return task_adapter.collect(sec, now, inventory=binding.inventory, mapping=binding.mapping, read=binding.read)
+    return label, _Job(label, run, (sec, now), float(binding.timeout_s) + 1.0).start()
+
+
+def build(cfg: dict, now: datetime, *, collectors: dict | None = None, task_binding=None) -> dict:
+    """``task_binding``: an optional host :class:`ruby.task_sources.TaskBinding` -- one provider-neutral, read-only
+    task source run beside the independent sources under its dynamic ``task_<16 hex>`` name (a wrong object is a
+    failed ``tasks`` coverage entry, never a read). With a firewall policy it is admitted only by the operator's
+    declaration for ``tasks`` (undeclared = ``unknown``). None: the snapshot is exactly the legacy one."""
     # planning firewall: injected / harness collector functions pass the same gate as the real ones
     fns = firewall.guard_collectors(cfg, collectors if collectors is not None else default_collectors(cfg))
     timeouts = cfg.get("timeouts_s") or {}
@@ -168,6 +198,14 @@ def build(cfg: dict, now: datetime, *, collectors: dict | None = None) -> dict:
     for s in INDEPENDENT:
         if on(s):
             jobs[s] = _Job(s, fns[s], (_section(cfg, s, tmo(s)), now), tmo(s)).start()
+    task_labels = set()
+    if task_binding is not None:
+        label, job = _task_job(cfg, task_binding, now)
+        task_labels.add(label)
+        if isinstance(job, base.Result):
+            results[label] = job
+        else:
+            jobs[label] = job
 
     skip, skip_reason = False, None
     if "calendar" in jobs:
@@ -191,6 +229,11 @@ def build(cfg: dict, now: datetime, *, collectors: dict | None = None) -> dict:
     for c in cov:
         if c["source"] == "todoist":
             c["ref_prefix"] = todoist_ref_prefix(cfg)
+        elif c["source"] in task_labels:
+            from .task_sources import CONTRACT
+            res = results[c["source"]].coverage
+            c["task_contract"] = CONTRACT
+            c["complete"] = bool(c["ok"] and res.get("task_contract") == CONTRACT and res.get("complete") is True)
     freshness = {}
     for s, res in results.items():
         if res.records:
@@ -223,7 +266,7 @@ def _round_ts(text):
 def _normalize(r: dict) -> dict:
     src = str(r.get("source"))
     fam = FAMILY.get(src, src)
-    fields = DECISION_FIELDS.get(fam)
+    fields = DECISION_FIELDS.get(fam) or (TASK_DECISION_FIELDS if TASK_SOURCE.fullmatch(fam) else None)
     out = {"source": fam, "ref": r.get("ref")}
     keys = fields if fields is not None else sorted(k for k in r if k not in NON_DECISION)
     for k in keys:

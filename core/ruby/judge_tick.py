@@ -50,6 +50,15 @@ learned rules (``ruby.steering.learned_*`` -> ``ruby.planning_learn``) are appli
 held -> no model call), a pick of one is refocused once and otherwise dropped at the delivery gate, and a
 flag_incomplete rule appends its fixed note to a statement made while its source could not be fully checked (dropped
 as ``learned_flag_unfit`` if the flagged text fails the validator, never sent unflagged).
+Beta 6 model4: with an explicit Hermes model route (``router.json`` ``"client": "hermes"``, a host-injected
+``hermes_model.HermesModel``) step 3 waits with ``router.wait_available`` (no GPU / slot / idle claim; every revocation,
+budget and network check runs there) and step 4 names its scope (``purpose="judge"``) and the prompt's WORK /
+local-only taint (``restricted``), so a cloud route refuses a tainted snapshot before any request. A refusal ends the
+tick ``failed`` / ``router:error:refused:<code>``; nothing is judged and nothing falls back. Other clients are unchanged.
+Beta 6 runtime6: ``run(task_binding=..., channel_binding=...)`` come from the user's saved choices
+(``ruby.provider_runtime``). A task binding joins the snapshot (``snapshot.build(task_binding=)``) and, after the
+planning policy, ``task_sources.sync_snapshot`` writes its items to the dates ledger; a channel binding is passed to
+``sender.deliver_offer`` so a pilot offer goes only to that private chat. Without them nothing changes.
 9. S5: the final records of every gated/judged tick are saved for the bench (``tick_snapshots``, mail bodies
    dropped, 14 days) unless ``digest.json`` ``capture_snapshots`` is false.
 The tick row gets gate decision/reason, wait/polls, hashes, sampler, tokens, latency and refs — never offer text,
@@ -62,10 +71,11 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 from . import (acting, actions, caps, changes, commitments, controls, cooldown, findings, handling, judge, learned,
-               planning_policy, patterns, prompt, questions, saferender, sender, snapshot, steering, store, threads,
-               validate, wake)
+               planning_policy, patterns, prompt, questions, saferender, sender, snapshot, steering, store,
+               task_sources, threads, validate, wake)
 from .collectors import base
-from .schedule import TZ, WEEKDAY_LANES, band_at, local_day_bounds, to_local, to_utc, weekday_lane_ok
+from .router import Router
+from .schedule import WEEKDAY_LANES, current_zone, band_at, local_day_bounds, to_local, to_utc, weekday_lane_ok
 
 QUESTION_REPEAT_DAYS = questions.REPEAT_DAYS
 CANDIDATE_LIMIT = 50
@@ -193,7 +203,7 @@ def _expires(item: dict, refs: dict, now: datetime) -> datetime:
     band = band_at(now)
     if band is None:
         return now
-    return datetime.combine(to_local(now).date(), band.end, tzinfo=TZ)
+    return datetime.combine(to_local(now).date(), band.end, tzinfo=current_zone())
 
 
 def questions_left(conn, now: datetime) -> int:
@@ -216,9 +226,10 @@ def _live_today(conn, now: datetime) -> int:
 
 
 class _Snap:
-    def __init__(self, conn, rec, ccfg, collectors, jcfg, band_name, intake_cfg=None, shadow=False):
+    def __init__(self, conn, rec, ccfg, collectors, jcfg, band_name, intake_cfg=None, shadow=False, task_binding=None):
         self.conn, self.rec, self.ccfg, self.collectors, self.jcfg, self.band, self.intake_cfg = (
             conn, rec, ccfg, collectors, jcfg, band_name, intake_cfg)
+        self.task_binding = task_binding
         self.shadow = bool(shadow)
         self.facts = _facts(conn)
         # S13.1 (G2): local_only / WORK-lane facts are rendered to the judge, so the validator's WORK context covers them
@@ -232,7 +243,10 @@ class _Snap:
     def collect(self, now: datetime):
         """-> (records, gate) or None after recording ``skipped_source``."""
         try:
-            snap = snapshot.build(self.ccfg, now, collectors=self.collectors)
+            if self.task_binding is None:
+                snap = snapshot.build(self.ccfg, now, collectors=self.collectors)
+            else:
+                snap = snapshot.build(self.ccfg, now, collectors=self.collectors, task_binding=self.task_binding)
         except Exception:  # noqa: BLE001
             _finish(self.rec, "skipped_source", "snapshot_error", "skipped", now)
             return None
@@ -250,6 +264,8 @@ class _Snap:
         # planning policy: the fresh, unfiltered, trusted snapshot feeds the dates ledger and the Todoist reconcile (own
         # savepoints, never raises), and today is marked for the applied learned rules
         planning_policy.fresh_snapshot(self.conn, snap, now, ccfg=self.ccfg)
+        if self.task_binding is not None:   # runtime6: the chosen task source's items into the dates ledger
+            task_sources.sync_snapshot(self.conn, snap, now)   # never raises; content-free counts
         steering.learned_expose(self.conn, now)
         try:  # tick focus: a "done" marker ends once the item is completed (gone from its source / due date moved)
             handling.settle(self.conn, snap["records"], snap["coverage"], now)
@@ -281,12 +297,14 @@ SEND_OUTCOMES = {"confirmed": ("sent", "sent"), "unconfirmed": ("unconfirmed", "
 
 
 def run(conn, rec: dict, *, cfg: dict, ccfg: dict, jcfg: dict, router, now: datetime, collectors, clock,
-        held=lambda: False, data=None, transport=None, capture: bool = True, intake_cfg: dict | None = None) -> None:
+        held=lambda: False, data=None, transport=None, capture: bool = True, intake_cfg: dict | None = None,
+        task_binding=None, channel_binding=None) -> None:
     band_name = band_at(now).name
-    snapper = _Snap(conn, rec, ccfg, collectors, jcfg, band_name, intake_cfg, shadow=cfg.get("mode") == "shadow")
+    snapper = _Snap(conn, rec, ccfg, collectors, jcfg, band_name, intake_cfg, shadow=cfg.get("mode") == "shadow",
+                    task_binding=task_binding)
     try:
         _run(conn, rec, snapper, cfg=cfg, jcfg=jcfg, router=router, now=now, clock=clock, held=held, data=data,
-             transport=transport, band_name=band_name)
+             transport=transport, band_name=band_name, channel_binding=channel_binding)
     finally:
         if capture and rec.get("decision") in CAPTURED_DECISIONS and snapper.last_records is not None:
             try:
@@ -296,7 +314,7 @@ def run(conn, rec: dict, *, cfg: dict, ccfg: dict, jcfg: dict, router, now: date
 
 
 def _run(conn, rec: dict, snapper: "_Snap", *, cfg: dict, jcfg: dict, router, now: datetime, clock, held, data,
-         transport, band_name: str) -> None:
+         transport, band_name: str, channel_binding=None) -> None:
     t0 = clock()
 
     def cur() -> datetime:
@@ -328,8 +346,9 @@ def _run(conn, rec: dict, snapper: "_Snap", *, cfg: dict, jcfg: dict, router, no
 
     rec.update(wait_ms=0, polls=0, rejudged=0, tokens_in=0, tokens_out=0, offline_retries=0, transport_retries=0)
     grace = float(jcfg.get("offline_grace_s", judge.DEFAULTS["offline_grace_s"]))  # S14.3; capped by remaining()
+    hermes = isinstance(router, Router) and router.hermes is not None   # Beta 6 model4 (see the docstring)
     try:
-        pre = router.wait_ready(remaining(), offline_grace_s=grace)
+        pre = (router.wait_available if hermes else router.wait_ready)(remaining(), offline_grace_s=grace)
     except Exception as exc:  # noqa: BLE001
         _finish(rec, "failed", f"router:error:{type(exc).__name__}", "failed", cur())
         return
@@ -356,6 +375,7 @@ def _run(conn, rec: dict, snapper: "_Snap", *, cfg: dict, jcfg: dict, router, no
     label = snapper.label
     refocused = False
     requests = 0  # judge requests this tick: never more than 2 (lease_ttl budgets the wait + 2 requests)
+    spent, bases = 0.0, set()   # provider5: cost attributed to this tick's Hermes requests (see the router)
     tdays = int(jcfg.get("thread_days", judge.DEFAULTS["thread_days"]))
     tchars = int(jcfg.get("thread_chars", judge.DEFAULTS["thread_chars"]))
     steer = steering.section(conn, data, now)   # the user's steering page (switch on, checked page) or None
@@ -376,7 +396,8 @@ def _run(conn, rec: dict, snapper: "_Snap", *, cfg: dict, jcfg: dict, router, no
                    dropped_by_source=p.dropped_by_source, profile_facts_total=p.profile_facts_total,
                    profile_facts_shown=p.profile_facts_shown, profile_chars=p.profile_chars,  # S14.1: counts only
                    thread_items_shown=p.thread_items_shown, thread_chars=p.thread_chars)     # S14.4: counts only
-        j = judge.judge(router, p, remaining(), offline_grace_s=grace, transport_retries=1)
+        route_kw = {"purpose": "judge", "restricted": bool(p.work_taint)} if hermes else {}
+        j = judge.judge(router, p, remaining(), offline_grace_s=grace, transport_retries=1, **route_kw)
         requests += 1
         r = j.result
         rec["wait_ms"] += r.wait_ms
@@ -385,7 +406,14 @@ def _run(conn, rec: dict, snapper: "_Snap", *, cfg: dict, jcfg: dict, router, no
         rec["transport_retries"] += r.transport_retries
         rec["tokens_in"] += r.tokens_in or 0
         rec["tokens_out"] += r.tokens_out or 0
-        rec.update(model_artifact=r.model, sampler=r.sampler or None, latency_ms=r.latency_ms,
+        sampler = r.sampler or None
+        if hermes and isinstance(sampler, dict) and "cost_usd" in sampler:   # provider5: the tick's whole charge
+            spent = round(spent + float(sampler["cost_usd"]), 9)
+            bases.add(sampler.get("cost_basis"))
+        if hermes and bases and isinstance(sampler, dict):
+            sampler = dict(sampler, cost_usd=spent, cost_basis=next(
+                b for b in ("reserved", "reported", "local_reported", "local") if b in bases or b == "local"))
+        rec.update(model_artifact=r.model, sampler=sampler, latency_ms=r.latency_ms,
                    prompt_hash=p.prefix_hash, request_hash=p.request_hash, judge_outcome=j.outcome)
         if r.wait_ms > limit_ms and not rec["rejudged"] and not refocused and j.outcome in ("ok", "invalid"):
             rec["rejudged"] = 1  # judged on a stale snapshot: re-collect and judge once more
@@ -557,7 +585,8 @@ def _run(conn, rec: dict, snapper: "_Snap", *, cfg: dict, jcfg: dict, router, no
                                  lane_label=label)
 
     out = sender.deliver_offer(conn, oid, data=data, now=at, transport=transport or sender.urllib_transport,
-                               revalidate=revalidate, work_taint=taint)
+                               revalidate=revalidate, work_taint=taint,
+                               **({"channel_binding": channel_binding} if channel_binding is not None else {}))
     if out == "refused:held_work_imessage_only":
         # R6 r3 (finding 3): known not sent -- re-arm the wake gate (the state before this judgment), so the next tick
         # asks again as soon as iMessage can take it (a leave-by while its bucket lasts), not after the 3 h silence
@@ -863,8 +892,9 @@ def _skip(rec: dict, outcome: str, why, now: datetime) -> None:
     decision = ROUTER_SKIPS.get(outcome)
     if decision:
         _finish(rec, decision, str(why or outcome), "skipped", now)
-    else:
-        _finish(rec, "failed", f"router:{outcome}", "failed", now)
+    else:   # Beta 6 model4: a Hermes route refusal keeps its content-free code
+        code = f":{why}" if isinstance(why, str) and why.startswith("refused:") else ""
+        _finish(rec, "failed", f"router:{outcome}{code}", "failed", now)
 
 
 def lease_ttl(band_name: str, jcfg: dict, rcfg: dict, base_ttl: int = 600) -> int:

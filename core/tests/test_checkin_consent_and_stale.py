@@ -197,6 +197,18 @@ def test_natural_yes_to_yesterdays_plan_message_is_not_handled_and_never_go(data
 def test_unusable_settings_send_the_exact_legacy_check_and_yes_still_asks(data_dir, queues, how, accepted):
     from ruby.dayplan import replies
     calq, handq = queues
+    if how == "unreadable":
+        # A plan created before the settings were corrupted must no longer send a check.
+        w, r, tg = planned(data_dir, doc=ONE)
+        if accepted:
+            accept(data_dir)
+        _spoil(data_dir, how)
+        before = len(tg.calls)
+        snap = _snapshot(data_dir, calq, handq)
+        for minute in (10, 40):
+            run(t(9, minute), w, r, tg)
+        assert len(tg.calls) == before and _snapshot(data_dir, calq, handq) == snap
+        return
     _spoil(data_dir, how)
     w, r, tg = planned(data_dir, doc=ONE)
     if accepted:

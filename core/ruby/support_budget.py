@@ -183,11 +183,11 @@ def validate_schedule(sched) -> dict | None:
 
 
 def _at(day, hhmm: str) -> datetime:
-    """The aware instant at local wall time ``hhmm`` on local date ``day`` (America/New_York; 08:00-22:00 never falls
-    in a DST gap or fold there, transitions are at 02:00)."""
-    from .schedule import TZ
-    h, m = hhmm.split(":")
-    return datetime(day.year, day.month, day.day, int(h), int(m), tzinfo=TZ)
+    """The aware instant at local wall time ``hhmm`` on local date ``day`` (the day shape's zone, America/New_York
+    by default; a wall time inside a spring-forward gap maps to the first existing minute after it)."""
+    from .schedule import current_zone
+    from . import hours as _h
+    return _h.instant(current_zone().key, day, _h.mins(hhmm))
 
 
 def schedule_window(sched: dict, now: datetime) -> tuple[datetime, datetime]:
@@ -223,6 +223,11 @@ def schedule_state(sched: dict | None, now: datetime, *, held: bool, stopped_at:
     return "active"
 
 
+def _zone_name() -> str:
+    from .schedule import current_zone
+    return current_zone().key
+
+
 def schedule_view(sched: dict | None, st: str, now: datetime) -> dict | None:
     """Status / preview view: whether Max is on now, until when, and the next window start."""
     if sched is None:
@@ -233,7 +238,7 @@ def schedule_view(sched: dict | None, st: str, now: datetime) -> dict | None:
             "until": iso(e) if st == "active" else None,
             "today": {"start": iso(s), "end": iso(e)},
             "next_start": iso(schedule_next_start(sched, now)),
-            "timezone": "America/New_York", "repeats": "daily"}
+            "timezone": _zone_name(), "repeats": "daily"}
 
 
 def preview_schedule(sched: dict | None, now: datetime, *, base_level: str, base_nudges: dict) -> dict | None:

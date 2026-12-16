@@ -10,7 +10,7 @@ import sys
 from conftest import RUBY_HOME
 
 BASE = "/api/plugins/ruby-controls"
-V4 = "d02fdbb511a295a973fa62c73a95c1e17e8fc96b3f1a7ed429f60e077e9b171d"
+V4 = "0376a0e36d413bd76311699e88f39944c357d73c72f9264777e135674794bd78"
 DAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
 RULE = {"days": list(DAYS), "start": "08:00", "end": "22:00", "level": "max"}
 

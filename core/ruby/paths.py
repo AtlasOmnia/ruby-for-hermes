@@ -38,10 +38,13 @@ INSTALL_LIVE_BY = "install --live"
 
 DB_NAME = "ruby.db"
 # Everything Ruby owns inside the (shared) profile workspace; uninstall archives exactly these.
-STATE_NAMES = ("ruby.db", "ruby.db-wal", "ruby.db-shm", "metrics", "HOLD", "GPU_LEASE", "config.json", "collectors.json",
+STATE_NAMES = ("context", "ruby.db", "ruby.db-wal", "ruby.db-shm", "metrics", "HOLD", "GPU_LEASE", "config.json", "collectors.json",
                "scan.json", "router.json", "judge.json", "digest.json", "asks.json", "dream.json",
                "mode-history.jsonl", "bench", "ideas", "mission_job", "missions", "mission_authority", "manifest.json",
-               "upgrade-backups")
+               "upgrade-backups", "providers.json", "channels", "messages-disconnected", "reminders-disconnected", "todoist-disconnected", "router-switch.json",
+               "native-notices.json", "native-notices.lock",
+               "hermes-model-consent.json", "hermes-model-consent.json.lock", "hermes-model-consent.json.tmp",
+               "hermes-model-ledger.json", "hermes-model-ledger.json.lock", "hermes-model-ledger.json.tmp")
 # Files earlier versions wrote that current code no longer reads; uninstall still archives them when present
 # (0.12.0's optional behaviour config ``acting.json``, removed in 0.12.1).
 LEGACY_STATE_NAMES = ("acting.json",)

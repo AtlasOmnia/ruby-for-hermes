@@ -29,7 +29,7 @@ import urllib.parse
 from datetime import date, datetime, timedelta
 
 from ..hands import protocol
-from ..schedule import TZ, to_local, to_utc
+from ..schedule import current_zone, to_local, to_utc
 from . import base
 
 SOURCE = "todoist"
@@ -135,7 +135,7 @@ def parse_due(due: dict | None):
         return date.fromisoformat(raw), False
     dt = datetime.fromisoformat(raw.replace("Z", "+00:00"))
     if dt.tzinfo is None:
-        dt = dt.replace(tzinfo=TZ)  # floating time = user's local wall clock
+        dt = dt.replace(tzinfo=current_zone())  # floating time = user's local wall clock
     return to_local(dt), True
 
 

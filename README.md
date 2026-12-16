@@ -2,14 +2,32 @@
 
 Ruby is a local-first, proactive assistant that runs as its own Hermes profile (`ruby`). It helps you plan
 your day and follow through. On a schedule, deterministic code gathers a small snapshot of your day (tasks, calendar,
-bills and other sources you choose to connect), a local model decides whether one short message is worth sending, and
-Ruby's own code checks every line before anything could leave the machine.
+bills and other sources you choose to connect). Your chosen model helps decide whether to check in. Ruby applies
+quiet hours, privacy and delivery rules before sending a message.
 
 A fresh install is **practice mode** with every scheduled job paused: Ruby prepares messages and stores them instead of
 sending them. Choosing Max does not turn on live messages.
 
 Release: [v0.1.0-beta.5](https://github.com/AtlasOmnia/ruby-for-hermes/releases/tag/v0.1.0-beta.5) · macOS beta, [Linux and Docker](docs/LINUX.md), and native Windows practice preview. See [CHANGELOG.md](CHANGELOG.md). License:
 [MIT](LICENSE).
+
+## Try your own setup (unreleased development build)
+
+Practice does not require a task service, chat account or model server. For live use, choose each service separately.
+The new [provider guide](docs/PROVIDERS.md) explains which choices Hermes can supply and how to disconnect them.
+
+- **Tasks:** In the Ruby profile, `python3 rubyctl.py providers status` from `core/` lists available adapters. The
+  scheduled worker can read Hermes Kanban when the tool is enabled. Existing Todoist and Reminders setups still work.
+  An agent can also share [context and conversation summaries](docs/CONTEXT.md) without giving Ruby write access.
+- **Models:** The existing router and [local compatible client](docs/LOCAL-INFERENCE.md) are separate from the
+  [opt-in Hermes model plugin](docs/HERMES-MODEL.md). For Hermes, choose your profile's default model and review
+  its provider, endpoint and budget. Ruby treats these requests as potentially remote, even on localhost, and blocks
+  work and local-only content. Hermes Kanban cards are work content. The scheduled plugin has been tested against
+  a local test endpoint, not a live cloud provider.
+- **Messages:** The Telegram and iMessage guides below cover existing delivery paths. [Additional private channels](docs/CHANNEL-ADAPTERS.md)
+  require verified recipient membership and gateway access. A configured chat account alone is not enough.
+- **Time zone:** After changing your hours in Controls, run `python3 rubyctl.py reschedule --dry-run`, then
+  `python3 rubyctl.py reschedule` and `python3 rubyctl.py verify`. Otherwise reminders or overnight jobs can miss their window.
 
 ## Beta 5 preview: autonomous preparation
 
@@ -393,8 +411,9 @@ starts the record.
   (`GET /models`, `GET /slots`, `POST /v1/chat/completions`). Other runtimes were not tested; with the default
   settings Ruby reports them `offline`. Without any model Ruby still runs in practice mode and records no-model
   ticks.
-- **Apple Calendar, Reminders and Apple Maps travel times.** These need the separate macOS Almanac app,
-  not distributed with Ruby. Without it, omit `reminders` and `travel`, and omit `calendar` unless using
+- **Apple Calendar, Reminders and Apple Maps travel times.** These need the separate [Almanac Mac app](https://github.com/AtlasOmnia/almanac#build-and-try-it),
+  not distributed with Ruby. On Mac, choose each in [Controls → Choices → Almanac](docs/PROVIDERS.md#almanac-on-macos).
+  Without it, omit `reminders` and `travel`, and omit `calendar` unless using
   the Google Calendar connector. An unavailable configured calendar skips the tick.
 
 ## Repository layout

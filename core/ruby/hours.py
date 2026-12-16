@@ -16,7 +16,8 @@ from __future__ import annotations
 
 import re
 from datetime import date, datetime, time, timedelta, timezone
-from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+from functools import lru_cache
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError, available_timezones
 
 # ---------------------------------------------------------------- part 1: legacy day shape (values unchanged)
 LEGACY_TZ = "America/New_York"
@@ -58,7 +59,7 @@ WEEKDAY_KEYS, WEEKEND_KEYS = DAYS[:5], DAYS[5:]
 STEP_MIN = 30                       # hours sit on the 30-minute tick grid
 MIN_OPEN_MIN = 30
 MAX_QUIET_EXTRA = 8
-RUNTIME_TZ = LEGACY_TZ              # Ruby's runtime clock; a different zone arrives in Phase 2 (refused for now)
+RUNTIME_TZ = LEGACY_TZ              # the default zone (new settings, v1-v3 migration); W2: any validated IANA zone
 CRON_TICK_V4 = "*/30 * * * *"       # P1.4: full-day grid, gated in code (early exit + send floor)
 CRON_HANDS_V4 = "* * * * *"
 CRON_DIGEST_V4 = "*/30 * * * *"
@@ -95,8 +96,27 @@ def _clock(v, *, end: bool = False) -> int:
     return m
 
 
+_NOT_ZONES = frozenset({"Factory", "localtime", "posixrules"})   # tz database files that are not user time zones
+
+
+@lru_cache(maxsize=1)
+def _iana() -> frozenset:
+    """The IANA zone names this host's tz database offers (empty when it cannot be listed: load check only)."""
+    try:
+        return frozenset(available_timezones())
+    except Exception:  # noqa: BLE001
+        return frozenset()
+
+
 def zone(name) -> ZoneInfo:
-    if not isinstance(name, str) or not (name == "UTC" or _TZ_RE.fullmatch(name)) or ".." in name:
+    """A validated IANA zone (``Area/Location`` keys, links such as ``US/Eastern`` and ``UTC``) or
+    :class:`HoursError` ``invalid:hours_timezone``: no paths, no ``posix/`` / ``right/`` trees, no ``Factory`` /
+    ``localtime``, only names the tz database lists and loads."""
+    if not isinstance(name, str) or not (name == "UTC" or _TZ_RE.fullmatch(name)) or ".." in name \
+            or name in _NOT_ZONES or name.split("/", 1)[0] in ("posix", "right"):
+        raise HoursError("invalid:hours_timezone")
+    known = _iana()
+    if known and name not in known:
         raise HoursError("invalid:hours_timezone")
     try:
         return ZoneInfo(name)
@@ -104,9 +124,9 @@ def zone(name) -> ZoneInfo:
         raise HoursError("invalid:hours_timezone") from None
 
 
-def validate(h, *, runtime_tz: str | None = RUNTIME_TZ) -> dict:
-    """Strict ``hours`` block -> normalized copy, or :class:`HoursError`. ``runtime_tz=None`` (tests / DST matrix)
-    accepts any IANA zone; the runtime accepts only its own clock zone until Phase 2."""
+def validate(h, *, runtime_tz: str | None = None) -> dict:
+    """Strict ``hours`` block -> normalized copy, or :class:`HoursError`. W2 zones: any validated IANA zone
+    (:func:`zone`) is accepted; ``runtime_tz`` (optional) still pins one zone for callers that need it."""
     if not isinstance(h, dict) or set(h) != HOURS_KEYS:
         raise HoursError()
     zone(h["timezone"])

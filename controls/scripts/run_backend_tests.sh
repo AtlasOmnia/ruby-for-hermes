@@ -26,7 +26,7 @@ done
 mkdir -p "$ROOT/profiles/ruby/scripts"
 ENTRIES="ruby ruby_tick.py ruby_controls.py"
 if [ -n "${RC_RUBY_WORKTREE:-}" ]; then
-  for F in ruby_goals.py ruby_controls_goals.py ruby_ideas_run.py; do [ -f "$CAND/$F" ] && ENTRIES="$ENTRIES $F"; done
+  for F in ruby_goals.py ruby_controls_goals.py ruby_ideas_run.py ruby_notice.py; do [ -f "$CAND/$F" ] && ENTRIES="$ENTRIES $F"; done
   (cd "$CAND" && tar -cf - --exclude __pycache__ --exclude '*.pyc' $ENTRIES) | tar -xf - -C "$ROOT/profiles/ruby/scripts"
   echo "ruby entries from the candidate WORKING TREE (no git): $ENTRIES"
   for F in ruby/ideas.py ruby_controls_goals.py ruby_ideas_run.py; do
@@ -38,6 +38,7 @@ else
   for F in ruby_goals.py ruby_controls_goals.py; do   # 0.5.0 (v5): only when the candidate's HEAD has them
     git -C "$CAND" cat-file -e "HEAD:$F" 2>/dev/null && ENTRIES="$ENTRIES $F"
   done
+  git -C "$CAND" cat-file -e "HEAD:./ruby_notice.py" 2>/dev/null && ENTRIES="$ENTRIES ruby_notice.py"
   git -C "$CAND" archive HEAD $ENTRIES | tar -xf - -C "$ROOT/profiles/ruby/scripts"
   if [ -n "${RC_V5_WORKTREE:-}" ] && [ -f "$CAND/ruby_controls_goals.py" ]; then   # opt-in: the uncommitted v5 bridge
     cp "$CAND/ruby_controls_goals.py" "$ROOT/profiles/ruby/scripts/"

@@ -33,7 +33,7 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 
 from .. import __version__, checkin_style, judge, judge_tick, paths, prompt, saferender, snapshot, store, validate
-from ..schedule import TZ, WEEKDAY_LANES, band_at, to_local, to_utc, weekday_lane_ok
+from ..schedule import WEEKDAY_LANES, current_zone, band_at, to_local, to_utc, weekday_lane_ok
 from . import cadence, calq, placer, replan, replies, schema
 from .. import hours as _h
 
@@ -246,7 +246,7 @@ def _dt(v) -> datetime | None:
         d = datetime.fromisoformat(v.replace("Z", "+00:00"))
     except ValueError:
         return None
-    return d if d.tzinfo is not None else d.replace(tzinfo=TZ)
+    return d if d.tzinfo is not None else d.replace(tzinfo=current_zone())
 
 
 def busy_events(records: list) -> list:
@@ -672,7 +672,7 @@ def goal_lines(conn, snap: dict, now: datetime) -> list:
         data = _data_of(conn)
         if _goals.load_switch(data) != "on" or not _goals.present(conn):
             return []
-        ctx = _goals.Ctx(conn=conn, data=data, now=now, actor="controls", writable=False, tz=TZ)
+        ctx = _goals.Ctx(conn=conn, data=data, now=now, actor="controls", writable=False, tz=current_zone())
         phrases = set(_goals.work_phrases(ctx))
         for r in snap.get("records") or ():
             if isinstance(r, dict) and _goals._protected(r):
@@ -764,12 +764,12 @@ def _plan_body(conn, plan_id: str, row: dict, *, mode, dcfg, jcfg, ccfg, router,
         return {**out, "outcome": "failed", "reason": "invalid:schema" if res.outcome == "invalid_output"
                 else f"router:{res.outcome}"}
     raw = (res.data or {}).get("items")
-    v = schema.validate_plan(raw, shown_refs=dict(refs), day=day, tz=TZ)
+    v = schema.validate_plan(raw, shown_refs=dict(refs), day=day, tz=current_zone())
     out.update(items_proposed=len(raw) if isinstance(raw, list) else 0, items_valid=len(v.items),
                rejects=[list(x) for x in v.rejects])
     if v.error:
         return {**out, "outcome": "failed", "reason": f"invalid:{v.error}"}
-    placed = placer.place(v.items, day=day, tz=TZ, events=busy, now=now)
+    placed = placer.place(v.items, day=day, tz=current_zone(), events=busy, now=now)
     unplaced = [{"ref": u.ref, "reason": u.reason} for u in placed.unplaced]
     out["unplaced"] = unplaced
     by_item = {it.ref: it for it in v.items}
@@ -996,7 +996,7 @@ def _ctx(conn, plan, b, events: list) -> replan.DayContext:
     cfg = placer.PlacerConfig()
     others = tuple(placer.Busy(start=_dt(o["start"]), end=_dt(o["end"]), buffer_minutes=cfg.min_gap_minutes)
                    for o in _blocks(conn, plan["plan_id"]) if o["id"] != b["id"])
-    return replan.DayContext(day=date.fromisoformat(plan["local_date"]), tz=TZ, events=tuple(events),
+    return replan.DayContext(day=date.fromisoformat(plan["local_date"]), tz=current_zone(), events=tuple(events),
                              other_blocks=others, config=cfg)
 
 
@@ -1124,7 +1124,7 @@ def _loop(conn, plan, *, dcfg: dict, now: datetime, snap: dict, counts: dict, li
         if now < start and any(e.start < end and start < e.end for e in events):   # a meeting really overlaps
             ctx = _ctx(conn, plan, b, events)
             minutes = max(1, int((end - start).total_seconds() // 60))
-            slot = placer.next_free_slot(minutes, day=ctx.day, tz=TZ, events=ctx.events + ctx.other_blocks, now=now,
+            slot = placer.next_free_slot(minutes, day=ctx.day, tz=current_zone(), events=ctx.events + ctx.other_blocks, now=now,
                                          config=cfg)
             if slot is None and (plan["mode"] != "live" or b["cal"] in ("requested", "on")):
                 no_slot.append(b)          # S17 R7: never a grantless remove — ask the user (below, one question)
@@ -1195,7 +1195,7 @@ def _no_slot_conflicts(conn, plan, events: list, now: datetime, cfg, open_refs) 
             continue
         ctx = _ctx(conn, plan, b, events)
         minutes = max(1, int((end - start).total_seconds() // 60))
-        if placer.next_free_slot(minutes, day=ctx.day, tz=TZ, events=ctx.events + ctx.other_blocks, now=now,
+        if placer.next_free_slot(minutes, day=ctx.day, tz=current_zone(), events=ctx.events + ctx.other_blocks, now=now,
                                  config=cfg) is None:
             out.append(b)
     return out

@@ -162,7 +162,19 @@ def limits_for(eff, now: datetime, band: Band | None, mode: str | None, ramp: st
     return lim
 
 
+def _scope(conn, now: datetime):
+    """W2 zones: every local day / weekend / quiet test of the send boundary runs on the zone of the data dir owning
+    ``conn`` (``controls.conn_zone_scope``), inside or outside a tick."""
+    from . import controls
+    return controls.conn_zone_scope(conn, now)
+
+
 def offer_limits(conn, cfg: dict, band: Band | None, now: datetime) -> dict:
+    with _scope(conn, now):
+        return _offer_limits(conn, cfg, band, now)
+
+
+def _offer_limits(conn, cfg: dict, band: Band | None, now: datetime) -> dict:
     """:func:`limits_for` for the data dir owning ``conn``; any controls problem = the legacy ramp (fail safe: the
     ramp numbers are never above the Controls ones' hard ceiling)."""
     eff = None
@@ -194,6 +206,11 @@ def _weekend(now: datetime) -> bool:
 
 
 def global_used(conn, now: datetime) -> dict:
+    with _scope(conn, now):
+        return _global_used(conn, now)
+
+
+def _global_used(conn, now: datetime) -> dict:
     day = to_local(now).date().isoformat()
     counted = conn.execute("SELECT count(*) FROM send_ledger WHERE local_date = ? AND counted = 1",
                            (day,)).fetchone()[0]
@@ -264,7 +281,8 @@ def release_unsent(conn, *, surface: str, ref, now: datetime) -> bool:
     ledger row of that surface + ref today. ``False`` when there is none (nothing to give back)."""
     if ref is None:
         return False
-    day = to_local(now).date().isoformat()
+    with _scope(conn, now):
+        day = to_local(now).date().isoformat()
     row = conn.execute("SELECT max(id) FROM send_ledger WHERE local_date = ? AND surface = ? AND ref = ?",
                        (day, str(surface)[:24], str(ref)[:64])).fetchone()
     if not row or row[0] is None:
@@ -283,6 +301,11 @@ def global_claim(conn, now: datetime, *, surface: str, kind: str, ref=None, chan
     counted, add their sub-limits (:func:`_support_block`), and ``conversation`` needs the user's bound ``reply_at``."""
     if now.tzinfo is None:
         raise ValueError("naive datetime")
+    with _scope(conn, now):
+        return _global_claim(conn, now, surface=surface, kind=kind, ref=ref, channel=channel, reply_at=reply_at)
+
+
+def _global_claim(conn, now: datetime, *, surface: str, kind: str, ref, channel, reply_at) -> str | None:
     from . import support_budget as sb
     if channel is not None and channel not in sb.CHANNELS:
         return "unknown_channel"

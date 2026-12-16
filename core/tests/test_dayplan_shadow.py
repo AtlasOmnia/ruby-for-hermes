@@ -458,7 +458,8 @@ def test_digest_posts_dayplan_line_once(data_dir):
 def _ctl(data_dir, *args):
     return subprocess.run([sys.executable, str(REPO / "rubyctl.py"), "dayplan", *args, "--data-dir", str(data_dir)],
                           capture_output=True, text=True,
-                          env=child_env({"PATH": "/usr/bin:/bin", "RUBY_DATA": str(data_dir)},
+                          env=child_env({"PATH": "/usr/bin:/bin", "HOME": str(data_dir.parent / "child-home"),
+                                         "RUBY_DATA": str(data_dir)},
                                         home=data_dir.parent / "child-home"))
 
 

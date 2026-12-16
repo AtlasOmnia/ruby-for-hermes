@@ -510,12 +510,17 @@ def propose_undo(data, *, request_id: str, now: datetime, ttl: timedelta = DEFAU
 
 # ---------- 2. delivery through Ruby's existing sender ----------
 
-def offer_text(view: dict) -> str:
-    """The full offer message: fixed wording, counts, dates and priorities only (never task text), plus the code."""
+def offer_text(view: dict, *, timezone_name: str | None = None) -> str:
+    """The full offer message: fixed wording, counts, dates and priorities only (never task text), plus the code.
+    The deadline is shown in ``timezone_name`` (the user's trusted zone; ``None``: the legacy schedule zone)."""
     code = view["confirm_code"]
     until = authority.parse_ts(view["expires_at"])
-    from .schedule import to_local
-    when = to_local(until).strftime("%a %b %d %H:%M")
+    if timezone_name is None:
+        from .schedule import to_local
+        local = to_local(until)
+    else:
+        local = until.astimezone(authority.local_zone(timezone_name))
+    when = local.strftime("%a %b %d %H:%M")
     if view["kind"] == "undo":
         what = "Mission undo: put back the Todoist change Ruby made for this mission."
     else:
@@ -574,10 +579,14 @@ def deliver(data, offer_id: str, *, now: datetime, transport=None, creds=None) -
             rcfg = paths.load_config(Path(data))
         except paths.ConfigError:
             return {"ok": False, "offer_id": offer_id, "code": "config_invalid"}
+        from . import ideas
+        try:
+            text = offer_text(view, timezone_name=ideas.tz_name(data, now))
+        except ideas.IdeasError as exc:
+            return {"ok": False, "offer_id": offer_id, "code": exc.code}
         gate = acting.send_gate(rconn, rcfg, now)
         if gate:
             return {"ok": False, "offer_id": offer_id, "code": f"send:{gate}"}
-        text = offer_text(view)
         item = {"lane": view["lane"], "source": "hands", "ref": f"mission:{offer_id}"}
         if not validate.validate(text, kind="offer", item=item, records=[]).ok:
             return {"ok": False, "offer_id": offer_id, "code": "validator"}
@@ -653,6 +662,9 @@ def _approve(data, ledger, offer_id, chat_id, reply_to, match, source, now) -> d
     cfg, why = readiness(data)
     if why:
         return _out(offer_id, "refused", why, HELD if why == "held" else UNAVAILABLE)
+    from . import controls
+    if controls.effective(Path(data), now).fail_closed:      # safety4: invalid v4 settings approve nothing
+        return _out(offer_id, "refused", "settings_invalid", UNAVAILABLE)
     link = _link(ledger, offer_id)
     if phone.before_stop(data, link["created_at"]) or phone.before_stop(data, now):
         return _out(offer_id, "refused", "stopped", UNAVAILABLE)

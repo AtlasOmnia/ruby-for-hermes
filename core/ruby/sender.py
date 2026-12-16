@@ -50,6 +50,9 @@ Rules enforced here, in code:
   ``imsg.json`` is a Telegram-only profile and consults only ``<data>/imsg``.
 - #1.3 the default transport (:func:`urllib_transport`, name kept) goes through :mod:`ruby.outbound_http`: a direct
   connection to ``api.telegram.org`` only (no environment / system proxy) and no redirect is ever followed.
+- Native notifications (``ruby.native_offers.NativeRoute`` as ``channel_binding``): every gate of
+  :func:`deliver_offer` runs unchanged, nothing is sent and no credentials are read; the claim ends ``unconfirmed``
+  (``native:pending``) for the standalone notification job (:func:`ruby.native_offers.take_notice`).
 """
 from __future__ import annotations
 
@@ -76,6 +79,9 @@ ORPHAN_AFTER_S = 600  # a claim older than this with no outcome is reconciled as
 MAX_TEXT = 4096       # Telegram's message limit
 ONBOARDING = ("New here: I'm Ruby, and I text only when something needs you. React 👍 if a text helps, 👎 if it "
               "doesn't, or reply \"too much\" to it if I'm texting too often. I adjust from that.")
+# W5: private gateway channels forward replies, not reactions (ruby.channel_feedback), so their copy says "reply"
+CHANNEL_ONBOARDING = ("New here: I'm Ruby, and I text only when something needs you. Reply 👍 to a text if it helps, "
+                      "👎 if it doesn't, or \"too much\" if I'm texting too often. I adjust from that.")
 DELIVERED = ("claimed", "confirmed", "unconfirmed")  # a delivery that may have reached the user
 IMSG_OWNER = "ruby"
 IMSG_PREFIX = "RUBY"   # every Ruby iMessage starts with this exact word (enforced by code, never configurable away)
@@ -91,12 +97,12 @@ class CredentialsError(RuntimeError):
 class Credentials:
     token: str = field(repr=False)
     chat_id: str
-    channel: str = "telegram"                       # telegram | imessage
+    channel: str = "telegram"                       # telegram | imessage | a channel_binding's gateway platform
     imsg: object = field(default=None, repr=False)  # ruby.imsgcore.config.ImsgConfig when channel == imessage
     tg_chat_id: str | None = None                   # Telegram fallback chat (imessage channel only)
 
     def __repr__(self) -> str:
-        chat = "<bound>" if self.channel == "imessage" else repr(self.chat_id)
+        chat = "<bound>" if self.channel != "telegram" else repr(self.chat_id)
         return f"Credentials(channel={self.channel!r}, chat_id={chat}, token=<redacted>)"
 
     __str__ = __repr__
@@ -283,7 +289,7 @@ def _firewall_refusal(data) -> str | None:
 
 def send_text(creds: Credentials, text: str, transport, timeout: float = DEFAULT_TIMEOUT_S, *,
               now: datetime | None = None, data: Path | None = None, ref: str | None = None,
-              conn=None, imessage_only: bool = False) -> SendResult:
+              conn=None, imessage_only: bool = False, channel_binding=None) -> SendResult:
     """One send attempt on the profile's channel. Telegram: one ``sendMessage``. iMessage: one journaled imsg send
     (``ref`` correlates it with the caller's claim row; with ``data`` a HOLD that appears after the caller's claim
     still stops it, and stops the fallback). A non-iMessage row (``refused_service``) trips the ``wrong_recipient``
@@ -291,7 +297,10 @@ def send_text(creds: Credentials, text: str, transport, timeout: float = DEFAULT
     for network/API failures; never puts exception text in a reason. ``imessage_only`` (R6 r2, owner decision 3): a
     WORK-derived text -- no Telegram, neither as the channel nor as the fallback (:data:`HELD_WORK` instead).
     Planning firewall: every channel first needs :func:`ruby.planning_boundary.require_live` for ``data`` (default Ruby's
-    data dir); a refusal is a known no-send (``state`` ``held``, reason ``firewall:<code>``), nothing is dispatched."""
+    data dir); a refusal is a known no-send (``state`` ``held``, reason ``firewall:<code>``), nothing is dispatched.
+    W5 ``channel_binding`` (a ``ruby.channel_adapter.ChannelRoute``): after the same service-stop and firewall checks,
+    the one attempt goes to that private chat through the reviewed host capability (:func:`_send_channel`) -- never
+    Telegram or iMessage, no fallback; any known no-send is ``held``."""
     stop_dir = _service_stop_dir(creds, data)
     if stop_dir == SERVICE_STOP_UNKNOWN:  # N3: stop location unknowable -> refuse (no listing: no known stop dir)
         return SendResult(False, reason=SERVICE_STOP_UNKNOWN, transport=None, state="refused")
@@ -301,12 +310,70 @@ def send_text(creds: Credentials, text: str, transport, timeout: float = DEFAULT
     why = _firewall_refusal(data)
     if why is not None:
         return SendResult(False, reason=why, transport=None, state="held")
+    if channel_binding is not None:
+        from . import native_offers
+        if isinstance(channel_binding, native_offers.NativeRoute):
+            return _send_native(creds, channel_binding, data=data, ref=ref, imessage_only=imessage_only)
+        return _send_channel(creds, channel_binding, text, now=now, data=data, ref=ref, imessage_only=imessage_only)
+    from . import provider_runtime
+    if provider_runtime.messages_fenced(data if data is not None else paths.data_dir()):
+        return SendResult(False, reason="channel:binding_required", transport=None, state="held")
+    if creds.channel not in (TRANSPORT, "imessage"):   # platform creds without their binding: never Telegram
+        return SendResult(False, reason="channel:unbound", transport=None, state="held")
     if creds.channel == "imessage":
         return _send_imsg(creds, text, transport, timeout, now=now, data=data, ref=ref, conn=conn,
                           imessage_only=imessage_only)
     if imessage_only:      # Telegram is the only channel: a WORK-derived text is never sent there
         return SendResult(False, reason=HELD_WORK, transport=None, state="held")
     return _send_telegram(creds, text, transport, timeout)
+
+
+def _send_channel(creds: Credentials, route, text: str, *, now, data, ref, imessage_only: bool) -> SendResult:
+    """W5: the final-mile private-channel attempt (``ruby.channel_adapter.deliver``) for an offer delivery whose claim
+    row already exists. Every known no-send comes back ``held`` (``deliver_offer`` then expires it unsent and gives
+    its budget slot back); only a dispatched attempt is ``confirmed`` / ``unconfirmed``."""
+    from . import channel_adapter
+
+    def held(reason: str) -> SendResult:
+        return SendResult(False, reason=reason, transport=None, state="held")
+    if not isinstance(route, channel_adapter.ChannelRoute):
+        return held("channel:unreviewed")
+    b = route.binding
+    if creds.channel != b.platform or str(creds.chat_id) != b.destination:
+        return held("channel:credentials_mismatch")
+    if imessage_only:                    # owner decision 3: WORK-derived text never leaves through a gateway channel
+        return held(HELD_WORK)
+    if not str(ref or "").startswith("delivery:"):   # only offer deliveries have the receipt row feedback binds to
+        return held("channel:unsupported_surface")
+    if data is not None and paths.hold_path(Path(data)).exists():
+        return held("channel:held")
+    r = channel_adapter.deliver(route, text, ref=ref, now=now or datetime.now(timezone.utc))
+    if r.state == "refused" and r.reason == "duplicate_ref":   # an earlier attempt under this claim may have gone out
+        return SendResult(False, reason="channel:duplicate_ref", transport=b.platform, state="unconfirmed")
+    if r.state in ("refused", "held"):
+        return held(r.reason if r.state == "held" else f"channel:{r.reason}")
+    return SendResult(r.confirmed, message_id=r.message_id, reason=r.reason, chat_id=r.chat_id, transport=r.transport,
+                      expected_chat_id=r.expected_chat_id, state=r.state)
+
+
+def _send_native(creds: Credentials, route, *, data, ref, imessage_only: bool) -> SendResult:
+    """Native notifications: record the handoff, never send. Every known refusal is ``held`` (``deliver_offer`` then
+    expires the offer unsent and gives its budget slot back); a recorded handoff is ``native_pending``."""
+    from . import native_offers
+
+    def held(reason: str) -> SendResult:
+        return SendResult(False, reason=reason, transport=None, state="held")
+    if creds.channel != route.transport or str(creds.chat_id) != route.chat_ref:
+        return held("native:credentials_mismatch")
+    if imessage_only:                    # owner decision 3: WORK-derived text never leaves through a native notice
+        return held(HELD_WORK)
+    if not str(ref or "").startswith("delivery:"):   # only an offer delivery can be handed off
+        return held("native:unsupported_surface")
+    if data is None or paths.hold_path(Path(data)).exists():
+        return held("native:held")
+    if not native_offers.is_current(route):          # the selection again, after the claim
+        return held("native:not_current")
+    return SendResult(False, reason=native_offers.PENDING, transport=route.transport, state=native_offers.SEND_STATE)
 
 
 def _send_imsg(creds: Credentials, text: str, transport, timeout: float, *, now, data, ref, conn=None,
@@ -386,14 +453,25 @@ def _expire(conn, oid: int, now: datetime, reason: str) -> None:
 
 def deliver_offer(conn, offer_id: int, *, data: Path, now: datetime, transport, revalidate,
                   creds: Credentials | None = None, report=None, timeout: float = DEFAULT_TIMEOUT_S,
-                  work_taint: bool | None = None) -> str:
+                  work_taint: bool | None = None, channel_binding=None) -> str:
     """Send one prepared live offer. Returns ``confirmed`` | ``unconfirmed`` | ``refused:<why>``.
 
     ``revalidate(text) -> validate.Verdict`` is required: the lane validator runs again right before the claim.
     ``work_taint`` (R6 r3, owner decision 3): did the model call that wrote this text see WORK content? ``True`` / ``False``
     from the caller that built the prompt (the tick; a fixed-template hands report passes ``False``); ``None`` = unknown
     here -> read from the offer's saved tick snapshot (:func:`offer_taint`), and with no snapshot: treated as WORK (fail
-    closed). A WORK-lane offer is always iMessage only."""
+    closed). A WORK-lane offer is always iMessage only.
+
+    W5 ``channel_binding`` (a ``ruby.channel_adapter.ChannelRoute`` from the user's ``messages`` choice): every gate
+    above and below runs unchanged (shadow, mode, HOLD, state, expiry, validator, duplicate, firewall, global budget,
+    claim, HOLD after claim, service stop, WORK, wrong recipient); only the final attempt goes to the bound private
+    chat instead of Telegram/iMessage, with the channel's reply-worded onboarding line. No Telegram credentials are
+    read; passing ``creds`` too is ``refused:channel_conflict``. A WORK-derived offer is held (never this channel).
+
+    Native ``channel_binding`` (a ``ruby.native_offers.NativeRoute``): the same gates; before them a personal-lane
+    ``offer`` without a proposal only (else expired ``native:<why>``) and ``route.current()`` (else
+    ``refused:native_not_current``, nothing written). No credentials, no onboarding line, no send: the claim ends
+    ``unconfirmed`` / ``native:pending`` (budget counted, same-text dedupe applies, no receipt, no alert)."""
     report = report or default_reporter(conn, now)
     row = conn.execute("SELECT id, tag, text, state, shadow, expires_at, lane FROM offers WHERE id = ?",
                        (offer_id,)).fetchone()
@@ -402,6 +480,15 @@ def deliver_offer(conn, offer_id: int, *, data: Path, now: datetime, transport, 
     tag = row["tag"]
     if row["shadow"]:
         return "refused:shadow_offer"
+    native = None
+    if channel_binding is not None:
+        from . import channel_adapter, native_offers
+        if isinstance(channel_binding, native_offers.NativeRoute):
+            native = channel_binding
+        elif not isinstance(channel_binding, channel_adapter.ChannelRoute):
+            return "refused:channel_unreviewed"
+        if creds is not None:
+            return "refused:channel_conflict"
     try:
         mode = paths.load_config(Path(data))["mode"]
     except paths.ConfigError:
@@ -415,6 +502,14 @@ def deliver_offer(conn, offer_id: int, *, data: Path, now: datetime, transport, 
     if row["expires_at"] and to_utc(datetime.fromisoformat(row["expires_at"])) <= to_utc(now):
         _expire(conn, offer_id, now, "expired_before_send")
         return "refused:expired"
+    if native is not None:
+        why = native_offers.eligibility(conn, offer_id)
+        if why is not None:              # a notice carries no reply and no authority: never eligible later either
+            _expire(conn, offer_id, now, why)
+            report(tag, why)
+            return f"refused:{why}"
+        if not native_offers.is_current(native):     # the parent's live selection check, before anything is written
+            return "refused:native_not_current"
     text = f"[{tag}] {row['text']}"
     verdict = revalidate(row["text"])
     if not verdict.ok or len(text) > MAX_TEXT:
@@ -433,9 +528,15 @@ def deliver_offer(conn, offer_id: int, *, data: Path, now: datetime, transport, 
         _expire(conn, offer_id, now, why)
         report(tag, why)
         return f"refused:{why}"
-    onboard = needs_onboarding(conn) and _onboarding_ok(text)
+    line = CHANNEL_ONBOARDING if channel_binding is not None else ONBOARDING
+    onboard = native is None and needs_onboarding(conn) and _onboarding_ok(text, line)
     if onboard:
-        text = f"{text}\n\n{ONBOARDING}"
+        text = f"{text}\n\n{line}"
+    if native is not None:               # native: the pinned route's identity only, no .env, nothing to send with
+        creds = Credentials(token="", chat_id=native.chat_ref, channel=native.transport)
+    elif channel_binding is not None:    # the chosen private channel: identities from the binding, no Telegram .env
+        b = channel_binding.binding
+        creds = Credentials(token="", chat_id=b.destination, channel=b.platform)
     if creds is None:
         try:
             creds = load_credentials(paths.profile_home(data))
@@ -463,13 +564,16 @@ def deliver_offer(conn, offer_id: int, *, data: Path, now: datetime, transport, 
     # R6 r2/r3, owner decision 3: from the offer's own lane and what its model call saw, never from the text
     work = row["lane"] == "work" or (offer_taint(conn, offer_id) if work_taint is None else bool(work_taint))
     result = send_text(creds, text, transport, timeout, now=now, data=Path(data), ref=f"delivery:{delivery_id}",
-                       conn=conn, imessage_only=work)
+                       conn=conn, imessage_only=work, channel_binding=channel_binding)
     if result.state == "held":         # not sent (known): expire unsent, release its budget slot; a later tick may retry
         store.finish_unsent(conn, offer_id, delivery_id, now, reason=result.reason or HELD_WORK)
         from . import caps
         caps.release_unsent(conn, surface="offer", ref=tag, now=now)
         report(tag, result.reason or HELD_WORK)
         return "refused:held_work_imessage_only" if result.reason in (None, HELD_WORK) else f"refused:{result.reason}"
+    if native is not None and result.state == native_offers.SEND_STATE:   # handed off: unconfirmed, never a failure
+        store.finish_send(conn, offer_id, delivery_id, now, confirmed=False, reason=native_offers.PENDING)
+        return "unconfirmed"
     store.finish_send(conn, offer_id, delivery_id, now, confirmed=result.confirmed, message_id=result.message_id,
                       reason=result.reason)
     if creds.channel == "imessage" and result.transport == "telegram" and result.chat_id is not None:
@@ -513,10 +617,10 @@ def needs_onboarding(conn) -> bool:
     return conn.execute("SELECT 1 FROM deliveries WHERE onboarding IN (1, 2) LIMIT 1").fetchone() is None
 
 
-def _onboarding_ok(text: str) -> bool:
-    if len(text) + 2 + len(ONBOARDING) > MAX_TEXT:
+def _onboarding_ok(text: str, line: str = ONBOARDING) -> bool:
+    if len(text) + 2 + len(line) > MAX_TEXT:
         return False
-    return validate.validate(ONBOARDING, kind="offer", item={"lane": "personal"}, records=[]).ok
+    return validate.validate(line, kind="offer", item={"lane": "personal"}, records=[]).ok
 
 
 def delivered_today(conn, body: str, now: datetime) -> bool:
@@ -527,7 +631,9 @@ def delivered_today(conn, body: str, now: datetime) -> bool:
 
 def _delivered_today(conn, body: str, offer_id: int, now: datetime) -> bool:
     """Another offer with exactly this text was (possibly) delivered during the local day of ``now``."""
-    lo, hi = local_day_bounds(now)
+    from . import controls
+    with controls.conn_zone_scope(conn, now):
+        lo, hi = local_day_bounds(now)
     marks = ",".join("?" * len(DELIVERED))
     return conn.execute(f"SELECT 1 FROM deliveries d JOIN offers o ON o.id = d.offer_id WHERE o.text = ? "
                         f"AND o.id != ? AND d.status IN ({marks}) AND d.attempted_at >= ? AND d.attempted_at < ? "

@@ -52,7 +52,7 @@ from datetime import date, datetime, timedelta
 
 from . import store, validate
 from .collectors import config as _ccfg
-from .schedule import TZ, to_local, to_utc
+from .schedule import current_zone, to_local, to_utc
 
 CONTRACT = "ruby-planning-dates/v1"
 TABLES = ("planning_dates_items", "planning_dates_links", "planning_dates_reminders", "planning_dates_shown", "planning_dates_sources",
@@ -221,7 +221,7 @@ def _parse_due(raw, *, strict: bool):
     if dt.tzinfo is None or dt.utcoffset() is None:
         if strict:
             raise DatesError("naive_due")
-        dt = dt.replace(tzinfo=TZ)            # a collector's floating time is the local wall clock
+        dt = dt.replace(tzinfo=current_zone())            # a collector's floating time is the local wall clock
     return to_local(dt).date().isoformat(), store.iso(dt)
 
 
@@ -465,7 +465,7 @@ def _record_spec(r: dict):
     if src == "calendar":
         if r.get("recurring") is True:
             return None                                   # a recurring meeting is not a commitment
-        raw = str(r.get("start") or "")[:10] if r.get("all_day") else r.get("start")
+        raw = (r.get("start_date") or str(r.get("start") or "")[:10]) if r.get("all_day") else r.get("start")
         kind, title = "event", r.get("title")
     elif src == "bills":
         if not r.get("eligible"):

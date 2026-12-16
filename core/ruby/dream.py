@@ -95,7 +95,7 @@ from . import (__version__, actions, changes, gpulease, judge, learn, learned, p
                validate)
 from . import router as router_mod
 from .collectors import config as collectors_config
-from .schedule import TZ, to_local, to_utc
+from .schedule import current_zone, to_local, to_utc
 from . import hours as _h
 
 SCHEMA_ID = "ruby-dream/v1"
@@ -312,8 +312,8 @@ def load_config(data_dir) -> dict:
 
 def window_bounds(night: str, cfg: dict) -> tuple[datetime, datetime]:
     d = date.fromisoformat(night)
-    start = datetime.combine(d, _hm(cfg["window"]["start"], "start"), tzinfo=TZ)
-    end = datetime.combine(d + timedelta(days=1), _hm(cfg["window"]["end"], "end"), tzinfo=TZ)
+    start = datetime.combine(d, _hm(cfg["window"]["start"], "start"), tzinfo=current_zone())
+    end = datetime.combine(d + timedelta(days=1), _hm(cfg["window"]["end"], "end"), tzinfo=current_zone())
     return start, end
 
 
@@ -335,8 +335,8 @@ def night_of(now: datetime, cfg: dict) -> tuple[str | None, str]:
 
 def _day(night: str) -> tuple[str, str]:
     d = date.fromisoformat(night)
-    lo = datetime.combine(d, dtime(0, 0), tzinfo=TZ)
-    hi = datetime.combine(d + timedelta(days=1), dtime(0, 0), tzinfo=TZ)
+    lo = datetime.combine(d, dtime(0, 0), tzinfo=current_zone())
+    hi = datetime.combine(d + timedelta(days=1), dtime(0, 0), tzinfo=current_zone())
     return store.iso(lo), store.iso(hi)
 
 
@@ -664,8 +664,8 @@ def _free_evenings(events: list, start: date, days: int) -> list[str]:
     out = []
     for i in range(days):
         d = start + timedelta(days=i)
-        lo = datetime.combine(d, EVENING[0], tzinfo=TZ)
-        hi = datetime.combine(d, EVENING[1], tzinfo=TZ)
+        lo = datetime.combine(d, EVENING[0], tzinfo=current_zone())
+        hi = datetime.combine(d, EVENING[1], tzinfo=current_zone())
         busy = False
         for e in events:
             if e.get("all_day") or e.get("busy") is False:
@@ -1312,7 +1312,22 @@ def hold_blocks_core(data: Path, now: datetime | None = None, conn=None) -> bool
 
 def run(now: datetime | None = None, *, router=None, calendar_fn=None, clock=None, sleep=None, runner=None,
         gpu_lease=None, sessions_fn=None) -> dict:
+    """Standalone cron entry: the whole fire (window, night, stage days) runs on the user's day shape zone."""
     now = now or _now()
+    from . import controls
+    from . import provider_runtime
+    try:
+        roles = provider_runtime.saved_roles(paths.data_dir())
+    except (OSError, ValueError):
+        return {"outcome": "held"}
+    if "model" in roles or "tasks" in roles:
+        return {"outcome": "held"}
+    with controls.zone_scope(paths.data_dir(), now):
+        return _run(now, router=router, calendar_fn=calendar_fn, clock=clock, sleep=sleep, runner=runner,
+                    gpu_lease=gpu_lease, sessions_fn=sessions_fn)
+
+
+def _run(now: datetime, *, router, calendar_fn, clock, sleep, runner, gpu_lease, sessions_fn) -> dict:
     clock = clock or time.monotonic
     sleep = sleep or time.sleep
     data = paths.data_dir()
@@ -1583,12 +1598,15 @@ def _kept(prev, retrying: bool) -> dict | None:
 
 def window_over(night: str, now: datetime, data: Path | None = None) -> bool:
     """F6: has this night's window ended at ``now``? (dream.json window; the default one if it is unreadable)."""
+    from . import controls
+    data = data or paths.data_dir()
     try:
-        cfg = load_config(data or paths.data_dir())
+        cfg = load_config(data)
     except (ConfigError, OSError, ValueError):
         cfg = parse_config({})
     try:
-        return to_utc(now) >= to_utc(window_bounds(night, cfg)[1])
+        with controls.zone_scope(data, now):
+            return to_utc(now) >= to_utc(window_bounds(night, cfg)[1])
     except (TypeError, ValueError):
         return False
 
@@ -1617,6 +1635,12 @@ def status_rows(conn, limit: int = 7, now: datetime | None = None, data: Path | 
 def plan(now: datetime, data: Path) -> dict:
     """What a fire at ``now`` would do (``rubyctl dream run --dry-run``). Read-only: never creates or writes the
     store, never contacts the router."""
+    from . import controls
+    with controls.zone_scope(data, now):
+        return _plan(now, data)
+
+
+def _plan(now: datetime, data: Path) -> dict:
     cfg = load_config(data)
     night, phase = night_of(now, cfg)
     conn = store.open_existing(data) if paths.db_path(data).exists() else None

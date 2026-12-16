@@ -123,8 +123,32 @@ def _now() -> datetime:
     return datetime.now(timezone.utc)
 
 
-def tz_name() -> str:
-    return hours.RUNTIME_TZ
+def tz_name(data=None, now: datetime | None = None) -> str:
+    """Ruby's trusted local zone. No ``data``: the legacy runtime zone (Ideas routines and their cron jobs stay on
+    it). With ``data``: the Controls v4 ``hours.timezone`` that ``controls.effective(data, now)`` resolved, else the
+    legacy zone (v1-v3 or absent settings). Never taken from a request; ``IdeasError`` when a v4 zone is not a valid
+    IANA zone or the stored v4 settings are invalid (``fail_closed``: never the legacy zone in their place)."""
+    if data is None:
+        return hours.RUNTIME_TZ
+    if not isinstance(now, datetime) or now.utcoffset() is None:
+        raise ValueError("aware datetime required")
+    from . import controls             # lazy: controls is heavier and must not import Ideas back
+    return effective_tz_name(controls.effective(Path(data), now))
+
+
+def effective_tz_name(eff) -> str:
+    """The zone of a resolved ``controls.Effective`` (see :func:`tz_name`). safety4: invalid v4 settings
+    (``fail_closed``) raise ``IdeasError`` -- plan grants and mission days are refused, never put on New York."""
+    if eff is not None and getattr(eff, "fail_closed", False) is True:
+        raise IdeasError("invalid:hours_timezone")
+    if eff is None or eff.v4 is not True:
+        return hours.RUNTIME_TZ
+    name = (eff.hours or {}).get("timezone")
+    try:
+        hours.zone(name)
+    except hours.HoursError:
+        raise IdeasError("invalid:hours_timezone") from None
+    return name
 
 
 def _tz() -> ZoneInfo:

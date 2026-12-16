@@ -29,7 +29,7 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, time
 
 from . import actions, validate, wake
-from .schedule import TZ, WEEKDAY_LANES, to_local, to_utc, weekday_lane_ok
+from .schedule import WEEKDAY_LANES, current_zone, to_local, to_utc, weekday_lane_ok
 
 PROMPT_VERSION = "judge-v7"  # v2 (S6): question topics; v3 (S10 repair): proposed_action; v4 (S13): pattern hints;
 # v5 (S14): the ``deferrals`` record feature rule + question category ``energy``; v6 (S14.2): optional related_refs;
@@ -44,6 +44,7 @@ SECTION_ORDER = ("## RULES", "## OUTPUT SCHEMA", "## LEARNED PROFILE")
 SOURCE_PRIORITY = ("calendar", "almanac_travel", "osrm_estimate", "travel", "todoist", "reminders", "session_scan",
                    "dream_connect", "commitment", "bills", "weather", "mail", "ext:*", "notes_apple", "notes_obsidian")
 THREAD_CHARS = 1_500  # S14.4: thread-block budget (``judge.json`` ``thread_chars``), reserved from ``max_chars``
+_TASK_SOURCE = re.compile(r"task_[0-9a-f]{16}", re.ASCII)
 FACT_HALF_LIFE_DAYS = 30.0
 
 QUESTION_CATEGORIES = ("identity", "preference", "routine", "person", "place", "work", "health", "finance",
@@ -226,7 +227,7 @@ def _parse_dt(value) -> datetime | None:
         dt = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
     except ValueError:
         return None
-    return dt if dt.tzinfo is not None else dt.replace(tzinfo=TZ)
+    return dt if dt.tzinfo is not None else dt.replace(tzinfo=current_zone())
 
 
 def _strength(d: dict, now: datetime | None) -> float:
@@ -312,6 +313,8 @@ def _escape_json(obj) -> str:
 def _priority(rec: dict) -> tuple:
     src = str(rec.get("source"))
     src = "ext:*" if src.startswith("ext:") else src
+    if src not in SOURCE_PRIORITY and _TASK_SOURCE.fullmatch(src):
+        src = "todoist"     # W5: a provider-neutral task source (``ruby.task_sources``) ranks with the other task list
     rank = SOURCE_PRIORITY.index(src) if src in SOURCE_PRIORITY else len(SOURCE_PRIORITY)
     return rank, str(rec.get("ref"))
 
@@ -331,7 +334,7 @@ def _distance(rec: dict, annotation: dict | None, now: datetime) -> float | None
             continue
         if len(text) <= 10:
             try:
-                dt = datetime.combine(date.fromisoformat(text), time(12, 0), tzinfo=TZ)
+                dt = datetime.combine(date.fromisoformat(text), time(12, 0), tzinfo=current_zone())
             except ValueError:
                 continue
         else:

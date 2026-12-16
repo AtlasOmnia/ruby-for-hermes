@@ -29,7 +29,7 @@ import unicodedata
 from datetime import datetime, timedelta, timezone
 from email.utils import parseaddr
 
-from ..schedule import TZ, to_utc
+from ..schedule import current_zone, to_utc
 from . import base, mail
 
 SOURCE = mail.SOURCE
@@ -169,7 +169,7 @@ def collect(cfg: dict, now: datetime, *, read) -> base.Result:
             records.append(base.record(
                 lane, SOURCE, ref, fetched, account=None, sender_role=role, sender_domain=base.clip(domain, 80),
                 subject=subject, subject_hash=mail.subject_hash(_clean(m["subject"])),
-                received=m["received"].astimezone(TZ).isoformat(timespec="seconds"), unread=True,
+                received=m["received"].astimezone(current_zone()).isoformat(timespec="seconds"), unread=True,
                 flagged="STARRED" in m["labels"], needs_reply=needs_reply, pointer_only=lane == "work",
                 untrusted_content=True, body=None, body_status="disabled", body_truncated=False, attachments=[]))
         records.sort(key=lambda r: r["ref"])

@@ -56,7 +56,9 @@ VALIDATE_BLOB_WORK_OVERLAP_OFF = "3e556402dfe8e241c171365ac7ca85f3c886fca8"
 VALIDATE_BLOB_RENAME = "fd8a50e3d44123f73199639f3586c727823672c2"
 # Windows: exact snapshot cache and UTF-8 writes with legacy Windows read fallback.
 # Only _places_doc, _denylist_parts and _write_places changed; matching policy stays pinned.
-VALIDATE_BLOB_R6 = "b92ec042d09a6d9f47a58077dc39a40227c669bd"
+# Beta 6: model_view removes neutral task bookkeeping before existing WORK redaction.
+# Outbound rules are unchanged from b92ec042d09a6d9f47a58077dc39a40227c669bd.
+VALIDATE_BLOB_R6 = "8081d29f4808cadc754e1307dd1f4e1f128fb9a7"
 SHAMING = re.compile(r"\b(distract\w*|forg[eo]t\w*|lazy|ignor\w*|procrastinat\w*|slack\w*|you (still )?(didn'?t|did "
                      r"not|haven'?t|never)|again\?|behind again|failed to)\b", re.I)
 UNFINISHED_CLAIM = re.compile(r"\b(still (open|not done|unfinished|pending)|not (done|finished)|unfinished|overdue|"

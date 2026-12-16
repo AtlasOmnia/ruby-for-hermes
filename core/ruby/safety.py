@@ -145,7 +145,9 @@ def check_precision(conn, data: Path, cfg: dict, now: datetime) -> dict:
 
 def summary(conn, cfg: dict, now: datetime) -> dict:
     """Rollup section (counts only)."""
-    lo, hi = local_day_bounds(now)
+    from . import controls
+    with controls.conn_zone_scope(conn, now):
+        lo, hi = local_day_bounds(now)
     counts = {r["kind"]: r["n"] for r in conn.execute(
         "SELECT kind, count(*) n FROM safety_events WHERE at >= ? AND at < ? GROUP BY kind",
         (store.iso(lo), store.iso(hi)))}

@@ -677,9 +677,10 @@ def test_missing_calendar_queue_blocks_requests_and_shows_in_status(data_dir, tm
 
 
 def _ctl(data_dir, *args, env=None):
-    e = child_env({"PATH": "/usr/bin:/bin", "RUBY_DATA": str(data_dir), **(env or {})},
+    e = child_env({"PATH": "/usr/bin:/bin", "HOME": str(data_dir.parent / "child-home"), "RUBY_DATA": str(data_dir),
+                   **(env or {})},
                   home=data_dir.parent / "child-home")
-    return subprocess.run([sys.executable, str(REPO / "rubyctl.py"), "dayplan", *args, "--data-dir", str(data_dir)],
+    return subprocess.run([sys.executable, "-B", str(REPO / "rubyctl.py"), "dayplan", *args, "--data-dir", str(data_dir)],
                           capture_output=True, text=True, env=e)
 
 

@@ -26,7 +26,7 @@ import os
 import re
 import secrets
 import stat
-from datetime import datetime, time, timedelta
+from datetime import datetime, time, timedelta, timezone
 from pathlib import Path
 
 CONTRACT = "ruby-grants/v1"
@@ -48,7 +48,7 @@ CLOCK_SKEW = timedelta(seconds=300)
 MAX_GRANT_BYTES = 4096
 MAX_GRANT_FILES = 512
 HOLD, STOP = "HOLD", "STOP"
-LOCAL_TZ = "America/New_York"   # plan grants never outlive the local day (same zone as ruby.schedule)
+LOCAL_TZ = "America/New_York"   # legacy default of plan_grant_expiry; Ruby's issuer passes the user's validated zone
 
 INTERNAL_SOURCES = frozenset({"todoist", "calendar", "reminders", "weather", "travel", "almanac", "dayplan",
                               "user"})
@@ -120,17 +120,46 @@ def taint_of(sources) -> str:
 
 # ---------- issuing (Ruby side; agent-free callers only) ----------
 
-def _local_tz():
-    from zoneinfo import ZoneInfo
-    return ZoneInfo(LOCAL_TZ)
+_TZ_NAME_RE = re.compile(r"[A-Za-z][A-Za-z0-9_+\-]{0,30}(/[A-Za-z0-9_+\-]{1,30}){0,2}", re.ASCII)
 
 
-def plan_grant_expiry(now: datetime) -> datetime:
-    """A plan grant expires at min(now + 2 h, the next local midnight)."""
-    tz = _local_tz()
-    local = now.astimezone(tz)
-    midnight = datetime.combine(local.date() + timedelta(days=1), time(0, 0), tzinfo=tz)
-    return min(now + GRANT_TTL, midnight)
+def local_zone(name=LOCAL_TZ):
+    """The validated IANA zone ``name`` (``ValueError`` for anything else; same name rule as Ruby's hours)."""
+    from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+    if not isinstance(name, str) or not (name == "UTC" or _TZ_NAME_RE.fullmatch(name)) or ".." in name:
+        raise ValueError("invalid timezone")
+    try:
+        return ZoneInfo(name)
+    except (ZoneInfoNotFoundError, ValueError, OSError):
+        raise ValueError("invalid timezone") from None
+
+
+def _next_local_day_start(now_utc: datetime, tz) -> datetime:
+    """The first UTC instant whose wall date in ``tz`` is after the date of ``now_utc``: exact across a spring gap
+    at midnight (the day starts at the jump) and a repeated midnight (its first occurrence)."""
+    day = now_utc.astimezone(tz).date() + timedelta(days=1)
+    hi = datetime.combine(day, time(0, 0), tzinfo=tz).astimezone(timezone.utc)   # fold=0: never before the gap
+    if hi.astimezone(tz).date() < day or hi <= now_utc:
+        raise ValueError("no local midnight")
+    lo = now_utc
+    while hi - lo > timedelta(seconds=1):
+        mid = lo + (hi - lo) / 2
+        if mid.astimezone(tz).date() >= day:
+            hi = mid
+        else:
+            lo = mid
+    return hi.replace(microsecond=0)        # zone transitions fall on whole seconds: this is the exact day start
+
+
+def plan_grant_expiry(now: datetime, *, timezone_name: str = LOCAL_TZ) -> datetime:
+    """A plan grant expires at min(now + 2 h, the next local midnight in ``timezone_name``), as a UTC instant.
+    Elapsed time is real (UTC), so a DST change never stretches the 2 h; the zone is the caller's validated setting
+    (default: the legacy zone). Raises ``ValueError`` for a naive ``now`` or an invalid zone."""
+    tz = local_zone(timezone_name)
+    if not isinstance(now, datetime) or now.tzinfo is None or now.utcoffset() is None:
+        raise ValueError("aware datetime required")
+    now_utc = now.astimezone(timezone.utc)
+    return min(now_utc + GRANT_TTL, _next_local_day_start(now_utc, tz))
 
 
 def id_ok(value) -> bool:
