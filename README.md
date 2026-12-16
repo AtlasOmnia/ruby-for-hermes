@@ -8,28 +8,59 @@ quiet hours, privacy and delivery rules before sending a message.
 A fresh install is **practice mode** with every scheduled job paused: Ruby prepares messages and stores them instead of
 sending them. Choosing Max does not turn on live messages.
 
-Release: [v0.1.0-beta.5](https://github.com/AtlasOmnia/ruby-for-hermes/releases/tag/v0.1.0-beta.5) · macOS beta, [Linux and Docker](docs/LINUX.md), and native Windows practice preview. See [CHANGELOG.md](CHANGELOG.md). License:
-[MIT](LICENSE).
+Latest prerelease: [v0.1.0-beta.5](https://github.com/AtlasOmnia/ruby-for-hermes/releases/tag/v0.1.0-beta.5), still
+available for download. Beta 6 is in development on the `main` branch. It has no release tag or download of its own
+yet, and this README describes `main`. Platforms: macOS beta, [Linux and Docker](docs/LINUX.md), and native Windows
+practice preview. See [CHANGELOG.md](CHANGELOG.md). License: [MIT](LICENSE).
 
-## Try your own setup (unreleased development build)
+## Beta 6 on main (in development)
 
-Practice does not require a task service, chat account or model server. For live use, choose each service separately.
-The new [provider guide](docs/PROVIDERS.md) explains which choices Hermes can supply and how to disconnect them.
+Beta 6 lets Ruby use parts of the Hermes setup you already have. Every item below is opt-in, and practice still needs
+no task service, chat account or model server. These features were tested offline with synthetic data, not with live
+accounts, live model providers or live message delivery. If you need a tagged version, use the Beta 5 prerelease.
 
-- **Tasks:** In the Ruby profile, `python3 rubyctl.py providers status` from `core/` lists available adapters. The
-  scheduled worker can read Hermes Kanban when the tool is enabled. Existing Todoist and Reminders setups still work.
-  An agent can also share [context and conversation summaries](docs/CONTEXT.md) without giving Ruby write access.
-- **Models:** The existing router and [local compatible client](docs/LOCAL-INFERENCE.md) are separate from the
-  [opt-in Hermes model plugin](docs/HERMES-MODEL.md). For Hermes, choose your profile's default model and review
-  its provider, endpoint and budget. Ruby treats these requests as potentially remote, even on localhost, and blocks
-  work and local-only content. Hermes Kanban cards are work content. The scheduled plugin has been tested against
-  a local test endpoint, not a live cloud provider.
-- **Messages:** The Telegram and iMessage guides below cover existing delivery paths. [Additional private channels](docs/CHANNEL-ADAPTERS.md)
-  require verified recipient membership and gateway access. A configured chat account alone is not enough.
-- **Time zone:** After changing your hours in Controls, run `python3 rubyctl.py reschedule --dry-run`, then
-  `python3 rubyctl.py reschedule` and `python3 rubyctl.py verify`. Otherwise reminders or overnight jobs can miss their window.
+- **Choices.** Choose a task manager, a model and inbox notifications separately in **Ruby Controls → Choices**, or
+  with `rubyctl.py providers` and `rubyctl.py notices`. Each is optional. Hermes supplies the options; Ruby never asks
+  for a password, token or key. Disconnecting holds that role. It never switches back to an older setting on its own.
+  See the [provider guide](docs/PROVIDERS.md) for the exact commands, including the environment `providers` needs.
+- **Tasks.** Ruby can read Hermes Kanban (read-only) when the Ruby profile has the `kanban` toolset. Kanban cards count
+  as WORK. Existing Todoist and Reminders setups keep working until you save a task choice, which switches them off.
+- **Models.** There are three options, and Ruby never falls back from one to another:
+  - the default llama.cpp router, as in Beta 5;
+  - an opt-in [OpenAI-compatible client](docs/LOCAL-INFERENCE.md) for a server at exactly `http://127.0.0.1:<port>`,
+    such as LM Studio, Ollama or vLLM. It can't prove the server is idle, so regular check-ins, the overnight dream
+    and scan recovery do no model work with it;
+  - the Ruby profile's main [Hermes model](docs/HERMES-MODEL.md), through the opt-in `ruby_model` plugin. Ruby
+    installs the plugin but never enables it. Ruby treats every Hermes route as remote, even on localhost: it needs
+    your confirmation of what is shared, daily limits and a cost cap, and WORK or local-only content is never sent.
+    Because Kanban cards are WORK, a check-in that includes them makes no model request. Only regular check-ins use
+    this route. It was tested against a synthetic local endpoint, not a live provider.
+- **Inbox notifications.** Hermes can post one fixed alert, "Ruby has a suggestion. Open Ruby to review it.", to the
+  home channel of one platform connected to the Ruby profile. Read the suggestion itself on the Ruby computer with
+  `rubyctl.py notices review`. This is not a private chat: there is no delivery receipt, replies and reactions approve
+  nothing, members of a group home channel can see the alert, and WORK suggestions are excluded. While it is selected,
+  it replaces Ruby's other proactive messages, including the digest. Nothing is handed over in practice mode or while
+  Ruby's jobs are paused. [Inbox notifications](docs/PROVIDERS.md#inbox-notifications-through-hermes)
+- **Private chat channels** such as Discord, Matrix or Signal are not available yet. Hermes doesn't yet let Ruby's
+  scheduled check send through a gateway or confirm that a chat is one-to-one, so Controls offers no private messaging
+  choice. Telegram and iMessage work as before. [Why](docs/CHANNEL-ADAPTERS.md)
+- **Time zone.** Choose an IANA zone, such as `Europe/London`, under **When is Ruby on?** in Controls.
+  `America/New_York` remains the default. Saving doesn't move existing jobs; see
+  [Change Ruby's time zone](#change-rubys-time-zone).
+- **Almanac (optional, Mac only).** If you use the separate Almanac app, choose Calendar, Reminders and travel times
+  individually in **Controls → Choices → Almanac**. Ruby doesn't include Almanac and works without it.
+  [Almanac on macOS](docs/PROVIDERS.md#almanac-on-macos)
+- **Local context (off by default).** Hand Ruby short items, or conversation summaries you exported yourself, with
+  `rubyctl.py context`. They stay on this computer, carry no permissions, and conversation summaries don't feed
+  prompts or messages. Back up the **whole** `context/` folder, including `.tombstone-key`.
+  [Local context](docs/CONTEXT.md)
 
-## Beta 5 preview: autonomous preparation
+**Known limits on main.** While a task, model or messaging choice is saved, Daily Rhythm (including the morning
+brief), Day Driver and Max support don't run, and a model or task choice also holds the overnight dream. Day plans and
+task actions remain Todoist-only. Provider choices were checked offline on macOS only. See
+[what is still missing](docs/PROVIDER-RUNTIME.md#paths-that-are-fenced-not-wired).
+
+## Missions (since Beta 5): autonomous preparation
 
 [Set up Missions](docs/MISSIONS.md) to prepare a conference brief, meeting checklist, deadline plan or comparison
 from sources you select. Review drafts locally. Missions start off and have their own permissions, independent of
@@ -41,8 +72,10 @@ how often Ruby checks in. `rubyctl.py status` reports the optional job and missi
 - [Host requirements](#where-can-i-run-ruby) · [Connect Telegram or iMessage](#connect-your-phone)
 - Tested: the offline, synthetic test suites and the practice-mode commands in [docs/QUICKSTART.md](docs/QUICKSTART.md),
   run against a disposable Hermes home. Real accounts, real models and real messaging were not part of those runs.
-- Time zone: Ruby's schedule clock is fixed to `America/New_York`, regardless of the host time zone. Hours, bands and
-  job schedules are evaluated in that zone, and a different zone in the settings is refused.
+- Time zone: Ruby's schedule follows the zone saved in Ruby's settings, not the host's time zone. In Beta 5 and on a
+  fresh install that is `America/New_York`. On `main` you can choose another zone; see
+  [Change Ruby's time zone](#change-rubys-time-zone).
+- Beta 6 work on `main` is described [above](#beta-6-on-main-in-development). Beta 5 added Missions.
 - Beta 4 adds [optional Hermes connectors](docs/CONNECTORS.md) and [Linux setup](docs/LINUX.md).
 - Beta 3 adds deadline tracking, owner-approved corrections, checked Todoist changes, demo
   isolation and missed-check reporting. See
@@ -50,7 +83,7 @@ how often Ruby checks in. `rubyctl.py status` reports the optional job and missi
 
 ## Try Ruby on Windows 11
 
-Download the **Source code (zip)** from the release above, extract it and open PowerShell in the folder containing `demo` and `core`. With Python 3.14 installed, run:
+Download the **Source code (zip)** from the Beta 5 release above, or use **Code → Download ZIP** on `main` for the Beta 6 development version. Extract it and open PowerShell in the folder containing `demo` and `core`. With Python 3.14 installed, run:
 
 ```powershell
 py -3.14 -m venv .ruby-demo
@@ -67,9 +100,9 @@ Look for **SMOKE OK**. The test prepares a sample morning brief and checks how R
 You need macOS, a working Hermes install and Python 3.11 or newer. `rubyctl.py` runs under Hermes' own Python (by
 default `~/.hermes/hermes-agent/venv/bin/python`) because it uses Hermes' cron store API and PyYAML; set
 `HERMES_AGENT_DIR` if Hermes lives somewhere else. The Ruby runtime itself uses the standard library; look-up-only
-questions to other profiles also need that PyYAML (see [core/README.md](core/README.md)). A local llama.cpp model
-router, a messaging channel and your sources are needed only when you go beyond practice; see
-[what this beta does not connect to](#what-this-beta-does-not-connect-to) first.
+questions to other profiles also need that PyYAML (see [core/README.md](core/README.md)). A model, a messaging
+channel and your sources are needed only when you go beyond practice; see
+[what this beta's tests don't cover](#not-covered-by-this-betas-tests) first.
 
 1. Run the demo (about a second, no Hermes profile needed). It runs Ruby's real tick and Daily Rhythm code on three
    invented records with a scripted stand-in for the model; see [demo/README.md](demo/README.md).
@@ -95,7 +128,7 @@ Android, iPhone or Mac to talk to a bot hosted on a Mac. You don't need Apple Me
 | See a sample day without connecting an account | Run the [offline demo](demo/README.md) on a Mac or the [Windows preview](docs/WINDOWS.md). |
 | Change settings in Hermes Desktop | Install [Ruby Controls](controls/README.md#install--rollback) alongside Ruby. The panel alone doesn't run the assistant. |
 | Run Ruby on Windows | **Practice preview:** native Windows 11 setup, recovery, Controls backend and simulated Telegram routing. The desktop UI and live delivery are unverified. |
-| Receive reminders | Start with Telegram for personal reminders. Work reminders require iMessage and are held without it. |
+| Receive reminders | Start with Telegram for personal reminders. Work reminders require iMessage and are held without it. On `main`, [inbox notifications](docs/PROVIDERS.md#inbox-notifications-through-hermes) can post a fixed alert to a Hermes home channel instead. |
 
 ## Connect your phone
 
@@ -188,7 +221,8 @@ check-ins. Startup limits can be lower.
 
 ### Try Max just during work hours
 
-1. Under **When is Ruby on?**, choose your start and end times (New York time in this beta).
+1. Under **When is Ruby on?**, choose your start and end times. They are in Ruby's time zone, New York unless you
+   changed it.
 2. Leave the slider on **Balanced**. Under **Advanced → Day by hour**, use **+** to set weekday hours from 9 am to 5 pm
    to **Max**. Leave weekends alone.
 3. Select **Review changes**, check the hours and limits, then select **Confirm**. Look for **Settings loaded** after
@@ -202,6 +236,23 @@ check-ins. Startup limits can be lower.
 
 Need a break? Choose a duration and **Pause**, or **Stop for today** until the next day's start. A higher level never
 overrides a pause.
+
+### Change Ruby's time zone
+
+On `main`, **When is Ruby on?** has a **Change time zone** control. Choose an IANA zone such as `Europe/London` or
+`Asia/Kathmandu`, then select **Review changes** and **Confirm**. Ruby's hours, quiet hours and check-ins then follow
+that zone. Saving does not move jobs that already exist. From the repository root, using `HERMES_PY` from the
+quickstart:
+
+```sh
+"$HERMES_PY" core/rubyctl.py reschedule --dry-run
+"$HERMES_PY" core/rubyctl.py reschedule
+"$HERMES_PY" core/rubyctl.py verify
+```
+
+Until you reschedule, reminders and overnight jobs can miss their window. Ruby accepts only zone names that the
+computer's time zone database lists. If a zone is refused, choose its current `Area/City` name instead of an old alias
+such as `US/Eastern`. The Hermes model's daily limits still count UTC days. Beta 5 accepts only `America/New_York`.
 
 ### Track a goal
 
@@ -376,13 +427,15 @@ starts the record.
   you configured yourself, so leave Telegram unconfigured while you explore.
 - Every Ruby job is created paused in the `ruby` profile's own cron store. Nothing runs until you resume a job.
 - The installer configures no model, chat or source; each needs its own config file in Ruby's data directory
-  (`core/config/*.example.json` lists the keys). The model client refuses public and DNS hosts other than
-  `localhost`; there is no cloud fallback.
+  (`core/config/*.example.json` lists the keys) or, on `main`, an explicit choice. The default model client refuses
+  public and DNS hosts other than `localhost`, and the opt-in OpenAI-compatible client accepts only `127.0.0.1`. A
+  Hermes model route is never chosen for you, and there is no automatic fallback to another model or a cloud service.
 - Ruby's validator drops any line that claims Ruby did something itself ("I booked ..."), looks like a credential,
   names a street address, or breaks the lane rules. The [demo](demo/README.md) shows one such line being dropped.
 - Lanes: every item is `personal`, `business`, `work` or `ruby`. `work` (shown as WORK) is the strictest: its text is
   never written to another lane's stores, unmapped notes fall into it, and a message built from any WORK record goes
-  out over iMessage only; without an iMessage binding it is held, never sent over Telegram.
+  out over iMessage only; without an iMessage binding it is held, never sent over Telegram or as an inbox notification.
+  WORK content is also never sent to a Hermes model route.
 - Going live is a separate, explicit step (`rubyctl.py mode pilot`, or `install --live`), with low caps at the start
   and automatic fallback to practice mode on safety violations. Details: [core/README.md](core/README.md).
 
@@ -397,6 +450,8 @@ starts the record.
   app.
 - The [new features in Beta 3](#new-in-beta-3) with real sources, a real model, live
   delivery or real Todoist writes; they were run only on synthetic fixtures.
+- Beta 6 work on `main` with a live Hermes Kanban board, a live model provider through Hermes, a real
+  OpenAI-compatible server, a live gateway for inbox notifications, or the real Almanac app.
 
 ## Optional connections and limitations
 
@@ -407,23 +462,26 @@ starts the record.
   of Gmail and primary-calendar counts in fixed sentences, shown only in your own private terminal. Installing
   Ruby does not enable it; you create `google_brief.json` yourself. It never sends, drafts or changes anything,
   and read-only demo checks verified combined brief composition. macOS and Linux only; on Windows it refuses and reads nothing.
-- **Ollama, LM Studio and other OpenAI-compatible model servers.** Ruby's model client expects a llama.cpp router
-  (`GET /models`, `GET /slots`, `POST /v1/chat/completions`). Other runtimes were not tested; with the default
-  settings Ruby reports them `offline`. Without any model Ruby still runs in practice mode and records no-model
-  ticks.
+- **Ollama, LM Studio and other OpenAI-compatible model servers.** Ruby's default model client expects a llama.cpp
+  router (`GET /models`, `GET /slots`, `POST /v1/chat/completions`) and reports other servers `offline`. On `main`,
+  the opt-in [OpenAI-compatible client](docs/LOCAL-INFERENCE.md) talks to a server at `http://127.0.0.1:<port>`, but
+  regular check-ins do no model work with it. It was tested with synthetic fixtures only. Without any model Ruby still
+  runs in practice mode and records no-model ticks.
 - **Apple Calendar, Reminders and Apple Maps travel times.** These need the separate [Almanac Mac app](https://github.com/AtlasOmnia/almanac#build-and-try-it),
-  not distributed with Ruby. On Mac, choose each in [Controls → Choices → Almanac](docs/PROVIDERS.md#almanac-on-macos).
-  Without it, omit `reminders` and `travel`, and omit `calendar` unless using
-  the Google Calendar connector. An unavailable configured calendar skips the tick.
+  not distributed with Ruby. On `main`, choose each in [Controls → Choices → Almanac](docs/PROVIDERS.md#almanac-on-macos).
+  Detection only looks for the app; it doesn't open it or check access. Without it, omit `reminders` and `travel`,
+  and omit `calendar` unless using the Google Calendar connector. An unavailable configured calendar skips the tick.
+  Windows and Linux don't need Almanac.
 
 ## Repository layout
 
 ```
 core/        Ruby itself: the `ruby` Python package, rubyctl.py (install / status / modes / recovery),
-             cron entry scripts, the ruby_feedback Hermes plugin, example configs, tests
+             cron entry scripts, the ruby_feedback Hermes plugin, the opt-in ruby_model plugin, example configs, tests
 controls/    Ruby Controls: an optional Hermes desktop plugin (control board + authenticated backend)
 demo/        An offline, synthetic morning-brief demo (sends nothing)
-docs/        QUICKSTART.md, RECOVERY.md, WINDOWS.md and the screenshots above
+docs/        QUICKSTART.md, RECOVERY.md, WINDOWS.md, LINUX.md, MISSIONS.md, CONNECTORS.md, the Beta 6 guides
+             (PROVIDERS.md, CONTEXT.md, HERMES-MODEL.md, LOCAL-INFERENCE.md and design notes) and the screenshots above
 ```
 
 Component documentation: [core/README.md](core/README.md) and [controls/README.md](controls/README.md).
