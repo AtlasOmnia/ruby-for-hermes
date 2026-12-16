@@ -13,6 +13,25 @@ available for download. Beta 6 is in development on the `main` branch. It has no
 yet, and this README describes `main`. Platforms: macOS beta, [Linux and Docker](docs/LINUX.md), and native Windows
 practice preview. See [CHANGELOG.md](CHANGELOG.md). License: [MIT](LICENSE).
 
+## What does Ruby actually say?
+
+Here's the morning brief from the [offline demo](demo/README.md):
+
+> **Morning brief**
+> - Your library card renewal is due today.
+> - The water bill is due today and is not on autopay.
+
+The scripted model proposed a third line that claimed an action was already done. Ruby rejected it. The demo
+stores the brief and sends nothing. You can try it without giving Ruby your calendar or connecting a model.
+
+**What would you change about that brief?**
+
+- Too many interruptions? Start with **Quiet** in [Ruby Controls](controls/README.md). Prefer fewer words? Choose [Brief](#choose-tone-and-detail). You can change either without changing the other.
+- Need help preparing for a meeting? Give a [Mission](docs/MISSIONS.md) an agenda and a deadline. Review the checklist locally before the meeting.
+- Already use Discord with Hermes? On `main`, you can opt into a generic alert in an eligible home channel. The suggestion stays on the Ruby computer. A reply in Discord can't approve an action.
+
+[Walk through a first day with Ruby](https://github.com/AtlasOmnia/ruby-for-hermes/wiki/A-First-Day-with-Ruby) · [Setup by platform](#where-can-i-run-ruby)
+
 ## Beta 6 on main (in development)
 
 Beta 6 lets Ruby use parts of the Hermes setup you already have. Every item below is opt-in, and practice still needs
