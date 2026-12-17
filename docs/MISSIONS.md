@@ -7,7 +7,8 @@ you approved, builds the packet, checks quoted evidence against the supplied mat
 executor can change an existing Todoist task only after a specific approval. See [the action boundary](#approved-task-changes).
 
 Missions are off by default, on upgrade and on fresh install. Nothing runs until you enroll material, enable
-missions and, for scheduled runs, register the optional mission job.
+missions and, for scheduled runs, register the optional mission job. The Ruby Controls page shows Missions as
+**Prep work**, under **Goals & routines**.
 
 - [What a mission produces](#what-a-mission-produces)
 - [Before you start](#before-you-start)

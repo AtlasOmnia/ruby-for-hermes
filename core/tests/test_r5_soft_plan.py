@@ -200,9 +200,9 @@ def test_go_later_in_the_day_still_accepts_and_then_calendar_behaviour_applies(d
     pin_check_in_style(data_dir)                          # legacy wording pinned (quick_replies)
     calq, _ = queues
     w, r, tg = planned(data_dir)
-    run(t(9, 10), w, r, tg)                                # soft start nudge (does not change the shown set)
+    out = reply(data_dir, plan_msg(data_dir), "go", t(9, 9), msg="901")
+    run(t(9, 10), w, r, tg)
     assert _block_pings(data_dir)
-    out = reply(data_dir, plan_msg(data_dir), "go", t(9, 20), msg="901")
     assert out["accepted"] is True and out["partial"] is False and out["blocks"] == 3
     assert out["confirm"] == "Putting 3 blocks on your Ruby calendar."
     assert len(incoming(calq)) == 3 and {b["cal"] for b in blocks(data_dir)} == {"requested"}
@@ -219,7 +219,7 @@ def test_go_after_soft_changes_puts_only_the_unchanged_blocks_on_the_calendar(da
     run(t(9, 40), w, r, tg)
     reply(data_dir, check_msg(data_dir), "later", t(9, 45))        # soft move of todoist:1 (local only)
     assert incoming(calq) == []
-    out = reply(data_dir, plan_msg(data_dir), "go", t(9, 50), msg="902")
+    out = reply(data_dir, plan_msg(data_dir), "go", t(9, 49), msg="902")
     assert out["accepted"] is True and out["partial"] is True and out["blocks"] == 2
     assert "changed since the plan message stay off it" in out["confirm"]
     refs = sorted(b["title_ref"] for d in incoming(calq) for b in d["params"]["blocks"])

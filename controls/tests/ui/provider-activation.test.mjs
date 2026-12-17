@@ -19,6 +19,7 @@ const { createRoot } = await import('react-dom/client')
 const mod = await import('../../desktop/plugin.js')
 const sdk = await import('@hermes/plugin-sdk')
 const { act } = React
+const nav = await import('./nav.mjs')
 
 const read = (u) => JSON.parse(readFileSync(u, 'utf8'))
 const fx4 = (n) => read(new URL(`./fixtures/v4/${n}.json`, import.meta.url))
@@ -54,7 +55,7 @@ async function open(perm) {
   document.body.appendChild(el)
   await act(async () => { createRoot(el).render(React.createElement(mod.ControlsRoot, { ctx })) })
   await settle(); await settle()
-  await click([...el.querySelectorAll('[role=tab]')].find((b) => b.textContent.startsWith('Choices')))
+  await nav.openPlace(el, 'setup')
   return { ctx, card: el.querySelector('[data-rc="provider-model"]') }
 }
 
@@ -72,6 +73,8 @@ test('a chosen model without its permission names the exact owner command that p
     assert.match(how.textContent, /--label is your own name for this permission, kept in Ruby; it is not a Hermes auth profile and is not sent\./)
     assert.match(how.textContent, /exact data-sharing and cost disclosure, naming the provider and endpoint, and a code, and grants nothing until you repeat it with that code\. This page does not grant it\./)
     assert.doesNotMatch(card.textContent, /Ruby may use/)
+    const pill = card.querySelector('[data-rc="provider-state"]')
+    assert.deepEqual([pill.textContent, pill.dataset.tone], ['Chosen', 'warn'], 'not named as in use')
     assert.deepEqual(ctx.calls.filter((c) => c.method !== 'GET'), [], 'nothing is sent for the permission')
   }
 })
@@ -93,4 +96,5 @@ test('a permission from before provider and endpoint binding is outdated, never 
   assert.equal(note.dataset.tone, 'warn')
   assert.match(note.textContent, /now names the provider and endpoint, and the one you gave earlier does not\. Review the new disclosure and confirm it again outside this page; Ruby uses no model until then\./)
   assert.doesNotMatch(card.textContent, /Ruby may use|permission: granted/)
+  assert.equal(card.querySelector('[data-rc="provider-state"]').textContent, 'Chosen', 'not named as in use')
 })

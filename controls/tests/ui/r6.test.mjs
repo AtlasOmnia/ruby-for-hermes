@@ -20,6 +20,7 @@ const React = await import('react')
 const { createRoot } = await import('react-dom/client')
 const mod = await import('../../desktop/plugin.js')
 const { act } = React
+const nav = await import('./nav.mjs')
 
 const read = (u) => JSON.parse(readFileSync(u, 'utf8'))
 const fx6 = (n) => read(new URL(`./fixtures/r6/${n}.json`, import.meta.url))
@@ -34,9 +35,10 @@ const atClock = (iso) => { const ms = Date.parse(iso); Date.now = () => ms }
 function makeCtx(script = {}) {
   const calls = []
   const ctx = {
-    source: 'plugin:ruby-controls', calls, register: () => () => {}, registerMany: () => () => {}, onDispose: () => {},
+    source: 'plugin:ruby-controls', calls, timers: [], register: () => () => {}, registerMany: () => () => {}, onDispose: () => {},
     setInterval: (f) => { ctx.poll = f; return () => {} },
-    setTimeout: (f, ms) => { const t = setTimeout(f, ms); return () => clearTimeout(t) },
+    // The host timer, captured: the Save bar's check runs when a test calls ruby(ctx).
+    setTimeout: (f, ms) => { const t = { f, ms, on: true }; ctx.timers.push(t); return () => { t.on = false } },
     rest: async (path, opts = {}) => {
       calls.push({ path, method: opts.method || 'GET', body: opts.body })
       const h = script[path]
@@ -48,26 +50,32 @@ function makeCtx(script = {}) {
   }
   return ctx
 }
-async function mount(ctx) {
+// The whole shell (ControlsRoot), then the place under test. The level card with the in-force line is on Schedule.
+async function mount(ctx, place = 'schedule') {
   const el = document.createElement('div')
   document.body.appendChild(el)
   const root = createRoot(el)
-  await act(async () => { root.render(React.createElement(mod.ControlsPage, { ctx })) })
+  await act(async () => { root.render(React.createElement(mod.ControlsRoot, { ctx })) })
   await act(async () => { await new Promise((r) => setTimeout(r, 0)) })
+  await act(async () => { await new Promise((r) => setTimeout(r, 0)) })
+  await nav.openPlace(el, place)
   return { el, root }
 }
 const q = (el, s) => el.querySelector(s)
 const byText = (el, t) => [...el.querySelectorAll('button')].find((b) => b.textContent.trim() === t)
 async function click(n) { await act(async () => { n.dispatchEvent(new window.MouseEvent('click', { bubbles: true })) }) }
-async function slide(el, idx) {
-  await act(async () => {
-    const s = q(el, 'input[name=level]')
-    const set = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set
-    set.call(s, String(idx))
-    s.dispatchEvent(new window.Event('input', { bubbles: true }))
-    s.dispatchEvent(new window.Event('change', { bubbles: true }))
-  })
+async function flush() { await act(async () => { await new Promise((r) => setTimeout(r, 0)) }) }
+// The Save bar's debounce elapses: run its one live timer, so Ruby is asked to check the draft.
+async function ruby(ctx) {
+  const due = ctx.timers.filter((t) => t.on && t.ms === mod.SAVE_CHECK_MS)
+  assert.equal(due.length, 1, 'exactly one check timer is live')
+  due[0].on = false
+  await act(async () => { due[0].f() })
+  await flush()
 }
+const save = (el) => q(el, '[data-rc=savebar-save]')
+const level = (el, l) => click(q(el, `[data-rc=opts-levels] [role=radio][data-value="${l}"]`))
+const checkedLevel = (el) => q(el, '[data-rc=opts-levels] [role=radio][aria-checked=true]').dataset.value
 function leave() {
   const ev = new window.Event('beforeunload', { cancelable: true })
   window.dispatchEvent(ev)
@@ -81,15 +89,17 @@ test('fixtures are real Ruby R6 output with the limits block', () => {
   assert.deepEqual([s.limits.source, s.limits.level, s.limits.cap, s.limits.day_cap, s.limits.reserve, s.limits.hour_cap, s.limits.spacing_min], ['controls', 'max', 12, 16, 4, 4, 20])
 })
 
-test('in force right now: Max from the schedule until 22:00 with Ruby\u2019s numbers; slider says Outside your schedule', async () => {
+test('in force right now: Max from the schedule until 10 pm with Ruby\u2019s numbers; the level card says Outside your schedule', async () => {
   atClock('2026-12-07T10:05:00-05:00')
   const { el, root } = await mount(makeCtx({ '/state': state(fx6('status-max-weekday')) }))
   try {
     const t = q(el, '[data-in-force]').textContent
-    assert.equal(t, 'Right now: Max (from your schedule, until 22:00) \u00b7 up to 16 texts today (nudges up to 12, 4 kept for your plan and check-ins), 4 an hour, at least 20 min apart')
-    assert.equal(q(el, 'input[name=level]').value, '3')                 // the slider still shows Close ...
+    assert.equal(t, 'Right now: Max (from your schedule, until 10 pm) \u00b7 up to 16 texts today (nudges up to 12, 4 kept for your plan and check-ins), 4 an hour, at least 20 min apart')
+    assert.equal(checkedLevel(el), 'close')                             // the everyday level still shows Close ...
     assert.match(q(el, '[data-slider-label]').textContent, /^Outside your schedule/)   // ... and says where it applies
-    assert.equal(q(el, '[data-slider-label]').getAttribute('for'), q(el, 'input[name=level]').id)
+    const card = q(el, '[data-rc=levels]')
+    assert.ok(card.contains(q(el, '[data-slider-label]')) && card.contains(q(el, '[data-in-force]')))   // both in the level card
+    assert.equal(q(el, '[data-in-force]').closest('details').querySelector('summary').textContent, 'Show the exact numbers')
   } finally { await act(async () => root.unmount()); Date.now = realNow }
 })
 
@@ -97,7 +107,7 @@ test('in force: weekend Max says up to 8 on a weekend day; evening still the day
   atClock('2026-12-12T11:00:00-05:00')
   let m = await mount(makeCtx({ '/state': state(fx6('status-max-weekend')) }))
   try {
-    assert.match(q(m.el, '[data-in-force]').textContent, /Max \(from your schedule, until 22:00\) \u00b7 up to 8 texts on a weekend day \(nudges up to 6, 2 kept for your plan and check-ins\), 4 an hour/)
+    assert.match(q(m.el, '[data-in-force]').textContent, /Max \(from your schedule, until 10 pm\) \u00b7 up to 8 texts on a weekend day \(nudges up to 6, 2 kept for your plan and check-ins\), 4 an hour/)
   } finally { await act(async () => m.root.unmount()) }
   atClock('2026-12-07T20:30:00-05:00')
   m = await mount(makeCtx({ '/state': state(fx6('status-max-evening')) }))
@@ -106,7 +116,7 @@ test('in force: weekend Max says up to 8 on a weekend day; evening still the day
   } finally { await act(async () => m.root.unmount()); Date.now = realNow }
 })
 
-test('in force: everyday Close, the Installed level (ramp words), and a pause', async () => {
+test('in force: everyday Close, the starting-settings level (ramp words), and a pause', async () => {
   atClock('2026-12-07T10:30:00-05:00')
   let m = await mount(makeCtx({ '/state': state(fx6('status-close')) }))
   try {
@@ -116,7 +126,7 @@ test('in force: everyday Close, the Installed level (ramp words), and a pause', 
   } finally { await act(async () => m.root.unmount()) }
   m = await mount(makeCtx({ '/state': state(fx6('status-installed')) }))
   try {
-    assert.match(q(m.el, '[data-in-force]').textContent, /^Right now: Installed \(your everyday level\) \u00b7 installed limits: up to 10 texts in this part of the day, nudges usually at least 30 min apart$/)
+    assert.match(q(m.el, '[data-in-force]').textContent, /^Right now: Starting settings \(your everyday level\) \u00b7 installed limits: up to 10 texts in this part of the day, nudges usually at least 30 min apart$/)
   } finally { await act(async () => m.root.unmount()) }
   m = await mount(makeCtx({ '/state': state(fx6('status-max-paused')) }))
   try {
@@ -130,11 +140,11 @@ test('an older Ruby (no limits block) still gets the in-force line, without numb
   assert.equal(st.limits, undefined)
   const { el, root } = await mount(makeCtx({ '/state': state(st) }))
   try {
-    assert.equal(q(el, '[data-in-force]').textContent, 'Right now: Max (from your schedule, until 22:00)')
+    assert.equal(q(el, '[data-in-force]').textContent, 'Right now: Max (from your schedule, until 10 pm)')
   } finally { await act(async () => root.unmount()); Date.now = realNow }
 })
 
-test('unsaved changes: hint near the bottom bar and a beforeunload guard only while dirty', async () => {
+test('unsaved changes: Not saved yet in the Save bar and a beforeunload guard only while dirty', async () => {
   atClock('2026-12-07T10:05:00-05:00')
   const st = fx6('status-max-weekday')
   const pv = { ok: true, intent: 'i1', digest: 'd'.repeat(64), base_revision: st.revision,
@@ -144,30 +154,33 @@ test('unsaved changes: hint near the bottom bar and a beforeunload guard only wh
   try {
     assert.equal(q(el, '[data-unsaved]'), null)
     assert.equal(leave(), false)                                   // clean: leaving is not held up
-    await slide(el, 2)                                             // Close -> Active
+    await level(el, 'active')                                      // Close -> Active
     assert.equal(q(el, '[data-unsaved]').textContent, mod.UNSAVED_TEXT)
-    assert.match(mod.UNSAVED_TEXT, /Unsaved changes \u2014 click Review changes, then Confirm/)
-    const bar = q(el, '.rc-bar')
-    assert.equal(bar.previousElementSibling, q(el, '[data-unsaved]'))   // right above Revert / Review changes
+    assert.equal(mod.UNSAVED_TEXT, 'Not saved yet')
+    const bar = q(el, '[data-rc=savebar]')
+    assert.ok(bar.contains(q(el, '[data-unsaved]')) && bar.contains(save(el)) && bar.contains(q(el, '[data-rc=savebar-undo]')))   // in the bar, by Undo changes / Save
     assert.equal(leave(), true)                                    // dirty: the browser asks before leaving
-    await click(byText(el, 'Review changes'))
-    assert.equal(q(el, '[data-unsaved]').textContent, mod.UNSAVED_CONFIRM_TEXT)
-    await click(byText(el, 'Confirm'))
+    await ruby(ctx)
+    assert.equal(q(el, '[data-unsaved]').textContent, mod.UNSAVED_TEXT)   // checked by Ruby is still not saved
+    assert.equal(leave(), true)
+    assert.ok(!ctx.calls.some((c) => c.path === '/commit'))
+    await click(save(el)); await flush()
     assert.equal(q(el, '[data-unsaved]'), null)                    // saved: hint and guard gone
     assert.equal(leave(), false)
     assert.ok(ctx.calls.some((c) => c.path === '/commit'))
   } finally { await act(async () => root.unmount()); Date.now = realNow }
 })
 
-test('Revert clears the hint and the guard; unmount removes the guard', async () => {
+test('Undo changes clears the hint and the guard; unmount removes the guard', async () => {
   atClock('2026-12-07T10:05:00-05:00')
   const { el, root } = await mount(makeCtx({ '/state': state(fx6('status-max-weekday')) }))
-  await slide(el, 4)
+  await level(el, 'max')
   assert.ok(q(el, '[data-unsaved]') && leave() === true)
-  await click(byText(el, 'Revert'))
+  await click(q(el, '[data-rc=savebar-undo]'))
   assert.equal(q(el, '[data-unsaved]'), null)
+  assert.equal(checkedLevel(el), 'close')
   assert.equal(leave(), false)
-  await slide(el, 1)
+  await level(el, 'balanced')
   assert.equal(leave(), true)
   await act(async () => root.unmount())
   assert.equal(leave(), false)

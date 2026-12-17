@@ -1,5 +1,5 @@
 // T10 remediation (issue #2, Controls UI): the UI runner proves every discovered suite runs exactly once (Ideas via
-// v5.test.mjs); v4 Stop for today / Pause / Resume ask before acting; an open confirmation is withdrawn when a poll
+// v5.test.mjs); v4 Pause and Rest of today ask before acting; an open confirmation is withdrawn when a poll
 // brings a newer revision (v1-v3 settings, v4 settings, v5 Goals and Steering) or a changed hold; a failed v5 poll keeps
 // unsaved Goals/Steering text on screen but blocks writes until Ruby answers again; scheduler_incompatible:<name> is
 // explained in plain words. jsdom with the host Desktop's own React, plugin.js unmodified by the test. Synthetic data
@@ -26,6 +26,7 @@ const { createRoot } = await import('react-dom/client')
 const mod = await import('../../desktop/plugin.js')
 const sdk = await import('@hermes/plugin-sdk')
 const { act } = React
+const nav = await import('./nav.mjs')
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url))
 const SCRIPT = join(ROOT, 'scripts', 'run_ui_tests.sh')
@@ -73,7 +74,6 @@ async function mount(ctx, Comp) {
 // Never hand a DOM node to assert: a failing message would inspect the whole jsdom tree.
 const none = (x, msg) => assert.ok(!x, msg || 'expected no element')
 const byText = (n, t) => [...n.querySelectorAll('button')].find((b) => b.textContent.trim() === t)
-const tab = (el, name) => [...el.querySelectorAll('[role=tab]')].find((b) => b.textContent.startsWith(name))
 async function click(n) { assert.ok(n, 'element to click exists'); await act(async () => { n.dispatchEvent(new window.MouseEvent('click', { bubbles: true })) }); await settle() }
 async function type(n, v) {
   assert.ok(n, 'field exists')
@@ -188,10 +188,10 @@ test('an Ideas preview refused with scheduler_incompatible shows the plain messa
     '/ideas/preview': restError(409, { ok: false, code: 'scheduler_incompatible:compute_next_run' }), '/ideas/commit': { ok: true } })
   const { el, root } = await mount(ctx, mod.ControlsRoot)
   try {
-    await click(tab(el, 'Ideas'))
-    await click(byText(el.querySelector('[data-routine="rt-morning-1"]'), 'Pause'))
+    await nav.openPlace(el, 'helps', 'routines')
+    await click(el.querySelector('[data-routine="rt-morning-1"] [role=switch]'))   // pause is one press on the routine's switch
     const m = el.querySelector('.rc-msg[data-tone=bad]')
-    assert.match(m.textContent, /Not previewed: Hermes\u2019 cron\.jobs\.compute_next_run has a call signature Ruby does not support/)
+    assert.match(m.textContent, /Hermes\u2019 cron\.jobs\.compute_next_run has a call signature Ruby does not support/)
     assert.match(m.textContent, /Install a Hermes version Ruby supports or update Ruby/)
     assert.equal(posts(ctx, '/ideas/commit').length, 0)
   } finally { await act(async () => root.unmount()) }
@@ -209,64 +209,77 @@ const v4ctx = (status, extra = {}) => {
   return ctx
 }
 const heldV4 = () => { const s = fx('v4/status-v4-active'); s.hold = { held: true, by: 'controls', command: 'pause', expires_at: '2026-12-07T13:05:00-05:00', liftable_from_ui: true }; return s }
+// Beta 7 layout (lane a): Home's Pause flow and the Save bar. The bar asks Ruby to check the draft SAVE_CHECK_MS
+// after the last edit (the host timer; real here).
+const checked = async () => { await act(async () => { await new Promise((r) => setTimeout(r, mod.SAVE_CHECK_MS + 60)) }); await settle() }
+const saveBtn = (el) => el.querySelector('[data-rc=savebar-save]')
+const stopToday = async (el) => { await click(el.querySelector('[data-rc=pause]')); await click(el.querySelector('[data-rc=pause-rest]')) }
+const rightNow = async (el, minutes) => {
+  const chosen = el.querySelector('[data-rc=now-chosen]')
+  if (chosen) await click(byText(chosen, 'Cancel'))
+  await click(el.querySelector('[data-rc=now-pick][data-level=max]'))
+  await click(el.querySelector(`[data-rc=now-lengths] [data-minutes="${minutes}"]`))
+}
 
-test('v4: Stop for today, Pause and Resume each need a second, explicit confirmation', async () => {
+test('v4: Pause asks for a length (choosing it is the confirmation), Rest of today keeps an explicit confirm, Resume now is one press', async () => {
   atClock('2026-12-07T10:05:00-05:00')
   const ctx = v4ctx(fx('v4/status-v4-active'))
   const { el, root } = await mount(ctx, mod.ControlsPage)
   try {
-    const pauseRow = () => el.querySelector('[aria-label="Pause"]')
-    await click(byText(el, 'Stop for today'))
-    assert.equal(posts(ctx, '/control/intent').length + posts(ctx, '/control').length, 0, 'one click sends nothing')
-    assert.match(pauseRow().textContent, /Stop Ruby for the rest of today and cancel pending asks\?/)
-    await click(byText(el, 'Cancel'))
-    assert.ok(byText(el, 'Stop for today'))
+    const pauseRow = () => el.querySelector('[data-rc=hero]')
+    await stopToday(el)
+    assert.equal(posts(ctx, '/control/intent').length + posts(ctx, '/control').length, 0, 'Pause Ruby and Rest of today send nothing')
+    assert.match(pauseRow().textContent, /Stop for the rest of today\?This also cancels the questions Ruby is waiting on you for\./)
+    await click(el.querySelector('[data-rc=confirm-stop] [data-rc=confirm-no]'))
+    assert.ok(el.querySelector('[data-rc=pause]'))
     assert.equal(ctx.calls.filter((c) => c.method === 'POST').length, 0, 'cancel sends nothing')
 
-    await type(el.querySelector('select[name="pause-hours"]'), '3')
-    await click(byText(el, 'Pause'))
+    await click(el.querySelector('[data-rc=pause]'))
     assert.equal(posts(ctx, '/control/intent').length, 0)
-    assert.match(pauseRow().textContent, /Pause Ruby for 3 h\?/)
-    none(el.querySelector('select[name="pause-hours"]'), 'the asked length cannot change under the confirmation')
-    await click(byText(el, 'Confirm pause'))
-    assert.deepEqual(posts(ctx, '/control/intent').map((c) => [c.body.action, c.body.hours]), [['pause', 3]])
-    assert.deepEqual(posts(ctx, '/control').map((c) => c.body), [{ target_profile: 'ruby', action: 'pause', hours: 3, intent: 'c'.repeat(32) }])
-    assert.match(el.textContent, /Paused until 13:05/)
+    assert.match(pauseRow().textContent, /Pause for how long\?/)
+    await click(el.querySelector('[data-rc=pause-hours][data-hours="4"]'))   // SPEC rule B: choosing an hour count IS the confirmation
+    assert.deepEqual(posts(ctx, '/control/intent').map((c) => [c.body.action, c.body.hours]), [['pause', 4]])
+    assert.deepEqual(posts(ctx, '/control').map((c) => c.body), [{ target_profile: 'ruby', action: 'pause', hours: 4, intent: 'c'.repeat(32) }])
+    assert.match(el.textContent, /Paused until 1:05 pm/)
 
     ctx.set(heldV4()); await poll(ctx)
-    await click(byText(el, 'Resume'))
-    assert.equal(posts(ctx, '/control').length, 1, 'Resume alone sends nothing')
-    assert.match(pauseRow().textContent, /Resume Ruby now\?/)
-    await click(byText(el, 'Confirm resume'))
+    none(el.querySelector('[data-rc=pause]'), 'nothing to pause while held')
+    await click(el.querySelector('[data-rc=resume]'))                        // SPEC rule B: one press, today's intent -> control pair
+    assert.deepEqual(posts(ctx, '/control/intent').map((c) => c.body), [{ target_profile: 'ruby', action: 'pause', hours: 4 }, { target_profile: 'ruby', action: 'resume' }])
     assert.deepEqual(posts(ctx, '/control').map((c) => c.body.action), ['pause', 'resume'])
 
     ctx.set(fx('v4/status-v4-active')); await poll(ctx)
-    await click(byText(el, 'Stop for today'))
-    await click(byText(el, 'Confirm stop'))
+    await stopToday(el)
+    assert.deepEqual(posts(ctx, '/control').map((c) => c.body.action), ['pause', 'resume'], 'still nothing before Yes')
+    await click(el.querySelector('[data-rc=confirm-stop] [data-rc=confirm-yes]'))
     assert.deepEqual(posts(ctx, '/control').map((c) => c.body.action), ['pause', 'resume', 'stop_today'])
-    assert.match(el.textContent, /Stopped until 13:05; pending asks cancelled\./)
+    assert.match(el.textContent, /Ruby is off until 1:05 pm\. The questions it was waiting on are cancelled\./)
   } finally { await act(async () => root.unmount()); Date.now = realNow }
 })
 
-test('v4: a hold change arriving by poll withdraws an open Stop/Pause/Resume confirmation', async () => {
+test('v4: a hold change arriving by poll withdraws an open Pause question or Rest of today confirmation', async () => {
   atClock('2026-12-07T10:05:00-05:00')
-  const ctx = v4ctx(heldV4())
-  const { el, root } = await mount(ctx, mod.ControlsPage)
-  try {
-    await click(byText(el, 'Resume'))
-    assert.ok(byText(el, 'Confirm resume'))
-    await poll(ctx)                                    // same hold: the question stays
-    assert.ok(byText(el, 'Confirm resume'))
-    ctx.set(fx('v4/status-v4-active')); await poll(ctx)  // lifted elsewhere
-    none(byText(el, 'Confirm resume'))
-    assert.match(el.querySelector('.rc-msg[data-tone=warn]').textContent, /pause state changed.*Nothing was done/)
-    assert.equal(ctx.calls.filter((c) => c.method === 'POST').length, 0)
-  } finally { await act(async () => root.unmount()); Date.now = realNow }
+  for (const open of ['[data-rc=pause-ask]', '[data-rc=confirm-stop]']) {
+    const ctx = v4ctx(fx('v4/status-v4-active'))
+    const { el, root } = await mount(ctx, mod.ControlsPage)
+    try {
+      await click(el.querySelector('[data-rc=pause]'))
+      if (open === '[data-rc=confirm-stop]') await click(el.querySelector('[data-rc=pause-rest]'))
+      assert.ok(el.querySelector(open))
+      await poll(ctx)                                    // same hold: the question stays
+      assert.ok(el.querySelector(open))
+      ctx.set(heldV4()); await poll(ctx)                 // paused elsewhere
+      none(el.querySelector(open))
+      assert.match(el.querySelector('.rc-msg[data-tone=warn]').textContent, /pause state changed.*Nothing was done/)
+      assert.equal(ctx.calls.filter((c) => c.method === 'POST').length, 0)
+    } finally { await act(async () => root.unmount()) }
+  }
+  Date.now = realNow
 })
 
 // ---------------------------------------------------------------- a newer revision withdraws an open confirmation
 
-test('v4: a newer settings revision arriving by poll withdraws the open Confirm; the same revision keeps it', async () => {
+test('v4: a newer settings revision arriving by poll withdraws the Save bar\u2019s check; the same revision keeps it', async () => {
   atClock('2026-12-07T10:05:00-05:00')
   const pv = fx('v4/preview-v4')
   const ctx = v4ctx(fx('v4/status-v4-active'), {
@@ -274,20 +287,21 @@ test('v4: a newer settings revision arriving by poll withdraws the open Confirm;
     '/commit': () => ({ ok: true, revision: 3, digest: pv.digest, loaded: false }) })
   const { el, root } = await mount(ctx, mod.ControlsPage)
   try {
-    await click(byText(el, 'Choose'))
-    await click(byText(el, 'Review changes'))
-    assert.ok(byText(el, 'Confirm'))
+    await rightNow(el, 120)
+    await checked()
+    assert.equal(saveBtn(el).disabled, false)
     await poll(ctx)
-    assert.ok(byText(el, 'Confirm'), 'same revision: still confirmable')
+    assert.equal(saveBtn(el).disabled, false, 'same revision: still savable')
     const newer = fx('v4/status-v4-active'); newer.revision = 3; newer.settings.revision = 3
     ctx.set(newer); await poll(ctx)
-    none(byText(el, 'Confirm'))
-    assert.match(el.querySelector('.rc-msg[data-tone=warn]').textContent, /changed since you reviewed them \(now rev 3\)\. Nothing was saved/)
+    assert.equal(saveBtn(el).disabled, true, 'withdrawn')
+    await click(saveBtn(el))
+    assert.match(el.querySelector('.rc-msg[data-tone=warn]').textContent, /settings changed while you were editing\. Nothing was saved/)
     assert.ok(el.querySelector('[data-unsaved=true]'), 'the draft is kept')
     assert.equal(posts(ctx, '/commit').length, 0)
-    await click(byText(el, 'Review changes'))             // review again on the new revision, then one valid commit
+    await checked()                                       // Ruby checks again on the new revision, then one valid commit
     assert.equal(posts(ctx, '/preview').at(-1).body.base_revision, 3)
-    await click(byText(el, 'Confirm'))
+    await click(saveBtn(el))
     assert.deepEqual(posts(ctx, '/commit').map((c) => c.body.base_revision), [3])
   } finally { await act(async () => root.unmount()); Date.now = realNow }
 })
@@ -339,27 +353,35 @@ test('v5: a newer Goals revision or Steering page arriving by poll withdraws the
   const ctx = v5ctx()
   const { el, root } = await mount(ctx, mod.ControlsRoot)
   try {
-    await click(tab(el, 'Goals'))
+    // Completing a goal keeps its confirm (rule D); creating one is a single press (goals.test.mjs).
+    await nav.openPlace(el, 'helps', 'goals')
+    await click(el.querySelector('[data-rc=goal-new]'))
     await type(el.querySelector('#rc-g-title'), 'Sleep by 11')
-    await click(byText(el, 'Review new goal'))
-    assert.ok(byText(el, 'Confirm save'))
+    await click([...el.querySelectorAll('button.rc-goal')][0])
+    await click(byText(el, 'Mark goal as done'))
+    const yes = () => el.querySelector('[data-rc=confirm-complete] [data-rc=confirm-yes]')
+    assert.ok(yes())
     await poll(ctx)
-    assert.ok(byText(el, 'Confirm save'), 'same revision: still confirmable')
+    assert.ok(yes(), 'same revision: still confirmable')
     const st = fx('v5/status'); st.goals.revision = 8
     ctx.mode({ st }); await poll(ctx)
-    none(byText(el, 'Confirm save'))
-    assert.match(el.querySelector('.rc-msg[data-tone=warn]').textContent, /Changed in Ruby since you reviewed it.*Nothing was saved/)
+    none(yes())
+    none(el.querySelector('[data-rc^=confirm]'))
+    assert.match(el.querySelector('.rc-msg[data-tone=warn]').textContent, /Changed in Ruby since you were asked.*Nothing was saved/)
     assert.equal(el.querySelector('#rc-g-title').value, 'Sleep by 11', 'the typed goal is kept')
     assert.equal(posts(ctx, '/goals/commit').length, 0)
 
-    await click(tab(el, 'Steering'))
-    await type(el.querySelector('textarea'), 'Tell me x')
-    await click(byText(el, 'Review changes'))
-    assert.ok(byText(el, 'Confirm save'))
+    await nav.openPlace(el, 'style')
+    const steering = () => el.querySelector('.rc[role=region][aria-label="What Ruby should bring up"]')   // Style also holds the settings dock
+    const notes = () => steering().querySelector('textarea[aria-label="Anything else Ruby should know"]')
+    await type(notes(), 'Tell me x')
+    await click(byText(steering(), 'Save these notes'))
+    assert.ok(steering().querySelector('[data-rc=confirm-steering] [data-rc=confirm-yes]'))
     const st2 = fx('v5/status'); st2.goals.revision = 8; st2.steering = { ...st2.steering, sha: 'f'.repeat(64), exists: true, text: 'edited elsewhere', chars: 16 }
     ctx.mode({ st: st2 }); await poll(ctx)
-    none(byText(el, 'Confirm save'))
-    assert.equal(el.querySelector('textarea').value, 'Tell me x', 'the unsaved page text is kept')
+    none(el.querySelector('[data-rc^=confirm]'))
+    assert.equal(notes().value, 'Tell me x', 'the unsaved page text is kept')
+    assert.equal(steering().querySelector('[data-rc=topics]').dataset.mode, 'lists', 'and so is the editor it was typed in')
     assert.equal(posts(ctx, '/steering/commit').length, 0)
   } finally { await act(async () => root.unmount()) }
 })
@@ -368,45 +390,53 @@ test('v5: a failed poll keeps unsaved Goals/Steering text, blocks writes, and re
   const ctx = v5ctx()
   const { el, root } = await mount(ctx, mod.ControlsRoot)
   try {
-    await click(tab(el, 'Goals'))
+    await nav.openPlace(el, 'helps', 'goals')
+    await click(el.querySelector('[data-rc=goal-new]'))
     await type(el.querySelector('#rc-g-title'), 'Sleep by 11')
     await click([...el.querySelectorAll('button.rc-goal')][0])
     await type(el.querySelector('#rc-p-text'), 'Ran 6 km')
-    await click(byText(el, 'Review new goal'))
-    assert.ok(byText(el, 'Confirm save'))
+    await click(byText(el, 'Mark goal as done'))           // an operation that keeps its confirm (rule D)
+    const yes = () => el.querySelector('[data-rc=confirm-complete] [data-rc=confirm-yes]')
+    assert.ok(yes())
 
     ctx.mode({ err: restError(503, { ok: false, code: 'ruby_unavailable' }) }); await poll(ctx)
-    assert.ok(tab(el, 'Goals'), 'tabs stay: the page is not swapped for the v4 page')
-    assert.match(el.querySelector('[data-rc=stale]').textContent, /could not refresh.*ruby_unavailable.*kept/)
+    assert.ok(nav.subTab(el, 'goals') && nav.placeTab(el, 'helps'), 'tabs stay: the page is not swapped for the v4 page')
+    assert.match(el.querySelector('[data-rc=stale]').textContent, /could not refresh.*kept/)
+    assert.match(el.querySelector('[data-rc=stale]').textContent, /ruby_unavailable/)
     assert.equal(el.querySelector('#rc-g-title').value, 'Sleep by 11')
     assert.equal(el.querySelector('#rc-p-text').value, 'Ran 6 km')
-    none(byText(el, 'Confirm save'), 'the open review is withdrawn')
-    assert.equal(byText(el, 'Review new goal').disabled, true)
-    assert.equal(byText(el, 'Review progress').disabled, true)
+    none(yes(), 'the open confirm is withdrawn')
+    none(el.querySelector('[data-rc^=confirm]'))
+    assert.equal(byText(el, 'Add goal').disabled, true)
+    assert.equal(byText(el, 'Log it').disabled, true)
 
     ctx.mode({ err: null, off: 'needs_v5' }); await poll(ctx)   // an unusable answer while live is also stale, not an unmount
-    assert.ok(tab(el, 'Goals'))
+    assert.ok(nav.subTab(el, 'goals') && nav.placeTab(el, 'helps'))
     assert.match(el.querySelector('[data-rc=stale]').textContent, /needs_v5/)
     assert.equal(el.querySelector('#rc-g-title').value, 'Sleep by 11')
 
-    await click(tab(el, 'Steering'))
-    await type(el.querySelector('textarea'), 'Tell me x')
-    assert.equal(byText(el, 'Review changes').disabled, true)
-    assert.equal(el.querySelector('textarea').value, 'Tell me x')
-    await click(tab(el, 'Goals'))
+    await nav.openPlace(el, 'style')
+    const notes = () => el.querySelector('.rc[role=region][aria-label="What Ruby should bring up"] textarea[aria-label="Anything else Ruby should know"]')
+    await type(notes(), 'Tell me x')
+    assert.equal(byText(el.querySelector('.rc[role=region][aria-label="What Ruby should bring up"]'), 'Save these notes').disabled, true)
+    await click(byText(el.querySelector('.rc[role=region][aria-label="What Ruby should bring up"]'), 'Save these notes'))
+    assert.equal(notes().value, 'Tell me x')
+    await nav.openPlace(el, 'helps', 'goals')
+    await click(el.querySelector('[data-rc=goal-new]'))
     await type(el.querySelector('#rc-g-title'), 'Sleep by 11')
+    await click(byText(el, 'Add goal'))                           // disabled: pressing it sends nothing
     const before = ctx.calls.filter((c) => c.method === 'POST' && /\/(preview|commit)$/.test(c.path)).length
 
     ctx.mode({ err: null, off: null }); await poll(ctx)          // recovery
     none(el.querySelector('[data-rc=stale]'))
     assert.equal(el.querySelector('#rc-g-title').value, 'Sleep by 11')
-    assert.equal(before, 1, 'nothing was previewed or committed while stale (only the first review)')
-    await click(byText(el, 'Review new goal'))
-    await click(byText(el, 'Confirm save'))
+    assert.equal(before, 1, 'nothing was previewed or committed while stale (only the first preview)')
+    await click(byText(el, 'Add goal'))                           // one press: preview, then the commit
     const commits = posts(ctx, '/goals/commit')
     assert.equal(commits.length, 1)
     assert.deepEqual(commits[0].body, { target_profile: 'ruby', intent: 'n'.repeat(32), digest: 'd'.repeat(64), base_revision: 7, op: { op: 'create', title: 'Sleep by 11', category: 'health' } })
-    assert.match(el.textContent, /Saved by Ruby: Saved goal sleep-by-11/)
+    assert.match(el.querySelector('.rc-msg[data-tone=ok] > span').textContent, /^Saved by Ruby: your new goal\.$/)
+    assert.match(el.querySelector('.rc-msg[data-tone=ok] details').textContent, /Ruby\u2019s record: Saved goal sleep-by-11/)
   } finally { await act(async () => root.unmount()) }
 })
 
@@ -417,17 +447,17 @@ test('v5: while stale, an open Ideas preview cannot be approved; it can after re
     '/ideas/preview': { ok: true, intent: 'a'.repeat(32), digest: 'a'.repeat(64), expires_in_s: 300, effects: ['Pause it'] }, '/ideas/commit': { ok: true } })
   const { el, root } = await mount(ctx, mod.ControlsRoot)
   try {
-    await click(tab(el, 'Ideas'))
-    await click(byText(el.querySelector('[data-routine="rt-morning-1"]'), 'Pause'))
-    assert.ok(byText(el, 'Approve pause'))
+    await nav.openPlace(el, 'helps', 'routines')
+    await click(byText(el.querySelector('[data-routine="rt-morning-1"]'), 'Remove'))   // pause is one press now; Remove keeps its confirm
+    assert.ok(byText(el, 'Yes, remove it'))
     fail = true; await poll(ctx)
     assert.ok(el.querySelector('[data-rc=stale]'))
-    assert.equal(byText(el, 'Approve pause').disabled, true)
-    await click(byText(el, 'Approve pause'))
+    assert.equal(byText(el, 'Yes, remove it').disabled, true)
+    await click(byText(el, 'Yes, remove it'))
     assert.equal(posts(ctx, '/ideas/commit').length, 0)
     fail = false; await poll(ctx)
-    assert.equal(byText(el, 'Approve pause').disabled, false)
-    await click(byText(el, 'Approve pause'))
+    assert.equal(byText(el, 'Yes, remove it').disabled, false)
+    await click(byText(el, 'Yes, remove it'))
     assert.equal(posts(ctx, '/ideas/commit').length, 1)
   } finally { await act(async () => root.unmount()) }
 })
@@ -460,34 +490,38 @@ test('v4: a commit refused as unsupported_topology and a preview refused as cont
     '/commit': restError(409, { ok: false, code: 'unsupported_topology' }) })
   const { el, root } = await mount(ctx, mod.ControlsPage)
   try {
-    await click(byText(el, 'Choose'))
-    await click(byText(el, 'Review changes'))
-    await click(byText(el, 'Confirm'))
+    await rightNow(el, 120)
+    await checked()
+    await click(saveBtn(el))
     assert.equal(posts(ctx, '/commit').length, 1)
-    assert.match(badMsg(el), /^Not saved: unsupported_topology \u2014 /)
-    assert.match(badMsg(el), TOPOLOGY)
+    assert.match(el.querySelector('[data-rc=savebar-renewed]').textContent, /^Ruby needed to check this again, and has\. Nothing is saved yet\. Press Save\./)
+    assert.match(el.querySelector('[data-rc=savebar-renewed] [data-rc=refused-code]').textContent, /unsupported_topology/)
+    assert.equal(saveBtn(el).disabled, false, 'Ruby checked again, so Save is offered again; nothing was committed meanwhile')
     previewErr = restError(409, { ok: false, code: 'contract_mismatch' })
-    await click(byText(el, 'Review changes'))
-    assert.match(badMsg(el), /^Not saved: contract_mismatch \u2014 /)
+    await rightNow(el, 60)                                // the draft changes: Ruby is asked again
+    await checked()
+    assert.equal(el.querySelector('[data-rc=savebar-refused]').dataset.code, 'contract_mismatch')
     assert.match(badMsg(el), CONTRACT)
-    none(byText(el, 'Confirm'), 'nothing to confirm after a refused preview')
+    assert.equal(saveBtn(el).disabled, true, 'nothing to save after a refused check')
+    await click(saveBtn(el))
     assert.equal(posts(ctx, '/commit').length, 1)
   } finally { await act(async () => root.unmount()); Date.now = realNow }
 })
 
-test('v4: Stop for today refused as unsupported_topology or contract_mismatch shows the plain message', async () => {
+test('v4: Rest of today refused as unsupported_topology or contract_mismatch shows the plain message', async () => {
   atClock('2026-12-07T10:05:00-05:00')
   let code = 'unsupported_topology'
   const ctx = v4ctx(fx('v4/status-v4-active'), { '/control': () => restError(409, { ok: false, code }) })
   const { el, root } = await mount(ctx, mod.ControlsPage)
   try {
-    await click(byText(el, 'Stop for today'))
-    await click(byText(el, 'Confirm stop'))
-    assert.match(badMsg(el), /^Not done: unsupported_topology \u2014 /)
+    await stopToday(el)
+    await click(el.querySelector('[data-rc=confirm-stop] [data-rc=confirm-yes]'))
+    assert.match(badMsg(el), /^Not done\. /)
+    assert.equal(el.querySelector('.rc-msg[data-tone=bad]').dataset.code, 'unsupported_topology')
     assert.match(badMsg(el), TOPOLOGY)
     code = 'contract_mismatch'
-    await click(byText(el, 'Stop for today'))
-    await click(byText(el, 'Confirm stop'))
+    await stopToday(el)
+    await click(el.querySelector('[data-rc=confirm-stop] [data-rc=confirm-yes]'))
     assert.match(badMsg(el), CONTRACT)
     assert.equal(posts(ctx, '/control').length, 2)
   } finally { await act(async () => root.unmount()); Date.now = realNow }

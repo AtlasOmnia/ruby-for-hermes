@@ -96,7 +96,25 @@ test('no card when Ruby reports no acceptance (installed Ruby before Phase A)', 
   try { assert.equal(card(el), null) } finally { await act(async () => root.unmount()); Date.now = realNow }
 })
 
-test('acceptanceText: rates from 10, errors and bad shapes are Unknown', () => {
+test('How it\u2019s going without data: plain lines, never "Unknown (code)"; the code is inside a closed Technical details', async () => {
+  atClock('2026-12-07T07:30:00-05:00')
+  for (const [code, line] of [['no_store', 'Nothing to show yet.'], ['store_unreadable', 'Ruby could not read this just now.']]) {
+    const st = fx4('status-v4-active')
+    st.acceptance = { ok: false, code }
+    const { el, root } = await mount(makeCtx({ '/state': { ok: true, plugin: 'ruby-controls', version: '0.4.1', contract: 'ruby-controls/v4', contract_sha256: DESC4.contract_sha256, scope: SCOPE, describe: DESC4, status: st } }))
+    try {
+      const c = card(el)
+      assert.equal(q(c, '[data-acceptance="summary"]').textContent, line)
+      const det = q(c, 'details')
+      assert.equal(det.open, false)
+      assert.equal(q(det, 'summary').textContent, 'Technical details')
+      assert.ok(det.textContent.includes(code))
+      assert.ok(!c.textContent.replace(det.textContent, '').includes(code) && !/Unknown/.test(c.textContent), `${code}: no code and no "Unknown" on the card itself`)
+    } finally { await act(async () => root.unmount()); Date.now = realNow }
+  }
+})
+
+test('acceptanceText: rates from 10; errors and bad shapes are plain lines with the code kept apart', () => {
   const base = fx4('status-v4-acceptance').acceptance
   const ten = { ...base, nudges: 12, closed: 10, enough: true,
     counts: { ...base.counts, useful: 3, acted: 1, edited: 1, dismissed: 1, ignored: 4, pending: 2 },
@@ -104,8 +122,11 @@ test('acceptanceText: rates from 10, errors and bad shapes are Unknown', () => {
   const t = mod.acceptanceText(ten)
   assert.equal(t.summary, 'Last 7 days: 12 nudges, 3 useful, 2 acted on, 1 didn\u2019t help, 4 no response, 2 still open')
   assert.equal(t.rate, 'Helped or acted on: 50% \u00b7 didn\u2019t help: 10\u201350% (no response counted as not helping at the top end)')
-  assert.equal(mod.acceptanceText({ ok: false, code: 'store_schema' }).summary, 'Unknown (store_schema)')
-  assert.equal(mod.acceptanceText({ ok: true, schema: 'other/v9' }).summary, 'Unknown (invalid_summary)')
+  assert.deepEqual(mod.acceptanceText({ ok: false, code: 'store_schema' }), { summary: 'Ruby could not read this just now.', rate: null, rhythm: null, code: 'store_schema' })
+  assert.deepEqual(mod.acceptanceText({ ok: false, code: 'store_unreadable' }), { summary: 'Ruby could not read this just now.', rate: null, rhythm: null, code: 'store_unreadable' })
+  assert.deepEqual(mod.acceptanceText({ ok: false, code: 'no_store' }), { summary: 'Nothing to show yet.', rate: null, rhythm: null, code: 'no_store' })
+  assert.deepEqual(mod.acceptanceText({ ok: false }), { summary: 'Ruby could not read this just now.', rate: null, rhythm: null, code: 'not_reported' })
+  assert.deepEqual(mod.acceptanceText({ ok: true, schema: 'other/v9' }), { summary: 'Ruby could not read this just now.', rate: null, rhythm: null, code: 'invalid_summary' })
   assert.equal(mod.acceptanceText({ ...base, nudges: 0, closed: 0, counts: Object.fromEntries(Object.keys(base.counts).map((k) => [k, 0])) }).summary, 'Last 7 days: no nudges sent')
   assert.equal(mod.acceptanceText(undefined), null)
 })

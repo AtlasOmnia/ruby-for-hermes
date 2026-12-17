@@ -105,14 +105,14 @@ def test_capped_and_paged_out_lookahead_say_so_and_close_nothing(data_dir):
         paged = planning_outlook.lookahead(conn, cfg, MON, collectors=collectors(Server(TASKS, endless_pages=True)))
         assert paged["capped"] == ["todoist"] and paged["ok"] is True
         assert md.get(conn, "todoist:gone")["state"] == "open"                   # a paged-out view proves no absence
-        assert planning_outlook._caveat(MON, paged) == "This week may be incomplete: tasks hit the list limit."
+        assert planning_outlook._caveat(MON, paged) == "This week may be incomplete: some tasks may be missing."
         full = planning_outlook.lookahead(conn, cfg, MON, collectors=collectors(Server(TASKS)))
         assert full["capped"] == [] and planning_outlook._caveat(MON, full) is None
         assert md.get(conn, "todoist:gone")["state"] == "done"                   # a complete view of tomorrow: gone
         capped = cconfig.parse({**CCFG, "todoist": {**CCFG["todoist"], "limit": 2}})
         look = planning_outlook.lookahead(conn, capped, MON, collectors=collectors(Server(TASKS)))
         assert look["capped"] == ["todoist"]
-        assert planning_outlook._caveat(MON, look) == "This week may be incomplete: tasks hit the list limit."
+        assert planning_outlook._caveat(MON, look) == "This week may be incomplete: some tasks may be missing."
     finally:
         conn.close()
 

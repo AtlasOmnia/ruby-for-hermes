@@ -195,7 +195,7 @@ def test_clear_day_line_when_the_morning_is_empty(data_dir):
     tg = FakeTelegram()
     run(et(*MON, 8, 0), {"todoist": [TASK]}, Routed(rhythm_docs=[rdoc("brief", [])]), tg)
     assert tg.texts() == ["[R1] Morning brief: clear day — nothing needs you today.\n"     # §7.1 recorded pin edit:
-                          "Checked 7 of 7 sources at 08:00: bills, calendar, mail, reminders, tasks, travel times, "
+                          "Checked at 08:00: bills, calendar, mail, reminders, tasks, travel times, and "
                           "weather."]                                   # a verified zero names sources + time
     row = runs(data_dir)[0]
     assert (row["outcome"], row["clear_day"], row["items_shown"]) == ("sent", 1, 0)
@@ -372,11 +372,13 @@ def test_rhythm_item_cools_down_the_same_interrupt(data_dir):
 
 
 def test_interrupt_offer_cools_down_the_same_rhythm_item(data_dir):
+    from judge_helpers import cal
     setup(data_dir)
-    r = Routed(interrupt=[decision("offer", "todoist:1", "Your library card renewal is due today.")],
-               rhythm_docs=[rdoc("brief", [("todoist:1", "Library card renewal is due today.")])])
+    event = cal("visit", "2026-11-23T08:40:00-05:00")
+    r = Routed([decision("offer", "cal:visit", "Dentist appointment in forty minutes.")],
+               [rdoc("brief", [("cal:visit", "Dentist appointment this morning.")])])
     tg = FakeTelegram()
-    rec = run(et(*MON, 8, 0), {"todoist": [TASK]}, r, tg)
+    rec = run(et(*MON, 8, 0), {"calendar": [event]}, r, tg)
     assert rec["reason"] == "sent" and len(tg.calls) == 1
     row = runs(data_dir)[0]
     assert (row["outcome"], row["silent_reason"]) == ("silent", "all_dropped")
@@ -458,7 +460,7 @@ def test_reaction_labels_the_rhythm_run_and_three_thumbs_down_mute_the_slot(data
     finally:
         conn.close()
     run(et(2026, 11, 25, 8, 0), {"todoist": [TASK]}, Routed(rhythm_docs=[rdoc("brief", [])]), tg)
-    assert "Morning brief: clear day — nothing needs you today.\nChecked 7 of 7 sources" in tg.texts()[-1]  # §7.1 pin
+    assert "Morning brief: clear day — nothing needs you today.\nChecked at 08:00: bills" in tg.texts()[-1]  # §7.1 pin
 
 
 # ---------- store, views, CLI, versions ----------

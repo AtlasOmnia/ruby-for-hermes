@@ -6,6 +6,8 @@
 // v3 (0.3.0): daily Max support hours (support_schedule), saved through the same preview -> confirm -> save path.
 // v4 (0.4.0): when Ruby describes ruby-controls/v4 the page is V4Board (slider with Max, hours, just-for-now, the
 // Advanced day-by-hour strip); with an older Ruby the v1-v3 page below is unchanged.
+// Beta 7 layout: ControlsRoot draws five places (Home, Schedule, Goals & routines, Style, Setup). ControlsPage stays
+// mounted under every place, so the one v4 settings draft (V4Board) survives moving between them.
 import * as React from 'react'
 import * as J from 'react/jsx-runtime'
 import { host, useValue, gatewayActivationEpoch, ROUTES_AREA, SIDEBAR_NAV_AREA, PALETTE_AREA } from '@hermes/plugin-sdk'
@@ -143,7 +145,6 @@ const CSS = `
 .rc .rc-cell[data-mixed=true]{border-color:var(--ui-warning)}
 .rc .rc-cell-h{color:var(--ui-text-tertiary)}
 .rc .rc-cell-b button{padding:0 5px;margin:0 1px;font-size:11px}
-.rc details.rc-adv>summary{cursor:pointer;font-weight:600}
 .rc-tabs{display:flex;flex-wrap:wrap;gap:4px;max-width:880px;margin:0 auto;padding:12px 20px 0;border-bottom:1px solid var(--ui-stroke-secondary);font-size:13px}
 .rc-tabs button{border:1px solid transparent;border-bottom:none;border-radius:8px 8px 0 0;background:transparent;color:var(--ui-text-secondary);padding:4px 12px;cursor:pointer}
 .rc-tabs button[aria-selected=true]{border-color:var(--ui-stroke-secondary);color:var(--ui-text-primary);background:var(--ui-bg-card);font-weight:600}
@@ -162,11 +163,17 @@ const CSS = `
 
 /* Quiet wayfinding. Text follows the host ink even when a skin has pale accents. */
 .rc-shell{container:rcpane / inline-size;--rc-blue:var(--ui-blue,var(--ui-accent));--rc-green:var(--ui-green,var(--ui-success));--rc-amber:var(--ui-orange,var(--ui-warning));--rc-plum:var(--ui-purple,var(--ui-accent));--rc-red:var(--ui-red,var(--ui-danger));--rc-hue:var(--rc-blue);overflow-wrap:anywhere}
-.rc-shell [data-section=goals],.rc-shell[data-view=goals]{--rc-hue:var(--rc-green)}
-.rc-shell [data-section=ideas],.rc-shell[data-view=ideas]{--rc-hue:var(--rc-amber)}
-.rc-shell [data-section=steering],.rc-shell[data-view=steering]{--rc-hue:var(--rc-plum)}
-.rc-shell [data-section=activity],.rc-shell[data-view=activity]{--rc-hue:var(--ui-cyan,var(--ui-accent))}
-.rc-shell [data-section=today]{--rc-hue:var(--rc-blue)}
+/* The host theme defines no --ui-danger / --ui-warning (and --ui-success only in one scope): inside the shell every tone takes the shell's own hues. */
+.rc-shell .rc{--ui-danger:var(--rc-red);--ui-warning:var(--rc-amber)}
+.rc-shell .rc .rc-chip[data-tone=ok]{border-color:var(--rc-green);color:var(--rc-green)}
+.rc-shell .rc .rc-msg[data-tone=ok]{border-color:var(--rc-green)}
+.rc-shell .rc .rc-pill[data-tone=ok]{--ink:var(--rc-green)}
+.rc-shell [data-section=helps],.rc-shell[data-view=helps]{--rc-hue:var(--rc-green)}
+.rc-shell[data-view=helps][data-sub=routines]{--rc-hue:var(--rc-amber)}
+.rc-shell[data-view=helps][data-sub=prep]{--rc-hue:var(--rc-blue)}
+.rc-shell [data-section=style],.rc-shell[data-view=style]{--rc-hue:var(--rc-plum)}
+.rc-shell [data-section=setup],.rc-shell[data-view=setup]{--rc-hue:var(--ui-cyan,var(--ui-accent))}
+.rc-shell [data-section=home],.rc-shell [data-section=schedule]{--rc-hue:var(--rc-blue)}
 .rc-shell .rc-tabs{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);border:none;gap:4px;padding:14px 20px 0}
 .rc-shell .rc-tabs button{display:flex;position:relative;align-items:center;justify-content:center;gap:7px;font:inherit;font-size:14px;min-height:44px;padding:6px 2px;border:0;border-radius:9px;font-weight:500;color:var(--ui-text-secondary)}
 .rc-shell .rc-icon{flex:none;color:color-mix(in srgb,var(--rc-hue) 80%,var(--ui-text-primary))}
@@ -215,7 +222,7 @@ const CSS = `
 .rc-shell .rc table.rc-table td{padding:10px 6px;font-size:13px;font-variant-numeric:tabular-nums}
 .rc-shell .rc table.rc-table td:first-child{font-weight:600}
 .rc-shell :is(button,input,textarea,select):focus-visible{outline:2px solid var(--ui-text-primary);outline-offset:2px}
-@container rcpane (min-width:720px){.rc-shell[data-view=ideas] .rc-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@container rcpane (min-width:720px){.rc-shell[data-view=helps][data-sub=routines] .rc-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 /* Ideas engine v1: calm amber, host ink for text; tints only. */
 .rc-shell .rc-ideas{align-items:start}
 .rc-shell .rc-ideas>.rc-card{background:color-mix(in srgb,var(--rc-hue) 3%,var(--ui-bg-editor));border-color:color-mix(in srgb,var(--rc-hue) 14%,var(--ui-stroke-secondary))}
@@ -264,6 +271,370 @@ const CSS = `
 .rc-shell .rc-review{padding:10px}.rc-shell .rc-review .rc-row>button,.rc-shell .rc-routine-form .rc-row>button{flex:1 1 100%;min-height:40px}
 .rc-shell .rc-actions>button{flex:1 1 0;min-height:36px}}
 @media(forced-colors:active){.rc-shell [aria-selected=true]{outline:2px solid Highlight}.rc-shell .rc-icon{color:ButtonText}}
+/* Five places (Beta 7). Five tabs share one row at every width (grid-auto-flow:column above): about 74px each in a
+   390px pane (icon over a label that may wrap to two lines), about 165px each at 900px. The sub-bar is a flex row. */
+.rc-shell .rc-tab-label{min-width:0}
+.rc-shell>.rc-v5-off{display:block;box-sizing:border-box;max-width:920px;margin:6px auto 0;padding:0 20px;font-size:12px;color:var(--ui-text-tertiary)}
+.rc-shell .rc-subtabs{display:flex;box-sizing:border-box;max-width:920px;margin:12px auto 0;padding:0 20px;font-size:14px}
+.rc-shell .rc-subtabs .rc-seg{display:flex;flex:1 1 auto;max-width:520px}
+.rc-shell .rc-subtabs .rc-seg button{flex:1 1 0;display:flex;align-items:center;justify-content:center;gap:6px}
+.rc-shell .rc-subtabs .rc-badge{display:inline-grid;place-items:center;min-width:17px;height:17px;padding:0 4px;border-radius:999px;font-size:11px;font-weight:650;color:var(--ui-text-primary);background:color-mix(in srgb,var(--rc-green) 24%,transparent)}
+/* One frame per place. The settings owner's dock is ordered last and sticks to the bottom of the whole place. */
+.rc-shell>.rc-place-head{box-sizing:border-box;max-width:920px;margin:0 auto;padding:20px 20px 0;font-size:14px;line-height:1.48;color:var(--ui-text-primary)}
+.rc-shell>.rc-place-head h1{font-size:20px;line-height:1.25;letter-spacing:-.01em;margin:0}
+.rc-shell>.rc-place-head p{margin:2px 0 0;color:var(--ui-text-secondary)}
+.rc-shell>.rc-place-head~.rc-place>.rc:first-child{padding-top:14px}
+@container rcpane (max-width:610px){.rc-shell>.rc-place-head{padding:16px 12px 0}}
+.rc-place{min-width:0}
+.rc-shell .rc-place{display:flex;flex-direction:column}
+.rc-shell .rc-place>.rc{box-sizing:border-box;width:100%;max-width:920px}
+.rc-shell .rc-place>.rc:not(.rc-dock){padding-bottom:20px}
+.rc-shell .rc-place>.rc+.rc:not(.rc-dock){padding-top:0}
+.rc.rc-dock{position:sticky;bottom:0;z-index:2;order:1;padding:0 20px;background:var(--ui-bg-editor)}
+.rc.rc-dock:empty{display:none}
+.rc.rc-dock .rc-bar{position:static;margin-top:0}
+.rc.rc-dock>.rc-msg,.rc.rc-dock>.rc-confirm{margin:8px 0}
+.rc.rc-dock>.rc-unsaved{margin:8px 0}
+.rc-shell .rc-place>.rc.rc-dock{padding:0 20px}
+@container rcpane (max-width:610px){
+.rc-shell .rc-tabs button{text-align:center;line-height:1.15}
+.rc-shell .rc-subtabs{padding:0 12px;font-size:13px}.rc-shell .rc-subtabs .rc-seg{max-width:none}.rc-shell .rc-subtabs .rc-seg button{padding:6px 4px}
+.rc-shell .rc-place>.rc.rc-dock{padding:0 12px}}
+
+/* Shared kit (uiSwitch, uiSegmented, uiPill, uiOptionCards, uiConfirm, uiDock). Host theme variables only. */
+.rc .rc-switch{display:inline-flex;align-items:center;flex:none;box-sizing:border-box;width:44px;height:26px;padding:3px;border:1px solid var(--ui-stroke-secondary);border-radius:13px;background:color-mix(in srgb,var(--ui-text-secondary) 22%,transparent);cursor:pointer;transition:background-color .15s}
+.rc .rc-switch:before{content:'';box-sizing:border-box;width:18px;height:18px;border-radius:50%;background:var(--ui-bg-card);border:1px solid var(--ui-stroke-secondary);transition:transform .15s}
+.rc .rc-switch[aria-checked=true]{background:var(--ui-accent);border-color:var(--ui-accent)}
+.rc .rc-switch[aria-checked=true]:before{transform:translateX(18px)}
+.rc .rc-switch-row{display:flex;gap:12px;align-items:flex-start;padding:10px 0;border-top:1px solid var(--ui-stroke-tertiary)}
+.rc .rc-switch-row:first-of-type{border-top:0}
+.rc .rc-switch-text{flex:1;min-width:0;display:flex;flex-direction:column}
+.rc .rc-switch-text strong{font-weight:600}
+.rc .rc-switch-text span{font-size:13px;color:var(--ui-text-secondary)}
+.rc-seg{display:inline-flex;max-width:100%;border:1px solid var(--ui-stroke-secondary);border-radius:9px;overflow:hidden;background:var(--ui-bg-card)}
+.rc-seg button{flex:1 1 auto;min-width:0;min-height:36px;padding:6px 12px;border:0;border-left:1px solid var(--ui-stroke-secondary);border-radius:0;background:transparent;color:var(--ui-text-secondary);font:inherit;font-weight:600;cursor:pointer}
+.rc-seg button:first-child{border-left:0}
+.rc-seg button:is([aria-pressed=true],[aria-selected=true]){color:var(--ui-text-primary);background:color-mix(in srgb,var(--rc-hue,var(--ui-accent)) 16%,transparent);box-shadow:inset 0 -2px color-mix(in srgb,var(--rc-hue,var(--ui-accent)) 80%,var(--ui-text-primary))}
+.rc-seg button:disabled{opacity:.5;cursor:default}
+.rc .rc-seg button:hover:not(:disabled){border-color:var(--ui-stroke-secondary)}
+.rc-shell .rc-seg button:focus-visible{outline:2px solid var(--ui-text-primary);outline-offset:-2px}
+.rc .rc-pill{--ink:var(--rc-hue,var(--ui-accent));display:inline-flex;align-items:center;gap:6px;padding:2px 10px;border-radius:999px;font-size:12px;font-weight:600;white-space:nowrap;background:color-mix(in srgb,var(--ink) 14%,transparent);color:color-mix(in srgb,var(--ink) 40%,var(--ui-text-primary))}
+.rc .rc-pill[data-tone=ok]{--ink:var(--ui-success)}
+.rc .rc-pill[data-tone=warn]{--ink:var(--ui-warning)}
+.rc .rc-pill[data-tone=bad]{--ink:var(--ui-danger)}
+.rc .rc-pill[data-tone=none]{--ink:var(--ui-text-secondary)}
+.rc .rc-pill button{border:0;border-radius:999px;background:transparent;padding:0 2px;color:inherit;line-height:1}
+.rc .rc-pills{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
+.rc .rc-opts{display:grid;grid-template-columns:repeat(var(--rc-cols,3),minmax(0,1fr));gap:8px;margin:10px 0}
+.rc .rc-opt{display:flex;flex-direction:column;align-items:flex-start;gap:4px;min-width:0;padding:12px;text-align:left;border:1px solid var(--ui-stroke-secondary);border-radius:11px;background:var(--ui-bg-card)}
+.rc .rc-opt[aria-checked=true]{border-color:color-mix(in srgb,var(--rc-hue,var(--ui-accent)) 70%,var(--ui-stroke-secondary));background:color-mix(in srgb,var(--rc-hue,var(--ui-accent)) 10%,var(--ui-bg-card));box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--rc-hue,var(--ui-accent)) 70%,var(--ui-stroke-secondary))}
+.rc .rc-opt-title{font-size:15px;font-weight:600}
+.rc .rc-opt-hint{font-size:12.5px;line-height:1.35;color:var(--ui-text-secondary)}
+.rc .rc-confirm{--ink:var(--ui-warning);display:flex;flex-direction:column;gap:6px;margin:8px 0;padding:12px 14px;border-radius:10px;border:1px solid color-mix(in srgb,var(--ink) 45%,var(--ui-stroke-secondary));background:color-mix(in srgb,var(--ink) 8%,var(--ui-bg-editor))}
+.rc .rc-confirm[data-tone=bad]{--ink:var(--ui-danger)}
+.rc .rc-confirm[data-tone=info]{--ink:var(--rc-hue,var(--ui-accent))}
+.rc .rc-confirm:focus{outline:none}
+.rc .rc-confirm:focus-visible{outline:2px solid var(--ui-text-primary);outline-offset:2px}
+.rc .rc-confirm p,.rc .rc-confirm ul,.rc .rc-confirm .rc-row{margin:0}
+.rc .rc-confirm-title{font-weight:650}
+@container rcpane (max-width:610px){
+.rc-shell .rc .rc-opts{grid-template-columns:minmax(0,1fr)}.rc-shell .rc .rc-opt{flex-direction:row;align-items:center;gap:10px}.rc-shell .rc .rc-opt-hint{flex:1}
+.rc-shell .rc-seg{display:flex}.rc-shell .rc-seg button{flex:1 1 0;padding:6px}}
+@media(prefers-reduced-motion:reduce){.rc .rc-switch,.rc .rc-switch:before{transition:none}}
+/* Wave-2 lanes: add CSS only under your own marker, so the three lanes merge without conflicts. */
+/* lane:a */
+.rc .rc-v4{display:flex;flex-direction:column;gap:12px}
+.rc .rc-v4>.rc-msg{margin:0}
+.rc .rc-v4 .rc-grid>:only-child{grid-column:1/-1}
+.rc .rc-intro{margin:2px 0 4px}
+.rc .rc-title{font-size:20px;line-height:1.25;letter-spacing:-.01em;margin:0}
+.rc .rc-lead{margin:2px 0 0;color:var(--ui-text-secondary)}
+.rc .rc-sub{margin:0 0 8px;color:var(--ui-text-secondary)}
+.rc .rc-sp{flex:1 1 0}
+.rc .rc-card h3{font-size:14px;font-weight:600;margin:16px 0 6px}
+.rc .rc-a-ic{flex:none}
+.rc-shell .rc-card[data-rc=right-now]{--rc-hue:var(--rc-amber)}
+.rc button.rc-link{border:0;border-radius:6px;background:transparent;padding:2px 4px;font-weight:600;text-decoration:underline;text-underline-offset:2px;color:color-mix(in srgb,var(--rc-hue,var(--ui-accent)) 55%,var(--ui-text-primary))}
+.rc button.rc-big{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:9px 18px;font-size:15px;font-weight:600}
+.rc .rc-linked{position:relative}
+.rc .rc-card-link{position:absolute;top:14px;right:14px}
+.rc .rc-hero{--ink:var(--rc-green,var(--ui-green,var(--ui-success)));display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px 20px;align-items:center;padding:20px;border-color:color-mix(in srgb,var(--ink) 40%,var(--ui-stroke-secondary));background:linear-gradient(180deg,color-mix(in srgb,var(--ink) 12%,var(--ui-bg-card)),var(--ui-bg-card) 70%)}
+.rc .rc-hero[data-state=held]{--ink:var(--rc-amber,var(--ui-orange,var(--ui-warning)))}
+.rc .rc-hero[data-state=off]{--ink:var(--ui-text-secondary);border-color:var(--ui-stroke-secondary);background:var(--ui-bg-card)}
+.rc .rc-hero h2{display:flex;align-items:center;gap:10px;margin:0;font-size:22px;line-height:1.2;letter-spacing:-.015em}
+.rc .rc-dot{flex:none;width:11px;height:11px;border-radius:50%;background:var(--ink)}
+.rc .rc-hero-sub{margin:6px 0 0;font-size:16px}
+.rc .rc-hero .rc-muted{margin:8px 0 0}
+.rc .rc-facts{display:flex;flex-wrap:wrap;gap:4px 18px;margin:10px 0 0;padding:0;list-style:none;color:var(--ui-text-secondary)}
+.rc .rc-acts{display:flex;flex-direction:column;gap:8px;align-items:stretch;min-width:170px}
+.rc .rc-acts:empty{display:none}
+.rc .rc-hero>.rc-ask,.rc .rc-hero>.rc-confirm{grid-column:1/-1;margin:0}
+.rc .rc-ask{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:10px 0 0;padding:10px 12px;border:1px solid var(--ui-stroke-secondary);border-radius:10px;background:var(--ui-bg-card)}
+.rc .rc-ask:focus{outline:none}
+.rc .rc-ask:focus-visible{outline:2px solid var(--ui-text-primary);outline-offset:2px}
+.rc .rc-picks{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:10px 0 0}
+.rc button.rc-pick{display:flex;align-items:center;gap:12px;min-width:0;padding:12px 14px;text-align:left;border-radius:11px;background:var(--ui-bg-card)}
+.rc button.rc-pick[aria-pressed=true]{border-color:color-mix(in srgb,var(--rc-hue,var(--ui-accent)) 70%,var(--ui-stroke-secondary));background:color-mix(in srgb,var(--rc-hue,var(--ui-accent)) 10%,var(--ui-bg-card))}
+.rc .rc-pick-text{display:flex;flex-direction:column;min-width:0}
+.rc .rc-pick-text strong{font-weight:600}
+.rc .rc-pick-text span{font-size:13px;color:var(--ui-text-secondary)}
+.rc details.rc-more{margin-top:10px}
+.rc details.rc-more>summary{cursor:pointer;font-weight:600;color:color-mix(in srgb,var(--rc-hue,var(--ui-accent)) 55%,var(--ui-text-primary))}
+.rc details.rc-more p{margin:6px 0 0;color:var(--ui-text-secondary)}
+.rc .rc-wk{margin-top:10px}
+.rc .rc-wk[data-now=true]{margin-top:26px}
+.rc .rc-wk-row,.rc .rc-wk-axis{display:grid;grid-template-columns:62px minmax(0,1fr);gap:10px;align-items:center;margin-bottom:6px}
+.rc .rc-wk-label{font-size:13px;font-weight:600;white-space:nowrap}
+.rc .rc-wk-bar{position:relative;height:32px}
+.rc .rc-wk-segs{display:flex;box-sizing:border-box;height:100%;overflow:hidden;border:1px solid var(--ui-stroke-secondary);border-radius:8px}
+.rc .rc-wk-seg{display:grid;place-items:center;min-width:0;overflow:hidden;white-space:nowrap;font-size:12px;font-weight:600;color:var(--ui-text-primary);box-shadow:inset -1px 0 color-mix(in srgb,var(--ui-text-primary) 22%,transparent)}
+.rc .rc-wk-seg:last-child{box-shadow:none}
+.rc :is(.rc-wk-seg,.rc-legend i)[data-level=quiet]{background:color-mix(in srgb,var(--rc-hue,var(--ui-accent)) 10%,var(--ui-bg-card))}
+.rc :is(.rc-wk-seg,.rc-legend i)[data-level=balanced]{background:color-mix(in srgb,var(--rc-hue,var(--ui-accent)) 20%,var(--ui-bg-card))}
+.rc :is(.rc-wk-seg,.rc-legend i):is([data-level=active],[data-level=current],[data-level=custom]){background:color-mix(in srgb,var(--rc-hue,var(--ui-accent)) 32%,var(--ui-bg-card))}
+.rc :is(.rc-wk-seg,.rc-legend i)[data-level=close]{background:color-mix(in srgb,var(--rc-hue,var(--ui-accent)) 44%,var(--ui-bg-card))}
+.rc :is(.rc-wk-seg,.rc-legend i)[data-level=max]{background:color-mix(in srgb,var(--rc-hue,var(--ui-accent)) 56%,var(--ui-bg-card))}
+.rc :is(.rc-wk-seg,.rc-legend i)[data-level=off]{color:var(--ui-text-secondary);background:repeating-linear-gradient(135deg,transparent 0 5px,var(--ui-stroke-secondary) 5px 6px)}
+.rc .rc-wk-now{position:absolute;top:-3px;bottom:-3px;width:2px;border-radius:1px;background:var(--ui-text-primary)}
+.rc .rc-wk-now span{position:absolute;top:-17px;left:1px;transform:translateX(-50%);white-space:nowrap;overflow-wrap:normal;font-size:11px;font-weight:700}
+.rc .rc-wk-axis{margin:0;font-size:11.5px;color:var(--ui-text-secondary)}
+.rc .rc-wk-ticks{position:relative;height:18px}
+.rc .rc-wk-ticks span{position:absolute;top:2px;transform:translateX(-50%);white-space:nowrap}
+.rc .rc-wk-ticks span:first-child{transform:none}
+.rc .rc-wk-ticks span:last-child{transform:translateX(-100%)}
+.rc .rc-legend{display:flex;flex-wrap:wrap;gap:6px 12px;margin:10px 0 0;padding:0;list-style:none;font-size:12.5px;color:var(--ui-text-secondary)}
+.rc .rc-legend i{display:inline-block;width:14px;height:14px;margin-right:5px;vertical-align:-2px;border-radius:4px;border:1px solid var(--ui-stroke-secondary)}
+.rc .rc-lvl-bars{display:flex;gap:3px;align-items:flex-end;height:18px;order:-1;flex:none}
+.rc .rc-lvl-bars i{width:5px;border-radius:2px;background:var(--ui-stroke-secondary)}
+.rc .rc-lvl-bars i[data-on=true]{background:color-mix(in srgb,var(--rc-hue,var(--ui-accent)) 75%,var(--ui-text-primary))}
+.rc .rc-plain{margin:8px 0 0;padding:10px 12px;border-radius:10px;font-size:15px;background:color-mix(in srgb,var(--ui-text-secondary) 9%,transparent)}
+.rc .rc-hrow{display:grid;grid-template-columns:auto 92px minmax(0,1fr);gap:10px;align-items:center;padding:8px 0;border-top:1px solid var(--ui-stroke-tertiary)}
+.rc .rc-hrow:first-child{border-top:0}
+.rc .rc-hrow .rc-row{margin:0}
+.rc .rc-hrow select,.rc .rc-builder select,.rc .rc-switch-row select{min-height:34px}
+.rc .rc-hrows+.rc-switch-row{border-top:1px solid var(--ui-stroke-tertiary)}
+.rc .rc-hours-foot{margin:8px 0 0}
+.rc .rc-builder{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:10px;padding:10px 12px;border-radius:10px;background:color-mix(in srgb,var(--ui-text-secondary) 9%,transparent)}
+.rc .rc-bubble{align-self:stretch;margin-top:4px;padding:8px 10px;border-radius:12px 12px 12px 3px;font-size:13.5px;line-height:1.4;color:var(--ui-text-primary);background:color-mix(in srgb,var(--ui-text-secondary) 11%,transparent)}
+.rc .rc-switch-row select{flex:none;max-width:45%}
+.rc .rc-switch-row{align-items:center}
+.rc ul.rc-foryou{list-style:none;margin:8px 0 0;padding:0}
+.rc ul.rc-foryou li{display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:9px 0;border-top:1px solid var(--ui-stroke-tertiary)}
+.rc ul.rc-foryou li:first-child{border-top:0}
+.rc .rc-foryou-text{flex:1 1 0;min-width:120px}
+.rc .rc-fold>details>summary{display:flex;align-items:center;gap:9px;cursor:pointer;list-style:none}
+.rc .rc-fold>details>summary::-webkit-details-marker{display:none}
+.rc .rc-fold>details>summary:before{content:'';flex:none;width:4px;height:16px;border-radius:3px;background:var(--rc-hue,var(--ui-accent))}
+.rc .rc-fold>details>summary:after{content:'+';margin-left:auto;font-size:18px;font-weight:600;color:var(--ui-text-secondary)}
+.rc .rc-fold>details[open]>summary:after{content:'\\2212'}
+.rc .rc-fold h2{margin:0}
+.rc .rc-fold p{margin:8px 0 0}
+.rc .rc-save{display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;box-sizing:border-box;margin:8px 0 12px;padding:12px 14px;border-radius:12px;border:1px solid color-mix(in srgb,var(--ui-accent) 60%,var(--ui-stroke-secondary));background:var(--ui-bg-card);box-shadow:0 6px 22px color-mix(in srgb,var(--ui-text-primary) 14%,transparent)}
+.rc .rc-save[data-state=refused]{border-color:var(--rc-red,var(--ui-red,var(--ui-danger)))}
+.rc .rc-save-text{flex:1 1 260px;min-width:0;max-height:38vh;overflow:auto}
+.rc .rc-save-text p,.rc .rc-save-text ul{margin:2px 0 0}
+.rc .rc-save-text .rc-msg{margin:6px 0 0}
+.rc .rc-save-title{font-weight:650}
+.rc :is(.rc-v4,.rc-save)>.rc-msg[data-tone=ok],.rc.rc-dock>.rc-msg[data-tone=ok],.rc .rc-save-text>.rc-msg[data-tone=ok]{border-color:var(--rc-green,var(--ui-green,var(--ui-success)))}
+.rc .rc-v4>.rc-msg[data-tone=warn],.rc.rc-dock>.rc-msg[data-tone=warn]{border-color:var(--rc-amber,var(--ui-orange,var(--ui-warning)))}
+.rc .rc-v4>.rc-msg[data-tone=bad],.rc.rc-dock>.rc-msg[data-tone=bad],.rc .rc-save-text>.rc-msg[data-tone=bad]{border-color:var(--rc-red,var(--ui-red,var(--ui-danger)))}
+.rc .rc-hero>.rc-confirm{--ink:var(--rc-amber,var(--ui-orange,var(--ui-warning)))}
+.rc .rc-foryou .rc-pill[data-tone=ok]{--ink:var(--rc-green,var(--ui-green,var(--ui-success)))}
+.rc .rc-foryou .rc-pill[data-tone=warn]{--ink:var(--rc-amber,var(--ui-orange,var(--ui-warning)))}
+.rc .rc-foryou .rc-pill[data-tone=bad]{--ink:var(--rc-red,var(--ui-red,var(--ui-danger)))}
+.rc .rc-save-btns{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-left:auto}
+@container rcpane (max-width:610px){
+.rc-shell .rc .rc-hero{grid-template-columns:minmax(0,1fr);padding:16px 14px}.rc-shell .rc .rc-hero h2{font-size:20px}
+.rc-shell .rc .rc-picks{grid-template-columns:minmax(0,1fr)}
+.rc-shell .rc .rc-hrow{grid-template-columns:auto minmax(0,1fr)}.rc-shell .rc .rc-hrow>.rc-times{grid-column:1/-1}
+.rc-shell .rc .rc-wk-row,.rc-shell .rc .rc-wk-axis{grid-template-columns:44px minmax(0,1fr);gap:6px}.rc-shell .rc .rc-wk-label{font-size:12px}.rc-shell .rc .rc-wk-seg{font-size:10.5px}
+.rc-shell .rc .rc-wk-ticks span[data-tick='1']{display:none}
+.rc-shell .rc .rc-switch-row select{max-width:50%}
+.rc-shell .rc .rc-save{gap:8px;padding:10px 12px}.rc-shell .rc .rc-save-text{flex:1 0 100%;max-height:26vh;font-size:13px}.rc-shell .rc .rc-save-btns{flex:1 0 100%}.rc-shell .rc .rc-save-btns button{flex:1 1 0}}
+/* Repair wave (ra), appended. The Save bar: compact at rest; "See what will change" scrolls inside the bar (capped at
+   half the pane, --rc-save-max is set from the pane's height); controls in the place keep clear of the bar. */
+.rc .rc-save{flex-direction:column;flex-wrap:nowrap;align-items:stretch;gap:6px;margin:6px 0 10px;padding:8px 12px 8px 14px;max-height:var(--rc-save-max,50vh);overflow:hidden}
+.rc .rc-save-top{display:flex;align-items:center;gap:8px 14px;flex:none;min-width:0}
+.rc .rc-save-text{flex:1 1 0;max-height:none;overflow:visible}
+.rc .rc-save-text p{margin:0}
+.rc .rc-save-line{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 10px}
+.rc .rc-save-first{min-width:0}
+.rc .rc-save-first:has(+.rc-save-first):after{content:'\\00b7';margin-left:10px;color:var(--ui-text-tertiary)}
+.rc .rc-save-count{white-space:nowrap;color:var(--ui-text-secondary)}
+.rc .rc-save-state{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 10px;font-size:13px;color:var(--ui-text-secondary)}
+.rc .rc-save-btns{flex:none;margin-left:0}
+.rc .rc-save button.rc-big{min-height:38px;padding:6px 18px}
+.rc .rc-save>.rc-msg,.rc .rc-save>.rc-save-note{flex:none;margin:0}
+.rc .rc-save-detail{flex:0 1 auto;min-height:0;overflow:auto;padding:8px 0 2px;border-top:1px solid var(--ui-stroke-tertiary)}
+.rc .rc-save-detail[hidden]{display:none}
+.rc .rc-save-detail p,.rc .rc-save-detail ul{margin:2px 0 0}
+.rc .rc-save-detail:focus-visible{outline:2px solid var(--ui-text-primary);outline-offset:-2px}
+.rc details.rc-code{margin-top:4px}
+.rc details.rc-code>summary{font-size:12px;font-weight:500;color:var(--ui-text-secondary)}
+.rc details.rc-code p{margin:2px 0 0;font-size:12px}
+.rc-place:has(>.rc-dock>.rc-save)>:not(.rc-dock) :is(button,select,input,textarea,summary,a[href],[tabindex]){scroll-margin-bottom:112px}
+@container rcpane (max-width:610px){
+.rc-shell .rc .rc-save{gap:6px;padding:8px 10px}.rc-shell .rc .rc-save-top{flex-wrap:wrap}.rc-shell .rc .rc-save-text{max-height:none}
+.rc-shell .rc-place:has(>.rc-dock>.rc-save)>:not(.rc-dock) :is(button,select,input,textarea,summary,a[href],[tabindex]){scroll-margin-bottom:168px}
+.rc-shell .rc :is([data-rc=opts-tone],[data-rc=opts-check-in-style]) .rc-opt{flex-direction:column;align-items:stretch;gap:4px}
+.rc-shell .rc :is([data-rc=opts-tone],[data-rc=opts-check-in-style]) .rc-opt-hint{flex:none}}
+/* One disclosure style for a collapsed card (also used by Connections' "Good to know"):
+   e('details', { className: 'rc-card rc-fold' }, e('summary', null, e('h2', null, title)), ...body) */
+.rc details.rc-fold>summary{display:flex;align-items:center;gap:9px;cursor:pointer;list-style:none;border-radius:6px}
+.rc details.rc-fold>summary::-webkit-details-marker{display:none}
+.rc details.rc-fold>summary:before{content:'';flex:none;width:4px;height:16px;border-radius:3px;background:var(--rc-hue,var(--ui-accent))}
+.rc details.rc-fold>summary:after{content:'+';margin-left:auto;font-size:18px;font-weight:600;line-height:1;color:var(--ui-text-secondary)}
+.rc details.rc-fold[open]>summary:after{content:'\\2212'}
+.rc details.rc-fold>summary h2{margin:0}
+.rc details.rc-fold[open]>summary{margin-bottom:8px}
+.rc details.rc-fold>summary:focus-visible{outline:2px solid var(--ui-text-primary);outline-offset:2px}
+.rc details.rc-fold>:not(summary){margin-top:8px;margin-bottom:0}
+/* The hero's colour comes from its own ink only (green on, amber paused or held), over the pane, not over the card tint. */
+.rc .rc-hero{border-color:color-mix(in srgb,var(--ink) 50%,transparent);background:linear-gradient(180deg,color-mix(in srgb,var(--ink) 15%,transparent),color-mix(in srgb,var(--ink) 4%,transparent) 70%)}
+.rc [data-rc=rules] .rc-pill{padding-right:3px}
+.rc [data-rc=rules] .rc-pill button{display:inline-grid;place-items:center;min-width:24px;min-height:24px;font-size:15px;cursor:pointer}
+.rc [data-rc=rules] .rc-pill button:disabled{cursor:default}
+.rc .rc-note>details.rc-code,.rc .rc-msg>details.rc-code{margin-top:4px}
+.rc [data-rc=settings]:focus,.rc [data-rc=settings]:focus-visible,.rc .rc-save:focus,.rc .rc-dock .rc-msg:focus{outline:none}
+.rc .rc-save:focus-visible,.rc .rc-dock .rc-msg:focus-visible{outline:2px solid var(--ui-text-primary);outline-offset:2px}
+/* lane:b */
+.rc .rc-b-top{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;margin:0 0 6px}
+.rc .rc-b-top>h2{margin:0;flex:1 1 auto;display:flex;align-items:center;gap:9px}
+.rc-shell .rc .rc-b-top>h2:before{content:'';width:4px;height:16px;flex:none;background:var(--rc-hue);border-radius:3px}
+.rc :is(.rc-b-goal-body,[data-rc=topics],[data-rc=health]) h3{font-size:14px;font-weight:600;margin:14px 0 6px}
+.rc .rc-b-add{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:6px 0}
+.rc .rc-b-add :is(input,select){min-width:0;box-sizing:border-box;min-height:34px;padding:6px 9px;border:1px solid var(--ui-stroke-secondary);border-radius:6px;background:var(--ui-bg-editor);color:var(--ui-text-primary);font:inherit}
+.rc .rc-b-add input:not([type=date]){flex:1 1 160px}
+.rc .rc-b-add button{min-height:34px}
+.rc .rc-b-new{display:flex;flex-direction:column;gap:4px;margin:8px 0;padding:12px 14px;border-radius:10px;border:1px dashed color-mix(in srgb,var(--rc-hue,var(--ui-accent)) 55%,var(--ui-stroke-secondary));background:color-mix(in srgb,var(--rc-hue,var(--ui-accent)) 6%,transparent)}
+.rc .rc-b-new p{margin:0}
+.rc details.rc-b-more{margin:10px 0 0}
+.rc details.rc-b-more>summary{cursor:pointer;font-size:13px;font-weight:600;color:var(--ui-text-secondary);padding:4px 0}
+.rc details.rc-b-more>p{margin:6px 0}
+.rc details.rc-b-more section{margin:6px 0 12px}
+.rc .rc-msg>details.rc-b-more{margin:4px 0 0}
+.rc .rc-b-goal{margin:10px 0 0;border:1px solid var(--ui-stroke-tertiary);border-radius:10px;background:var(--ui-bg-editor);min-width:0}
+.rc .rc-b-goal[data-child=true]{margin-left:18px}
+.rc .rc-b-goal[data-open=true]{border-color:color-mix(in srgb,var(--rc-hue,var(--ui-accent)) 60%,var(--ui-stroke-secondary))}
+.rc .rc-b-goal>.rc-goal,.rc-shell .rc .rc-b-goal>.rc-goal{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:12px;width:100%;margin:0;padding:12px;border:0;border-radius:10px;background:transparent}
+.rc .rc-b-goal-id{display:flex;flex-direction:column;gap:2px;min-width:0}
+.rc .rc-b-goal-body{padding:2px 14px 14px;border-top:1px solid var(--ui-stroke-tertiary)}
+.rc .rc-b-goal-body>div>p{margin:8px 0 0}
+.rc ul.rc-b-steps{list-style:none;margin:0;padding:0}
+.rc .rc-b-step{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;padding:5px 0;cursor:pointer}
+.rc .rc-b-step input{width:18px;height:18px;margin:0;flex:none}
+.rc li[data-done=true] .rc-b-step{cursor:default}
+.rc li[data-done=true] .rc-b-step>span:first-of-type{text-decoration:line-through;color:var(--ui-text-secondary)}
+.rc .rc-b-close{justify-content:space-between;margin-top:14px}
+.rc .rc-b-topics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 18px}
+.rc .rc-b-topics h3{margin-top:6px}
+.rc .rc-b-topics .rc-pill{white-space:normal;overflow-wrap:anywhere}
+.rc .rc-b-topics .rc-pill button{flex:none;min-width:24px;min-height:24px;cursor:pointer}
+.rc textarea.rc-b-else{min-height:84px;resize:vertical}
+.rc .rc-b-line{display:flex;align-items:flex-start;gap:12px;padding:10px 0;border-top:1px solid var(--ui-stroke-tertiary)}
+.rc .rc-b-top+.rc-b-line{border-top:0}
+.rc .rc-b-line-text{flex:1;min-width:0;display:flex;flex-direction:column}
+.rc .rc-b-line-text strong{font-weight:600}
+.rc .rc-b-dot{flex:none;width:10px;height:10px;margin-top:6px;border-radius:50%;background:var(--ui-text-tertiary)}
+.rc .rc-b-dot[data-tone=ok]{background:var(--rc-green,var(--ui-success))}
+.rc .rc-b-dot[data-tone=bad]{background:var(--rc-red,var(--ui-danger))}
+.rc .rc-b-line .rc-state{flex:none;white-space:nowrap}
+/* lane b: the host theme has no --ui-warning / --ui-danger / --ui-success at the page, so inside this lane's cards the kit's confirm box and pills, and this lane's message boxes, take their ink from the shell's --rc-* hues. */
+.rc-shell .rc :is([data-rc=goals],[data-rc=topics],[data-rc=health]) .rc-confirm{--ink:var(--rc-amber)}
+.rc-shell .rc :is([data-rc=goals],[data-rc=topics],[data-rc=health]) .rc-confirm[data-tone=bad]{--ink:var(--rc-red)}
+.rc-shell .rc :is([data-rc=goals],[data-rc=topics],[data-rc=health]) .rc-pill[data-tone=ok]{--ink:var(--rc-green)}
+.rc-shell .rc :is([data-rc=goals],[data-rc=topics],[data-rc=health]) .rc-pill[data-tone=warn]{--ink:var(--rc-amber)}
+.rc-shell .rc :is([data-rc=goals],[data-rc=topics],[data-rc=health]) .rc-pill[data-tone=bad]{--ink:var(--rc-red)}
+.rc-shell .rc .rc-b-msg{--ink:var(--ui-text-secondary);border-color:color-mix(in srgb,var(--ink) 55%,var(--ui-stroke-secondary));background:color-mix(in srgb,var(--ink) 7%,transparent)}
+.rc-shell .rc .rc-b-msg[data-tone=ok]{--ink:var(--rc-green)}
+.rc-shell .rc .rc-b-msg[data-tone=warn]{--ink:var(--rc-amber)}
+.rc-shell .rc .rc-b-msg[data-tone=bad]{--ink:var(--rc-red)}
+@container rcpane (max-width:610px){
+.rc-shell .rc .rc-b-goal>.rc-goal{grid-template-columns:auto minmax(0,1fr);align-items:start;gap:9px;padding:10px}.rc-shell .rc .rc-b-goal>.rc-goal>.rc-pill{grid-column:2;justify-self:start}
+.rc-shell .rc .rc-b-goal-body{padding:2px 10px 12px}.rc-shell .rc .rc-b-topics{grid-template-columns:minmax(0,1fr)}
+.rc-shell .rc .rc-b-add:has(>select,>input[type=date])>input:not([type=date]){flex-basis:100%}.rc-shell .rc .rc-b-add>button{min-height:38px}}
+.rc .rc-b2-stack{display:grid;grid-template-columns:minmax(0,1fr);gap:12px}
+.rc .rc-b2-stack>*{min-width:0;margin-top:0;margin-bottom:0}
+.rc .rc-b2-list{list-style:none;margin:8px 0 0;padding:0}
+.rc .rc-b2-item{display:flex;flex-direction:column;gap:8px;margin:0;padding:12px 0;border-top:1px solid var(--ui-stroke-tertiary)}
+.rc .rc-b2-list>.rc-b2-item:first-child{border-top:0;padding-top:4px}
+.rc .rc-b2-list>.rc-b2-item:last-child{padding-bottom:2px}
+.rc .rc-b2-line{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:flex-start}
+.rc .rc-b2-line>.rc-switch{margin-top:1px}
+.rc .rc-b2-text{flex:1 1 180px;min-width:0}
+.rc .rc-b2-text h3{margin:0;font-size:15px;font-weight:620;line-height:1.35}
+.rc .rc-b2-text p{margin:2px 0 0}
+.rc .rc-b2-item .rc-row,.rc .rc-b2-item>p,.rc .rc-b2-item .rc-msg,.rc .rc-b2-item .rc-confirm{margin:0}
+.rc .rc-b2-item .rc-sched{font-weight:500}
+.rc button.rc-b2-link{border-color:transparent;background:transparent;padding:4px 8px;font-weight:600;color:color-mix(in srgb,var(--rc-hue,var(--ui-accent)) 40%,var(--ui-text-primary))}
+.rc button.rc-b2-link[data-kind=danger]{border-color:transparent;color:color-mix(in srgb,var(--ui-danger) 60%,var(--ui-text-primary))}
+.rc .rc-b2-sub{margin:12px 0 0;font-size:13px;font-weight:600;color:var(--ui-text-secondary)}
+.rc .rc-b2-cap{flex-wrap:wrap;align-items:center}
+.rc .rc-b2-cap .rc-switch-text{flex:1 1 220px}
+.rc .rc-b2-more{margin-top:8px}
+.rc :is(.rc-b2-more,.rc-b2-code)>summary{cursor:pointer;font-size:13px;font-weight:600;color:var(--ui-text-secondary);padding:3px 0}
+.rc :is(.rc-b2-more,.rc-b2-code)>summary:focus-visible{outline:2px solid var(--ui-text-primary);outline-offset:2px}
+.rc .rc-b2-more p{margin:6px 0 0}
+.rc .rc-b2-code{margin-top:4px}
+.rc .rc-b2-code>summary{font-size:12px;font-weight:500}
+.rc :is(.rc-b2-code,.rc-b2-more) code{font-size:12px;overflow-wrap:anywhere;color:var(--ui-text-secondary)}
+.rc .rc-b2-stack .rc-card>.rc-msg{margin:8px 0}
+@container rcpane (max-width:610px){
+.rc-shell .rc .rc-b2-cap .rc-seg{flex:1 1 100%}
+.rc-shell .rc .rc-b2-item .rc-actions>button:not(.rc-b2-link){flex:1 1 auto;min-height:36px}
+.rc-shell .rc .rc-b2-item .rc-actions>button.rc-b2-link{flex:0 0 auto}
+.rc-shell .rc .rc-b2-stack .rc-confirm .rc-row>button{flex:1 1 100%;min-height:40px}}
+/* lane b repair: the new goal's kind label sits beside its select; disabled editor fields read as locked. */
+.rc .rc-b-add>label.rc-b-kind{font-size:13px;color:var(--ui-text-secondary)}
+.rc [data-rc=topics] :is(input,textarea):disabled{opacity:.6;cursor:not-allowed}
+/* lane:c */
+.rc .rc-c-rows{display:flex;flex-direction:column;min-width:0}
+.rc .rc-c-item{min-width:0;padding:12px 0;border-top:1px solid var(--ui-stroke-tertiary)}
+.rc .rc-c-rows>.rc-c-item:first-child{border-top:0}
+.rc .rc-c-rows>.rc-c-item:last-child{padding-bottom:0}
+.rc .rc-c-row{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px}
+.rc .rc-c-text{flex:1 1 220px;min-width:0;display:flex;flex-direction:column}
+.rc .rc-c-text strong{font-weight:600}
+.rc .rc-c-text span{font-size:13px;color:var(--ui-text-secondary)}
+.rc .rc-c-item>p{margin:6px 0 0}
+.rc .rc-c-item .rc-pill{white-space:normal;max-width:100%;overflow-wrap:anywhere}
+.rc .rc-c-item>.rc-msg,.rc .rc-c-item>.rc-confirm{margin:8px 0 0}
+.rc .rc-c-picker{min-width:0;margin:10px 0 0;padding:10px 12px;border-radius:10px;border:1px solid var(--ui-stroke-tertiary);background:var(--ui-bg-editor)}
+.rc .rc-c-picker .rc-options{margin:0 0 6px}
+.rc .rc-c-picker label.rc-row{flex-wrap:nowrap;align-items:flex-start;margin:0;padding:6px 0}
+.rc .rc-c-picker label.rc-row>span{min-width:0}
+.rc .rc-c-picker input:is([type=radio],[type=checkbox]){flex:none;margin-top:3px;accent-color:var(--ui-accent)}
+.rc .rc-c-picker>p{margin:6px 0 0}
+.rc .rc-c-picker>.rc-row{margin:10px 0 0}
+.rc .rc-c-picker>ul.rc-list{margin:0 0 10px}
+.rc .rc-c-fold{min-width:0;margin:6px 0 0}
+.rc .rc-c-fold>summary{cursor:pointer;padding:4px 0;font-size:13px;font-weight:600;color:var(--ui-text-secondary)}
+.rc .rc-c-fold p{margin:6px 0}
+.rc .rc-c-fold code{display:block;padding:6px 8px;border-radius:6px;border:1px solid var(--ui-stroke-tertiary);background:var(--ui-bg-editor);font-size:12px;white-space:pre-wrap;overflow-wrap:anywhere}
+/* The host defines no --ui-warning / --ui-danger, so tones here take the shell's own hues (as its chips do). */
+.rc-shell .rc-c :is(.rc-pill,.rc-msg)[data-tone=ok]{--ink:var(--rc-green);border-color:var(--rc-green)}
+.rc-shell .rc-c :is(.rc-pill,.rc-msg,.rc-confirm)[data-tone=warn]{--ink:var(--rc-amber);border-color:var(--rc-amber)}
+.rc-shell .rc-c :is(.rc-pill,.rc-msg,.rc-confirm)[data-tone=bad]{--ink:var(--rc-red);border-color:var(--rc-red)}
+.rc-shell .rc-c .rc-confirm:is([data-tone=warn],[data-tone=bad]){border-color:color-mix(in srgb,var(--ink) 45%,var(--ui-stroke-secondary))}
+@container rcpane (max-width:610px){
+.rc-shell .rc .rc-c-text{flex-basis:100%}
+.rc-shell .rc .rc-c-row>:is(button,.rc-switch){margin-left:auto}
+.rc-shell .rc .rc-c-row>button,.rc-shell .rc .rc-c-picker>.rc-row>button{min-height:40px}
+.rc-shell .rc .rc-c-picker>.rc-row>button{flex:1 1 0}}
+.rc .rc-c .rc-grid>details.rc-fold{grid-column:1/-1;min-width:0}
+.rc .rc-c-fold>summary:focus-visible{outline:2px solid var(--ui-text-primary);outline-offset:2px}
+.rc .rc-c-fold .rc-c-fold{margin-left:12px}
+.rc .rc-c-fold>ul.rc-list{margin:6px 0}
+.rc .rc-c-folds{display:flex;flex-wrap:wrap;align-items:flex-start;gap:0 18px;min-width:0;margin:4px 0 0}
+.rc .rc-c-folds:empty{display:none}
+.rc .rc-c-folds>.rc-c-fold{margin:0;min-width:0}
+.rc .rc-c-folds>.rc-c-fold[open]{flex:1 1 100%}
+.rc .rc-c-note{min-width:0;margin:8px 0 0}
+.rc .rc-c-note>.rc-msg{margin:0}
+.rc .rc-c-item>p.rc-msg{margin:8px 0 0}
+.rc .rc-c>.rc-grid>.rc-msg>.rc-c-fold{margin:4px 0 0}
+.rc .rc-c-picker>.rc-c-fold{margin:0 0 8px}
+.rc-shell .rc :is(.rc-chat-idea,.rc-b2-idea) button[aria-expanded]{color:color-mix(in srgb,var(--rc-hue) 35%,var(--ui-text-primary));border-color:color-mix(in srgb,var(--rc-hue) 38%,var(--ui-stroke-secondary));background:color-mix(in srgb,var(--rc-hue) 9%,transparent);font-weight:600}
 `
 
 // ---------- pure helpers (exported for tests) ----------
@@ -621,7 +992,12 @@ function zones(current) {
 
 // ---------- page ----------
 
-export function ControlsPage({ ctx }) {
+// place: which of the five places is on screen (the shell passes it; alone, the page is Home). The page stays mounted
+// under every place: with a v4 Ruby it hands the place to V4Board, which draws only that place's cards and keeps the
+// one settings draft; with an older Ruby the v1-v3 page is drawn under Home only. hosted: the shell's one interval
+// polls through api.current.load, so this page registers no interval of its own. onCaps(true|false|null) tells the
+// shell whether Ruby describes v4 (null: no usable answer, keep what was known).
+export function ControlsPage({ ctx, place = 'home', hosted = false, onCaps = null, api = null, forYou = [], go = null }) {
   const profile = useValue(host.state.profile)
   const viewport = useValue(host.state.viewport)
   const [view, setView] = useState({ phase: 'loading' })
@@ -635,11 +1011,17 @@ export function ControlsPage({ ctx }) {
   const seqs = useRef({ read: 0, write: 0 })
   const dirtyRef = useRef(false)
   dirtyRef.current = dirty
+  const sawV4 = useRef(false)
+  const v4Unsaved = useRef(false)   // V4Board reports here whether its draft has unsaved changes
 
   const epoch = () => (typeof gatewayActivationEpoch === 'function' ? gatewayActivationEpoch() : 0)
   const ticket = (kind) => ({ kind, seq: ++seqs.current[kind], profile: host.state.profile.get(), epoch: epoch() })
   const alive = (t) => seqs.current[t.kind] === t.seq && host.state.profile.get() === t.profile && epoch() === t.epoch
 
+  // A settings read that fails while the v4 page holds unsaved changes must not throw them away: the last good view
+  // stays (marked stale, which blocks Save and Pause and is said in the Save bar) until a read succeeds again.
+  const keepV4 = (failed) => setView((cur) => (cur.phase === 'ready' && isV4(cur.describe) && v4Unsaved.current
+    ? { ...cur, stale: failed.code || (failed.error && failed.error.code) || 'no_answer' } : failed))
   const load = useCallback(async (resetDraft = false) => {
     if (host.state.profile.get() !== TARGET) return
     const t = ticket('read')
@@ -647,7 +1029,7 @@ export function ControlsPage({ ctx }) {
       const r = await ctx.rest('/state')
       if (!alive(t)) return
       if (!r.scope || r.scope.state !== 'ruby') return setView({ phase: 'scope', scope: r.scope || {} })
-      if (!r.describe || !r.status) return setView({ phase: 'ruby_error', code: (r.ruby && r.ruby.code) || 'ruby_unavailable' })
+      if (!r.describe || !r.status) return keepV4({ phase: 'ruby_error', code: (r.ruby && r.ruby.code) || 'ruby_unavailable' })
       setView({ phase: 'ready', describe: r.describe, status: r.status })
       // The "waiting" note is retired once Ruby's own acknowledgement covers that revision (the chip says Loaded).
       const ack = r.status.loaded && r.status.effective ? r.status.effective.revision : null
@@ -658,7 +1040,7 @@ export function ControlsPage({ ctx }) {
       }
     } catch (err) {
       if (!alive(t)) return
-      setView({ phase: 'error', error: parseRestError(err) })
+      keepV4({ phase: 'error', error: parseRestError(err) })
     }
   }, [ctx])
 
@@ -672,15 +1054,27 @@ export function ControlsPage({ ctx }) {
     setDraft(null)
     setDirty(false)
     setBusy(false)
+    sawV4.current = false
     if (profile !== TARGET) {
       setView({ phase: 'not_ruby' })
       return undefined
     }
     setView({ phase: 'loading' })
     load(true)
+    return undefined
+  }, [profile, ctx, load])
+  // The poll is this page's own while it stands alone. Under the five-place shell (hosted) the shell's single
+  // interval calls load through api, so one timer decides what the visible place needs.
+  useEffect(() => {
+    if (profile !== TARGET || hosted) return undefined
     const stop = ctx.setInterval(() => load(false), POLL_MS)
     return () => { if (typeof stop === 'function') stop() }
-  }, [profile, ctx, load])
+  }, [profile, ctx, load, hosted])
+  if (api) api.current = { load }
+  if (view.phase === 'ready') sawV4.current = isV4(view.describe)
+  useEffect(() => {
+    if (onCaps && view.phase !== 'loading') onCaps(view.phase === 'ready' ? isV4(view.describe) : null)
+  }, [view, onCaps])
 
   const edit = (fn) => {
     setDraft((d) => fn(structuredCloneSafe(d)))
@@ -793,6 +1187,9 @@ export function ControlsPage({ ctx }) {
   const shell = (...kids) => e('div', { className: 'rc', 'data-wide': String(wide), role: 'region', 'aria-label': 'Ruby Controls' },
     e('div', { className: 'rc-head' }, e('h1', null, 'Ruby Controls'), e('span', { className: 'rc-chip' }, `Profile: ${TARGET}`)), ...kids)
 
+  // Without a usable v4 answer the page has one thing to say; it says it under Home, and under Schedule / Style
+  // only when those places were offered because Ruby described v4 before (so they never go blank).
+  if (!(view.phase === 'ready' && draft && isV4(view.describe)) && place !== 'home' && !(sawV4.current && view.phase !== 'ready' && (place === 'schedule' || place === 'style'))) return null
   if (view.phase === 'not_ruby') {
     return shell(e('div', { className: 'rc-msg', 'data-tone': 'warn' },
       `This window is on the \u201c${profile}\u201d profile. Switch to the Ruby profile to change Ruby\u2019s controls. Nothing here can change another profile.`))
@@ -814,7 +1211,7 @@ export function ControlsPage({ ctx }) {
       e('button', { type: 'button', onClick: () => load(true) }, 'Retry'))
   }
 
-  if (isV4(view.describe)) return shell(e(V4Board, { ctx, desc: view.describe, st: view.status, reload: load }))
+  if (isV4(view.describe)) return e(V4Board, { ctx, desc: view.describe, st: view.status, reload: load, place, wide, forYou, go, stale: view.stale || null, unsaved: v4Unsaved })
 
   const desc = view.describe
   const st = view.status
@@ -1116,7 +1513,8 @@ export function ControlsPage({ ctx }) {
 
 
 // ======================================================================================================
-// v4 (0.4.0): one slider with Max, "When is Ruby on", "Just for now", Advanced with the day-by-hour strip.
+// v4 (0.4.0): one slider with Max, "When is Ruby on", "Just for now", the day-by-hour strip (Beta 7: spread over
+// Home, Schedule, Style and Setup by V4Board's place; see ControlsRoot).
 // Rendered only when Ruby describes ruby-controls/v4 (an older Ruby keeps the v1-v3 page above).
 // Every number comes from Ruby's describe / preview / status; every time is shown in Ruby's timezone.
 // ======================================================================================================
@@ -1156,23 +1554,8 @@ export const DAYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun']
 const WEEKDAYS = DAYS.slice(0, 5)
 const WEEKENDS = DAYS.slice(5)
 const DAY_LABEL = { mon: 'Mon', tue: 'Tue', wed: 'Wed', thu: 'Thu', fri: 'Fri', sat: 'Sat', sun: 'Sun' }
-export const NAME5 = { off: 'Off', current: 'Installed', quiet: 'Quiet', balanced: 'Balanced', active: 'Active', close: 'Close', max: 'Max', custom: 'Custom' }
+export const NAME5 = { off: 'Off', current: 'Starting settings', quiet: 'Quiet', balanced: 'Balanced', active: 'Active', close: 'Close', max: 'Max', custom: 'Custom' }
 const JUST_MINUTES = [60, 120, 180, 240]
-const V4_CODE_TEXT = {
-  'invalid:intensity_outside_hours': 'a level time sits outside that day\u2019s hours. Change the hours or the level times (Ruby refuses, never trims).',
-  'invalid:intensity_schedule': 'two level times overlap, or one ends before it starts.',
-  'invalid:hours': 'each day needs a start before its end, on the half hour, at least 30 min long.',
-  'invalid:hours_timezone': 'Ruby did not accept that time zone (it must be a valid IANA zone this Ruby runs on). Pick another, or keep the saved one.',
-  'invalid:hours_conflict': 'a daily message time (morning brief, midday, wrap-up or digest) would fall outside the new hours.',
-  schema_downgrade: 'these settings are newer than this page. Reload the page.',
-  field_drop: 'this page would drop your saved check-in style. Reload the page.',
-  'invalid:check_in_style': 'Ruby does not know that check-in style. Reload the page.',
-  digest_required: 'Ruby needs the previewed version before it saves anything above Close. Review again.',
-  stale_revision: 'the settings changed since this page loaded. Reload and try again.',
-  unsupported_topology: TOPOLOGY_TEXT,
-  contract_mismatch: CONTRACT_TEXT
-}
-
 export const isV4 = (desc) => !!(desc && desc.schema === SCHEMA_V4 && desc.level_table && Array.isArray(desc.strip_levels))
 export const mins = (s) => { const [h, m] = String(s).split(':'); return Number(h) * 60 + Number(m) }
 export const hhmm = (m) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`
@@ -1187,9 +1570,17 @@ export function clock12(m) {
 }
 export function rangeText(s, e) {
   let a = clock12(s); const b = clock12(e)
-  if (a.split(' ').pop() === b.split(' ').pop() && e !== 1440) a = a.split(' ').slice(0, -1).join(' ')
+  // "9–11 am" when both ends share am / pm and run forwards; an end before its start keeps both ("11 pm–9 pm").
+  if (a.split(' ').pop() === b.split(' ').pop() && e !== 1440 && s < e) a = a.split(' ').slice(0, -1).join(' ')
   return `${a}\u2013${b}`
 }
+
+// Display only: Ruby's HH:MM as a 12-hour clock ('17:00' -> '5 pm', '09:30' -> '9:30 am', '24:00' -> 'midnight').
+// Values sent to Ruby keep HH:MM. Anything that is not HH:MM is returned as it came.
+const T12 = /^(?:([01]\d|2[0-3]):([0-5]\d)|24:00)$/
+export const t12 = (v) => (T12.test(String(v)) ? clock12(mins(v)) : String(v))
+// '09:00', '17:00' -> '9 am\u20135 pm'; '17:00', '19:00' -> '5\u20137 pm' (rangeText's words, the same as Ruby's summary).
+export const t12Range = (start, end) => (T12.test(String(start)) && T12.test(String(end)) ? rangeText(mins(start), mins(end)) : `${start}\u2013${end}`)
 
 const dayWin = (hours, day) => { const v = hours.days[day]; return v === 'off' || !v ? null : [mins(v.start), mins(v.end)] }
 
@@ -1342,24 +1733,17 @@ export function v4SettingsFromDraft(d, nowMs = Date.now(), todayEndIso = null) {
 
 export function levelSentence(desc, level) {
   const t = desc.level_table && desc.level_table[level]
-  if (!t) return level === 'current' ? 'Installed behaviour (Ruby\u2019s original settings). Pick a level to change it.' : 'Custom check and text limits (Advanced).'
+  if (!t) return level === 'current' ? 'Ruby is using the settings it started with. Pick a level to change that.' : 'Custom check and text limits are saved. Pick a level to replace them.'
   const c = t.checks; const n = t.nudges
   const looks = c.weekday === c.evening && c.evening === c.weekend ? `looks every ${c.weekday} min` : `looks every ${c.weekday} min on weekdays, ${c.evening} in the evening, ${c.weekend} at weekends`
   return `${NAME5[level]}: ${looks}, up to ${n.weekday} texts a weekday (${n.weekend} on a weekend day), at most ${n.hour} an hour, at least ${n.gap_min} min apart${t.follow_through ? '; agreed check-backs and resets on' : ''}.`
 }
-
-function v4ConfirmText(c) {
-  const fx = c.effects || {}
-  const yn = (v) => (v === false ? 'no' : v === true ? 'YES' : 'not reported')
-  let t = `Ruby checked these settings (digest ${String(c.digest).slice(0, 8)}\u2026) for revision ${c.base_revision + 1}. Permissions change: ${yn(fx.permissions_change)}.`
-  if (fx.check_in_style) t += ` Check-ins: ${(CHECK_IN_STYLE_LABEL[fx.check_in_style] || fx.check_in_style).split(' \u2014 ')[0]}.`
-  if (fx.above_close) {
-    const n = desc4Max(fx)
-    if (n) t += ` Max: at most ${n.weekday} per weekday, ${n.weekend} per weekend day, ${n.hour} per hour, at least ${n.gap_min} min apart.`
-  }
-  return t
+// The short sentence under the level cards: Ruby's own numbers for that level (desc.level_table), fewer of them.
+export function levelPlain(desc, level) {
+  const t = desc.level_table && desc.level_table[level]
+  if (!t) return levelSentence(desc, level)
+  return `${NAME5[level]}: up to ${t.nudges.weekday} texts on a weekday (${t.nudges.weekend} on a weekend day), never more than ${t.nudges.hour} in an hour.`
 }
-const desc4Max = (fx) => fx.level_table && fx.level_table.max && fx.level_table.max.nudges
 
 const timeOptions = (fromM, toM, step = 30) => { const o = []; for (let m = fromM; m <= toM; m += step) o.push(hhmm(m === 1440 ? 1440 : m)); return o }
 const sel = (props, opts) => e('select', props, ...opts.map(([v, l]) => e('option', { key: v, value: v }, l)))
@@ -1375,9 +1759,13 @@ function acceptanceParts(counts) {
 }
 export function acceptanceText(a) {
   if (!a || typeof a !== 'object') return null
-  if (a.ok === false) return { summary: `Unknown (${String(a.code || 'not_reported')})`, rate: null, rhythm: null }
+  // No data: a plain line; Ruby's code goes with it for the card's closed Technical details.
+  if (a.ok === false) {
+    const code = String(a.code || 'not_reported')
+    return { summary: code === 'no_store' ? 'Nothing to show yet.' : 'Ruby could not read this just now.', rate: null, rhythm: null, code }
+  }
   if (a.schema !== 'ruby-acceptance/v1' || !a.counts || typeof a.nudges !== 'number') {
-    return { summary: 'Unknown (invalid_summary)', rate: null, rhythm: null }
+    return { summary: 'Ruby could not read this just now.', rate: null, rhythm: null, code: 'invalid_summary' }
   }
   const days = a.window_days || 7
   const summary = a.nudges === 0 ? `Last ${days} days: no nudges sent`
@@ -1397,20 +1785,20 @@ function acceptanceCard(st) {
     e('p', { 'data-acceptance': 'summary' }, t.summary),
     t.rate ? e('p', { className: 'rc-muted', 'data-acceptance': 'rate' }, t.rate) : null,
     t.rhythm ? e('p', { className: 'rc-muted', 'data-acceptance': 'rhythm' }, t.rhythm) : null,
-    e('p', { className: 'rc-muted' }, 'From your reactions and what you did afterwards. Read only.'))
+    t.code ? aCodeBox(t.code) : e('p', { className: 'rc-muted' }, 'From your replies and what you did afterwards.'))
 }
 
 // 0.4.2 (Ruby R6): what is in force right now, next to the slider (the slider sets the level OUTSIDE the schedule
 // and "Just for now", so the slider can show Close while Ruby runs on Max from the schedule). Every word and number
 // comes from Ruby's own status (v4 view + R6 limits); an older Ruby without ``limits`` gets the line without numbers.
-const SOURCE_TEXT = { schedule: 'from your schedule', override: 'Just for now', default: 'your everyday level' }
+const SOURCE_TEXT = { schedule: 'from your schedule', override: 'your choice for right now', default: 'your everyday level' }
 export function inForceText(st, tz, nowMs = Date.now()) {
   const v = st && st.v4
   if (!v) return null
   if (st.hold && st.hold.held) return 'Right now: on hold \u2014 Pause / Stop wins over every level.'
   if (v.off_now || !v.hours_open) return 'Right now: quiet (outside Ruby\u2019s hours or an Off hour).'
   const why = SOURCE_TEXT[v.source] || v.source
-  const until = v.until ? `, until ${rt(v.until, tz, nowMs)}` : ''
+  const until = v.until ? `, until ${rt12(v.until, tz, nowMs)}` : ''
   const lim = st.limits
   let nums = ''
   if (lim && typeof lim.cap === 'number') {
@@ -1441,9 +1829,6 @@ export function sliderLabel(intensity) {
   return intensity && intensity.schedule && intensity.schedule.length ? 'Outside your schedule' : 'All day (no schedule set)'
 }
 
-export const UNSAVED_TEXT = 'Unsaved changes \u2014 click Review changes, then Confirm.'
-export const UNSAVED_CONFIRM_TEXT = 'Unsaved changes \u2014 click Confirm to save them.'
-
 // A dirty page asks before the browser leaves it. Not inside the Electron desktop app: there a cancelled
 // beforeunload silently blocks closing / reloading the whole window (no dialog), so the visible hint is the warning.
 export function beforeUnloadAllowed() {
@@ -1464,87 +1849,539 @@ export function v4Zone(st, desc) {
 // after the operator's explicit `rubyctl reschedule` (a save never moves jobs).
 export function zoneNote(draftZone, runningZone) {
   if (!draftZone || draftZone === runningZone) return null
-  return `Not saved yet: after you save, Ruby uses ${draftZone} for these hours (now ${runningZone}). Ruby\u2019s scheduled jobs keep ${runningZone} until the operator runs rubyctl reschedule on the Mac.`
+  return `Not saved yet: after you save, Ruby uses ${aZoneName(draftZone)} time for these hours (now ${aZoneName(runningZone)} time). Messages Ruby already has on its schedule keep ${aZoneName(runningZone)} time until the person who set Ruby up moves them.`
+}
+// The same fact in the operator's words, for the note's closed Technical details.
+export function zoneNoteDetail(draftZone, runningZone) {
+  if (!draftZone || draftZone === runningZone) return null
+  return `New zone: ${draftZone}; Ruby runs on ${runningZone}. Ruby\u2019s scheduled jobs keep ${runningZone} until the operator runs rubyctl reschedule on the Mac.`
 }
 
-export function V4Board({ ctx, desc, st, reload }) {
+// ---- lane a: Home, Schedule and Style (settings) ----
+// The Save bar asks Ruby to check the draft this long after the last edit (through ctx.setTimeout, the host timer).
+export const SAVE_CHECK_MS = 700
+// How long a preview nonce may be presented when Ruby's answer does not say (the backend's documented 120 s).
+const SAVE_NONCE_S = 120
+export const UNSAVED_TEXT = 'Not saved yet'
+// A "right now" choice is built from the clock when Ruby checks it ("1 hour" = one hour from that check). Save commits
+// such a check only while it is younger than this; older, Save asks Ruby to check the draft again from the current
+// moment and waits for another press, so a time-limited choice is never saved with much less time than the bar shows.
+export const SAVE_FRESH_S = 60
+// Refusals that say nothing about the draft itself (a spent or unknown nonce, another dashboard process, no answer):
+// after one of these on Save, Ruby is asked to check again instead of leaving Save disabled until the draft changes.
+const A_RETRY = new Set(['intent_expired', 'intent_invalid', 'unsupported_topology', 'unreachable'])
+// Plain sentences for the codes Ruby (or the backend) refuses settings or a Pause with. The code itself is shown only
+// inside a closed "Technical details" (aCodeBox).
+const A_REFUSAL = {
+  'invalid:hours': 'Each day needs a start time before its end time, at least 30 minutes apart. Change the hours.',
+  'invalid:intensity_outside_hours': 'One of your busier or calmer times falls outside that day\u2019s hours. Change the hours or that time.',
+  'invalid:intensity_schedule': 'Two of your busier or calmer times overlap, or one ends before it starts. Change or remove one.',
+  'invalid:hours_timezone': 'Ruby cannot use that time zone. Pick another one, or keep the saved one.',
+  'invalid:hours_conflict': 'One of Ruby\u2019s daily messages (morning, midday, wrap-up or digest) would fall outside these hours. Widen the hours.',
+  'invalid:override': 'That \u201cright now\u201d choice has already ended. Choose it again.',
+  'invalid:check_in_style': 'Ruby does not know that check-in wording. Close and reopen this page, then choose again.',
+  schema_downgrade: 'Your saved settings are newer than this page. Close and reopen this page.',
+  field_drop: 'This page would lose your saved check-in wording. Close and reopen this page.',
+  digest_required: 'Ruby needs to check these changes again before it can save them.',
+  stale_revision: 'Your settings were changed somewhere else in the meantime. Ruby checks your changes again as soon as it has read the new settings.',
+  intent_expired: 'Ruby\u2019s check of this is too old to use.',
+  intent_invalid: 'Ruby no longer knows the check it made of this.',
+  unreachable: 'Ruby did not answer.',
+  unsupported_topology: TOPOLOGY_TEXT,
+  contract_mismatch: CONTRACT_TEXT
+}
+// A refusal for the Save bar: the sentence, and the code (with what it conflicts with) for the disclosure. pressed:
+// Save was pressed, so the sentence starts by saying nothing was saved; an automatic check only says what to change.
+const aRefusal = (x, pressed = false) => ({ text: `${pressed ? 'Not saved. ' : ''}${A_REFUSAL[x.code] || 'Ruby did not accept these changes.'}`,
+  code: `${x.code}${x.conflicts && x.conflicts.length ? ' (' + x.conflicts.join(', ') + ')' : ''}` })
+const aCodeBox = (code) => e('details', { className: 'rc-more rc-code', 'data-rc': 'refused-code' }, e('summary', null, 'Technical details'),
+  e('p', { className: 'rc-muted' }, `Ruby\u2019s code: ${code}`))
+
+// Display only: an ISO instant as a 12-hour wall time in Ruby's zone: '10 pm', '8 am tomorrow', '9:30 am Sat'.
+export const rt12 = (iso, tz, nowMs = Date.now()) => { const w = wallText(iso, tz, nowMs); return typeof w === 'string' ? w : `${t12(w.time)}${w.day === 'today' ? '' : ` ${w.day}`}` }
+const aMinutes = (m) => (m < 60 ? `${m} minutes` : m % 60 === 0 ? `${m / 60} hour${m === 60 ? '' : 's'}` : `${Math.floor(m / 60)} h ${m % 60} min`)
+const aDur = (m) => (m === 'end' ? 'the rest of today\u2019s hours' : aMinutes(Number(m)))
+const aZoneName = (z) => String(z).split('/').pop().replace(/_/g, ' ')
+const aStable = (v) => JSON.stringify(v, (k, x) => (x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.keys(x).sort().map((n) => [n, x[n]])) : x))
+// What a draft would make Ruby do, as one comparable string: two drafts with the same key need no save. The level
+// times are compared as the half-hour plan they compile to, so re-adding a removed time is not a change.
+const aDraftKey = (d) => aStable({ level: d.intensity.default, custom: d.intensity.custom || null, plan: gridFromRules(d.hours, d.intensity),
+  hours: d.hours, follow: d.follow, just: d.justNow || null, end: !!(d.clearOverride && d.keepOverride) })
+
+const A_LEVEL_TAG = { quiet: 'Only the essentials', balanced: 'A steady, light rhythm', active: 'Regular nudges through the day',
+  close: 'Keeps up evenings and weekends too', max: 'Right alongside you all day' }
+const A_HERO_HEAD = { current: 'Ruby is on, using its starting settings', quiet: 'Ruby is on, keeping it quiet', balanced: 'Ruby is on, at a steady pace', active: 'Ruby is on and checking in regularly',
+  close: 'Ruby is on and keeping close', max: 'Ruby is on and staying right with you' }
+// Examples only (the cards say so): the same reminder in each tone, and the same question in each check-in wording.
+const A_TONE_EX = { default: 'Your 10:00 review is coming up. Want to start on the slides now?', brief: '10:00 review soon. Start slides?',
+  direct: 'The slides are not started and the review is at 10:00. Start now.',
+  gentle: 'No rush. When you are ready, the slides for your 10:00 review could use a first pass.' }
+const A_CHECKIN_EX = { adaptive: 'Did the slides get done?', conversational: 'How did the slides go?', quick_replies: 'Slides: done \u00b7 +30 \u00b7 later \u00b7 skip' }
+const A_FOLLOW = [
+  ['one_thing', 'One thing at a time', 'No new nudge until you have answered the last one.'],
+  ['starting_help', 'Help me get started', 'Suggest a tiny first step when a task looks stuck.'],
+  ['transition_reminders', 'Remind me when it is time to switch', 'A heads-up as one block of your day ends and the next begins.'],
+  ['no_reply_followup', 'Follow up if I do not reply', 'Ask once more when a check-in goes unanswered.'],
+  ['dismissed_stay_dismissed', 'Dismissed means dismissed', 'A reminder you wave away does not come back.']
+]
+const A_ICON = { pause: 'M9 5v14M15 5v14', space: 'M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5z', close: 'M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z' }
+const aIcon = (k) => e('svg', { className: 'rc-a-ic', width: 20, height: 20, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true }, e('path', { d: A_ICON[k] }))
+
+// Pause lengths offered on Home: up to three sensible hour counts inside the range Ruby allows (desc.pause_hours).
+export function pauseChoices(range) {
+  const okRange = Array.isArray(range) && range.length === 2 && range.every(Number.isInteger) && range[0] >= 1 && range[0] <= range[1]
+  const [lo, hi] = okRange ? range : [1, 1]
+  const nice = [1, 2, 4, 8, 12, 24].filter((h) => h >= lo && h <= hi).slice(0, 3)
+  return nice.length ? nice : [...new Set([lo, hi])]
+}
+
+// Today in Ruby's zone: the weekday key and the minute of the day (for the "now" marker). null without a usable zone.
+function aToday(tz, nowMs = Date.now()) {
+  const f = zoneFormatter(tz)
+  if (!f) return null
+  const w = wallAt(f, nowMs)
+  return { day: DAYS[(new Date(Date.UTC(w.y, w.mo - 1, w.d)).getUTCDay() + 6) % 7], min: Math.floor(w.dayMs / 60000) }
+}
+// The level the saved schedule gives the half hour starting at an instant (null: outside the hours; undefined: unknown).
+function aLevelAt(plan, tz, iso) {
+  const ms = Date.parse(iso)
+  if (!plan || !Number.isFinite(ms)) return undefined
+  const at = aToday(tz, ms)
+  return at ? gridFromRules(plan.hours, plan.intensity)[at.day][Math.floor(at.min / 30)] : undefined
+}
+
+// The Home hero: one sentence from Ruby's own status (st.v4, st.hold, counters). plan = the saved settings as a draft
+// (only to say what comes after "until"); every time is Ruby's zone, 12-hour.
+export function heroText(st, tz, plan = null, nowMs = Date.now()) {
+  const v = st && st.v4
+  const hold = (st && st.hold) || { held: false }
+  const c = (st && st.counters) || {}
+  if (hold.held) {
+    const resume = hold.liftable_from_ui !== false
+    const back = hold.expires_at ? rt12(hold.expires_at, tz, nowMs) : null
+    if (hold.by === 'operator') return { state: 'held', title: 'Ruby is on hold', sub: 'The operator put Ruby on hold. Nothing is sent until the operator lifts it.', facts: [], resume }
+    return { state: 'held', title: hold.command === 'stop_today' ? 'Ruby is off for the rest of today' : 'Ruby is paused',
+      sub: `${back ? `Back at ${back}. ` : ''}Nothing is sent until then.`, facts: [], resume }
+  }
+  const facts = []
+  if (typeof c.counted_today === 'number' && typeof c.day_cap === 'number') facts.push(`${c.counted_today} of up to ${c.day_cap} texts sent today`)
+  if (st && st.next_check) facts.push(`Next check-in around ${rt12(st.next_check, tz, nowMs)}`)
+  // A profile nothing was ever saved for: Ruby runs on what it started with (it has not said whether it is inside its hours).
+  if (!v && st && !st.settings && st.v4_upgrade) return { state: 'off', title: 'Ruby is using its starting settings', sub: 'Pick how closely Ruby should keep up with you, then Save.', facts, resume: false }
+  if (!v) return { state: 'off', title: 'Ruby has not reported what it is doing', sub: 'This fills in after Ruby\u2019s next check-in.', facts: [], resume: false }
+  if (v.off_now && v.until) {
+    return { state: 'off', title: 'Ruby is quiet right now', facts: [], resume: false,
+      sub: `An Off time in your schedule. Quiet until ${rt12(v.today && v.until === v.today.end && v.next_start ? v.next_start : v.until, tz, nowMs)}.` }
+  }
+  if (!v.hours_open) {
+    return { state: 'off', title: 'Ruby is off right now', facts: [], resume: false,
+      sub: `It is outside the hours you set. Nothing is checked and nothing is sent.${v.next_start ? ` Back at ${rt12(v.next_start, tz, nowMs)}.` : ''}` }
+  }
+  const name = NAME5[v.level] || v.level
+  const title = v.source === 'override' ? (v.level === 'quiet' ? 'Ruby is giving you space' : v.level === 'max' ? 'Ruby is staying close' : `Ruby is on (${name})`)
+    : A_HERO_HEAD[v.level] || `Ruby is on (${name})`
+  let sub = name
+  if (v.until) {
+    sub += ` until ${rt12(v.until, tz, nowMs)}`
+    const next = v.source === 'override' ? undefined : aLevelAt(plan, tz, v.until)
+    if (v.source === 'override') sub += ', then back to your usual schedule'
+    else if (next === null) sub += v.today && v.until === v.today.end ? ', then quiet for the night' : ', then quiet'
+    else if (next === 'off') sub += ', then quiet (an Off time)'
+    else if (next && next !== v.level) sub += `, then ${NAME5[next] || next}`
+  }
+  return { state: 'on', title, sub: `${sub}.`, facts, resume: false }
+}
+
+// One day as bar segments from `from` to midnight: runs of the same level on the half-hour plan. Outside the day's
+// hours and an Off time are both 'off' (hatched).
+export function weekSegments(hours, intensity, day, from = 360, to = 1440) {
+  const row = gridFromRules(hours, intensity)[day]
+  const out = []
+  for (let m = from; m < to; m += 30) {
+    const lv = row[m / 30]
+    const level = lv === null || lv === undefined ? 'off' : lv
+    const last = out[out.length - 1]
+    if (last && last.level === level) last.e = m + 30
+    else out.push({ s: m, e: m + 30, level })
+  }
+  return out
+}
+const aTick = (m) => (m === 720 ? 'noon' : clock12(m))
+// The week picture: one horizontal bar per row ([label, days]). Each bar is an image with the day in words
+// (daySummary, the same words as Ruby's preview). nowMin draws the "now" marker (Home's today row).
+function aWeek({ rows, hours, intensity, nowMin = null, legend = false }) {
+  const g = gridFromRules(hours, intensity)
+  const early = rows.some(([, days]) => days.some((x) => g[x].slice(0, 12).some((lv) => lv !== null)))
+  const from = early ? 0 : 360
+  const ticks = early ? [0, 360, 720, 1080, 1440] : [360, 540, 720, 900, 1080, 1260, 1440]
+  const pct = (m) => ((m - from) / (1440 - from)) * 100
+  return e('div', { className: 'rc-wk', 'data-rc': 'week', 'data-now': String(nowMin !== null) },
+    ...rows.map(([label, days]) => {
+      const differ = days.some((x) => JSON.stringify(g[x]) !== JSON.stringify(g[days[0]]))
+      const words = daySummary(hours, intensity, days[0]).join(', ') || 'Off all day'
+      return e('div', { key: label, className: 'rc-wk-row', 'data-row': label },
+        e('span', { className: 'rc-wk-label' }, label),
+        e('div', { className: 'rc-wk-bar', role: 'img', 'aria-label': `${label}: ${words}${differ ? ' (some of these days differ)' : ''}` },
+          e('div', { className: 'rc-wk-segs' }, ...weekSegments(hours, intensity, days[0], from).map((s) => {
+            const w = pct(s.e) - pct(s.s)
+            return e('span', { key: s.s, className: 'rc-wk-seg', 'data-level': s.level, title: `${rangeText(s.s, s.e)}: ${NAME5[s.level] || s.level}`, style: { flex: `0 0 ${w}%` } }, w > 11 ? NAME5[s.level] || s.level : null)
+          })),
+          nowMin !== null && nowMin >= from ? e('div', { className: 'rc-wk-now', 'data-rc': 'week-now', style: { left: `${pct(nowMin)}%` } }, e('span', null, 'now')) : null))
+    }),
+    e('div', { className: 'rc-wk-axis', 'aria-hidden': 'true' }, e('span', null), e('div', { className: 'rc-wk-ticks' }, ...ticks.map((m, i) => e('span', { key: m, 'data-tick': String(i % 2), style: { left: `${pct(m)}%` } }, aTick(m))))),
+    legend ? e('ul', { className: 'rc-legend', 'aria-label': 'What the colours mean' }, ...STRIP.map((l) => e('li', { key: l }, e('i', { 'data-level': l }), l === 'off' ? 'Quiet hours (off)' : NAME5[l]))) : null)
+}
+
+// The Save bar's list: what differs between the saved settings (a) and the draft (b), in plain words.
+export function v4Changes(a, b) {
+  const out = []
+  const lv = (l) => NAME5[l] || l
+  if (a.intensity.default !== b.intensity.default || aStable(a.intensity.custom || null) !== aStable(b.intensity.custom || null)) out.push(`Everyday level: ${lv(a.intensity.default)} \u2192 ${lv(b.intensity.default)}`)
+  const win = (h, day) => { const w = h.days[day]; return w === 'off' || !w ? 'off' : t12Range(w.start, w.end) }
+  for (const [label, days] of [['Weekdays', WEEKDAYS], ['Weekends', WEEKENDS]]) {
+    const same = (h) => days.every((x) => win(h, x) === win(h, days[0]))
+    if (same(a.hours) && same(b.hours)) {
+      if (win(a.hours, days[0]) !== win(b.hours, days[0])) out.push(`${label}: ${win(a.hours, days[0])} \u2192 ${win(b.hours, days[0])}`)
+    } else for (const x of days) if (win(a.hours, x) !== win(b.hours, x)) out.push(`${DAY_LABEL[x]}: ${win(a.hours, x)} \u2192 ${win(b.hours, x)}`)
+  }
+  if (a.hours.timezone !== b.hours.timezone) out.push(`Time zone: ${a.hours.timezone} \u2192 ${b.hours.timezone}`)
+  if (!!a.hours.busy_suppression !== !!b.hours.busy_suppression) out.push(`Stay quiet while my calendar shows I\u2019m busy: ${b.hours.busy_suppression ? 'on' : 'off'}`)
+  // Level times: the half hours whose level changed while open before and after (hours changes are listed above; half
+  // hours that only follow a changed everyday level are covered by that line).
+  const ga = gridFromRules(a.hours, a.intensity); const gb = gridFromRules(b.hours, b.intensity)
+  const moved = {}
+  for (const day of DAYS) {
+    moved[day] = gb[day].map((l, i) => (l === null || ga[day][i] === null || l === ga[day][i] || (ga[day][i] === a.intensity.default && l === b.intensity.default) ? null : l))
+  }
+  for (const r of rulesFromGrid(b.hours, null, moved)) out.push(`${daysText(r.days)} ${t12Range(r.start, r.end)}: ${lv(r.level)}`)
+  if (b.justNow) out.push(`Right now: ${lv(b.justNow.level)} for ${aDur(b.justNow.minutes)}`)
+  if (b.clearOverride && a.keepOverride && !b.justNow) out.push('End the \u201cright now\u201d level that is running')
+  const fa = a.follow || {}; const fb = b.follow || {}
+  if (fa.tone !== fb.tone) out.push(`Tone: ${TONE_LABEL[fb.tone] || fb.tone}`)
+  if (fa.check_in_style !== fb.check_in_style) out.push(`Check-in wording: ${(CHECK_IN_STYLE_LABEL[fb.check_in_style] || String(fb.check_in_style)).split(' \u2014 ')[0]}`)
+  for (const [k, label] of A_FOLLOW) if (!!fa[k] !== !!fb[k]) out.push(`${label}: ${fb[k] ? 'on' : 'off'}`)
+  const ta = fa.timings || {}; const tb = fb.timings || {}
+  if (ta.reminder_after_min !== tb.reminder_after_min && tb.reminder_after_min !== undefined) out.push(`Remind me again after ${aMinutes(tb.reminder_after_min)}`)
+  if (ta.one_thing_window_min !== tb.one_thing_window_min && tb.one_thing_window_min !== undefined) out.push(`One thing at a time: wait up to ${aMinutes(tb.one_thing_window_min)}`)
+  return out
+}
+
+// Ruby's own answer to a check, for the Save bar's "See what will change": the check-in wording Ruby will use and,
+// only when the change itself adds Max time (maxIn), Ruby's limits for Max. The week follows below it. Permissions
+// are not mentioned: a preview that would change them is refused outright (aUnconfirmed).
+// Ruby's limits for Max, from its own preview; '' when the preview does not go above Close.
+export function v4MaxText(c) {
+  const fx = (c && c.effects) || {}
+  const n = fx.above_close ? desc4Max(fx) : null
+  return n ? `Max: at most ${n.weekday} per weekday, ${n.weekend} per weekend day, ${n.hour} per hour, at least ${n.gap_min} min apart.` : ''
+}
+function v4ResultText(c, maxIn = false) {
+  const fx = c.effects || {}
+  let t = 'Ruby checked these changes.'
+  if (fx.check_in_style) t += ` Check-ins: ${(CHECK_IN_STYLE_LABEL[fx.check_in_style] || fx.check_in_style).split(' \u2014 ')[0]}.`
+  if (maxIn && v4MaxText(c)) t += ` ${v4MaxText(c)}`
+  return t
+}
+// Does the draft (b) put Ruby on Max at a time the saved settings (a) do not? Then Max is part of the change.
+const aMaxInChange = (a, b) => {
+  if ((b.justNow && b.justNow.level === 'max') || (b.intensity.default === 'max' && a.intensity.default !== 'max')) return true
+  const ga = gridFromRules(a.hours, a.intensity); const gb = gridFromRules(b.hours, b.intensity)
+  return DAYS.some((day) => gb[day].some((l, i) => l === 'max' && ga[day][i] !== 'max'))
+}
+// A preview that cannot be saved whatever the draft says: it would change what Ruby may do, or Ruby did not confirm it.
+const aUnconfirmed = (pv) => (pv.effects && pv.effects.permissions_change === true
+  ? { phase: 'refused', text: 'These changes would also change what Ruby is allowed to do. That cannot be saved from this page.' }
+  : !pv.effects || pv.effects.permissions_change !== false || !pv.effects.week
+    ? { phase: 'refused', text: 'Ruby did not confirm these settings in its preview, so they cannot be saved. Nothing was saved.' } : null)
+// How far a control reaches under the dock, in px (0: clear of it). rect: the control's box; dockTop: the dock's top.
+export const coveredBy = (rect, dockTop, gap = 8) => Math.max(0, Math.ceil(rect.bottom + gap - dockTop))
+// The element the page scrolls in (the Desktop pane), seen from n.
+const aScroller = (n) => {
+  for (let p = n && n.parentElement; p; p = p.parentElement) {
+    const o = typeof getComputedStyle === 'function' ? getComputedStyle(p).overflowY : ''
+    if ((o === 'auto' || o === 'scroll') && p.scrollHeight > p.clientHeight) return p
+  }
+  return typeof document !== 'undefined' ? document.scrollingElement || document.documentElement : null
+}
+// Scroll a control that sits behind the dock clear of it. Controls inside the dock, or outside its place, are left.
+const aKeepClear = (dockEl, el) => {
+  if (!dockEl || !el || typeof el.getBoundingClientRect !== 'function' || dockEl.contains(el) || !dockEl.parentNode || !dockEl.parentNode.contains(el)) return
+  const box = el.getBoundingClientRect()
+  if (!box.height) return
+  const by = coveredBy(box, dockEl.getBoundingClientRect().top)
+  const pane = aScroller(dockEl)
+  if (by > 0 && pane && typeof pane.scrollBy === 'function') pane.scrollBy(0, by)
+}
+const desc4Max = (fx) => fx.level_table && fx.level_table.max && fx.level_table.max.nudges
+// Ruby's week (effects.week: Ruby's own words per day), with neighbouring days that read the same on one line.
+export function v4WeekLines(week) {
+  const runs = []
+  for (const day of DAYS) {
+    if (!week || !Object.hasOwn(week, day)) continue
+    const text = (week[day] || []).join(' \u00b7 ') || 'Off'
+    const last = runs[runs.length - 1]
+    if (last && last.text === text && DAYS.indexOf(last.days[last.days.length - 1]) === DAYS.indexOf(day) - 1) last.days.push(day)
+    else runs.push({ days: [day], text })
+  }
+  return runs.map((r) => `${r.days.length === 7 ? 'Every day' : r.days.length > 1 ? `${DAY_LABEL[r.days[0]]}\u2013${DAY_LABEL[r.days[r.days.length - 1]]}` : DAY_LABEL[r.days[0]]}: ${r.text}`)
+}
+
+// The one owner of the v4 settings draft. It stays mounted under all five places and draws only the cards of the
+// place on screen: home = hero with Pause, Right now, Today, For you, How it's going; schedule = everyday level,
+// hours, Busier or calmer times with the week picture; style = tone, check-in wording, follow-through; setup = Limits
+// that never change, Permissions and sources (collapsed); helps = nothing of its own. It returns two siblings: the
+// place's region (key own) and the dock (key dock) with the Save bar, drawn under EVERY place while the draft differs
+// from what is saved or a settings answer ("Saved", a refusal) is waiting to be read.
+//
+// Saving (one rule set): an edit starts a SAVE_CHECK_MS timer; when it runs, the draft is sent to Ruby's preview
+// (one in flight at a time; an answer for an older draft is dropped). Save commits exactly the previewed settings
+// with that preview's nonce and digest. A nonce older than its life is renewed first, with the same settings, and
+// committed only if Ruby's digest is unchanged. A refusal keeps Save disabled until the draft changes. A poll that
+// brings another revision withdraws the check (the draft is kept and checked again on the new revision).
+// forYou: [{ key, tone, tag, text, actionLabel, onAction }] for Home's "For you"; go(place, sub?) for the links.
+// stale: the code of a settings read that failed while this draft was unsaved (ControlsPage keeps the last good
+// status): Save and Pause are locked and nothing is asked of Ruby until a read succeeds. unsaved: a ref this board
+// keeps true while its draft has unsaved changes.
+export function V4Board({ ctx, desc, st, reload, place = 'home', wide = true, forYou = [], go = null, stale = null, unsaved = null }) {
   const tz = v4Zone(st, desc)
   const [draft, setDraft] = useState(() => v4DraftFrom(st, desc))
   const [dirty, setDirty] = useState(false)
-  const [confirm, setConfirm] = useState(null)
-  const [ask, setAsk] = useState(null)         // { action, hours, hold }: Stop for today / Pause / Resume waiting for Confirm
-  const [busy, setBusy] = useState(false)
-  const [msg, setMsg] = useState(null)
-  const [pauseH, setPauseH] = useState(1)
-  const [jn, setJn] = useState({ level: 'max', minutes: 120 })
-  const [newRule, setNewRule] = useState({ days: 'all', start: '08:00', end: '17:00', level: 'max' })
+  const [check, setCheck] = useState(null)     // null | { phase: 'checking' } | { phase: 'ok', pv, at } | { phase: 'refused', text }
+  const [ask, setAsk] = useState(null)         // { action: 'choose' | 'stop_today', hold }: the open Pause question
+  const [busy, setBusy] = useState(false)      // a commit or a Pause / Resume is running: every control is locked
+  const [msg, setMsg] = useState(null)         // Pause / Resume answers (Home, under the hero)
+  const [note, setNote] = useState(null)       // settings answers (the dock, every place)
+  const [pick, setPick] = useState(null)       // Right now: the level chosen, waiting for a length
+  const [zoneOpen, setZoneOpen] = useState(false)
+  const [newRule, setNewRule] = useState({ days: 'wk', start: '09:00', end: '17:00', level: 'max' })
+  const [ruleNote, setRuleNote] = useState(null)
+  const [redo, setRedo] = useState(null)       // { why: 'time' | 'again', code }: Save could not use the check; Ruby is asked again
+  const [moreOpen, setMoreOpen] = useState(false) // the Save bar's "See what will change"
+  const dockRef = useRef(null)
   const live = useRef(true)
-  useEffect(() => () => { live.current = false }, [])
-  useEffect(() => { if (!dirty) setDraft(v4DraftFrom(st, desc)) }, [st, desc])
+  const gen = useRef(0)        // the draft's generation: every edit, Undo, Save and revision change bumps it
+  const done = useRef(-1)      // the generation Ruby has answered for
+  const flight = useRef(false) // a preview is in flight
+  const again = useRef(false)  // the timer ran while a preview was in flight
+  const waiting = useRef(false) // a check was due while Ruby was not answering (stale)
+  const hoursMemo = useRef({})  // day -> the hours it had when its row was switched off
+  const regionRef = useRef(null)
+  const hostRef = useRef(null)  // the place this board's dock sits in
+  const lastEdit = useRef(null) // the control the latest edit came from
+  const want = useRef(null)     // where focus should go once the page has redrawn (see giveFocus)
+  const timer = useRef(null)
+  const latest = useRef(null)
+  const stopTimer = () => { if (timer.current) { timer.current(); timer.current = null } }
+  useEffect(() => { live.current = true; return () => { live.current = false; stopTimer() } }, [])
+  const saved = React.useMemo(() => v4DraftFrom(st, desc), [st, desc])
+  // A clean draft follows Ruby's status; the per-day view the user opened stays open.
+  useEffect(() => { if (!dirty) setDraft((x) => (x && x.perDay && !saved.perDay ? { ...structuredCloneSafe(saved), perDay: true } : structuredCloneSafe(saved))) }, [saved])
+
+  const v = st.v4 || null
+  const base = typeof st.revision === 'number' ? st.revision : (st.settings ? st.settings.revision : 0)
+  const d = draft
+  // Settings Ruby has not stored in the v4 format yet always differ from what is saved (saving stores the upgrade).
+  const differs = !!d.upgrading || aDraftKey(d) !== aDraftKey(saved)
+  const pending = dirty && differs
+  const locked = !!d.upgradeRefused
+  // Nothing was ever saved for this profile: Ruby runs on what it started with (not an older format to move).
+  const fresh = !st.settings && !!d.upgrading && !locked
+  latest.current = { draft: d, base, pending, locked, v, stale: !!stale }
+  if (unsaved) unsaved.current = pending
+  useEffect(() => () => { if (unsaved) unsaved.current = false }, [])
+  // Edited back to what is saved: nothing is left to save.
+  useEffect(() => { if (dirty && !differs) { gen.current += 1; stopTimer(); setDirty(false); setCheck(null) } }, [dirty, differs])
+  useEffect(() => { if (!pending) setMoreOpen(false) }, [pending])
   useEffect(() => {
-    if (!dirty || !beforeUnloadAllowed()) return undefined
+    if (!pending || !beforeUnloadAllowed()) return undefined
     const onLeave = (ev) => { ev.preventDefault(); ev.returnValue = ''; return '' }
     window.addEventListener('beforeunload', onLeave)
     return () => window.removeEventListener('beforeunload', onLeave)
-  }, [dirty])
+  }, [pending])
 
-  const edit = (fn) => { setDraft((x) => fn(structuredCloneSafe(x))); setDirty(true); setConfirm(null) }
-  const err = (x) => `${x.code}${V4_CODE_TEXT[x.code] ? ' \u2014 ' + V4_CODE_TEXT[x.code] : ''}${x.conflicts ? ' (' + x.conflicts.join(', ') + ')' : ''}`
-  const v = st.v4 || null
-  const base = typeof st.revision === 'number' ? st.revision : (st.settings ? st.settings.revision : 0)
-  // An open Confirm is bound to the revision it was reviewed on, and an open Stop/Pause/Resume question to the hold
-  // state it was asked on: a poll that brings another one withdraws it (fail closed; the draft is kept).
+  // Ask Ruby to check the latest draft (POST /preview, the body unchanged). Runs from the timer, so it reads refs.
+  // why: Save asked for this check ({ why: 'time' | 'again', code }); the bar says so. The check's age (at) counts
+  // from before the request, as the nonce's life does on the server. A choice that has already ended is never sent.
+  const runCheck = async (force = false, why = null) => {
+    const cur = latest.current
+    if (!(cur.pending || force) || cur.locked || done.current === gen.current) return
+    const tag = why ? { why: why.why, code: why.code } : {}
+    if (cur.stale) { waiting.current = true; return }   // Ruby is not answering: checked once a read succeeds (below)
+    if (flight.current) { again.current = true; setCheck({ phase: 'checking', ...tag }); return }
+    if (!zoneFormatter(cur.draft.hours.timezone)) {
+      done.current = gen.current
+      setCheck({ phase: 'refused', ...aRefusal({ code: 'invalid:hours_timezone' }) })
+      return
+    }
+    const at = Date.now()
+    const settings = v4SettingsFromDraft(cur.draft, at, cur.v && cur.v.today ? cur.v.today.end : null)
+    if (settings.override && !(Date.parse(settings.override.expires_at) > at)) {
+      done.current = gen.current
+      setCheck({ phase: 'refused', ...aRefusal({ code: 'invalid:override' }) })
+      return
+    }
+    const g = gen.current
+    const base0 = cur.base
+    flight.current = true
+    again.current = false
+    setCheck({ phase: 'checking', ...tag })
+    let next = null
+    try {
+      const pv = await ctx.rest('/preview', { method: 'POST', body: { target_profile: TARGET, base_revision: base0, settings } })
+      if (g === gen.current) {
+        next = aUnconfirmed(pv) || { phase: 'ok', pv: { ...pv, settings, base_revision: base0 }, at, rel: !!cur.draft.justNow, ...tag }
+      }
+    } catch (ex) {
+      if (g === gen.current) next = { phase: 'refused', ...aRefusal(parseRestError(ex)) }
+    } finally { flight.current = false }
+    if (!live.current) return
+    if (next) { done.current = g; setCheck(next) } else if (again.current) runCheck()   // an older draft's answer is dropped; the newest is checked
+    else setCheck((c) => (c && c.phase === 'checking' ? null : c))
+  }
+  const arm = () => {
+    stopTimer()
+    const fire = () => { timer.current = null; if (live.current) runCheck() }
+    if (typeof ctx.setTimeout === 'function') { const stop = ctx.setTimeout(fire, SAVE_CHECK_MS); timer.current = typeof stop === 'function' ? stop : null } else { const t = setTimeout(fire, SAVE_CHECK_MS); timer.current = () => clearTimeout(t) }
+  }
+  const edit = (fn) => {
+    const from = typeof document !== 'undefined' ? document.activeElement : null
+    lastEdit.current = from && from !== document.body ? from : null
+    gen.current += 1
+    setDraft((x) => fn(structuredCloneSafe(x)))
+    setDirty(true); setCheck(null); setNote(null)
+    arm()
+  }
+  // Focus never falls to the page body. When something that may hold focus is about to go away (the Save bar, a
+  // chooser, a confirm, a removed pill), its handler names where focus belongs next: giveFocus(candidates...), each an
+  // element or a function returning one. After the redraw (and once nothing is busy) the first candidate that is on
+  // screen and enabled takes focus, but only if focus really was lost; a control the user moved to keeps it.
+  const giveFocus = (...cands) => { want.current = cands }
+  const inRegion = (sel) => () => (regionRef.current ? regionRef.current.querySelector(sel) : null)
+  const inDock = (sel) => () => (dockRef.current ? dockRef.current.querySelector(sel) : null)
+  // The control the last edit came from (for a card in a radio group: the card that is checked now).
+  const backToEdit = () => {
+    const n = lastEdit.current
+    if (!n || !n.isConnected) return null
+    return n.getAttribute('role') === 'radio' ? n.parentNode.querySelector('[role=radio][aria-checked=true]') || n : n
+  }
+  const elsewhere = [() => regionRef.current, () => { const sh = hostRef.current && hostRef.current.closest('.rc-shell'); return sh ? sh.querySelector('[role=tab][aria-selected=true]') : null }]
   useEffect(() => {
-    if (confirm && confirm.base_revision !== base) {
-      setConfirm(null)
-      setMsg({ tone: 'warn', text: `Ruby\u2019s settings changed since you reviewed them (now rev ${base}). Nothing was saved; your changes are kept. Review again.` })
+    if (!want.current || busy) return
+    const cands = want.current
+    want.current = null
+    const a = document.activeElement
+    if (a && a !== document.body && a.isConnected && !a.disabled) return
+    for (const c of cands) {
+      const n = typeof c === 'function' ? c() : c
+      if (n && n.isConnected && !n.disabled && typeof n.focus === 'function') { n.focus(); if (document.activeElement === n) return }
+    }
+  })
+  // A view choice (the per-day rows): part of the draft object, but nothing to save.
+  const view = (fn) => setDraft((x) => fn(structuredCloneSafe(x)))
+  const undo = () => { giveFocus(backToEdit, ...elsewhere); gen.current += 1; stopTimer(); setDraft(structuredCloneSafe(saved)); setDirty(false); setCheck(null); setNote(null); setPick(null); setRuleNote(null) }
+  // Settings an older Ruby file holds: nothing is asked of Ruby until this button is pressed.
+  const checkNow = () => { gen.current += 1; stopTimer(); setDirty(true); setCheck(null); setNote(null); runCheck(true) }
+
+  // A check is bound to the revision it was made on, and an open Pause question to the hold state it was asked on: a
+  // poll that brings another one withdraws it (fail closed; the draft is kept).
+  const baseSeen = useRef(base)
+  useEffect(() => {
+    if (baseSeen.current === base) return
+    baseSeen.current = base
+    if (!check && !flight.current) return
+    gen.current += 1
+    setCheck(null)
+    if (latest.current.pending) {
+      setNote({ tone: 'warn', text: 'Ruby\u2019s settings changed while you were editing. Nothing was saved; your changes are kept, and Ruby is checking them again.' })
+      arm()
     }
   }, [base])
+  // Save could not use the check it had (see save): Ruby checks the draft as it is now. Never followed by a commit.
+  useEffect(() => {
+    if (!redo) return
+    gen.current += 1
+    stopTimer()
+    setCheck(null)
+    runCheck(false, redo)
+  }, [redo])
+  useEffect(() => { if (!stale && waiting.current) { waiting.current = false; if (latest.current.pending) arm() } }, [stale])
   const holdKey = JSON.stringify(st.hold || null)
   useEffect(() => {
     if (ask && ask.hold !== holdKey) {
+      giveFocus(inRegion('[data-rc=resume]'), inRegion('[data-rc=pause]'), ...elsewhere)
       setAsk(null)
       setMsg({ tone: 'warn', text: 'Ruby\u2019s pause state changed since you asked. Nothing was done; choose again.' })
     }
   }, [holdKey])
+  // "Saved" is retired once Ruby's own acknowledgement covers that revision (as on the v1-v3 page).
+  const ackRev = st.loaded && st.effective && typeof st.effective.revision === 'number' ? st.effective.revision : null
+  useEffect(() => { if (ackRev !== null) setNote((n) => (n && n.waitRev && ackRev >= n.waitRev ? null : n)) }, [ackRev])
+  // Leaving a place closes what was open there and retires answers that have been read.
+  const placeSeen = useRef(place)
+  useEffect(() => {
+    if (placeSeen.current === place) return
+    placeSeen.current = place
+    setAsk(null); setPick(null); setMsg(null); setRuleNote(null)
+    setNote((n) => (n && n.tone === 'ok' ? null : n))
+  }, [place])
 
-  const review = async () => {
-    if (draft.upgradeRefused) return
-    if (!zoneFormatter(draft.hours.timezone)) {
-      setMsg({ tone: 'bad', text: `Not saved: ${err({ code: 'invalid:hours_timezone' })}` })
-      return
-    }
-    const settings = v4SettingsFromDraft(draft, Date.now(), v && v.today ? v.today.end : null)
-    setBusy(true); setMsg(null)
-    try {
-      const pv = await ctx.rest('/preview', { method: 'POST', body: { target_profile: TARGET, base_revision: base, settings } })
-      if (!live.current) return
-      if (!pv.effects || pv.effects.permissions_change !== false || !pv.effects.week) {
-        setMsg({ tone: 'bad', text: 'Ruby did not confirm these settings in its preview, so they cannot be saved. Nothing was saved.' })
-        return
-      }
-      setConfirm({ ...pv, settings, base_revision: base })
-    } catch (ex) {
-      if (live.current) setMsg({ tone: 'bad', text: `Not saved: ${err(parseRestError(ex))}` })
-    } finally { if (live.current) setBusy(false) }
-  }
-  const commit = async () => {
-    if (!confirm) return
+  // Save commits exactly what Ruby checked and the bar showed, or nothing:
+  // - a check whose times were built from the clock (a "right now" choice) and is SAVE_FRESH_S old or older, and any
+  //   check carrying a level that has ended since, is not committed and not renewed: Ruby checks the draft again from
+  //   now (redo) and the page waits for another press;
+  // - otherwise a nonce older than its life is renewed with the same settings and committed only on the same digest;
+  // - a commit refused for a reason that is not about the draft (A_RETRY) leads to a fresh check, never a dead end.
+  // No path commits after a re-check without another press.
+  const save = async () => {
+    const c = check
+    if (!c || c.phase !== 'ok' || busy || stale || flight.current || c.pv.base_revision !== base) return
+    const g = gen.current
+    let pv = c.pv
+    const life = typeof pv.expires_in_s === 'number' && pv.expires_in_s > 0 ? pv.expires_in_s : SAVE_NONCE_S
+    const ended = () => !!pv.settings.override && !(Date.parse(pv.settings.override.expires_at) > Date.now())
+    // Still unsaved afterwards: Save again, else the refusal, else the bar. Saved: the changed control, else "Saved".
+    giveFocus(inDock('[data-rc=savebar-save]'), inDock('[data-rc=savebar-refused]'), inDock('[data-rc=savebar]'), backToEdit, inDock('[data-rc=savebar-msg]'), ...elsewhere)
+    if (ended() || (c.rel && Date.now() - c.at >= Math.min(life, SAVE_FRESH_S) * 1000)) { setRedo({ why: 'time' }); return }
     setBusy(true)
     try {
-      const r = await ctx.rest('/commit', { method: 'POST', body: { target_profile: TARGET, intent: confirm.intent,
-        base_revision: confirm.base_revision, digest: confirm.digest, settings: confirm.settings } })
+      if (Date.now() - c.at >= life * 1000) {
+        // The nonce is too old to present. Ask again about exactly the settings the bar showed; commit only the same digest.
+        flight.current = true
+        const at = Date.now()
+        let fresh
+        try {
+          fresh = await ctx.rest('/preview', { method: 'POST', body: { target_profile: TARGET, base_revision: pv.base_revision, settings: pv.settings } })
+        } finally { flight.current = false }
+        if (!live.current || g !== gen.current) return
+        if (aUnconfirmed(fresh)) { setCheck(aUnconfirmed(fresh)); return }
+        const renewed = { ...fresh, settings: pv.settings, base_revision: pv.base_revision }
+        if (fresh.digest !== pv.digest) { setCheck({ phase: 'ok', pv: renewed, at, renewed: true, rel: false }); return }
+        pv = renewed
+        if (ended()) { setRedo({ why: 'time' }); return }
+      }
+      const r = await ctx.rest('/commit', { method: 'POST', body: { target_profile: TARGET, intent: pv.intent,
+        base_revision: pv.base_revision, digest: pv.digest, settings: pv.settings } })
       if (!live.current) return
-      setConfirm(null); setDirty(false)
-      setMsg({ tone: 'ok', text: `Saved rev ${r.revision}. Ruby applies it at its next look; this page says Loaded once Ruby confirms.` })
+      gen.current += 1
+      setCheck(null); setDirty(false)
+      setNote({ tone: 'ok', waitRev: r && typeof r.revision === 'number' ? r.revision : null, text: 'Saved. Ruby follows this from its next check-in.' })
       await reload(true)
     } catch (ex) {
       if (!live.current) return
-      setConfirm(null)
-      setMsg({ tone: 'bad', text: `Not saved: ${err(parseRestError(ex))}` })
+      const x = parseRestError(ex)
+      if (A_RETRY.has(x.code)) {
+        // Not about the draft, and with no answer it is not even certain nothing was saved: read Ruby's settings again,
+        // then have Ruby check the draft again. The bar waits for another press.
+        setCheck({ phase: 'checking', why: 'again', code: x.code })
+        await reload(false)
+        if (live.current) setRedo({ why: 'again', code: x.code })
+      } else setCheck({ phase: 'refused', ...aRefusal(x, true) })
     } finally { if (live.current) setBusy(false) }
   }
+  const closeAsk = () => { giveFocus(inRegion('[data-rc=pause]'), ...elsewhere); setAsk(null) }
+  const closePick = (level) => { giveFocus(inRegion(`[data-rc=now-pick][data-level="${level}"]`), inRegion('#rc-jn-level'), ...elsewhere); setPick(null) }
   const runControl = async (action, hours) => {
+    giveFocus(inRegion('[data-rc=resume]'), inRegion('[data-rc=pause]'), ...elsewhere)
     setAsk(null)
     setBusy(true)
     try {
@@ -1552,168 +2389,321 @@ export function V4Board({ ctx, desc, st, reload }) {
       const it = await ctx.rest('/control/intent', { method: 'POST', body })
       const r = await ctx.rest('/control', { method: 'POST', body: { ...body, intent: it.intent } })
       if (!live.current) return
-      const text = { hold_set: action === 'stop_today' ? `Stopped until ${rt(r.expires_at, tz)}; pending asks cancelled.` : `Paused until ${rt(r.expires_at, tz)}.`,
-        hold_kept: 'An operator hold is already on; nothing changed.', lifted: 'Resumed.', none: 'Ruby was not paused.',
-        refused: 'Held by the operator \u2014 only rubyctl on the Mac can lift it.' }[r.outcome] || r.outcome
-      setMsg({ tone: r.outcome === 'refused' || r.outcome === 'hold_kept' ? 'warn' : 'ok', text })
+      const text = { hold_set: action === 'stop_today' ? `Ruby is off until ${rt12(r.expires_at, tz)}. The questions it was waiting on are cancelled.` : `Paused until ${rt12(r.expires_at, tz)}.`,
+        hold_kept: 'The operator already has Ruby on hold; nothing changed.', lifted: 'Ruby is back on.', none: 'Ruby was not paused.',
+        refused: 'The operator has Ruby on hold. Only the operator can lift it, on the Mac.' }[r.outcome]
+      if (text) setMsg({ tone: r.outcome === 'refused' || r.outcome === 'hold_kept' ? 'warn' : 'ok', text })
+      else setMsg({ tone: 'warn', text: 'Ruby answered in a way this page does not know. The line above shows what Ruby is doing now.', code: String(r.outcome) })
       await reload(false)
     } catch (ex) {
-      if (live.current) setMsg({ tone: 'bad', text: `Not done: ${err(parseRestError(ex))}` })
+      if (live.current) { const x = parseRestError(ex); setMsg({ tone: 'bad', text: `Not done. ${A_REFUSAL[x.code] || 'Ruby did not do that.'}`, code: x.code }) }
     } finally { if (live.current) setBusy(false) }
   }
 
-  const d = draft
   const hold = st.hold || { held: false }
-  const c = st.counters || {}
-  const lvlIdx = LEVELS5.indexOf(d.intensity.default)
-  const rightNow = !v ? 'Right now: not reported.' : v.off_now && v.until
-    ? `Right now: an Off hour \u2014 quiet until ${rt(v.today && v.until === v.today.end && v.next_start ? v.next_start : v.until, tz)}.`
-    : !v.hours_open
-    ? `Right now: outside Ruby\u2019s hours${v.next_start ? ` \u2014 back at ${rt(v.next_start, tz)}` : ''}.`
-    : `Right now: ${NAME5[v.level] || v.level}${v.until ? ` until ${rt(v.until, tz)}` : ''} \u00b7 ${c.counted_today ?? '?'} of ${c.day_cap ?? '?'} texts today${st.next_check ? ` \u00b7 next look ${rt(st.next_check, tz)}` : ''}`
+  const settingsPlace = place === 'home' || place === 'schedule' || place === 'style'
+  const sp = () => e('span', { className: 'rc-sp' })
+  const lv = (l) => NAME5[l] || l
+  const intro = (title, lead) => e('div', { className: 'rc-intro' }, e('h1', { className: 'rc-title' }, title), e('p', { className: 'rc-lead' }, lead))
+
+  // ---- Home: hero and Pause ----
+  const askRef = useFocusOnOpen(ask && ask.action === 'choose' ? 'choose' : null)
+  const stopRef = useFocusOnOpen(ask && ask.action === 'stop_today' ? 'stop' : null)
+  const H = heroText(st, tz, saved.upgradeRefused ? null : saved)
+  const askBox = !ask ? null : ask.action === 'choose'
+    ? e('div', { className: 'rc-ask', role: 'group', 'aria-label': 'Pause for how long', 'data-rc': 'pause-ask', tabIndex: -1, ref: askRef },
+      e('strong', null, 'Pause for how long?'),
+      ...pauseChoices(desc.pause_hours).map((h) => e('button', { key: h, type: 'button', 'data-rc': 'pause-hours', 'data-hours': String(h), disabled: busy || !!stale, onClick: () => runControl('pause', h) }, `${h} hour${h === 1 ? '' : 's'}`)),
+      e('button', { type: 'button', 'data-rc': 'pause-rest', disabled: busy || !!stale, onClick: () => setAsk({ action: 'stop_today', hold: holdKey }) }, 'Rest of today'),
+      sp(), e('button', { type: 'button', className: 'rc-link', 'data-rc': 'pause-cancel', disabled: busy, onClick: closeAsk }, 'Never mind'))
+    : uiConfirm({ label: 'Stop for the rest of today', title: 'Stop for the rest of today?', lines: ['This also cancels the questions Ruby is waiting on you for.'],
+      confirmLabel: 'Yes, stop for today', cancelLabel: 'Never mind', danger: true, busy, blocked: !!stale, name: 'stop', boxRef: stopRef,
+      onConfirm: () => runControl('stop_today'), onCancel: closeAsk })
+  const hero = e('section', { className: 'rc-card rc-hero', 'aria-label': 'Ruby right now', 'data-rc': 'hero', 'data-state': H.state,
+    onKeyDown: (ev) => { if (ev.key === 'Escape' && ask && !busy) { ev.stopPropagation(); closeAsk() } } },
+    e('div', { className: 'rc-hero-main' },
+      e('h2', { 'data-rc': 'hero-title' }, e('span', { className: 'rc-dot', 'aria-hidden': 'true' }), H.title),
+      e('p', { className: 'rc-hero-sub', 'data-rc': 'hero-sub' }, H.sub),
+      H.facts.length ? e('ul', { className: 'rc-facts', 'data-rc': 'hero-facts' }, ...H.facts.map((t, i) => e('li', { key: i }, t))) : null,
+      st.settings && !st.loaded && !d.upgrading ? e('p', { className: 'rc-muted', 'data-rc': 'hero-waiting' }, 'Ruby picks up your latest saved changes at its next check-in.') : null),
+    e('div', { className: 'rc-acts' },
+      hold.held && H.resume ? e('button', { type: 'button', className: 'rc-big', 'data-kind': 'primary', 'data-rc': 'resume', disabled: busy || !!stale, onClick: () => runControl('resume') }, 'Resume now') : null,
+      hold.held ? null : e('button', { type: 'button', className: 'rc-big', 'data-rc': 'pause', 'aria-expanded': String(!!ask), disabled: busy || !!ask || !!stale, onClick: () => setAsk({ action: 'choose', hold: holdKey }) }, aIcon('pause'), 'Pause Ruby'),
+      H.state === 'off' && !hold.held && v && go ? e('button', { type: 'button', 'data-rc': 'go-hours', onClick: () => go('schedule') }, 'Change hours') : null,
+      fresh && !hold.held && go ? e('button', { type: 'button', 'data-kind': 'primary', 'data-rc': 'go-level', onClick: () => go('schedule') }, 'Choose a level') : null),
+    askBox)
+  const msgBox = msg ? e('div', { className: 'rc-msg', 'data-tone': msg.tone, role: 'status', 'data-rc': 'hero-msg', 'data-code': msg.code || undefined }, msg.text, msg.code ? aCodeBox(msg.code) : null) : null
+  // Shown under each settings place (Home, Schedule, Style): they explain why a save is offered or refused.
+  const upgradeNotes = [
+    d.upgrading && !d.upgradeRefused && !fresh ? e('div', { key: 'up', className: 'rc-msg', 'data-tone': 'warn' }, 'Your current settings are shown in the new layout, as Ruby itself converts them (Do-not-disturb times and a running temporary level included). Saving here stores them in the new format (Ruby previews it first).') : null,
+    d.upgradeRefused ? e('div', { key: 'no', className: 'rc-msg', 'data-tone': 'bad', 'data-upgrade-refused': d.upgradeRefused },
+      'Ruby cannot bring your current settings into this page, so nothing can be saved here. What you see is only an approximation. The person who set Ruby up can move the settings on the Mac.',
+      e('details', { className: 'rc-more rc-code' }, e('summary', null, 'Technical details'),
+        e('p', { className: 'rc-muted' }, `Ruby\u2019s code: ${d.upgradeRefused}. The installer\u2019s settings step (apply_v4.py --migrate-only) moves the settings to the new format.`))) : null]
+
+  // ---- Home: Right now ----
+  const ovr = d.clearOverride ? null : d.keepOverride
+  const ovrLive = !!(ovr && Date.parse(ovr.expires_at) > Date.now())
+  const nowAsk = (l) => (l === 'quiet' ? 'Give me space' : l === 'max' ? 'Stay close' : lv(l))
+  const nowDoing = (l) => (l === 'quiet' ? 'Giving you space' : l === 'max' ? 'Staying close' : lv(l))
+  const lengths = [...JUST_MINUTES, ...(v && v.today && v.today.end ? ['end'] : [])]
+  const rightNowCard = e('section', { className: 'rc-card', 'aria-label': 'Right now', 'data-rc': 'right-now',
+    onKeyDown: (ev) => { if (ev.key === 'Escape' && pick && !d.justNow) { ev.stopPropagation(); closePick(pick) } } },
+    e('h2', null, 'Need something different right now?'),
+    e('p', { className: 'rc-sub' }, 'Just for a while. It ends by itself and your schedule takes over again. Ruby\u2019s hours and Off times still win.'),
+    d.justNow ? e('div', { className: 'rc-ask', role: 'group', 'aria-label': 'Your choice for right now', tabIndex: -1, 'data-rc': 'now-chosen' },
+      e('span', null, e('strong', null, nowAsk(d.justNow.level)), ` for ${aDur(d.justNow.minutes)}. It starts when you save.`), sp(),
+      e('button', { type: 'button', className: 'rc-link', disabled: busy, onClick: () => { giveFocus(inRegion('[data-rc=now-pick]'), ...elsewhere); edit((x) => { x.justNow = null; return x }) } }, 'Cancel'))
+      : ovrLive ? e('div', { className: 'rc-ask', 'data-rc': 'now-running' },
+        e('span', null, e('strong', null, nowDoing(ovr.level)), ` until ${rt12(ovr.expires_at, tz)}.`), sp(),
+        e('button', { type: 'button', disabled: busy, onClick: () => { giveFocus(inRegion('[data-rc=now-pick]'), ...elsewhere); edit((x) => { x.clearOverride = true; return x }) } }, 'End it now'))
+        : d.clearOverride && d.keepOverride ? e('p', { className: 'rc-muted', 'data-rc': 'now-ending' }, 'It ends when you save.') : null,
+    d.justNow ? null : e('div', { className: 'rc-picks' },
+      ...[['quiet', 'space', 'Give me space', 'Only the essentials for a while.'], ['max', 'close', 'Stay close', 'More check-ins while I get through something.']].map(([l, icon, title, hint]) =>
+        e('button', { key: l, type: 'button', className: 'rc-pick', 'data-rc': 'now-pick', 'data-level': l, 'aria-pressed': String(pick === l), disabled: busy, onClick: () => setPick(pick === l ? null : l) },
+          aIcon(icon), e('span', { className: 'rc-pick-text' }, e('strong', null, title), e('span', null, hint))))),
+    pick && !d.justNow ? e('div', { className: 'rc-ask', role: 'group', 'aria-label': `${nowAsk(pick)}: for how long`, 'data-rc': 'now-lengths' },
+      e('strong', null, `${nowAsk(pick)} for`),
+      ...lengths.map((m) => e('button', { key: m, type: 'button', 'data-minutes': String(m), disabled: busy,
+        onClick: () => { const level = pick; giveFocus(inRegion('[data-rc=now-chosen]'), ...elsewhere); setPick(null); edit((x) => { x.justNow = { level, minutes: m }; x.clearOverride = false; return x }) } }, m === 'end' ? 'The rest of today' : aMinutes(m))),
+      sp(), e('button', { type: 'button', className: 'rc-link', onClick: () => closePick(pick) }, 'Never mind')) : null,
+    d.justNow ? null : e('details', { className: 'rc-more' }, e('summary', null, 'Another level'),
+      e('div', { className: 'rc-row' }, e('label', { htmlFor: 'rc-jn-level' }, 'Use this level for a while'),
+        sel({ id: 'rc-jn-level', name: 'jn-level', value: pick || '', disabled: busy, onChange: (ev) => setPick(ev.target.value || null) }, [['', 'Choose a level'], ...LEVELS5.map((l) => [l, NAME5[l]])]))))
+
+  // ---- Home: Today, For you, How it's going ----
+  const today = aToday(tz)
+  const todayCard = saved.upgradeRefused || !today ? null : e('section', { className: 'rc-card rc-linked', 'aria-label': 'Today' },
+    e('h2', null, 'Today'),
+    go ? e('button', { type: 'button', className: 'rc-link rc-card-link', 'data-rc': 'go-schedule', onClick: () => go('schedule') }, 'Change schedule') : null,
+    aWeek({ rows: [[DAY_LABEL[today.day], [today.day]]], hours: saved.hours, intensity: saved.intensity, nowMin: today.min }))
+  const items = Array.isArray(forYou) ? forYou.filter((x) => x && x.text) : []
+  const forYouCard = items.length ? e('section', { className: 'rc-card', 'aria-label': 'For you', 'data-rc': 'for-you' },
+    e('h2', null, 'For you'),
+    e('ul', { className: 'rc-foryou' }, ...items.map((it, i) => e('li', { key: it.key || i, 'data-key': it.key || undefined },
+      it.tag ? uiPill(it.tag, { tone: it.tone || null }) : null,
+      e('span', { className: 'rc-foryou-text' }, it.text),
+      it.actionLabel && typeof it.onAction === 'function' ? e('button', { type: 'button', onClick: it.onAction }, it.actionLabel) : null)))) : null
+  const accCard = acceptanceCard(st)
+
+  // ---- Schedule ----
   const rowsSpec = d.perDay ? DAYS.map((x) => [DAY_LABEL[x], [x]]) : [['Weekdays', WEEKDAYS], ['Weekends', WEEKENDS]]
   const setHours = (days, key, val) => edit((x) => { for (const day of days) { const cur = x.hours.days[day] === 'off' ? { start: '08:00', end: '22:00' } : x.hours.days[day]; x.hours.days[day] = { ...cur, [key]: val } } return x })
-  const setOff = (days, off) => edit((x) => { for (const day of days) x.hours.days[day] = off ? 'off' : { start: '08:00', end: '22:00' } ; return x })
+  // Switching a row off remembers each day's hours (for as long as the page is open, across a save), so switching it
+  // on again brings them back and leaves nothing to save.
+  const setOff = (days, off) => {
+    if (off) for (const day of days) { const w = d.hours.days[day]; if (w && w !== 'off') hoursMemo.current[day] = { start: w.start, end: w.end } }
+    edit((x) => { for (const day of days) x.hours.days[day] = off ? 'off' : { ...(hoursMemo.current[day] || { start: '08:00', end: '22:00' }) }; return x })
+  }
   const firstOpen = (days) => days.map((x) => d.hours.days[x]).find((w) => w !== 'off')
+  const inForce = inForceText(st, tz)
+  const hc = desc.hard_ceiling
+  const levelOn = LEVELS5.includes(d.intensity.default)
+  const levelCard = e('section', { className: 'rc-card', 'aria-label': 'How closely', 'data-rc': 'levels' },
+    e('h2', null, 'How closely should Ruby keep up with you?'),
+    e('p', { className: 'rc-sub' }, 'Your everyday level. Pick the one that sounds right.'),
+    levelOn ? null : e('p', { className: 'rc-note', 'data-rc': 'level-note' }, e('strong', null, `${lv(d.intensity.default)}. `), levelSentence(desc, d.intensity.default)),
+    uiOptionCards({ label: 'Everyday level', name: 'levels', value: d.intensity.default, columns: 5, disabled: busy,
+      options: LEVELS5.map((l, i) => ({ value: l, title: NAME5[l], hint: A_LEVEL_TAG[l],
+        extra: e('span', { className: 'rc-lvl-bars', 'aria-hidden': 'true' }, ...[0, 1, 2, 3, 4].map((n) => e('i', { key: n, 'data-on': String(n <= i), style: { height: `${6.8 + n * 2.8}px` } }))) })),
+      onChange: (l) => edit((x) => { x.intensity.default = l; x.intensity.custom = null; return x }) }),
+    e('p', { className: 'rc-muted', 'data-slider-label': 'true' }, sliderLabel(d.intensity),
+      d.intensity.schedule.length ? ' \u2014 your busier or calmer times and a \u201cright now\u201d choice take over when they apply' : null),
+    levelOn ? e('p', { className: 'rc-plain', 'data-rc': 'level-plain' }, levelPlain(desc, d.intensity.default)) : null,
+    e('details', { className: 'rc-more' }, e('summary', null, 'Show the exact numbers'),
+      e('p', { className: 'rc-level-text' }, levelSentence(desc, d.intensity.default)),
+      inForce ? e('p', { 'data-in-force': 'true' }, inForce) : null,
+      hc ? e('p', null, `Limits that never change: at most ${hc.weekday} texts a weekday, ${hc.weekend} a weekend day, ${hc.per_hour} an hour, at least ${hc.min_gap_min} min apart. Pause and Stop always win.`) : null))
 
-  const hoursCard = e('section', { className: 'rc-card rc-span', 'aria-label': 'When is Ruby on' },
+  const zoneShown = zoneOpen || d.hours.timezone !== saved.hours.timezone || !zoneFormatter(d.hours.timezone)
+  const perDayStuck = d.perDay && needsPerDay(d.hours, d.intensity)
+  const hoursCard = e('section', { className: 'rc-card', 'aria-label': 'When is Ruby on' },
     e('h2', null, 'When is Ruby on?'),
-    e('p', { className: 'rc-muted', 'data-rc': 'hours-zone' }, `Time zone: ${d.hours.timezone}. Outside these hours Ruby is fully quiet: no looks, no texts.`),
-    e('div', { className: 'rc-row' },
-      e('label', { htmlFor: 'rc-hours-tz' }, 'Change time zone '),
-      sel({ id: 'rc-hours-tz', name: 'hours-timezone', value: d.hours.timezone, disabled: busy || !!d.upgradeRefused,
-        onChange: (ev) => { const z = ev.target.value; edit((x) => { x.hours.timezone = z; return x }) } },
-      hoursZones(d.hours.timezone).map((z) => [z, z]))),
-    zoneNote(d.hours.timezone, tz) ? e('p', { className: 'rc-note', 'data-zone-note': 'true' }, zoneNote(d.hours.timezone, tz)) : null,
-    ...rowsSpec.map(([label, days]) => {
+    e('p', { className: 'rc-sub' }, 'Outside these hours Ruby is completely quiet. No checking, no texts.'),
+    e('div', { className: 'rc-hrows' }, ...rowsSpec.map(([label, days]) => {
       const w = firstOpen(days)
       const allOff = days.every((x) => d.hours.days[x] === 'off')
-      return e('div', { key: label, className: 'rc-win', 'data-row': label },
-        e('span', null, label),
-        allOff ? e('span', { className: 'rc-muted' }, 'Off') : sel({ name: `start-${label}`, value: w ? w.start : '08:00', disabled: busy, onChange: (ev) => setHours(days, 'start', ev.target.value) }, timeOptions(0, 1410).map((t) => [t, t])),
-        allOff ? e('span', null, '') : e('span', null, 'to'),
-        e('span', { className: 'rc-row' },
-          allOff ? null : sel({ name: `end-${label}`, value: w ? w.end : '22:00', disabled: busy, onChange: (ev) => setHours(days, 'end', ev.target.value) }, timeOptions(30, 1440).map((t) => [t, t])),
-          e('label', { className: 'rc-check' }, e('input', { type: 'checkbox', name: `off-${label}`, checked: allOff, disabled: busy, onChange: (ev) => setOff(days, ev.target.checked) }), e('span', null, 'Off'))))
-    }),
-    e('button', { type: 'button', disabled: busy || (d.perDay && needsPerDay(d.hours, d.intensity)), onClick: () => edit((x) => { x.perDay = !x.perDay; return x }) }, d.perDay ? 'Weekdays and weekends' : 'Set each day separately'),
-    d.perDay && needsPerDay(d.hours, d.intensity) ? e('p', { className: 'rc-muted', 'data-perday-why': 'true' }, 'Some days differ from the others in their row, so the per-day view stays on until they match again.') : null,
-    e('label', { className: 'rc-check' }, e('input', { type: 'checkbox', name: 'busy', checked: d.hours.busy_suppression, disabled: busy, onChange: (ev) => edit((x) => { x.hours.busy_suppression = ev.target.checked; return x }) }),
-      e('span', null, 'Hold texts while my calendar shows me busy')))
+      return e('div', { key: label, className: 'rc-hrow', 'data-row': label },
+        uiSwitch({ checked: !allOff, onChange: (on) => setOff(days, !on), label: `${label}: Ruby is on`, disabled: busy, name: `on-${label}` }),
+        e('strong', null, label),
+        allOff ? e('span', { className: 'rc-muted rc-times' }, 'Off. Ruby stays quiet.') : e('span', { className: 'rc-row rc-times' },
+          sel({ name: `start-${label}`, 'aria-label': `${label} start`, value: w ? w.start : '08:00', disabled: busy, onChange: (ev) => setHours(days, 'start', ev.target.value) }, timeOptions(0, 1410).map((t) => [t, t12(t)])),
+          e('span', null, 'to'),
+          sel({ name: `end-${label}`, 'aria-label': `${label} end`, value: w ? w.end : '22:00', disabled: busy, onChange: (ev) => setHours(days, 'end', ev.target.value) }, timeOptions(30, 1440).map((t) => [t, t12(t)]))))
+    })),
+    uiSwitchRow({ checked: !!d.hours.busy_suppression, onChange: (on) => edit((x) => { x.hours.busy_suppression = on; return x }),
+      label: 'Stay quiet while my calendar shows I\u2019m busy', hint: 'Texts wait until the meeting is over.', disabled: busy, name: 'busy' }),
+    e('p', { className: 'rc-muted rc-hours-foot' },
+      e('span', { 'data-rc': 'hours-zone', 'data-zone': d.hours.timezone, title: d.hours.timezone }, `Times are ${aZoneName(d.hours.timezone)} time. `),
+      zoneShown ? null : e('button', { type: 'button', className: 'rc-link', 'data-rc': 'zone-change', disabled: busy || locked, onClick: () => setZoneOpen(true) }, 'Change'),
+      zoneShown ? null : ' \u00b7 ',
+      e('button', { type: 'button', className: 'rc-link', 'data-rc': 'perday', 'aria-pressed': String(!!d.perDay), disabled: busy || perDayStuck, onClick: () => view((x) => { x.perDay = !x.perDay; return x }) },
+        d.perDay ? 'Use the same hours for weekdays and for weekends' : 'Use different hours for each day')),
+    zoneShown ? e('div', { className: 'rc-row' },
+      e('label', { htmlFor: 'rc-hours-tz' }, 'Time zone'),
+      sel({ id: 'rc-hours-tz', name: 'hours-timezone', value: d.hours.timezone, disabled: busy || locked,
+        onChange: (ev) => { const z = ev.target.value; edit((x) => { x.hours.timezone = z; return x }) } },
+      hoursZones(d.hours.timezone).map((z) => [z, z]))) : null,
+    zoneNote(d.hours.timezone, tz) ? e('div', { className: 'rc-note', 'data-zone-note': 'true' }, zoneNote(d.hours.timezone, tz),
+      e('details', { className: 'rc-more rc-code' }, e('summary', null, 'Technical details'), e('p', { className: 'rc-muted' }, zoneNoteDetail(d.hours.timezone, tz)))) : null,
+    perDayStuck ? e('p', { className: 'rc-muted', 'data-perday-why': 'true' }, 'Some days differ from the others in their row, so each day keeps its own row until they match again.') : null)
 
-  const inForce = inForceText(st, tz)
-  const sliderCard = e('section', { className: 'rc-card rc-span', 'aria-label': 'How closely' },
-    e('h2', null, 'How closely should Ruby keep up with you?'),
-    inForce ? e('p', { className: 'rc-in-force', 'data-in-force': 'true' }, inForce) : null,
-    e('label', { className: 'rc-slider-label', htmlFor: 'rc-level', 'data-slider-label': 'true' }, sliderLabel(d.intensity),
-      d.intensity.schedule.length ? e('span', { className: 'rc-muted' }, ' \u2014 your schedule and \u201cJust for now\u201d take over when they apply') : null),
-    e('input', { type: 'range', id: 'rc-level', name: 'level', min: 0, max: 4, step: 1, value: lvlIdx < 0 ? 3 : lvlIdx, disabled: busy, 'aria-valuetext': NAME5[d.intensity.default],
-      onChange: (ev) => edit((x) => { x.intensity.default = LEVELS5[Number(ev.target.value)]; x.intensity.custom = null; return x }) }),
-    e('div', { className: 'rc-stops', style: { '--rc-n': 5 } }, ...LEVELS5.map((l) => e('span', { key: l, 'data-on': String(l === d.intensity.default) }, NAME5[l]))),
-    e('p', { className: 'rc-level-text' }, levelSentence(desc, d.intensity.default)),
-    e('div', { className: 'rc-rules', 'aria-label': 'Different level at certain times' },
-      e('p', { className: 'rc-muted' }, d.intensity.schedule.length ? 'A different level at certain times:' : 'Use a different level at certain times (or use the hour strip under Advanced).'),
-      e('ul', { className: 'rc-list' }, ...d.intensity.schedule.map((r, i) => e('li', { key: i, 'data-rule': i },
-        `${daysText(r.days)} ${r.start}\u2013${r.end} ${NAME5[r.level]} `,
-        e('button', { type: 'button', disabled: busy, onClick: () => edit((x) => { x.intensity.schedule.splice(i, 1); return x }) }, 'Remove')))),
-      e('div', { className: 'rc-row' },
-        sel({ name: 'rule-days', value: newRule.days, onChange: (ev) => setNewRule({ ...newRule, days: ev.target.value }) }, [['all', 'Every day'], ['wk', 'Weekdays'], ['we', 'Weekends']]),
-        sel({ name: 'rule-start', value: newRule.start, onChange: (ev) => setNewRule({ ...newRule, start: ev.target.value }) }, timeOptions(0, 1380, 60).map((t) => [t, t])),
-        sel({ name: 'rule-end', value: newRule.end, onChange: (ev) => setNewRule({ ...newRule, end: ev.target.value }) }, timeOptions(60, 1440, 60).map((t) => [t, t])),
-        sel({ name: 'rule-level', value: newRule.level, onChange: (ev) => setNewRule({ ...newRule, level: ev.target.value }) }, STRIP.map((l) => [l, NAME5[l]])),
-        e('button', { type: 'button', disabled: busy, onClick: () => edit((x) => {
-          const days = newRule.days === 'wk' ? WEEKDAYS : newRule.days === 'we' ? WEEKENDS : DAYS
-          const g = gridFromRules(x.hours, x.intensity)
-          for (const day of days) for (let i = 0; i < HALVES; i++) if (g[day][i] !== null && i * 30 >= mins(newRule.start) && i * 30 < mins(newRule.end)) g[day][i] = newRule.level
-          x.intensity.schedule = rulesFromGrid(x.hours, x.intensity.default, g)
-          return x
-        }) }, '+ Add a time'))))
+  const ruleDays = (k) => (k === 'wk' ? WEEKDAYS : k === 'we' ? WEEKENDS : k === 'all' ? DAYS : [k])
+  const addRule = () => {
+    const s = mins(newRule.start); const en = mins(newRule.end)
+    if (en <= s) { setRuleNote('The end time needs to be after the start time.'); return }
+    const g = gridFromRules(d.hours, d.intensity)
+    let hit = 0
+    for (const day of ruleDays(newRule.days)) for (let i = 0; i < HALVES; i++) if (g[day][i] !== null && g[day][i] !== newRule.level && i * 30 >= s && i * 30 < en) { g[day][i] = newRule.level; hit += 1 }
+    if (!hit) { setRuleNote('Nothing changed: that time is outside Ruby\u2019s hours, or already at that level.'); return }
+    setRuleNote(null)
+    edit((x) => { x.intensity.schedule = rulesFromGrid(x.hours, x.intensity.default, g); return x })
+  }
+  const timesCard = e('section', { className: 'rc-card', 'aria-label': 'Busier or calmer times' },
+    e('h2', null, 'Busier or calmer times'),
+    e('p', { className: 'rc-sub' }, 'Want more help during work hours, or less in the evening? Add a time.'),
+    e('div', { className: 'rc-pills', 'data-rc': 'rules' }, ...(d.intensity.schedule.length ? d.intensity.schedule.map((r, i) => {
+      const words = `${daysText(r.days)} \u00b7 ${t12Range(r.start, r.end)} \u00b7 ${lv(r.level)}`
+      return e('span', { key: i, 'data-rule': i }, uiPill(words, { disabled: busy, removeLabel: `Remove this time: ${words}`, onRemove: () => { giveFocus(inRegion('[data-rc=rule-add]')); edit((x) => { x.intensity.schedule.splice(i, 1); return x }) } }))
+    }) : [e('span', { key: 'none', className: 'rc-muted' }, 'None yet. Ruby uses your everyday level all day.')])),
+    e('div', { className: 'rc-builder', role: 'group', 'aria-label': 'Add a time' },
+      e('span', null, 'On'),
+      sel({ name: 'rule-days', 'aria-label': 'Days', value: newRule.days, disabled: busy, onChange: (ev) => setNewRule({ ...newRule, days: ev.target.value }) }, [['wk', 'Weekdays'], ['we', 'Weekends'], ['all', 'Every day'], ...DAYS.map((x) => [x, DAY_LABEL[x]])]),
+      e('span', null, 'from'),
+      sel({ name: 'rule-start', 'aria-label': 'From', value: newRule.start, disabled: busy, onChange: (ev) => setNewRule({ ...newRule, start: ev.target.value }) }, timeOptions(0, 1410).map((t) => [t, t12(t)])),
+      e('span', null, 'to'),
+      sel({ name: 'rule-end', 'aria-label': 'To', value: newRule.end, disabled: busy, onChange: (ev) => setNewRule({ ...newRule, end: ev.target.value }) }, timeOptions(30, 1440).map((t) => [t, t12(t)])),
+      e('span', null, 'be'),
+      sel({ name: 'rule-level', 'aria-label': 'Level', value: newRule.level, disabled: busy, onChange: (ev) => setNewRule({ ...newRule, level: ev.target.value }) }, STRIP.map((l) => [l, NAME5[l]])),
+      e('button', { type: 'button', 'data-kind': 'primary', 'data-rc': 'rule-add', disabled: busy, onClick: addRule }, 'Add this time')),
+    ruleNote ? e('p', { className: 'rc-note', role: 'status', 'data-rc': 'rule-note' }, ruleNote) : null,
+    e('h3', null, 'Your week at a glance'),
+    aWeek({ rows: d.perDay ? DAYS.map((x) => [DAY_LABEL[x], [x]]) : [['Mon\u2013Fri', WEEKDAYS], ['Sat\u2013Sun', WEEKENDS]], hours: d.hours, intensity: d.intensity, legend: true }))
 
-  const ovr = d.clearOverride ? null : d.keepOverride
-  const ovrLive = ovr && Date.parse(ovr.expires_at) > Date.now()
-  const justCard = e('section', { className: 'rc-card rc-span', 'aria-label': 'Just for now' },
-    e('h2', null, 'Just for now'),
-    ovrLive && !d.justNow ? e('p', null, `${NAME5[ovr.level]} until ${rt(ovr.expires_at, tz)} (ends by itself). `,
-      e('button', { type: 'button', disabled: busy, onClick: () => edit((x) => { x.clearOverride = true; return x }) }, 'End it now')) : null,
-    e('div', { className: 'rc-row' }, 'Set level to ',
-      sel({ name: 'jn-level', value: jn.level, disabled: busy, onChange: (ev) => setJn({ ...jn, level: ev.target.value }) }, LEVELS5.map((l) => [l, NAME5[l]])),
-      ' for ',
-      sel({ name: 'jn-minutes', value: String(jn.minutes), disabled: busy, onChange: (ev) => setJn({ ...jn, minutes: ev.target.value === 'end' ? 'end' : Number(ev.target.value) }) },
-        [...JUST_MINUTES.map((m) => [String(m), `${m / 60} hour${m > 60 ? 's' : ''}`]), ['end', 'the rest of today\u2019s hours']]),
-      e('button', { type: 'button', disabled: busy, onClick: () => edit((x) => { x.justNow = { ...jn }; x.clearOverride = false; return x }) }, d.justNow ? 'Chosen' : 'Choose'),
-      d.justNow ? e('button', { type: 'button', disabled: busy, onClick: () => edit((x) => { x.justNow = null; return x }) }, 'Cancel') : null),
-    e('p', { className: 'rc-muted' }, 'Ends by itself. Ruby\u2019s hours and Off hours still win.'))
-
-  const stripRows = d.perDay ? DAYS.map((x) => [DAY_LABEL[x], [x]]) : [['Weekdays', WEEKDAYS], ['Weekends', WEEKENDS]]
-  const strip = e('section', { className: 'rc-card rc-span', 'aria-label': 'Day by hour' },
-    e('h3', null, 'Day by hour'),
-    e('p', { className: 'rc-muted' }, 'Step any hour down or up. Off = quiet for that hour. Grey hours are outside Ruby\u2019s hours.'),
-    ...stripRows.map(([label, days]) => {
-      const cells = rowCells(d.hours, d.intensity, days)
-      return e('div', { key: label, className: 'rc-strip', 'data-row': label },
-        e('span', { className: 'rc-strip-label' }, label),
-        ...cells.filter((cl) => cl.level !== null || (cl.h >= 6 && cl.h < 24)).map((cl) => e('div', { key: cl.h, className: 'rc-cell', 'data-hour': cl.h, 'data-level': cl.level || 'outside', 'data-mixed': String(cl.mixed) },
-          e('span', { className: 'rc-cell-h' }, clock12(cl.h * 60).replace(':00', '')),
-          e('span', { className: 'rc-cell-l' }, cl.level ? NAME5[cl.level] : '\u2014'),
-          e('span', { className: 'rc-cell-b' },
-            e('button', { type: 'button', 'aria-label': `${label} ${cl.h}:00 down`, disabled: busy || cl.level === null || cl.level === 'off', onClick: () => edit((x) => { x.intensity = stepHour(x.hours, x.intensity, days, cl.h, -1); return x }) }, '\u2212'),
-            e('button', { type: 'button', 'aria-label': `${label} ${cl.h}:00 up`, disabled: busy || cl.level === null || cl.level === 'max', onClick: () => edit((x) => { x.intensity = stepHour(x.hours, x.intensity, days, cl.h, 1); return x }) }, '+')))))
-    }),
-    e('ul', { className: 'rc-list rc-strip-summary' }, ...(d.perDay ? DAYS : ['mon', 'sat']).map((x) => e('li', { key: x }, `${d.perDay ? DAY_LABEL[x] : (x === 'mon' ? 'Weekdays' : 'Weekends')}: ${daySummary(d.hours, d.intensity, x).join(' \u00b7 ') || 'Off'}`))))
-
+  // ---- Style ----
   const ft = d.follow
   const tm = ft.timings || desc.timings_default
   const tb = desc.timings_bounds || {}
-  const stepOpts = (k, unit) => { const [lo, hi, s] = tb[k] || [30, 720, 30]; const o = []; for (let m = lo; m <= hi; m += s) o.push([String(m), unit(m)]); return o }
-  const advanced = e('details', { className: 'rc-card rc-span rc-adv' },
-    e('summary', null, 'Advanced'),
-    strip,
-    e('section', { 'aria-label': 'Follow-through style' }, e('h3', null, 'Follow-through style'),
-      ...FOLLOW_ROWS.map(([k, label, hint]) => e('label', { key: k, className: 'rc-check' },
-        e('input', { type: 'checkbox', name: `ft-${k}`, checked: !!ft[k], disabled: busy, onChange: (ev) => edit((x) => { x.follow[k] = ev.target.checked; return x }) }),
-        e('span', null, label, e('span', { className: 'rc-muted' }, k === 'one_thing' ? hint.replace('(3 h)', `(${tm.one_thing_window_min / 60} h)`) : hint)))),
-      e('div', { className: 'rc-row' }, 'Tone ', sel({ name: 'tone', value: ft.tone, disabled: busy, onChange: (ev) => edit((x) => { x.follow.tone = ev.target.value; return x }) }, (desc.tones || []).map((t) => [t, TONE_LABEL[t] || t]))),
-      Array.isArray(desc.check_in_styles) && desc.check_in_styles.length
-        ? e('div', { className: 'rc-row', 'data-check-in-style': checkInStyleOf(ft, desc) }, e('label', { htmlFor: 'rc-check-in-style' }, 'Check-ins '),
-          sel({ id: 'rc-check-in-style', name: 'check-in-style', value: checkInStyleOf(ft, desc), disabled: busy, onChange: (ev) => edit((x) => { x.follow.check_in_style = ev.target.value; return x }) },
-            desc.check_in_styles.map((k) => [k, CHECK_IN_STYLE_LABEL[k] || k])))
-        : null,
-      Array.isArray(desc.check_in_styles) && desc.check_in_styles.length ? e('p', { className: 'rc-muted', 'data-check-in-note': 'true' }, CHECK_IN_STYLE_NOTE) : null,
-      e('div', { className: 'rc-row' }, 'One-thing window ', sel({ name: 'one-thing-window', value: String(tm.one_thing_window_min), disabled: busy, onChange: (ev) => edit((x) => { x.follow.timings = { ...tm, one_thing_window_min: Number(ev.target.value) }; return x }) }, stepOpts('one_thing_window_min', (m) => `${m / 60} h`))),
-      e('div', { className: 'rc-row' }, 'Remind me after ', sel({ name: 'reminder-after', value: String(tm.reminder_after_min), disabled: busy, onChange: (ev) => edit((x) => { x.follow.timings = { ...tm, reminder_after_min: Number(ev.target.value) }; return x }) }, stepOpts('reminder_after_min', (m) => `${m} min`)))),
-    e('section', { 'aria-label': 'Limits that never change' }, e('h3', null, 'Limits that never change'),
-      e('p', { className: 'rc-muted' }, `At most ${desc.hard_ceiling.weekday} texts a weekday, ${desc.hard_ceiling.weekend} a weekend day, ${desc.hard_ceiling.per_hour} an hour, at least ${desc.hard_ceiling.min_gap_min} min apart. Stop, Hold and Pause always win. Nothing is sent outside Ruby\u2019s hours. Controls never change what Ruby may read or do.`)),
-    e('section', { 'aria-label': 'Permissions' }, e('h3', null, 'Permissions and sources (read-only)'),
-      e('p', { className: 'rc-muted' }, (st.permissions && st.permissions.note) || 'Not reported.')))
+  const stepOpts = (k) => { const [lo, hi, s] = tb[k] || [30, 720, 30]; const o = []; for (let m = lo; m <= hi; m += s) o.push([String(m), aMinutes(m)]); return o }
+  const bubble = (t) => (t ? e('span', { className: 'rc-bubble' }, t) : null)
+  const toneCard = e('section', { className: 'rc-card', 'aria-label': 'Tone' },
+    e('h2', null, 'Tone'),
+    e('p', { className: 'rc-sub' }, 'The same message, in each tone. Examples only: Ruby\u2019s real wording varies.'),
+    uiOptionCards({ label: 'Tone', name: 'tone', value: ft.tone, columns: Math.min(4, (desc.tones || []).length || 1), disabled: busy,
+      options: (desc.tones || []).map((t) => ({ value: t, title: TONE_LABEL[t] || t, extra: bubble(A_TONE_EX[t]) })),
+      onChange: (t) => edit((x) => { x.follow.tone = t; return x }) }))
+  const styles = Array.isArray(desc.check_in_styles) ? desc.check_in_styles : []
+  const styleWords = (k) => { const [title, hint] = (CHECK_IN_STYLE_LABEL[k] || k).split(' \u2014 '); return { title, hint: hint ? hint.charAt(0).toUpperCase() + hint.slice(1) + '.' : null } }
+  const checkinCard = styles.length ? e('section', { className: 'rc-card', 'aria-label': 'Check-ins', 'data-check-in-style': checkInStyleOf(ft, desc) },
+    e('h2', null, 'When Ruby asks \u201cdid you do it?\u201d'),
+    e('p', { className: 'rc-sub', 'data-check-in-note': 'true' }, CHECK_IN_STYLE_NOTE),
+    uiOptionCards({ label: 'Check-in wording', name: 'check-in-style', value: checkInStyleOf(ft, desc), columns: Math.min(3, styles.length), disabled: busy,
+      options: styles.map((k) => ({ value: k, ...styleWords(k), extra: bubble(A_CHECKIN_EX[k]) })),
+      onChange: (k) => edit((x) => { x.follow.check_in_style = k; return x }) })) : null
+  const followCard = e('section', { className: 'rc-card', 'aria-label': 'Follow-through style' },
+    e('h2', null, 'Follow-through'),
+    ...A_FOLLOW.map(([k, label, hint]) => uiSwitchRow({ checked: !!ft[k], label, hint, disabled: busy, name: `ft-${k}`,
+      onChange: (on) => edit((x) => { x.follow[k] = on; return x }) })),
+    e('div', { className: 'rc-switch-row' },
+      e('span', { className: 'rc-switch-text' }, e('strong', null, e('label', { htmlFor: 'rc-reminder-after' }, 'Remind me again after')), e('span', null, 'When you have not answered a check-in.')),
+      sel({ id: 'rc-reminder-after', name: 'reminder-after', value: String(tm.reminder_after_min), disabled: busy, onChange: (ev) => edit((x) => { x.follow.timings = { ...tm, reminder_after_min: Number(ev.target.value) }; return x }) }, stepOpts('reminder_after_min'))),
+    e('div', { className: 'rc-switch-row' },
+      e('span', { className: 'rc-switch-text' }, e('strong', null, e('label', { htmlFor: 'rc-one-thing-window' }, 'One thing at a time: wait up to')), e('span', null, 'How long Ruby waits for your answer before it sends something new.')),
+      sel({ id: 'rc-one-thing-window', name: 'one-thing-window', value: String(tm.one_thing_window_min), disabled: busy, onChange: (ev) => edit((x) => { x.follow.timings = { ...tm, one_thing_window_min: Number(ev.target.value) }; return x }) }, stepOpts('one_thing_window_min'))))
 
-  const heldText = hold.held ? (hold.by === 'operator' ? 'Held by the operator' : hold.command === 'stop_today' ? `Stopped until ${rt(hold.expires_at, tz)}` : `Paused until ${rt(hold.expires_at, tz)}`) : 'Running'
-  const loadText = st.settings && st.loaded ? `Settings loaded (rev ${st.settings.revision})` : st.settings ? `Saved rev ${st.settings.revision} \u00b7 waiting for Ruby` : 'Using installed behaviour'
-  return e('div', { className: 'rc-v4', 'data-v4': 'true' },
-    e('div', { className: 'rc-head' }, e('span', { className: 'rc-chip', 'data-tone': hold.held ? 'warn' : 'ok' }, heldText), e('span', { className: 'rc-chip' }, loadText)),
-    e('p', { className: 'rc-now' }, rightNow),
-    msg ? e('div', { className: 'rc-msg', 'data-tone': msg.tone, role: 'status' }, msg.text) : null,
-    d.upgrading && !d.upgradeRefused ? e('div', { className: 'rc-msg', 'data-tone': 'warn' }, 'Your current settings are shown in the new layout, as Ruby itself converts them (Do-not-disturb times and a running temporary level included). Saving here stores them in the new format (Ruby previews it first).') : null,
-    d.upgradeRefused ? e('div', { className: 'rc-msg', 'data-tone': 'bad', 'data-upgrade-refused': d.upgradeRefused }, `Ruby cannot move your current settings to the new format from this page (${d.upgradeRefused}), so nothing can be saved here. Use the installer's settings step (apply_v4.py --migrate-only) instead. What you see is only an approximation of your current settings.`) : null,
-    e('div', { className: 'rc-row', 'aria-label': 'Pause' }, ...(ask ? [
-      e('span', null, { pause: `Pause Ruby for ${ask.hours} h?`, stop_today: 'Stop Ruby for the rest of today and cancel pending asks?', resume: 'Resume Ruby now?' }[ask.action]),
-      e('button', { type: 'button', 'data-kind': ask.action === 'stop_today' ? 'danger' : 'primary', disabled: busy, onClick: () => runControl(ask.action, ask.hours) },
-        { pause: 'Confirm pause', stop_today: 'Confirm stop', resume: 'Confirm resume' }[ask.action]),
-      e('button', { type: 'button', disabled: busy, onClick: () => setAsk(null) }, 'Cancel')
-    ] : [
-      sel({ name: 'pause-hours', value: String(pauseH), disabled: busy, onChange: (ev) => setPauseH(Number(ev.target.value)) }, (desc.pause_hours ? Array.from({ length: desc.pause_hours[1] - desc.pause_hours[0] + 1 }, (_, i) => i + desc.pause_hours[0]) : [1]).map((h) => [String(h), `${h} h`])),
-      e('button', { type: 'button', disabled: busy, onClick: () => setAsk({ action: 'pause', hours: pauseH, hold: holdKey }) }, 'Pause'),
-      e('button', { type: 'button', 'data-kind': 'danger', disabled: busy, onClick: () => setAsk({ action: 'stop_today', hold: holdKey }) }, 'Stop for today'),
-      e('button', { type: 'button', disabled: busy || !hold.held || hold.liftable_from_ui === false, onClick: () => setAsk({ action: 'resume', hold: holdKey }) }, 'Resume')])),
-    e('div', { className: 'rc-grid' }, sliderCard, hoursCard, justCard, acceptanceCard(st), advanced),
-    confirm ? e('div', { className: 'rc-msg', 'data-tone': 'warn', role: 'alertdialog', 'aria-label': 'Confirm' },
-      e('p', null, v4ConfirmText(confirm)),
-      e('ul', { className: 'rc-list rc-confirm-week' }, ...Object.entries(confirm.effects.week).map(([k, lines]) => e('li', { key: k }, `${DAY_LABEL[k]}: ${lines.join(' \u00b7 ') || 'Off'}`))),
-      e('div', { className: 'rc-row' }, e('button', { type: 'button', 'data-kind': 'primary', disabled: busy, onClick: commit }, 'Confirm'),
-        e('button', { type: 'button', disabled: busy, onClick: () => setConfirm(null) }, 'Back'))) : null,
-    dirty ? e('p', { className: 'rc-unsaved', role: 'status', 'data-unsaved': 'true' }, confirm ? UNSAVED_CONFIRM_TEXT : UNSAVED_TEXT) : null,
-    e('div', { className: 'rc-bar' },
-      e('button', { type: 'button', disabled: busy || !dirty, onClick: () => { setDraft(v4DraftFrom(st, desc)); setDirty(false); setConfirm(null) } }, 'Revert'),
-      e('button', { type: 'button', 'data-kind': 'primary', disabled: busy || (!dirty && !d.upgrading) || !!d.upgradeRefused, onClick: review }, 'Review changes')))
+  // ---- Setup: two collapsed cards ----
+  const fold = (label, title, text) => e('details', { className: 'rc-card rc-fold', 'aria-label': label }, e('summary', null, e('h2', null, title)), e('p', { className: 'rc-muted' }, text))
+  const limitsCard = fold('Limits that never change', 'Limits that never change',
+    `At most ${desc.hard_ceiling.weekday} texts a weekday, ${desc.hard_ceiling.weekend} a weekend day, ${desc.hard_ceiling.per_hour} an hour, at least ${desc.hard_ceiling.min_gap_min} min apart. Stop, Hold and Pause always win. Nothing is sent outside Ruby\u2019s hours. Controls never change what Ruby may read or do.`)
+  const permsCard = fold('Permissions', 'Permissions and sources (read-only)', (st.permissions && st.permissions.note) || 'Not reported.')
+
+  const own = place === 'home' ? [hero, msgBox, ...upgradeNotes, rightNowCard, todayCard,
+    forYouCard || accCard ? e('div', { className: 'rc-grid' }, forYouCard, accCard) : null]
+    : place === 'schedule' ? [intro('When and how much', 'Set it once. Ruby follows it every day until you change it.'), ...upgradeNotes, levelCard, hoursCard, timesCard]
+      : place === 'style' ? [intro('How Ruby talks to you', 'This changes Ruby\u2019s wording. It never changes how often Ruby texts.'), ...upgradeNotes, toneCard, checkinCard, followCard]
+        : place === 'setup' ? [limitsCard, permsCard]
+          : null
+  const region = own ? e('div', { key: 'own', className: 'rc', 'data-wide': String(wide), role: 'region', 'aria-label': 'Ruby Controls', 'data-rc': 'settings', tabIndex: -1, ref: regionRef },
+    e('div', { key: place, className: 'rc-v4', 'data-v4': 'true', 'data-place': place }, ...own)) : null
+
+  // ---- the dock: settings answers and the Save bar ----
+  // At rest the bar is one compact block: "Not saved yet", the first two changes (and how many more), one state line, Undo
+  // changes and Save. Everything else (the whole list, Ruby's week and limits) is inside "See what will change",
+  // which scrolls inside the bar instead of growing over the page. A refusal is shown in the bar itself.
+  const ok = check && check.phase === 'ok' ? check : null
+  const phase = !pending ? null : locked ? 'locked' : check ? check.phase : 'idle'
+  const maxIn = pending && aMaxInChange(saved, d)
+  const renewedNow = !!(ok && ok.renewed)
+  useEffect(() => { if (renewedNow) setMoreOpen(true) }, [renewedNow])   // a changed answer is put in front of the user
+  const changes = pending ? v4Changes(saved, d) : []
+  const list = [...(!d.upgrading || locked ? [] : fresh ? (changes.length ? [] : ['Keep Ruby\u2019s starting settings']) : ['Your settings move to the new format']), ...changes]
+  // A refusal that is not about the draft (Ruby did not answer, a spent nonce) can be asked again with one press.
+  const retry = phase === 'refused' && !!check.code && A_RETRY.has(String(check.code).split(' ')[0])
+  const stateText = stale && phase !== 'locked' ? 'Ruby did not answer. Your changes are still here; trying again\u2026'
+    : phase === 'idle' ? 'Ruby checks this in a moment.'
+      : phase === 'checking' ? (check.why === 'again' ? 'Ruby needs to check this again\u2026' : check.why === 'time' ? 'Checking the timing with Ruby again\u2026' : 'Checking with Ruby\u2026')
+        : phase === 'locked' ? 'Nothing can be saved from this page. Home explains why.'
+          : phase === 'refused' ? (retry ? 'Nothing was saved. You can ask Ruby again.' : 'Change something to check again, or undo your changes.')
+            : 'Ruby checked these changes'
+  const saveBar = pending ? e('div', { className: 'rc-save', role: 'region', 'aria-label': 'Unsaved changes', tabIndex: -1, 'data-rc': 'savebar', 'data-state': phase, 'data-open': String(moreOpen) },
+    e('div', { className: 'rc-save-top' },
+      e('div', { className: 'rc-save-text' },
+        e('p', { className: 'rc-save-line' },
+          e('strong', { className: 'rc-save-title', 'data-unsaved': 'true' }, UNSAVED_TEXT),
+          list.length ? e('span', { className: 'rc-save-first', 'data-rc': 'savebar-first' }, list[0]) : null,
+          list.length > 1 ? e('span', { className: 'rc-save-first', 'data-rc': 'savebar-second' }, list[1]) : null,
+          list.length > 2 ? e('span', { className: 'rc-save-count', 'data-rc': 'savebar-count' }, `+${list.length - 2} more`) : null),
+        e('p', { className: 'rc-save-state' },
+          e('span', { role: 'status', 'data-rc': 'savebar-status', 'data-stale': stale || undefined }, stateText),
+          e('button', { type: 'button', className: 'rc-link', 'data-rc': 'savebar-more', 'aria-expanded': String(moreOpen), 'aria-controls': 'rc-save-detail', onClick: () => setMoreOpen(!moreOpen) }, 'See what will change'))),
+      e('div', { className: 'rc-save-btns' },
+        retry ? e('button', { type: 'button', 'data-rc': 'savebar-recheck', disabled: busy || !!stale, onClick: () => setRedo({ why: 'again', code: check.code }) }, 'Check again') : null,
+        e('button', { type: 'button', 'data-rc': 'savebar-undo', disabled: busy, onClick: undo }, 'Undo changes'),
+        e('button', { type: 'button', className: 'rc-big', 'data-kind': 'primary', 'data-rc': 'savebar-save', disabled: busy || !ok || !!stale, onClick: save }, busy && ok ? 'Saving\u2026' : 'Save'))),
+    phase === 'refused' ? e('div', { className: 'rc-msg', 'data-tone': 'bad', role: 'alert', tabIndex: -1, 'data-rc': 'savebar-refused', 'data-code': check.code || undefined },
+      e('span', { 'data-rc': 'refused-text' }, check.text), check.code ? aCodeBox(check.code) : null) : null,
+    // Never behind a closed panel: Ruby's limits for Max when the change adds Max time, and an answer that changed.
+    ok && maxIn && v4MaxText(ok.pv) ? e('p', { className: 'rc-save-note', 'data-rc': 'savebar-max' }, v4MaxText(ok.pv)) : null,
+    ok && ok.renewed ? e('p', { className: 'rc-save-note', role: 'status', 'data-rc': 'savebar-renewed' }, 'Ruby\u2019s answer is different from the one you saw. It is shown below. Look again, then press Save.') : null,
+    ok && ok.why === 'time' ? e('p', { className: 'rc-save-note', role: 'status', 'data-rc': 'savebar-renewed' }, 'That was a while ago, so Ruby checked the timing again: it now counts from this moment. Nothing is saved yet. Press Save.') : null,
+    ok && ok.why === 'again' ? e('div', { className: 'rc-save-note', role: 'status', 'data-rc': 'savebar-renewed' },
+      e('span', { 'data-rc': 'refused-text' }, 'Ruby needed to check this again, and has. Nothing is saved yet. Press Save.'), ok.code ? aCodeBox(ok.code) : null) : null,
+    e('div', { className: 'rc-save-detail', id: 'rc-save-detail', 'data-rc': 'savebar-detail', hidden: !moreOpen, role: 'group', 'aria-label': 'What will change', tabIndex: moreOpen ? 0 : undefined },
+      e('ul', { className: 'rc-list', 'data-rc': 'savebar-changes' }, ...list.map((t, i) => e('li', { key: i }, t))),
+      ok ? e('p', { 'data-rc': 'savebar-result' }, v4ResultText(ok.pv, maxIn)) : null,
+      ok ? e('p', { className: 'rc-muted' }, 'The week Ruby will follow:') : null,
+      ok ? e('ul', { className: 'rc-list', 'data-rc': 'savebar-week', 'aria-label': 'The week Ruby will follow' }, ...v4WeekLines(ok.pv.effects.week).map((t, i) => e('li', { key: i }, t))) : null)) : null
+  const upBar = !pending && d.upgrading && !locked && settingsPlace ? e('div', { className: 'rc-save', role: 'region', 'aria-label': fresh ? 'Starting settings' : 'Older settings format', 'data-rc': 'savebar', 'data-state': 'upgrade' },
+    e('div', { className: 'rc-save-top' },
+      e('div', { className: 'rc-save-text' },
+        e('p', { className: 'rc-save-title' }, fresh ? 'Nothing is chosen yet' : 'Your settings are still in the older format'),
+        e('p', { className: 'rc-muted' }, fresh ? 'Pick how closely Ruby should keep up with you, then Save. Until then Ruby keeps its starting settings.'
+          : 'Ruby can store them in the new format. It checks them first, and nothing is saved until you press Save.')),
+      e('div', { className: 'rc-save-btns' },
+        e('button', { type: 'button', 'data-kind': fresh ? undefined : 'primary', 'data-rc': 'savebar-check', disabled: busy, onClick: checkNow }, fresh ? 'Keep the starting settings' : 'Check with Ruby')))) : null
+  const noteBox = note ? e('div', { className: 'rc-msg', 'data-tone': note.tone, role: 'status', tabIndex: -1, 'data-rc': 'savebar-msg' }, note.text) : null
+  const hasDock = !!(noteBox || saveBar || upBar)
+  // Nothing in use may sit behind the dock: a control that takes focus, or is in use when the dock appears or grows,
+  // is scrolled clear of it (the CSS scroll margin does the same for the browser's own focus scrolling). An open
+  // "See what will change" is capped at half the pane it scrolls in.
+  useEffect(() => {
+    const dockEl = dockRef.current
+    const host = dockEl && dockEl.parentNode
+    if (!host) return undefined
+    hostRef.current = host
+    const onFocus = (ev) => aKeepClear(dockEl, ev.target)
+    host.addEventListener('focusin', onFocus)
+    return () => host.removeEventListener('focusin', onFocus)
+  }, [hasDock, place])
+  useEffect(() => {
+    const dockEl = dockRef.current
+    if (!dockEl) return
+    const pane = aScroller(dockEl)
+    if (pane && pane.clientHeight) dockEl.style.setProperty('--rc-save-max', `${Math.round(pane.clientHeight / 2) - 16}px`)
+    aKeepClear(dockEl, document.activeElement)
+  }, [hasDock, phase, moreOpen, place])
+  const dock = hasDock ? uiDock({ key: 'dock', role: 'group', 'aria-label': 'Settings changes', ref: dockRef }, noteBox, saveBar || upBar) : null
+  return [region, dock]
 }
 
 function confirmText(c, runningBoost) {
@@ -1741,34 +2731,172 @@ function structuredCloneSafe(v) {
   return JSON.parse(JSON.stringify(v))
 }
 
+// ---------------------------------------------------------------- shared UI kit (Beta 7 layout)
+// Small building blocks for the five places. Each returns a plain element (call them, do not mount them), takes its
+// colours from the host theme variables through the rc-* classes at the end of CSS, and carries a data-rc hook.
+
+// On/off switch: a real button with role=switch. label is its accessible name. onChange(nextChecked).
+export function uiSwitch({ checked, onChange, label, disabled = false, name = null, describedBy = null }) {
+  return e('button', { type: 'button', role: 'switch', className: 'rc-switch', 'data-rc': name ? `switch-${name}` : 'switch', name: name || undefined,
+    'aria-checked': String(!!checked), 'aria-label': label, 'aria-describedby': describedBy || undefined, disabled, onClick: () => onChange(!checked) })
+}
+// A switch with its visible label and an optional hint line, as one row (text first, switch at the end).
+export function uiSwitchRow({ checked, onChange, label, hint = null, disabled = false, name = null }) {
+  const hintId = hint && name ? `rc-sw-${name}-hint` : null
+  return e('div', { className: 'rc-switch-row', 'data-rc': name ? `switch-row-${name}` : 'switch-row' },
+    e('span', { className: 'rc-switch-text' }, e('strong', null, label), hint ? e('span', { id: hintId || undefined }, hint) : null),
+    uiSwitch({ checked, onChange, label, disabled, name, describedBy: hintId }))
+}
+// Segmented control: one of a few short choices. options: [[value, text], ...]. onChange(value) only on a change.
+export function uiSegmented({ label, value, options, onChange, disabled = false, name = null }) {
+  return e('div', { className: 'rc-seg', role: 'group', 'aria-label': label, 'data-rc': name ? `seg-${name}` : 'seg' },
+    ...options.map(([v, text]) => e('button', { key: v, type: 'button', 'data-value': v, 'aria-pressed': String(v === value), disabled,
+      onClick: () => { if (v !== value) onChange(v) } }, text)))
+}
+// Pill / chip. tone: ok | warn | bad | none (default: the section hue). onRemove adds a small remove button.
+export function uiPill(text, { tone = null, onRemove = null, removeLabel = null, disabled = false, key = undefined } = {}) {
+  return e('span', { key, className: 'rc-pill', 'data-rc': 'pill', 'data-tone': tone || undefined }, text,
+    onRemove ? e('button', { type: 'button', 'aria-label': removeLabel || `Remove ${text}`, disabled, onClick: onRemove }, '\u00d7') : null)
+}
+// Option cards: a radio group of cards. options: [{ value, title, hint, extra }]. One tab stop (the checked card, or
+// the first); arrow keys move and choose, as in a native radio group. columns sets the wide-pane column count.
+export function uiOptionCards({ label, value, options, onChange, disabled = false, name = null, columns = null }) {
+  const at = options.findIndex((o) => o.value === value)
+  const onKey = (ev, i) => {
+    const step = ev.key === 'ArrowRight' || ev.key === 'ArrowDown' ? 1 : ev.key === 'ArrowLeft' || ev.key === 'ArrowUp' ? -1 : 0
+    if (!step || disabled) return
+    ev.preventDefault()
+    const n = (i + step + options.length) % options.length
+    const next = ev.currentTarget.parentNode.querySelectorAll('[role=radio]')[n]
+    if (next && typeof next.focus === 'function') next.focus()
+    if (options[n].value !== value) onChange(options[n].value)
+  }
+  return e('div', { className: 'rc-opts', role: 'radiogroup', 'aria-label': label, 'data-rc': name ? `opts-${name}` : 'opts', style: columns ? { '--rc-cols': columns } : undefined },
+    ...options.map((o, i) => e('button', { key: o.value, type: 'button', role: 'radio', className: 'rc-opt', 'data-value': o.value, 'aria-checked': String(o.value === value),
+      tabIndex: (at < 0 ? i === 0 : i === at) ? 0 : -1, disabled, onClick: () => { if (o.value !== value) onChange(o.value) }, onKeyDown: (ev) => onKey(ev, i) },
+    e('span', { className: 'rc-opt-title' }, o.title), o.hint ? e('span', { className: 'rc-opt-hint' }, o.hint) : null, o.extra || null)))
+}
+// Inline confirm box, placed next to the control that opened it. lines: Ruby's own preview words, one per item.
+// tone: warn (default) | bad | info. boxRef: pass useFocusOnOpen(key) so focus moves to the box when it opens.
+// blocked disables only the confirm button (an expired or stale review); kids go between the lines and the buttons.
+export function uiConfirm({ label, title = null, lines = [], tone = 'warn', confirmLabel = 'Confirm', cancelLabel = 'Cancel', onConfirm, onCancel,
+  busy = false, blocked = false, danger = false, boxRef = null, name = null }, ...kids) {
+  return e('div', { className: 'rc-confirm', role: 'group', 'aria-label': label, 'data-rc': name ? `confirm-${name}` : 'confirm', 'data-tone': tone, tabIndex: -1, ref: boxRef || undefined },
+    title ? e('p', { className: 'rc-confirm-title' }, title) : null,
+    lines.length ? e('ul', { className: 'rc-list', 'data-rc': 'confirm-lines' }, ...lines.map((t, i) => e('li', { key: String(i) }, t))) : null,
+    ...kids,
+    e('div', { className: 'rc-row' },
+      e('button', { type: 'button', 'data-kind': danger ? 'danger' : 'primary', 'data-rc': 'confirm-yes', disabled: busy || blocked, onClick: onConfirm }, confirmLabel),
+      e('button', { type: 'button', 'data-rc': 'confirm-no', disabled: busy, onClick: onCancel }, cancelLabel)))
+}
+// A ref that takes focus whenever key changes to a non-null value (a confirm box that just opened).
+// The control that last had keyboard focus on the page. A browser drops focus to the page body, without an event,
+// when the focused button is disabled (as the opening button is while Ruby is asked), so "what has focus when the box
+// opens" is too late: this remembers it from the moment it was focused.
+let rcLastFocus = null
+let rcFocusWatch = false
+function watchFocus() {
+  if (rcFocusWatch || typeof document === 'undefined') return
+  rcFocusWatch = true
+  document.addEventListener('focusin', (ev) => { if (ev.target && ev.target !== document.body) rcLastFocus = ev.target }, true)
+}
+export function useFocusOnOpen(key) {
+  const ref = useRef(null)
+  const opener = useRef(null)   // what had focus when the box was asked for: it gets focus back when the box closes
+  const near = useRef(null)     // where the box stood and what the opener said, for an opener the page redraws
+  useEffect(() => { watchFocus() }, [])
+  useEffect(() => {
+    const doc = typeof document === 'undefined' ? null : document
+    if (!doc) return undefined
+    const lost = () => !doc.activeElement || doc.activeElement === doc.body
+    if (key != null) {
+      if (!opener.current) {
+        opener.current = !lost() ? doc.activeElement : rcLastFocus
+        const o = opener.current
+        near.current = o && ref.current ? { at: ref.current.parentElement, tag: o.tagName, label: o.textContent } : null
+      }
+      if (ref.current && typeof ref.current.focus === 'function') ref.current.focus()
+      return undefined
+    }
+    let back = opener.current
+    const was = near.current
+    opener.current = null
+    near.current = null
+    // Some places take the opening button off the page while the box is open and draw a new one when it closes
+    // (a routine's Remove). Then focus goes to the one control of the same kind and name in the place the box stood,
+    // and nowhere if that is not exactly one (never to a look-alike elsewhere on the page).
+    if (back && !back.isConnected && was && was.at && was.at.isConnected && was.label) {
+      const same = [...was.at.querySelectorAll(was.tag)].filter((n) => n.textContent === was.label)
+      back = same.length === 1 ? same[0] : null
+    }
+    if (!back) return undefined
+    // Only when focus was left nowhere (the box is gone): never pull it away from where the user has moved it. The
+    // opening button may still be disabled for a moment (Ruby is saving): try again briefly until it can take focus.
+    let tries = 0
+    let timer = null
+    const give = () => {
+      timer = null
+      if (!lost() || !back.isConnected) return
+      if (!back.disabled && typeof back.focus === 'function') { back.focus(); return }
+      if (++tries <= 20) timer = setTimeout(give, 100)
+    }
+    give()
+    return () => { if (timer) clearTimeout(timer) }
+  }, [key])
+  return ref
+}
+// Sticky bottom dock: ordered last in its place and stuck to the bottom of the pane (see .rc-dock). V4Board's
+// Confirm box, unsaved hint and Revert / Review changes bar live in it.
+export function uiDock(props, ...kids) {
+  return e('div', { className: 'rc rc-dock', 'data-rc': 'dock', ...(props || {}) }, ...kids)
+}
+
 // ---------------------------------------------------------------- v5 (0.5.0): Goals, Ideas, Steering, Activity
 // Served by Ruby's separate entry ruby_controls_goals.py through /v5/state; writes are preview -> nonce -> commit
 // per kind (goals / steering). With a Ruby that has no v5 entry the page is exactly the v1-v4 page (no tabs).
 function sectionIcon(id) {
   const paths = {
-    today: 'M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M19 5l-1.5 1.5m-11 11L5 19M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0',
+    home: 'M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z',
+    schedule: 'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 7v5l3 2',
+    helps: 'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0M12 12h.1',
+    style: 'M4 5h16v11H9l-5 4z',
+    setup: 'M4 7h9m6 0h1M4 17h3m6 0h7M18.5 7a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0M12.5 17a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0',
     goals: 'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0M12 12h.1',
     ideas: 'M9 17c0-4-4-4-4-9a7 7 0 0 1 14 0c0 5-4 5-4 9zM9 20h6m-4 2h2',
-    steering: 'M3 7h3m6 0h9M3 17h9m6 0h3M12 7a3 3 0 1 1-6 0 3 3 0 1 1 6 0M18 17a3 3 0 1 1-6 0 3 3 0 1 1 6 0',
-    activity: 'M2 12h5l3-9 4 18 3-9h5',
-    missions: 'M5 21V4m0 0h12l-2.5 4L17 12H5',
-    providers: 'M4 6h16M4 12h16M4 18h16M8 4v4m8 2v4m-6 2v4',
     health: 'M12 21 4 13C-3 5 7-1 12 6c5-7 15-1 8 7Z',
     finance: 'M3 19h18M5 15l6-6 3 3 6-7m-6 0h6v6',
     completed: 'M4 12l5 5L20 6'
   }
   return e('svg', { className:'rc-icon', width:18, height:18, viewBox:'0 0 24 24', fill:'none', stroke:'currentColor', strokeWidth:2, strokeLinecap:'round', strokeLinejoin:'round', 'aria-hidden':true }, e('path',{d:Object.hasOwn(paths,id) ? paths[id] : paths.goals}))
 }
-const V5_TABS = [['today', 'Today'], ['goals', 'Goals'], ['ideas', 'Ideas'], ['steering', 'Steering'], ['activity', 'Activity']]
+// The five places, in tab order, and the sub-sections of Goals & routines. A place is offered only when something
+// it shows is live: Home always; Schedule when Ruby describes v4; Goals & routines with v5 or the Missions route;
+// Style with v4 or v5; Setup with v5 or the provider-choices route. Old tabs: Today -> home + schedule (+ style and
+// setup for what was under Advanced), Goals -> helps/goals, Ideas -> helps/routines, Missions -> helps/prep,
+// Steering -> style, Activity and Choices -> setup.
+export const PLACES = [['home', 'Home'], ['schedule', 'Schedule'], ['helps', 'Goals & routines'], ['style', 'Style'], ['setup', 'Setup']]
+export const HELP_SUBS = [['goals', 'Goals'], ['routines', 'Routines'], ['prep', 'Prep work']]
+export function placesFor({ v4 = false, v5 = false, missions = false, providers = false } = {}) {
+  const on = { home: true, schedule: v4, helps: v5 || missions, style: v4 || v5, setup: v5 || providers }
+  return PLACES.map(([id]) => id).filter((id) => on[id])
+}
+export const helpSubsFor = ({ v5 = false, missions = false } = {}) => HELP_SUBS.map(([id]) => id).filter((id) => (id === 'prep' ? missions : v5))
+// One sentence per code that Goals, the notes, Routines and Prep work all get from Ruby. They fit a press that had
+// a confirm and one that had none (rule C), so none of them says "review".
+const B_NEEDS_V5 = 'This needs a newer Ruby, one that has Goals.'
+const B_RETRY_TEXT = {
+  stale_revision: 'This changed somewhere else since Ruby checked it. Nothing was changed; try again.',
+  digest_mismatch: 'What was sent is not what Ruby checked. Nothing was changed; try again.',
+  intent_expired: 'Ruby\u2019s check was too old to use. Nothing was changed; try again.',
+  intent_invalid: 'Ruby\u2019s check is no longer valid. Nothing was changed; try again.'
+}
 const V5_CODE_TEXT = {
-  goals_off: 'Goals are off in Ruby (controls/goals.json). Nothing was changed.',
-  stale_revision: 'Changed elsewhere since you reviewed it. Reload and review again.',
-  digest_mismatch: 'What you confirmed is not what was previewed. Review again.',
-  intent_expired: 'The review expired. Review again.', intent_invalid: 'The review is no longer valid. Review again.',
+  goals_off: 'Goals are off in Ruby. Nothing was changed.',
+  ...B_RETRY_TEXT,
   steering_secret: 'The text looks like it contains a secret (password, key or token). Remove it.',
   work_content: 'The text echoes a protected work record. Keep work details out of it.',
   work_text: 'The text echoes a protected work record. Keep work details out of it.',
-  not_found: 'Not found (it may have been deleted elsewhere).', needs_v5: 'Needs Ruby with Goals (v5).',
+  not_found: 'Not found (it may have been deleted elsewhere).', needs_v5: B_NEEDS_V5,
   goal_closed: 'This goal is closed.', title_too_long: 'Title is too long.', text_too_long: 'Text is too long.',
   unsupported_topology: TOPOLOGY_TEXT, contract_mismatch: CONTRACT_TEXT
 }
@@ -1779,12 +2907,42 @@ const unknown = (code) => `Unknown (${code || 'not_reported'})`
 const day = (iso) => (typeof iso === 'string' && iso.length >= 10 ? iso.slice(0, 10) : '\u2014')
 const when = (iso) => (typeof iso === 'string' ? fmtTime(iso) : '\u2014')
 
-export function goalLine(g) {
-  const bits = [g.category]
-  if (g.target_date) bits.push(`by ${g.target_date}`)
-  if (g.milestones_total) bits.push(`${g.milestones_done}/${g.milestones_total} milestones`)
-  bits.push(`${g.entries} update${g.entries === 1 ? '' : 's'}${g.entries ? ', last ' + day(g.last_entry_at) : ''}`)
-  if (g.status !== 'active' && g.status !== 'completed') bits.push(g.status)
+// ---- lane b1 display helpers (Goals, "What Ruby should bring up", "Is everything working?"). Display only: nothing
+// here changes a value sent to Ruby. unknown / day / when / jobStateText above and below keep their 8df875e output
+// because the Routines and Connections code calls them too.
+const B_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+// '2027-05-01' -> 'May 1' in the current year, else 'May 1, 2027'. A plain date is read as written (no zone shift);
+// a moment in time ('2026-12-17T00:30:00+00:00') is shown as the day it was on this computer's clock, so something done
+// in the evening is not dated tomorrow.
+export function bDate(iso, nowMs = Date.now()) {
+  const m = typeof iso === 'string' ? /^(\d{4})-(\d{2})-(\d{2})(T\d{2}:\d{2})?/.exec(iso) : null
+  if (!m || Number(m[2]) < 1 || Number(m[2]) > 12) return '\u2014'
+  let [y, mo, d] = [Number(m[1]), Number(m[2]), Number(m[3])]
+  if (m[4]) {
+    const t = new Date(iso)
+    if (!Number.isNaN(t.getTime())) [y, mo, d] = [t.getFullYear(), t.getMonth() + 1, t.getDate()]
+  }
+  return `${B_MONTHS[mo - 1]} ${d}${y === new Date(nowMs).getFullYear() ? '' : ', ' + y}`
+}
+// An ISO time on this computer's clock: '2:30 pm' today, otherwise 'Dec 12, 2:30 pm' (the year only when it differs).
+export function bStamp(iso, nowMs = Date.now()) {
+  const t = typeof iso === 'string' ? new Date(iso) : null
+  if (!t || Number.isNaN(t.getTime())) return '\u2014'
+  const n = new Date(nowMs)
+  const clock = t12(hhmm(t.getHours() * 60 + t.getMinutes()))
+  if (t.toDateString() === n.toDateString()) return clock
+  return `${B_MONTHS[t.getMonth()]} ${t.getDate()}${t.getFullYear() === n.getFullYear() ? '' : ', ' + t.getFullYear()}, ${clock}`
+}
+const bWords = (s) => String(s == null ? '' : s).replace(/_/g, ' ')
+const bCap = (s) => { const t = bWords(s); return t ? t[0].toUpperCase() + t.slice(1) : t }
+const bCount = (n, one) => `${n} ${one}${n === 1 ? '' : 's'}`
+
+export function goalLine(g, nowMs = Date.now()) {
+  const bits = [bCap(g.category)]
+  if (g.target_date) bits.push(`by ${bDate(g.target_date, nowMs)}`)
+  if (g.milestones_total) bits.push(`${g.milestones_done} of ${bCount(g.milestones_total, 'step')} done`)
+  if (g.entries) bits.push(`${bCount(g.entries, 'update')}, last ${bDate(g.last_entry_at, nowMs)}`)
+  if (g.status !== 'active' && g.status !== 'completed') bits.push(bWords(g.status))
   if (g.notes_changed_outside) bits.push('notes edited outside Ruby')
   return bits.join(' \u00b7 ')
 }
@@ -1797,18 +2955,138 @@ export function jobStateText(j) {
   return unknown(j.state)
 }
 
-export function inboxText(ib) {
-  if (!ib) return unknown()
-  if (ib.state === 'ok') return `Scanned ${when(ib.last_check_at)} \u00b7 ${ib.items == null ? 'count unknown' : ib.items + ' item' + (ib.items === 1 ? '' : 's')}`
-  if (ib.state === 'dark') return `Not scanned since ${ib.last_ok_at ? when(ib.last_ok_at) : 'any recent check'}${ib.code ? ' (' + ib.code + ')' : ''}`
-  if (ib.state === 'failed') return `Last scan failed (${ib.code || 'error'}) at ${when(ib.last_check_at)}`
-  if (ib.state === 'not_configured') return 'Mail is not among the sources Ruby checks'
-  return unknown(ib.code)
+// The inbox line in plain words. Ruby's codes are not in the sentence: they are listed under Technical details.
+export function inboxText(ib, nowMs = Date.now()) {
+  if (!ib) return 'Ruby did not report on your inbox.'
+  if (ib.state === 'ok') return `Last read ${bStamp(ib.last_check_at, nowMs)}${ib.items == null ? '' : `, ${bCount(ib.items, 'item')} found`}.`
+  if (ib.state === 'dark') return ib.last_ok_at ? `Not read since ${bStamp(ib.last_ok_at, nowMs)}.` : 'Not read in any recent check.'
+  if (ib.state === 'failed') return `The last read failed (${bStamp(ib.last_check_at, nowMs)}).`
+  if (ib.state === 'not_configured') return 'Mail is not among the things Ruby checks.'
+  return 'Ruby did not report on your inbox.'
+}
+
+// SPEC saving rule C: THE one list of operations sent to Ruby in one press, by write kind. Change it here and nowhere
+// else. Every operation NOT listed keeps an explicit confirm showing Ruby's own preview words next to the control that
+// asked (rule D): goals `complete` and `delete`; routines (kind `ideas`) `create`, `edit` and `remove`; and the whole
+// `steering` kind (the "Save these notes" page save). An operation taken off the list gets that confirm back.
+// One press never skips Ruby's preview, and a refused preview is never committed. The commit rule, per kind:
+//   goals - the commit is sent at once only when the preview is a plain ok (previewPlainOk: ok, the asked kind, a
+//           nonce, a digest, Ruby's sentences, the base revision, and no key this page does not know) and the user is
+//           still on the place that asked. A refused or unusable preview is shown and nothing is committed; a usable
+//           preview that is not plain opens a confirm with Ruby's words and waits for a press.
+//   ideas - (routines) the commit is sent at once only when the preview is usable (previewUsable: ok, a nonce, a
+//           digest, Ruby's sentences and a time limit), the time limit counted from before the request has not run
+//           out, Ruby is still reachable, its routines are still at the revision the preview was made on, the nonce
+//           was never used before, and the Routines page is still on screen. Anything else is shown next to the
+//           switch and nothing is committed; the next press asks Ruby again.
+export const ONE_PRESS = Object.freeze({
+  goals: Object.freeze(['create', 'milestone_add', 'milestone_done', 'progress', 'note', 'update']),
+  ideas: Object.freeze(['pause', 'resume'])
+})
+// Is this operation one press? The one place that decides, for both kinds: a goals body names its operation in
+// op.op, a routines body in op.action. list is ONE_PRESS unless a caller hands in another (the panels pass theirs on).
+export const onePress = (kind, body, list = ONE_PRESS) => {
+  const op = body && body.op
+  const name = op && (kind === 'ideas' ? op.action : op.op)
+  return typeof name === 'string' && !!list && Object.hasOwn(list, kind) && Array.isArray(list[kind]) && list[kind].includes(name)
+}
+// What the backend's preview answer holds today. A plain ok is exactly that and nothing else: ok true, the asked
+// kind, a nonce, a digest, the base it was made on and Ruby's effects as sentences. An answer carrying anything this
+// page does not know (a warning, a flag from a newer Ruby) is NOT plain, so it is shown and waits.
+const B_PREVIEW_KEYS = ['ok', 'kind', 'intent', 'expires_in_s', 'digest', 'normalized', 'effects', 'base_revision', 'base_sha', 'target_profile']
+const bStr = (v) => typeof v === 'string' && v !== ''
+// Can this answer be confirmed at all? (A nonce, a digest and sentences to show: never a bare yes.)
+const previewUsable5 = (pv) => !!pv && typeof pv === 'object' && pv.ok === true && bStr(pv.intent) && bStr(pv.digest)
+  && Array.isArray(pv.effects) && pv.effects.length > 0 && pv.effects.every(bStr)
+export function previewPlainOk(pv, kind) {
+  return previewUsable5(pv) && pv.kind === kind && Object.keys(pv).every((k) => B_PREVIEW_KEYS.includes(k))
+    && (kind === 'goals' ? Number.isInteger(pv.base_revision) && !Object.hasOwn(pv, 'base_sha') : bStr(pv.base_sha) && !Object.hasOwn(pv, 'base_revision'))
+}
+
+// "What Ruby should bring up" is ONE text page (Ruby's steering page). The two lists and the "Anything else" box are
+// offered only for a page that is empty or that topicsParse reads and topicsText writes back byte for byte; any other
+// page is shown, and saved, as the plain text it is. The page layout this editor writes:
+//   ## Tell me about\n- topic\n- topic\n\n## Never tell me about\n- topic\n\n## Anything else Ruby should know\n<text>\n
+// A list with no topic and an "Anything else" of nothing but white space are left out; an empty editor is the empty
+// page ''.
+export const TOPICS_HEADS = Object.freeze({ tell: '## Tell me about', never: '## Never tell me about', extra: '## Anything else Ruby should know' })
+export function topicsText(m) {
+  const parts = []
+  for (const k of ['tell', 'never']) if (m[k].length) parts.push(`${TOPICS_HEADS[k]}\n${m[k].map((t) => `- ${t}`).join('\n')}`)
+  if (m.extra.trim() !== '') parts.push(`${TOPICS_HEADS.extra}\n${m.extra}`)
+  return parts.length ? `${parts.join('\n\n')}\n` : ''
+}
+// A topic is one line with something in it and no space at either end. null = this text cannot be a topic.
+export const topicClean = (v) => { const t = String(v == null ? '' : v).replace(/\s+/g, ' ').trim(); return t === '' ? null : t }
+// -> { tell: [...], never: [...], extra } when the page round-trips byte for byte, else null (show the text box).
+export function topicsParse(text) {
+  if (typeof text !== 'string') return null
+  const m = { tell: [], never: [], extra: '' }
+  let rest = text
+  for (const k of ['tell', 'never']) {
+    if (!rest.startsWith(`${TOPICS_HEADS[k]}\n`)) continue
+    rest = rest.slice(TOPICS_HEADS[k].length + 1)
+    while (rest.startsWith('- ')) {
+      const nl = rest.indexOf('\n')
+      if (nl < 0) return null
+      const t = rest.slice(2, nl)
+      if (topicClean(t) !== t) return null
+      m[k].push(t)
+      rest = rest.slice(nl + 1)
+    }
+    if (rest.startsWith('\n')) rest = rest.slice(1)
+    else if (rest !== '') return null
+  }
+  if (rest !== '') {
+    if (!rest.startsWith(`${TOPICS_HEADS.extra}\n`) || !rest.endsWith('\n')) return null
+    m.extra = rest.slice(TOPICS_HEADS.extra.length + 1, -1)
+  }
+  return topicsText(m) === text ? m : null
+}
+
+export const V5_OFF_TEXT = { needs_v5: 'Goals, routines and topics need a newer version of Ruby.', other: 'Goals, routines and topics are not available right now.' }
+export const PLACE_HEAD = {
+  helps: ['What Ruby helps with', 'Your goals, the things Ruby does on a schedule, and work Ruby can get ready ahead of time.'],
+  setup: ['Setup', 'Things you set up once. You should rarely need this page.']
+}
+// Tabs: Left / Right, Home and End move to another tab and select it; only the selected tab is in
+// the Tab order, as a tab list should be.
+export function tabKeys(ids, current, select, attr) {
+  return (ev) => {
+    const at = ids.indexOf(current)
+    const to = ev.key === 'ArrowRight' ? (at + 1) % ids.length
+      : ev.key === 'ArrowLeft' ? (at - 1 + ids.length) % ids.length
+        : ev.key === 'Home' ? 0 : ev.key === 'End' ? ids.length - 1 : -1
+    if (at < 0 || to < 0 || ev.altKey || ev.ctrlKey || ev.metaKey) return
+    ev.preventDefault()
+    select(ids[to])
+    const next = ev.currentTarget.querySelector(`[role=tab][${attr}="${ids[to]}"]`)
+    if (next) next.focus()
+  }
+}
+
+// Home's "For you" list, from what the other places already read: prep work ready to read, then how Ruby is
+// running (the same verdict Setup shows). Nothing is listed for a section Ruby did not report.
+export function forYouItems({ ready = 0, activity = null, go = null }) {
+  const nav = (place, s) => (typeof go === 'function' ? () => go(place, s) : null)
+  const out = []
+  if (ready > 0) out.push({ key: 'prep', tone: 'ok', tag: 'Ready', text: ready === 1 ? 'Something Ruby prepared is ready to read.' : `${ready} things Ruby prepared are ready to read.`, actionLabel: 'Open', onAction: nav('helps', 'prep') })
+  if (activity && typeof activity === 'object') {
+    const v = healthVerdict(activity, healthLines(activity))
+    if (v.tone === 'ok') out.push({ key: 'health', tone: 'ok', tag: 'All good', text: 'Everything Ruby reports is working.', actionLabel: 'Details', onAction: nav('setup') })
+    else if (v.tone === 'bad') out.push({ key: 'health', tone: 'bad', tag: 'Needs a look', text: 'Something is not working as it should.', actionLabel: 'See what', onAction: nav('setup') })
+    else out.push({ key: 'health', tone: null, tag: 'Not sure', text: 'Ruby has not reported on everything yet.', actionLabel: 'Details', onAction: nav('setup') })
+  }
+  return out
 }
 
 export function ControlsRoot({ ctx }) {
   const profile = useValue(host.state.profile)
-  const [tab, setTab] = useState('today')
+  const [tab, setTab] = useState('home')       // the place asked for; the place shown falls back to Home
+  const [sub, setSub] = useState('goals')      // the Goals & routines sub-section asked for
+  const [caps, setCaps] = useState(null)       // { v4 } from the settings read; null until it has answered
+  const page = useRef(null)                    // ControlsPage's { load }: the settings read, polled from here
+  const onCaps = useCallback((v) => setCaps((c) => { const v4 = v === null ? !!(c && c.v4) : v; return c && c.v4 === v4 ? c : { v4 } }), [])
   const [v5, setV5] = useState(null)
   const [ms, setMs] = useState(null)   // Missions: null = this backend has no missions route (older Controls)
   const seq = useRef(0)
@@ -1831,7 +3109,7 @@ export function ControlsRoot({ ctx }) {
     }
   }, [ctx])
   // Missions: a separate section with its own route. A failed poll keeps the last good view, marked stale (writes
-  // blocked); a backend without the route (404) shows no Missions tab at all.
+  // blocked); a backend without the route (404) shows no Prep work section at all.
   const loadMs = useCallback(async (poll = false) => {
     if (host.state.profile.get() !== TARGET || (poll === true && mflight.current > 0)) return
     const n = ++mseq.current
@@ -1849,7 +3127,7 @@ export function ControlsRoot({ ctx }) {
     } finally { mflight.current -= 1 }
   }, [ctx])
   // Provider choices: a separate section with its own route, like Missions. A backend without the route (404) shows
-  // no Choices tab at all; a failed poll keeps the last good view, marked stale (changes blocked).
+  // no provider choices under Setup at all; a failed poll keeps the last good view, marked stale (changes blocked).
   const [pvs, setPvs] = useState(null)
   const pseq = useRef(0)
   const pflight = useRef(0)
@@ -1873,131 +3151,263 @@ export function ControlsRoot({ ctx }) {
     seq.current += 1
     mseq.current += 1
     pseq.current += 1
-    setTab('today')
+    setTab('home')
+    setSub('goals')
+    setCaps(null)
     setV5(null)
     setMs(null)
     setPvs(null)
     if (profile === TARGET) { load5(); loadMs(); loadPv() }
     return undefined
   }, [profile, load5, loadMs, loadPv])
-  // Opening Missions always re-reads Ruby: a Stop or Pause pressed on Today must show there at once, not at the
-  // next poll (the backend refuses enabling either way; this keeps the page from looking more permissive).
-  useEffect(() => { if (tab === 'missions') loadMs() }, [tab, loadMs])
-  useEffect(() => { if (tab === 'providers') loadPv() }, [tab, loadPv])
   const live5 = !!(v5 && !v5.off)
   const liveMs = !!ms
   const livePv = !!pvs
+  const v4 = !!(caps && caps.v4)
+  // Until v5 and the settings read have both answered (ok or not) the tab bar is not drawn, so it never grows under
+  // the pointer. A bar that would hold Home alone is not drawn either: an older Ruby keeps its page as it was.
+  const list = profile === TARGET && v5 !== null && caps !== null ? placesFor({ v4, v5: live5, missions: liveMs, providers: livePv }) : ['home']
+  const hosted = list.length > 1
+  const shown = list.includes(tab) ? tab : 'home'
+  const subs = helpSubsFor({ v5: live5, missions: liveMs })
+  const shownSub = shown !== 'helps' ? null : subs.includes(sub) ? sub : subs[0]
+  const onPrep = shownSub === 'prep'
+  // What the visible place needs from Ruby: the settings read (/state) everywhere it draws settings; v5 for Goals,
+  // Routines, Steering and Activity; Missions for Prep work; provider choices for Setup.
+  // The settings read runs on every place once Ruby describes v4: the Save bar is on all of them, and a read that
+  // failed must be able to recover wherever the user is. Home reads v5 too, because its "For you" list says how
+  // Ruby is running right now.
+  const needsState = shown === 'home' || v4
+  const needs5 = live5 && (shown === 'home' || shown === 'style' || shown === 'setup' || (shown === 'helps' && !onPrep))
+  const needsPv = livePv && shown === 'setup'
+  // A first Goals read that FAILED (Ruby answered with an error, not "this Ruby has no Goals") is asked again at each
+  // poll until it answers, so Goals & routines, the notes and the health card are not missing for the whole visit.
+  const retry5 = !!(v5 && v5.off && v5.off !== 'needs_v5')
+  // Opening Prep work always re-reads Ruby: a Stop or Pause pressed on Home must show there at once, not at the
+  // next poll (the backend refuses enabling either way; this keeps the page from looking more permissive).
+  useEffect(() => { if (onPrep) loadMs() }, [onPrep, loadMs])
+  useEffect(() => { if (needsPv) loadPv() }, [needsPv, loadPv])
+  // Coming back to a place that draws settings from one that does not (where /state was not polled) re-reads it.
+  const statePolled = useRef(true)
   useEffect(() => {
-    if (tab === 'today' || !(live5 || liveMs || livePv)) return undefined
-    const stop = ctx.setInterval(() => (tab === 'missions' ? loadMs(true) : tab === 'providers' ? loadPv(true) : load5()), POLL_MS)
+    if (needsState && !statePolled.current && page.current) page.current.load(false)
+    statePolled.current = needsState
+  }, [needsState])
+  // One interval for the whole shell (ControlsPage registers none while hosted): it polls what the place needs.
+  useEffect(() => {
+    if (!hosted) return undefined
+    const stop = ctx.setInterval(() => Promise.all([
+      needsState && page.current ? page.current.load(false) : null,
+      needs5 || retry5 ? load5() : null,
+      onPrep ? loadMs(true) : null,
+      needsPv ? loadPv(true) : null]), POLL_MS)
     return () => { if (typeof stop === 'function') stop() }
-  }, [tab, live5, liveMs, livePv, ctx, load5, loadMs, loadPv])
-  // Until v5 has answered (ok or not) the tab bar is not drawn, so it never grows under the pointer.
-  if (profile !== TARGET || (!live5 && !liveMs && !livePv) || v5 === null) {
-    const off = profile === TARGET && v5 && v5.off ? e('div', { className: 'rc-tabs' }, e('span', { className: 'rc-v5-off' },
-      `Goals, Ideas, Steering: ${v5.off === 'needs_v5' ? V5_CODE_TEXT.needs_v5 : unknown(v5.off)}`)) : null
-    return e('div', null, off, e(ControlsPage, { ctx }))
-  }
+  }, [hosted, needsState, needs5, retry5, onPrep, needsPv, ctx, load5, loadMs, loadPv])
+
   const alerts = live5 ? (v5.st.activity && v5.st.activity.alerts) || 0 : 0
   const readyMs = liveMs && ms.m && ms.m.ok === true ? missionReadyCount(ms.m) : 0
-  const list = [...(live5 ? V5_TABS : [['today', 'Today']]), ...(liveMs ? [['missions', 'Missions']] : []),
-    ...(livePv ? [['providers', 'Choices']] : [])]
-  const shown = list.some(([id]) => id === tab) ? tab : 'today'
-  const bar = e('div', { className: 'rc-tabs', role: 'tablist', 'aria-label': 'Ruby Controls sections' },
-    ...list.map(([id, label]) => e('button', { key: id, type: 'button', role: 'tab', 'data-section': id, 'aria-selected': String(shown === id), onClick: () => setTab(id) },
-      sectionIcon(id), label, id === 'activity' && alerts ? e('span', { className: 'rc-badge', 'aria-label': `${alerts} problem${alerts === 1 ? '' : 's'}` }, String(alerts))
-        : id === 'missions' && readyMs ? e('span', { className: 'rc-badge', 'data-tone': 'ok', 'aria-label': `${readyMs} ready to read` }, String(readyMs)) : null)))
-  const off5 = !live5 && v5 && v5.off ? e('span', { className: 'rc-v5-off' },
-    `Goals, Ideas, Steering: ${v5.off === 'needs_v5' ? V5_CODE_TEXT.needs_v5 : unknown(v5.off)}`) : null
-  const body = shown === 'today' ? e(ControlsPage, { ctx })
-    : shown === 'missions' ? e(MissionsPanel, { ctx, m: ms.m, stale: ms.stale || null, reload: loadMs })
-      : shown === 'providers' ? e(ProvidersPanel, { ctx, p: pvs.p, stale: pvs.stale || null, reload: loadPv })
-      : e(V5Panel, { ctx, tab: shown, desc: v5.desc, st: v5.st, stale: v5.stale || null, reload: load5 })
-  return e('div', { className:'rc-shell', 'data-view':shown }, bar, off5, body)
+  // Home's links and its "For you" list: only what Ruby reported (never "all good" about something unread).
+  const go = useCallback((place, s = null) => { setTab(place); if (s) setSub(s) }, [])
+  const forYou = React.useMemo(() => forYouItems({ ready: readyMs, activity: live5 ? v5.st.activity : null, go }), [readyMs, live5, v5, go])
+  const problems = alerts ? e('span', { className: 'rc-badge', 'aria-label': `${alerts} problem${alerts === 1 ? '' : 's'}` }, String(alerts)) : null
+  const ready = () => (readyMs ? e('span', { className: 'rc-badge', 'data-tone': 'ok', 'aria-label': `${readyMs} ready to read` }, String(readyMs)) : null)
+  const label = (pairs, id) => pairs.find(([x]) => x === id)[1]
+  const bar = hosted ? e('div', { className: 'rc-tabs', role: 'tablist', 'aria-label': 'Ruby Controls sections', onKeyDown: tabKeys(list, shown, setTab, 'data-section') },
+    ...list.map((id) => e('button', { key: id, type: 'button', role: 'tab', 'data-section': id, 'aria-selected': String(shown === id), tabIndex: shown === id ? 0 : -1, onClick: () => setTab(id) },
+      sectionIcon(id), e('span', { className: 'rc-tab-label' }, label(PLACES, id)), id === 'setup' ? problems : id === 'helps' ? ready() : null))) : null
+  // One live sub-section needs no sub-bar.
+  const subBar = hosted && shown === 'helps' && subs.length > 1 ? e('div', { className: 'rc-subtabs' },
+    e('div', { className: 'rc-seg', role: 'tablist', 'aria-label': 'Goals & routines sections', onKeyDown: tabKeys(subs, shownSub, setSub, 'data-sub') },
+      ...subs.map((id) => e('button', { key: id, type: 'button', role: 'tab', 'data-sub': id, 'aria-selected': String(shownSub === id), tabIndex: shownSub === id ? 0 : -1, onClick: () => setSub(id) },
+        e('span', { className: 'rc-tab-label' }, label(HELP_SUBS, id)), id === 'prep' ? ready() : null)))) : null
+  const offText = profile === TARGET && v5 && v5.off ? (v5.off === 'needs_v5' ? V5_OFF_TEXT.needs_v5 : V5_OFF_TEXT.other) : null
+  const offNote = offText ? e('span', { className: 'rc-v5-off', title: v5.off === 'needs_v5' ? undefined : String(v5.off) }, offText) : null
+  const off = !offNote ? null : hosted ? offNote : e('div', { className: 'rc-tabs' }, offNote)
+  // Goals & routines and Setup open with a heading, as Schedule and Style do (theirs are drawn with the settings).
+  const headText = hosted ? PLACE_HEAD[shown] : null
+  const head = headText ? e('div', { className: 'rc-place-head', 'data-rc': 'place-head' }, e('h1', null, headText[0]), e('p', null, headText[1])) : null
+  // The place: keyed siblings in one frame, so a panel that stays on screen keeps its state when the order changes.
+  // ControlsPage is always among them (it owns the settings draft); V4Board's dock is ordered last by CSS.
+  const v5Panel = (t) => (live5 ? e(V5Panel, { key: 'v5', ctx, tab: t, desc: v5.desc, st: v5.st, stale: v5.stale || null, reload: load5 }) : null)
+  const settings = e(ControlsPage, { key: 'page', ctx, place: shown, hosted, onCaps, api: page, forYou: hosted ? forYou : [], go: hosted ? go : null })
+  const kids = shown === 'helps' ? [onPrep ? e(MissionsPanel, { key: 'ms', ctx, m: ms.m, stale: ms.stale || null, reload: loadMs }) : v5Panel(shownSub === 'routines' ? 'ideas' : 'goals'), settings]
+    : shown === 'style' ? [settings, v5Panel('steering')]
+      : shown === 'setup' ? [v5Panel('activity'), livePv ? e(ProvidersPanel, { key: 'pv', ctx, p: pvs.p, stale: pvs.stale || null, reload: loadPv }) : null, settings]
+        : [settings]
+  return e('div', hosted ? { className: 'rc-shell', 'data-view': shown, 'data-sub': shownSub || undefined } : {}, bar, head, subBar, off,
+    e('div', { className: 'rc-place', 'data-place': shown }, kids.filter(Boolean)))
 }
 
-export function V5Panel({ ctx, tab, desc, st, stale = null, reload }) {
-  const [confirm, setConfirm] = useState(null)
+// What a confirm box asks, per operation that keeps one (rule D), and the words used when a one-press operation's
+// preview was not a plain ok and so waits for a press (rule C's fallback). Ruby's own preview sentences are the lines.
+const B_ASK = {
+  complete: { title: 'Mark this goal as done?', yes: 'Yes, mark it done', no: 'Not yet' },
+  delete: { title: 'Delete this goal?', yes: 'Yes, delete', no: 'Keep it', danger: true },
+  steering: { title: 'Save these notes?', yes: 'Yes, save these notes', no: 'Not now' },
+  check: { title: 'Ruby wants you to check this first', yes: 'Yes, go ahead', no: 'Cancel' }
+}
+const B_REFUSED = 'Ruby did not accept this. Nothing was changed.'
+// A message: plain words first; Ruby's own record line (it names things by their internal id) and Ruby's code (and
+// field), when there is one, under a small closed disclosure.
+function bNote(m) {
+  return e('div', { className: 'rc-msg rc-b-msg', 'data-tone': m.tone, role: m.tone === 'bad' ? 'alert' : 'status', 'data-rc': 'b-note', 'data-code': m.code || undefined },
+    e('span', null, m.text),
+    m.code || m.more ? e('details', { className: 'rc-b-more' }, e('summary', null, 'Technical details'),
+      m.more ? e('p', { className: 'rc-muted', 'data-rc': 'b-note-more' }, `Ruby\u2019s record: ${m.more}`) : null,
+      m.code ? e('p', { className: 'rc-muted' }, `Ruby\u2019s code: ${m.code}${m.field ? ` (${m.field})` : ''}`) : null) : null)
+}
+// What a saved goal operation says on the line. Ruby's own sentence about it goes under the disclosure, word for word.
+const B_SAVED = { create: 'your new goal.', milestone_add: 'the new step.', milestone_done: 'the step is marked done.', progress: 'your progress.',
+  note: 'your note.', update: 'your changes to this goal.', complete: 'the goal is marked as done.', delete: 'the goal was deleted.' }
+const bRefusal = (x, at) => ({ tone: 'bad', at, code: x && x.code ? String(x.code) : null, field: x && x.field ? String(x.field) : null,
+  text: `Not saved. ${(x && V5_CODE_TEXT[x.code]) || B_REFUSED}` })
+
+export function V5Panel({ ctx, tab, desc, st, stale = null, reload, onePressList = ONE_PRESS }) {
+  const [confirm, setConfirm] = useState(null)   // { kind, pv, body, rev, at, ask }: drawn by slot(at), next to its control
   const [busy, setBusy] = useState(false)
-  const [msg, setMsg] = useState(null)
+  const [msg, setMsg] = useState(null)           // { tone, text, at, code, field }: at null = the top of the panel
   const [open, setOpen] = useState(null)
   const [detail, setDetail] = useState(null)
   const [setup, setSetup] = useState(null)
+  const [saved, setSaved] = useState(0)          // Steering saves so far: the editor drops its draft at each one
   const live = useRef(true)
+  const flight = useRef(false)                   // 'preview' | 'commit' while one is on its way: nothing else is sent meanwhile
+  const asked = useRef(0)                        // counts previews asked and places left: an answer to an older count is dropped
+  const gseq = useRef(0)                         // the newest goal read wins
   useEffect(() => () => { live.current = false }, [])
-  useEffect(() => { setConfirm(null); setMsg(null) }, [tab])
-  // An open review is bound to what it was made on: a newer Goals revision or Steering page withdraws it, and so does
-  // losing contact with Ruby (the text being edited stays; only the review goes).
+  // Leaving a place (or a sub-section) withdraws its open question and message, and a preview still on its way is
+  // dropped when it answers: it opens no confirm, commits nothing and does not lock the place the user is in now.
+  // A commit already on its way cannot be taken back; it finishes, and nothing else is sent until it has.
+  useEffect(() => {
+    setConfirm(null); setMsg(null)
+    asked.current += 1
+    if (flight.current === 'preview') { flight.current = false; setBusy(false) }
+  }, [tab])
+  // An open confirm is bound to what it was made on: a newer Goals revision or Steering page withdraws it, and so does
+  // losing contact with Ruby (the text being edited stays; only the confirm goes).
   const goalsRev = st.goals ? st.goals.revision : null
   const steerSha = st.steering ? st.steering.sha : null
   const revOf = (kind) => (kind === 'goals' ? goalsRev : steerSha)
   useEffect(() => {
     if (confirm && revOf(confirm.kind) !== confirm.rev) {
+      setMsg({ tone: 'warn', at: confirm.at, text: 'Changed in Ruby since you were asked, so this can no longer be confirmed. Nothing was saved; your text is kept. Try again.' })
       setConfirm(null)
-      setMsg({ tone: 'warn', text: 'Changed in Ruby since you reviewed it, so this review can no longer be confirmed. Nothing was saved; your text is kept. Review again.' })
     }
   }, [goalsRev, steerSha])
   useEffect(() => {
     if (stale && confirm) {
+      setMsg({ tone: 'warn', at: confirm.at, text: 'The open question was withdrawn because Ruby could not be reached. Nothing was saved; your text is kept.' })
       setConfirm(null)
-      setMsg({ tone: 'warn', text: 'The open review was withdrawn because Ruby could not be reached. Nothing was saved; your text is kept.' })
     }
   }, [stale])
 
-  const showGoal = async (slug) => {
+  // keep = refresh the goal that is already open without blanking it (after a save), so focus stays where it was.
+  const loadGoal = async (slug, keep = false) => {
+    const n = ++gseq.current
     setOpen(slug)
-    setDetail(null)
+    if (!keep) setDetail(null)
     try {
       const r = await ctx.rest('/goals/show', { method: 'POST', body: { target_profile: TARGET, goal: slug } })
-      if (live.current) setDetail(r.goal)
-    } catch (err) { if (live.current) setDetail({ error: parseRestError(err) }) }
+      if (live.current && n === gseq.current) setDetail(r.goal)
+    } catch (err) { if (live.current && n === gseq.current) setDetail({ error: parseRestError(err) }) }
   }
-  const review = async (kind, body, label) => {
-    if (stale) return
-    const rev = revOf(kind)
-    setBusy(true)
-    setMsg(null)
-    try {
-      const pv = await ctx.rest(`/${kind}/preview`, { method: 'POST', body: { target_profile: TARGET, ...body } })
-      if (live.current) setConfirm({ kind, pv, body, label, rev })
-    } catch (err) {
-      if (live.current) { setConfirm(null); setMsg({ tone: 'bad', text: `Not saved: ${v5ErrText(parseRestError(err))}` }) }
-    } finally { if (live.current) setBusy(false) }
+  // Opening or closing a goal withdraws a question or message that sat inside the goal that was open.
+  const showGoal = (slug) => {
+    if (flight.current) return undefined
+    if (confirm && confirm.at !== 'top') setConfirm(null)
+    if (msg && msg.at != null && msg.at !== 'top') setMsg(null)
+    if (slug !== open) return loadGoal(slug)
+    gseq.current += 1
+    setOpen(null)
+    setDetail(null)
+    return undefined
   }
-  const commit = async () => {
-    if (!confirm || stale) return
-    const { kind, pv, body } = confirm
+  // The commit: exactly the previewed body with Ruby's nonce, digest and base. Resolves true when Ruby saved it.
+  const send = async (c) => {
+    const { kind, pv, body, at } = c
     setBusy(true)
     try {
       const base = kind === 'goals' ? { base_revision: pv.base_revision } : { base_sha: pv.base_sha }
       const r = await ctx.rest(`/${kind}/commit`, { method: 'POST', body: { target_profile: TARGET, intent: pv.intent, digest: pv.digest, ...base, ...body } })
-      if (!live.current) return
+      if (!live.current) return true
+      const op = kind === 'goals' && body.op ? body.op.op : null
       setConfirm(null)
-      setMsg({ tone: 'ok', text: kind === 'goals' ? `Saved by Ruby: ${r.line || 'done'}` : `Saved by Ruby: steering page (${r.chars} characters).` })
-      if (kind === 'goals' && body.op && body.op.op === 'delete') { setOpen(null); setDetail(null) }
+      setMsg(kind === 'goals' ? { tone: 'ok', at: op === 'delete' ? 'top' : at, text: `Saved by Ruby: ${B_SAVED[op] || 'your change.'}`, more: bStr(r.line) ? r.line : null }
+        : { tone: 'ok', at, text: `Saved by Ruby: your notes (${r.chars} characters).` })
+      if (op === 'delete') { gseq.current += 1; setOpen(null); setDetail(null) }
+      if (c.onSaved) c.onSaved(r)
       await reload()
-      if (kind === 'goals' && open && !(body.op && body.op.op === 'delete')) await showGoal(open)
+      if (!live.current) return true
+      if (kind === 'steering') setSaved((n) => n + 1)
+      // A new goal opens when Ruby names it; otherwise the open goal is read again.
+      const next = op === 'create' && bStr(r.goal) ? r.goal : op === 'delete' ? null : open
+      if (kind === 'goals' && next) await loadGoal(next, next === open)
+      return true
     } catch (err) {
-      if (live.current) { setConfirm(null); setMsg({ tone: 'bad', text: `Not saved: ${v5ErrText(parseRestError(err))}` }) }
-    } finally { if (live.current) setBusy(false) }
+      if (live.current) { setConfirm(null); setMsg(bRefusal(parseRestError(err), at)) }
+      return false
+    } finally { flight.current = false; if (live.current) setBusy(false) }
   }
-  const confirmBox = confirm ? e('div', { className: 'rc-msg', 'data-tone': 'warn', role: 'group', 'aria-label': 'Review changes' },
-    e('p', { className: 'rc-in-force' }, confirm.label || 'Review'),
-    e('ul', { className: 'rc-list' }, ...confirm.pv.effects.map((t, i) => e('li', { key: String(i) }, t))),
-    e('div', { className: 'rc-row' },
-      e('button', { type: 'button', disabled: busy, onClick: commit }, confirm.body.op && confirm.body.op.op === 'delete' ? 'Confirm delete' : 'Confirm save'),
-      e('button', { type: 'button', disabled: busy, onClick: () => setConfirm(null) }, 'Cancel'))) : null
-  const msgBox = msg ? e('div', { className: 'rc-msg', 'data-tone': msg.tone, role: 'status' }, msg.text) : null
-  const staleBox = stale ? e('div', { className: 'rc-msg', 'data-tone': 'warn', role: 'alert', 'data-rc': 'stale' },
-    `Ruby Controls could not refresh from Ruby (${stale}). What you see may be out of date; your unsaved text is kept, and saving is paused until Ruby answers again.`) : null
-  const wrap = (label, ...kids) => e('div', { className: 'rc', role: 'region', 'aria-label': `Ruby ${label}` },
-    e('div', { className: 'rc-head' }, e('h1', null, label), e('span', { className: 'rc-chip' }, `Profile: ${TARGET}`)), staleBox, msgBox, confirmBox, ...kids)
+  // Every write starts here: ask Ruby to preview, then either commit at once (rule C: the operation is in ONE_PRESS and
+  // the preview is a plain ok) or open a confirm at the control that asked (rule D, and anything that is not plain).
+  // A refused or unusable preview is shown and nothing is committed. at names the slot; ask the confirm's words.
+  const run = async (kind, body, at, ask = B_ASK.check, onSaved = null) => {
+    if (stale || busy || confirm || flight.current) return false
+    flight.current = 'preview'
+    const n = ++asked.current
+    const rev = revOf(kind)
+    setBusy(true)
+    setMsg(null)
+    let pv = null
+    try {
+      pv = await ctx.rest(`/${kind}/preview`, { method: 'POST', body: { target_profile: TARGET, ...body } })
+    } catch (err) {
+      if (!live.current || n !== asked.current) return false
+      flight.current = false
+      setMsg(bRefusal(parseRestError(err), at)); setBusy(false)
+      return false
+    }
+    // The user left the place this was asked from (or the page is gone): the answer is dropped, whatever it says.
+    if (!live.current || n !== asked.current) return false
+    if (!previewUsable5(pv)) {
+      flight.current = false
+      setMsg(bRefusal(pv && typeof pv === 'object' ? pv : null, at))
+      setBusy(false)
+      return false
+    }
+    const c = { kind, pv, body, rev, at, ask, onSaved }
+    if (onePress(kind, body, onePressList) && previewPlainOk(pv, kind)) { flight.current = 'commit'; return send(c) }
+    flight.current = false
+    setConfirm(c)
+    setBusy(false)
+    return false
+  }
+  const commit = () => {
+    if (!confirm || stale || flight.current) return false
+    flight.current = 'commit'
+    return send(confirm)
+  }
+  const boxRef = useFocusOnOpen(confirm ? `${confirm.at}|${confirm.pv.intent}` : null)
+  const confirmBox = () => uiConfirm({ label: confirm.ask.title, title: confirm.ask.title, lines: confirm.pv.effects, tone: confirm.ask.danger ? 'bad' : 'warn',
+    confirmLabel: confirm.ask.yes, cancelLabel: confirm.ask.no, onConfirm: commit, onCancel: () => setConfirm(null), busy, blocked: !!stale,
+    danger: !!confirm.ask.danger, boxRef, name: confirm.kind === 'goals' ? confirm.body.op.op : confirm.kind })
+  // What belongs at a control: its open confirm, else the last message about it. any() is for a place that stands in
+  // when the control itself is not on screen (a goal that was closed or could not be read).
+  const slot = (at) => (confirm && confirm.at === at ? confirmBox() : msg && msg.at === at ? bNote(msg) : null)
+  const any = () => (confirm ? confirmBox() : msg && msg.at != null ? bNote(msg) : null)
+  const staleBox = stale ? e('div', { className: 'rc-msg rc-b-msg', 'data-tone': 'warn', role: 'alert', 'data-rc': 'stale', 'data-code': String(stale) },
+    'Ruby Controls could not refresh from Ruby. What you see may be out of date; your unsaved text is kept, and saving is paused until Ruby answers again.',
+    e('details', { className: 'rc-b-more' }, e('summary', null, 'Technical details'), e('p', { className: 'rc-muted' }, `Ruby\u2019s code: ${stale}`))) : null
+  // The regions are named with the words on screen (not the older tab names Ideas, Steering and Activity).
+  const wrap = (label, ...kids) => e('div', { className: 'rc', role: 'region', 'aria-label': label },
+    staleBox, msg && msg.at == null ? bNote(msg) : null, ...kids)
 
   const locked = busy || !!confirm || !!stale
-  if (tab === 'goals') return wrap('Goals', e(GoalsTab, { desc, g: st.goals, open, detail, busy: locked, showGoal, review }))
-  if (tab === 'ideas') return wrap('Ideas', e(IdeasTab, { ctx, ideas: st.ideas, setup, setSetup, reload, stale }))
-  if (tab === 'steering') return wrap('Steering', e(SteeringTab, { desc, s: st.steering, busy: locked, review }))
-  return wrap('Activity', e(ActivityTab, { a: st.activity }))
+  if (tab === 'goals') return wrap('Ruby Goals', e(GoalsTab, { desc, g: st.goals, open, detail, busy: locked, showGoal, run, slot, any }))
+  if (tab === 'ideas') return wrap('Ruby Routines', e(IdeasTab, { ctx, ideas: st.ideas, setup, setSetup, reload, stale, onePressList }))
+  // frozen: Ruby is checking or saving, or a confirm is open. The notes editor cannot change under any of them.
+  if (tab === 'steering') return wrap('What Ruby should bring up', e(SteeringTab, { desc, s: st.steering, busy: locked, frozen: busy || !!confirm, stale: !!stale, run, slot, saved }))
+  return wrap('Is everything working', e(ActivityTab, { a: st.activity }))
 }
 
 function useForm(init) {
@@ -2010,82 +3420,131 @@ const opBody = (op, fields) => {
   for (const [k, v] of Object.entries(fields)) if (v !== '' && v != null) o[k] = v
   return { op: o }
 }
+// Ruby could not be read: plain words, with the code Ruby gave under a disclosure.
+const bUnread = (what, code) => bNote({ tone: 'bad', text: `Ruby did not report on ${what}.`, code: code || 'not_reported' })
+// Enter in an add field does what its button does. An Enter that only accepts an input method's candidate (the text
+// is still being composed: isComposing, or keyCode 229 where the browser does not set it) is left to the input method.
+const bComposing = (ev) => !!(ev.isComposing || (ev.nativeEvent && ev.nativeEvent.isComposing) || ev.keyCode === 229)
+const bEnter = (fn) => (ev) => { if (ev.key === 'Enter' && !bComposing(ev)) { ev.preventDefault(); fn() } }
+const B_NEW_GOAL = { title: '', category: 'health', why: '', target: '', parent: '' }
 
-function GoalsTab({ desc, g, open, detail, busy, showGoal, review }) {
-  const [c, setC, cb] = useForm({ title: '', category: 'health', why: '', target: '', parent: '' })
-  if (!g || !g.ok) return e('div', { className: 'rc-msg', 'data-tone': 'bad' }, `Goals: ${unknown(g && g.code)}`)
+function GoalsTab({ desc, g, open, detail, busy, showGoal, run, slot, any }) {
+  const [c, setC, cb] = useForm(B_NEW_GOAL)
+  const [adding, setAdding] = useState(false)
+  if (!g || !g.ok) return bUnread('your goals', g && g.code)
   const cats = desc.goals.categories
   const ro = !g.writable
   const tops = g.goals.filter((x) => !x.parent && x.status === 'active')
+  const titles = Object.fromEntries(g.goals.map((x) => [x.slug, x.title]))
+  const canAdd = !busy && !ro && !!c.title.trim()
+  const add = () => { if (canAdd) run('goals', opBody('create', c), 'top', B_ASK.check, () => { setC(B_NEW_GOAL); setAdding(false) }) }
+  const ready = !!(open && detail && !detail.error && g.goals.some((x) => x.slug === open))
   return e('div', { className: 'rc-grid' },
-    ro ? e('div', { className: 'rc-msg rc-span', 'data-tone': 'warn' }, g.switch === 'off'
-      ? 'Goals are off in Ruby (controls/goals.json). You can read them here; changes are refused until goals are turned on in Ruby.'
-      : `Goals switch unreadable (${g.switch}); changes are refused.`) : null,
-    e('section', { className: 'rc-card', 'aria-label': 'Goal list' },
-      e('h2', null, `Goals \u00b7 ${g.active} active, ${g.completed} completed`),
-      e('p', { className: 'rc-muted' }, desc.mechanism.goals),
+    ro ? e('div', { className: 'rc-msg rc-b-msg rc-span', 'data-tone': 'warn', 'data-rc': 'goals-readonly', 'data-code': g.switch === 'off' ? undefined : String(g.switch) }, g.switch === 'off'
+      ? 'Goals are off in Ruby. You can read them here; changes are refused until goals are turned on in Ruby.'
+      : 'Ruby could not tell whether goals are on, so changes are refused. You can still read them here.') : null,
+    e('section', { className: 'rc-card rc-span', 'aria-label': 'Your goals', 'data-rc': 'goals' },
+      e('div', { className: 'rc-b-top' }, e('h2', null, 'Your goals'),
+        e('span', { className: 'rc-muted' }, `${g.active} active, ${g.completed} completed`),
+        e('button', { type: 'button', 'data-kind': 'primary', 'data-rc': 'goal-new', 'aria-expanded': adding, disabled: ro, onClick: () => setAdding(!adding) }, adding ? 'Close' : '+ New goal')),
+      adding ? e('div', { className: 'rc-b-new', role: 'group', 'aria-label': 'New goal' },
+        e('label', { htmlFor: 'rc-g-title' }, e('strong', null, 'What do you want to achieve?')),
+        e('div', { className: 'rc-b-add' },
+          e('input', { id: 'rc-g-title', maxLength: desc.goals.title_max, placeholder: 'For example: read one book a month', onKeyDown: bEnter(add), ...cb('title') }),
+          // The kind a goal is filed under is always on screen, with its label, before Add goal is pressed.
+          e('label', { htmlFor: 'rc-g-cat', className: 'rc-b-kind' }, 'What is it about?'),
+          e('select', { id: 'rc-g-cat', ...cb('category') }, ...cats.map((k) => e('option', { key: k, value: k }, bCap(k)))),
+          e('button', { type: 'button', 'data-kind': 'primary', 'data-rc': 'goal-add', disabled: !canAdd, onClick: add }, 'Add goal')),
+        e('details', { className: 'rc-b-more' }, e('summary', null, 'Add a date, a reason or a bigger goal it belongs to'),
+          e('div', { className: 'rc-form' },
+            e('label', { htmlFor: 'rc-g-why' }, 'Why it matters'), e('input', { id: 'rc-g-why', maxLength: desc.goals.why_max, ...cb('why') }),
+            e('label', { htmlFor: 'rc-g-target' }, 'Finish by'), e('input', { id: 'rc-g-target', type: 'date', ...cb('target') }),
+            e('label', { htmlFor: 'rc-g-parent' }, 'Part of'), e('select', { id: 'rc-g-parent', ...cb('parent') }, e('option', { value: '' }, '(a goal of its own)'), ...tops.map((x) => e('option', { key: x.slug, value: x.slug }, x.title))))),
+        e('p', { className: 'rc-muted' }, 'You can add steps afterwards.')) : null,
+      slot('top') || (ready ? null : any()),
       g.goals.length ? null : e('p', { className: 'rc-muted' }, 'No goals yet.'),
-      ...g.goals.map((x) => e('button', { key: x.slug, type: 'button', className: 'rc-goal', 'data-category': x.category, 'aria-expanded': open === x.slug, 'data-open': String(open === x.slug), onClick: () => showGoal(x.slug) },
-        e('span', { className:'rc-mark' }, sectionIcon(x.status === 'completed' ? 'completed' : x.category)),
-        e('div', null, e('div', { className: 'rc-row' }, e('strong', null, `${x.parent ? '\u21b3 ' : ''}${x.title}`),
-          e('span', { className: 'rc-chip', 'data-tone': x.status === 'completed' ? 'ok' : MOMENTUM_TONE[x.momentum] || 'neutral' }, x.status === 'completed' ? 'Completed' : MOMENTUM_LABEL[x.momentum] || unknown(x.momentum))),
-        e('div', { className: 'rc-muted' }, goalLine(x)))))),
-    e('section', { className: 'rc-card', 'aria-label': 'New goal' },
-      e('h2', null, 'New goal'),
-      e('div', { className: 'rc-form' },
-        e('label', { htmlFor: 'rc-g-title' }, 'Title'), e('input', { id: 'rc-g-title', maxLength: desc.goals.title_max, ...cb('title') }),
-        e('label', { htmlFor: 'rc-g-cat' }, 'Category'), e('select', { id: 'rc-g-cat', ...cb('category') }, ...cats.map((k) => e('option', { key: k, value: k }, k))),
-        e('label', { htmlFor: 'rc-g-why' }, 'Why'), e('input', { id: 'rc-g-why', maxLength: desc.goals.why_max, ...cb('why') }),
-        e('label', { htmlFor: 'rc-g-target' }, 'Target date'), e('input', { id: 'rc-g-target', type: 'date', ...cb('target') }),
-        e('label', { htmlFor: 'rc-g-parent' }, 'Subgoal of'), e('select', { id: 'rc-g-parent', ...cb('parent') }, e('option', { value: '' }, '(none)'), ...tops.map((x) => e('option', { key: x.slug, value: x.slug }, x.title)))),
-      e('button', { type: 'button', disabled: busy || ro || !c.title.trim(), onClick: async () => { await review('goals', opBody('create', c), 'Create goal'); setC((x) => x) } }, 'Review new goal')),
-    open ? e(GoalDetail, { key: `${open}:${detail && !detail.error ? detail.updated_at + ':' + detail.entries.length + ':' + detail.milestones.length : 'none'}`, desc, d: detail, ro, busy, review }) : null)
+      ...g.goals.map((x) => {
+        const on = open === x.slug
+        const done = x.status === 'completed'
+        return e('div', { key: x.slug, className: 'rc-b-goal', 'data-goal': x.slug, 'data-open': String(on), 'data-child': x.parent ? 'true' : undefined },
+          e('button', { type: 'button', className: 'rc-goal', 'data-category': x.category, 'aria-expanded': on, 'data-open': String(on), onClick: () => showGoal(x.slug) },
+            e('span', { className: 'rc-mark' }, sectionIcon(done ? 'completed' : x.category)),
+            e('span', { className: 'rc-b-goal-id' }, e('strong', null, `${x.parent ? '\u21b3 ' : ''}${x.title}`), e('span', { className: 'rc-muted' }, goalLine(x))),
+            uiPill(done ? 'Done' : MOMENTUM_LABEL[x.momentum] || bCap(x.momentum), { tone: done ? 'ok' : MOMENTUM_TONE[x.momentum] || 'none' })),
+          on ? e('div', { className: 'rc-b-goal-body' }, e(GoalDetail, { key: x.slug, desc, d: detail, ro, busy, run, slot, titles })) : null)
+      }),
+      e('details', { className: 'rc-b-more' }, e('summary', null, 'How goals are kept'), e('p', { className: 'rc-muted' }, desc.mechanism.goals))))
 }
 
-function GoalDetail({ desc, d, ro, busy, review }) {
-  const [f, , fb] = useForm(d && !d.error ? { title: d.title, why: d.why || '', target: d.target_date || '', category: d.category, momentum: d.momentum } : {})
+function GoalDetail({ desc, d, ro, busy, run, slot, titles }) {
+  const [f, setF] = useState({})   // edits not sent yet, by field; a field that was not touched shows Ruby's value
   const [p, setP, pb] = useForm({ text: '', note: '', mtitle: '', mdue: '' })
-  if (!d) return e('section', { className: 'rc-card rc-span' }, e('p', { className: 'rc-muted' }, 'Loading goal\u2026'))
-  if (d.error) return e('section', { className: 'rc-card rc-span' }, e('div', { className: 'rc-msg', 'data-tone': 'bad' }, v5ErrText(d.error)))
+  if (!d) return e('p', { className: 'rc-muted' }, 'Loading goal\u2026')
+  if (d.error) return bNote({ tone: 'bad', text: `This goal could not be read. ${V5_CODE_TEXT[d.error.code] || ''}`.trim(), code: d.error.code || 'error', field: d.error.field })
   const closed = d.status !== 'active'
   const off = busy || ro || closed
+  const cur = { title: d.title || '', why: d.why || '', target: d.target_date || '', category: d.category || '' }
   const changed = {}
-  for (const k of ['title', 'why', 'target', 'category', 'momentum']) {
-    const cur = k === 'target' ? (d.target_date || '') : (d[k] || '')
-    if ((f[k] || '') !== cur && f[k] !== undefined) changed[k] = f[k]
-  }
-  return e('section', { className: 'rc-card rc-span', 'aria-label': `Goal ${d.title}` },
-    e('h2', null, d.title),
-    e('p', { className: 'rc-muted' }, `${d.category} \u00b7 ${d.status}${d.target_date ? ' \u00b7 by ' + d.target_date : ''}${d.parent ? ' \u00b7 subgoal of ' + d.parent : ''}${d.subgoals.length ? ' \u00b7 subgoals: ' + d.subgoals.join(', ') : ''}`),
+  for (const k of Object.keys(cur)) if (f[k] !== undefined && f[k] !== cur[k]) changed[k] = f[k]
+  const fb = (k) => ({ value: f[k] !== undefined ? f[k] : cur[k], onChange: (ev) => { const v = ev.target.value; setF((x) => ({ ...x, [k]: v })) } })
+  const goal = d.slug
+  const at = (k) => `${goal}/${k}`   // a slot inside this goal: a confirm or message never shows under another goal
+  const clear = (...keys) => () => setP((x) => ({ ...x, ...Object.fromEntries(keys.map((k) => [k, ''])) }))
+  const addStep = () => { if (!off && p.mtitle.trim()) run('goals', opBody('milestone_add', { goal, title: p.mtitle, due: p.mdue }), at('steps'), B_ASK.check, clear('mtitle', 'mdue')) }
+  const logIt = () => { if (!off && p.text.trim()) run('goals', opBody('progress', { goal, text: p.text }), at('progress'), B_ASK.check, clear('text')) }
+  const addNote = () => { if (!off && p.note.trim()) run('goals', opBody('note', { goal, text: p.note }), at('note'), B_ASK.check, clear('note')) }
+  const family = [d.parent ? `Part of \u201c${titles[d.parent] || d.parent}\u201d` : null,
+    d.subgoals.length ? `Smaller goals: ${d.subgoals.map((s) => titles[s] || s).join(', ')}` : null].filter(Boolean).join(' \u00b7 ')
+  return e('div', { 'data-rc': 'goal-detail', role: 'group', 'aria-label': `Goal ${d.title}` },
+    closed ? e('p', { className: 'rc-muted', 'data-rc': 'goal-closed' }, `This goal is ${d.status === 'completed' ? 'done' : bWords(d.status)}, so it can no longer be changed.`) : null,
     d.why ? e('p', null, `Why: ${d.why}`) : null,
-    e('h3', null, 'Milestones'),
-    d.milestones.length ? e('ul', { className: 'rc-list' }, ...d.milestones.map((m) => e('li', { key: String(m.id) },
-      `${m.done_at ? '\u2713 ' : ''}${m.title}${m.due ? ' (due ' + m.due + ')' : ''}${m.done_at ? ' \u2014 done ' + day(m.done_at) : ''} `,
-      m.done_at ? null : e('button', { type: 'button', disabled: off, onClick: () => review('goals', opBody('milestone_done', { goal: d.slug, milestone: String(m.id) }), 'Mark milestone done') }, 'Mark done')))) : e('p', { className: 'rc-muted' }, 'No milestones.'),
-    e('div', { className: 'rc-form' },
-      e('label', { htmlFor: 'rc-m-title' }, 'New milestone'), e('input', { id: 'rc-m-title', maxLength: desc.goals.milestone_max, ...pb('mtitle') }),
-      e('label', { htmlFor: 'rc-m-due' }, 'Due'), e('input', { id: 'rc-m-due', type: 'date', ...pb('mdue') })),
-    e('button', { type: 'button', disabled: off || !p.mtitle.trim(), onClick: () => review('goals', opBody('milestone_add', { goal: d.slug, title: p.mtitle, due: p.mdue }), 'Add milestone') }, 'Review milestone'),
+    family ? e('p', { className: 'rc-muted' }, family) : null,
+    e('h3', null, 'Steps'),
+    d.milestones.length ? e('ul', { className: 'rc-b-steps' }, ...d.milestones.map((m) => e('li', { key: String(m.id), 'data-step': String(m.id), 'data-done': String(!!m.done_at) },
+      e('label', { className: 'rc-b-step' },
+        e('input', { type: 'checkbox', checked: !!m.done_at, disabled: off || !!m.done_at,
+          onChange: () => { if (!m.done_at && !off) run('goals', opBody('milestone_done', { goal, milestone: String(m.id) }), at(`step:${m.id}`)) } }),
+        e('span', null, m.title),
+        m.done_at || m.due ? e('span', { className: 'rc-muted' }, m.done_at ? `done ${bDate(m.done_at)}` : `due ${bDate(m.due)}`) : null),
+      slot(at(`step:${m.id}`))))) : e('p', { className: 'rc-muted' }, 'No steps yet.'),
+    e('div', { className: 'rc-b-add' },
+      e('input', { id: 'rc-m-title', 'aria-label': 'Add a step', placeholder: 'Add a step', maxLength: desc.goals.milestone_max, onKeyDown: bEnter(addStep), ...pb('mtitle') }),
+      e('label', { htmlFor: 'rc-m-due', className: 'rc-muted' }, 'Due'), e('input', { id: 'rc-m-due', type: 'date', ...pb('mdue') }),
+      e('button', { type: 'button', 'data-rc': 'step-add', disabled: off || !p.mtitle.trim(), onClick: addStep }, 'Add')),
+    slot(at('steps')),
     e('h3', null, 'Progress'),
-    d.entries.length ? e('ul', { className: 'rc-list' }, ...d.entries.map((x) => e('li', { key: String(x.id) }, `${day(x.at)} (${x.provenance === 'told' ? 'you said' : 'Ruby inferred'}): ${x.text}`))) : e('p', { className: 'rc-muted' }, 'No progress entries yet.'),
-    e('div', { className: 'rc-form' }, e('label', { htmlFor: 'rc-p-text' }, 'Add progress'), e('input', { id: 'rc-p-text', maxLength: desc.goals.text_max, ...pb('text') })),
-    e('button', { type: 'button', disabled: off || !p.text.trim(), onClick: async () => { await review('goals', opBody('progress', { goal: d.slug, text: p.text }), 'Add progress'); setP((x) => ({ ...x, text: x.text })) } }, 'Review progress'),
-    e('h3', null, 'Edit'),
-    e('div', { className: 'rc-form' },
-      e('label', { htmlFor: 'rc-e-title' }, 'Title'), e('input', { id: 'rc-e-title', maxLength: desc.goals.title_max, ...fb('title') }),
-      e('label', { htmlFor: 'rc-e-why' }, 'Why'), e('input', { id: 'rc-e-why', maxLength: desc.goals.why_max, ...fb('why') }),
-      e('label', { htmlFor: 'rc-e-target' }, 'Target date'), e('input', { id: 'rc-e-target', type: 'date', ...fb('target') }),
-      e('label', { htmlFor: 'rc-e-cat' }, 'Category'), e('select', { id: 'rc-e-cat', ...fb('category') }, ...desc.goals.categories.map((k) => e('option', { key: k, value: k }, k))),
-      e('label', { htmlFor: 'rc-e-mom' }, 'Status'), e('select', { id: 'rc-e-mom', ...fb('momentum') }, ...desc.goals.momentum.map((k) => e('option', { key: k, value: k }, MOMENTUM_LABEL[k] || k)))),
-    e('button', { type: 'button', disabled: off || !Object.keys(changed).length, onClick: () => review('goals', opBody('update', { goal: d.slug, ...changed }), 'Edit goal') }, 'Review edits'),
-    e('h3', null, 'Notes page'),
-    e('p', { className: 'rc-muted' }, `${d.notes_path}${d.notes_changed_outside ? ' \u00b7 edited outside Ruby' : ''}${d.notes_truncated ? ` \u00b7 showing the first part of ${d.notes_chars} characters` : ''}`),
-    d.notes == null ? e('p', { className: 'rc-muted' }, 'Notes page missing.') : e('pre', { className: 'rc-notes' }, d.notes),
-    e('div', { className: 'rc-form' }, e('label', { htmlFor: 'rc-n-text' }, 'Add a dated note'), e('input', { id: 'rc-n-text', maxLength: desc.goals.text_max, ...pb('note') })),
-    e('button', { type: 'button', disabled: off || !p.note.trim(), onClick: () => review('goals', opBody('note', { goal: d.slug, text: p.note }), 'Add note') }, 'Review note'),
-    e('div', { className: 'rc-row' },
-      e('button', { type: 'button', disabled: off, onClick: () => review('goals', opBody('complete', { goal: d.slug }), 'Complete goal') }, 'Complete goal\u2026'),
-      e('button', { type: 'button', disabled: busy || ro, onClick: () => review('goals', opBody('delete', { goal: d.slug }), 'Delete goal (two steps)') }, 'Delete goal\u2026')))
+    d.entries.length ? e('ul', { className: 'rc-list', 'data-rc': 'goal-log' }, ...d.entries.map((x) => e('li', { key: String(x.id) }, `${bDate(x.at)} (${x.provenance === 'told' ? 'you said' : 'Ruby inferred'}): ${x.text}`))) : e('p', { className: 'rc-muted' }, 'Nothing logged yet.'),
+    e('div', { className: 'rc-b-add' },
+      e('input', { id: 'rc-p-text', 'aria-label': 'Log progress', placeholder: 'What did you do?', maxLength: desc.goals.text_max, onKeyDown: bEnter(logIt), ...pb('text') }),
+      e('button', { type: 'button', 'data-rc': 'progress-add', disabled: off || !p.text.trim(), onClick: logIt }, 'Log it')),
+    slot(at('progress')),
+    e('h3', null, 'How is it going?'),
+    uiSegmented({ label: 'How is it going?', value: d.momentum, name: 'momentum', disabled: off,
+      options: desc.goals.momentum.map((k) => [k, MOMENTUM_LABEL[k] || bCap(k)]), onChange: (v) => run('goals', opBody('update', { goal, momentum: v }), at('status')) }),
+    slot(at('status')),
+    e('details', { className: 'rc-b-more', 'data-rc': 'goal-edit' }, e('summary', null, 'Change the name, date or reason'),
+      e('div', { className: 'rc-form' },
+        e('label', { htmlFor: 'rc-e-title' }, 'Name'), e('input', { id: 'rc-e-title', maxLength: desc.goals.title_max, ...fb('title') }),
+        e('label', { htmlFor: 'rc-e-why' }, 'Why it matters'), e('input', { id: 'rc-e-why', maxLength: desc.goals.why_max, ...fb('why') }),
+        e('label', { htmlFor: 'rc-e-target' }, 'Finish by'), e('input', { id: 'rc-e-target', type: 'date', ...fb('target') }),
+        e('label', { htmlFor: 'rc-e-cat' }, 'About'), e('select', { id: 'rc-e-cat', ...fb('category') }, ...desc.goals.categories.map((k) => e('option', { key: k, value: k }, bCap(k))))),
+      e('button', { type: 'button', 'data-rc': 'goal-save', disabled: off || !Object.keys(changed).length,
+        onClick: () => run('goals', opBody('update', { goal, ...changed }), at('edit'), B_ASK.check, () => setF({})) }, 'Save changes to this goal'),
+      slot(at('edit'))),
+    e('details', { className: 'rc-b-more', 'data-rc': 'goal-notes' }, e('summary', null, 'Notes'),
+      d.notes_changed_outside ? e('p', { className: 'rc-muted' }, 'These notes were edited outside Ruby.') : null,
+      d.notes_truncated ? e('p', { className: 'rc-muted' }, `Showing the first part of ${d.notes_chars} characters.`) : null,
+      d.notes == null ? e('p', { className: 'rc-muted' }, 'There is no notes page for this goal.') : e('pre', { className: 'rc-notes' }, d.notes),
+      e('div', { className: 'rc-b-add' },
+        e('input', { id: 'rc-n-text', 'aria-label': 'Add a dated note', placeholder: 'Add a dated note', maxLength: desc.goals.text_max, onKeyDown: bEnter(addNote), ...pb('note') }),
+        e('button', { type: 'button', 'data-rc': 'note-add', disabled: off || !p.note.trim(), onClick: addNote }, 'Add note')),
+      slot(at('note')),
+      d.notes_path ? e('details', { className: 'rc-b-more', 'data-rc': 'goal-notes-where' }, e('summary', null, 'Where these notes are kept'),
+        e('p', { className: 'rc-muted' }, `Kept in ${d.notes_path}`)) : null),
+    e('div', { className: 'rc-row rc-b-close' },
+      e('button', { type: 'button', 'data-rc': 'goal-complete', disabled: off, onClick: () => run('goals', opBody('complete', { goal }), at('close'), B_ASK.complete) }, 'Mark goal as done'),
+      e('button', { type: 'button', 'data-kind': 'danger', 'data-rc': 'goal-delete', disabled: busy || ro, onClick: () => run('goals', opBody('delete', { goal }), at('close'), B_ASK.delete) }, 'Delete')),
+    slot(at('close')))
 }
 
 // ---------------------------------------------------------------- Ideas engine v1 (routines)
@@ -2097,15 +3556,12 @@ const ROUTINE_DAY_NAME = { mon: 'Monday', tue: 'Tuesday', wed: 'Wednesday', thu:
 export const ROUTINE_TITLE_MAX = 80
 export const ROUTINE_DESCRIPTION_MAX = 280   // Ruby's engine (ruby/ideas.py DESC_MAX); the bridge allows more
 const IDEAS_CODE_TEXT = {
-  stale_revision: 'Ruby\u2019s routines changed since this preview. Nothing was changed; preview again.',
-  digest_mismatch: 'What you approved is not what Ruby previewed. Nothing was changed; preview again.',
-  intent_expired: 'This preview expired. Nothing was changed; preview again.',
-  intent_invalid: 'This approval is no longer valid. Nothing was changed; preview again.',
-  intent_used: 'This approval was already used. Nothing was changed.',
-  replay: 'This approval was already used. Nothing was changed.',
+  ...B_RETRY_TEXT,
+  intent_used: 'This was already confirmed once. Nothing more was changed.',
+  replay: 'This was already confirmed once. Nothing more was changed.',
   unsupported_recipe: 'Ruby cannot run this idea as a routine yet.',
-  invalid_time: 'Choose a time as HH:MM.',
-  'invalid:time': 'Choose a time as HH:MM.',
+  invalid_time: 'Choose a time.',
+  'invalid:time': 'Choose a time.',
   invalid_days: 'Choose every day, weekdays, or one day a week.',
   'invalid:days': 'Choose every day, weekdays, or one day a week.',
   invalid_title: 'The name is missing or too long.',
@@ -2117,23 +3573,23 @@ const IDEAS_CODE_TEXT = {
   'invalid:field': 'Ruby did not accept one of the fields. Nothing was changed.',
   'invalid:id': 'That routine is not one of Ruby\u2019s.',
   'invalid:base_revision': 'Ruby\u2019s routines could not be read. Reload and try again.',
-  'invalid:digest': 'This approval is incomplete. Nothing was changed; preview again.',
+  'invalid:digest': 'This was incomplete. Nothing was changed; try again.',
   not_found: 'That routine no longer exists (it may have been removed elsewhere).',
   no_change: 'Nothing would change.',
   limit: 'Ruby already has the most routines she keeps (12). Remove one first.',
-  job_missing: 'This routine\u2019s Hermes job is gone. Remove the routine and set it up again.',
-  job_drift: 'This routine\u2019s Hermes job was changed outside Ruby, so Ruby leaves it alone. You can remove the routine.',
-  runner_missing: 'Ruby\u2019s routine runner is not installed. Nothing was changed.',
-  scheduler_unavailable: 'Hermes\u2019 scheduler is not reachable from Ruby right now. Nothing was changed.',
-  scheduler_error: 'Hermes\u2019 scheduler refused the change. Nothing was changed.',
+  job_missing: 'The scheduled job behind this routine is gone. Remove the routine and set it up again.',
+  job_drift: 'The scheduled job behind this routine was changed outside Ruby, so Ruby leaves it alone. You can remove the routine.',
+  runner_missing: 'The part of Ruby that runs routines is not installed. Nothing was changed.',
+  scheduler_unavailable: 'Ruby cannot reach the scheduler right now. Nothing was changed.',
+  scheduler_error: 'The scheduler refused the change. Nothing was changed.',
   busy: 'Ruby is busy with another change. Try again in a moment.',
-  engine_unavailable: 'Ruby\u2019s routine engine is not available right now. Nothing was changed.',
-  engine_error: 'Ruby\u2019s routine engine is not available right now. Nothing was changed.',
+  engine_unavailable: 'Ruby cannot work on routines right now. Nothing was changed.',
+  engine_error: 'Ruby cannot work on routines right now. Nothing was changed.',
   needs_ideas: 'This Ruby does not support routines yet. Nothing was changed.',
   needs_ideas_engine: 'This Ruby does not support routines yet. Nothing was changed.',
-  contract_mismatch: 'Ruby and Ruby Controls disagree on the routines contract. Nothing was changed. Update Ruby or Ruby Controls so they match, then reload the page.',
+  contract_mismatch: 'Ruby and Ruby Controls are different versions and disagree about routines. Nothing was changed. Update Ruby or Ruby Controls so they match, then reload the page.',
   unsupported_topology: TOPOLOGY_TEXT,
-  needs_v5: 'Needs Ruby with Goals (v5).',
+  needs_v5: B_NEEDS_V5,
   steering_secret: 'The text looks like it contains a secret (password, key or token). Remove it.',
   ideas_secret: 'The text looks like it contains a secret (password, key or token). Remove it.',
   secret_content: 'The text looks like it contains a secret (password, key or token). Remove it.',
@@ -2147,13 +3603,16 @@ function schedulerIncompatibleText(code) {
   const what = /^[a-z_][a-z0-9_]{0,63}$/.test(name) ? `Hermes\u2019 cron.jobs.${name}` : 'Hermes\u2019 scheduler'
   return `${what} has a call signature Ruby does not support, so routines cannot be set up, changed or turned back on from here. Nothing was changed. Install a Hermes version Ruby supports or update Ruby.`
 }
-export const ideasErrText = (code) => {
-  const text = isStr(code) && (code === 'scheduler_incompatible' || code.startsWith('scheduler_incompatible:'))
-    ? schedulerIncompatibleText(code) : IDEAS_CODE_TEXT[code] || 'Ruby refused this change. Nothing was changed.'
-  return `${text} (${code || 'error'})`
-}
+// The plain sentence for a code Ruby returned. On screen the code is never part of the sentence: b2Code() keeps it
+// one click away. ideasErrText (sentence + code) stays for logs and tests.
+export const ideasErrPlain = (code) => (isStr(code) && (code === 'scheduler_incompatible' || code.startsWith('scheduler_incompatible:'))
+  ? schedulerIncompatibleText(code) : isStr(code) && Object.hasOwn(IDEAS_CODE_TEXT, code) ? IDEAS_CODE_TEXT[code] : 'Ruby refused this change. Nothing was changed.')
+export const ideasErrText = (code) => `${ideasErrPlain(code)} (${code || 'error'})`
 
 const isStr = (v) => typeof v === 'string'
+// The routine actions that apply in one press: an alias of ONE_PRESS.ideas (the one list, and its commit rule, are
+// at ONE_PRESS). Nothing decides from this name: the onePress function does, in IdeasBoard.preview.
+export const ROUTINE_ONE_PRESS = ONE_PRESS.ideas
 // The engine fields only count when all of them are present and well-formed; anything else is an older backend.
 export function ideasEngine(ideas) {
   if (!ideas || ideas.engine !== 'v1' || !isStr(ideas.revision) || !Array.isArray(ideas.routines)) return false
@@ -2174,11 +3633,12 @@ export const composeDays = (f) => (f.kind === 'weekly' ? `weekly:${f.day}` : f.k
 export function routineDaysText(days) {
   const p = parseDays(days)
   if (p.kind === 'daily') return 'Every day'
-  if (p.kind === 'weekdays') return 'Weekdays (Mon\u2013Fri)'
+  if (p.kind === 'weekdays') return 'Weekdays'
   if (p.kind === 'weekly') return `Every ${ROUTINE_DAY_NAME[p.day]}`
   return `Days: ${p.raw}`
 }
-export const routineScheduleText = (time, days) => `${routineDaysText(days)} at ${time}`
+// Display only (12-hour clock); the time sent to Ruby keeps HH:MM.
+export const routineScheduleText = (time, days) => `${routineDaysText(days)} at ${t12(time)}`
 
 // Local checks only so the person is told before anything is sent; Ruby re-validates everything at preview/commit.
 export function routineProblem(f, custom = f.recipe === 'custom') {
@@ -2189,7 +3649,7 @@ export function routineProblem(f, custom = f.recipe === 'custom') {
     if (custom) return 'Describe in your own words what Ruby should check in with you about.'
   }
   if (String(f.description || '').length > ROUTINE_DESCRIPTION_MAX) return `Keep the description under ${ROUTINE_DESCRIPTION_MAX} characters.`
-  if (!HHMM_RE.test(String(f.time))) return 'Choose a time (HH:MM).'
+  if (!HHMM_RE.test(String(f.time))) return 'Choose a time.'
   const p = parseDays(composeDays(f))
   if (p.kind === 'raw') return 'Choose every day, weekdays, or one day a week.'
   return null
@@ -2211,15 +3671,14 @@ export function previewUsable(pv) {
     typeof pv.expires_in_s === 'number' && pv.expires_in_s > 0)
 }
 
-// What the approve button says: activation always names the schedule it turns on.
+// What the confirm button says. The schedule a routine runs on is named in the confirm box, right above the button.
 export function approveLabel(op, routine) {
-  const sched = op.time ? routineScheduleText(op.time, op.days) : routine ? routineScheduleText(routine.time, routine.days) : ''
-  if (op.action === 'create') return `Approve and turn on \u00b7 ${sched}`
-  if (op.action === 'resume') return `Approve and turn back on \u00b7 ${sched}`
-  if (op.action === 'edit') return routine && !routine.enabled ? 'Approve changes \u00b7 stays paused' : `Approve changes \u00b7 ${sched}`
-  if (op.action === 'pause') return 'Approve pause'
-  if (op.action === 'remove') return 'Approve removal'
-  return 'Approve'
+  if (op.action === 'create') return 'Turn it on'
+  if (op.action === 'resume') return 'Turn it back on'
+  if (op.action === 'edit') return routine && !routine.enabled ? 'Save changes (stays paused)' : 'Save changes'
+  if (op.action === 'pause') return 'Pause it'
+  if (op.action === 'remove') return 'Yes, remove it'
+  return 'Confirm'
 }
 
 async function ideasCall(ctx, path, body) {
@@ -2236,7 +3695,26 @@ async function ideasCall(ctx, path, body) {
 
 const blankForm = (recipe, title) => ({ recipe, title: title || '', description: '', time: '08:00', kind: 'daily', day: 'mon', raw: '' })
 const formFromRoutine = (r) => { const p = parseDays(r.days); return { id: r.id, recipe: r.recipe, title: r.title, description: r.description || '', time: r.time, kind: p.kind, day: p.day, raw: p.raw || '' } }
-const whenText = (s) => (isStr(s) && Number.isFinite(Date.parse(s)) ? fmtTime(s) : isStr(s) && s ? s : '\u2014')
+// A time Ruby reported, written like everywhere else on the page (7:30 am; the date only when it is not today).
+const whenText = (s) => (isStr(s) && Number.isFinite(Date.parse(s)) ? bStamp(s) : isStr(s) && s ? s : '\u2014')
+// The line above the list: how many routines are on, as a sentence.
+export function routineCountsText(on, total) {
+  const all = total === 2 ? 'Both of your routines are' : `All ${total} of your routines are`
+  if (total === 1) return on ? 'Your routine is on.' : 'Your routine is paused.'
+  if (on === total) return `${all} on.`
+  if (on === 0) return `${all} paused.`
+  return `${on} of your ${total} routines ${on === 1 ? 'is' : 'are'} on; ${total - on} ${total - on === 1 ? 'is' : 'are'} paused.`
+}
+
+// A code Ruby returned, kept out of the sentence (SPEC rule 9): a small closed disclosure beside it.
+function b2Code(code) {
+  return isStr(code) && code ? e('details', { className: 'rc-b2-code', 'data-rc': 'code' }, e('summary', null, 'Technical details'), e('code', null, code)) : null
+}
+// One result line { tone, text, code }, drawn next to the control it belongs to.
+function b2Msg(msg, rc) {
+  return e('div', { className: 'rc-msg', 'data-tone': msg.tone, role: 'status', 'data-rc': rc }, e('span', { 'data-rc': 'msg-text' }, msg.text), b2Code(msg.code))
+}
+const ROUTINE_INCOMPLETE = 'Ruby did not give a complete answer (when it runs, what it does and where the result goes), so nothing was changed. Try again.'
 
 function RoutineForm({ form, setForm, custom, busy, onPreview, onCancel, capability, editing }) {
   const set = (k) => (ev) => { const v = ev.target.value; setForm((x) => ({ ...x, [k]: v })) }
@@ -2261,42 +3739,31 @@ function RoutineForm({ form, setForm, custom, busy, onPreview, onCancel, capabil
           form.kind === 'raw' ? e('option', { value: 'raw' }, `Keep: ${form.raw}`) : null),
         form.kind === 'weekly' ? e('select', { name: 'routine_weekday', 'aria-label': 'Day of the week', value: form.day, disabled: busy, onChange: set('day') },
           ...ROUTINE_DAYS.map((d) => e('option', { key: d, value: d }, ROUTINE_DAY_NAME[d]))) : null)),
-    custom ? e('p', { className: 'rc-muted' }, 'Ruby keeps these words as the topic of a recurring check-in for you. They are never run as commands or instructions.') : null,
-    e('p', { className: 'rc-muted', 'data-rc': 'form-schedule' }, problem || `${routineScheduleText(form.time, composeDays(form))}, your local time. Nothing is set up until you approve the preview.`),
+    custom ? e('p', { className: 'rc-muted' }, 'Ruby keeps these words as the topic of a regular check-in for you. They are never run as commands or instructions.') : null,
+    e('p', { className: 'rc-muted', 'data-rc': 'form-schedule' }, problem || `${routineScheduleText(form.time, composeDays(form))}, your local time. ${editing ? 'Nothing changes until you save it.' : 'Nothing starts until you turn it on.'}`),
     e('div', { className: 'rc-row' },
-      e('button', { type: 'button', 'data-kind': 'primary', disabled: busy || !!problem, onClick: onPreview }, editing ? 'Preview changes' : 'Preview'),
-      e('button', { type: 'button', disabled: busy, onClick: onCancel }, 'Cancel')))
+      e('button', { type: 'button', 'data-kind': 'primary', 'data-rc': 'form-next', disabled: busy || !!problem, onClick: onPreview }, editing ? 'See what will change' : 'See what will happen'),
+      e('button', { type: 'button', 'data-rc': 'form-cancel', disabled: busy, onClick: onCancel }, 'Cancel')))
 }
 
-function ReviewPanel({ pending, busy, blocked = false, expired, onApprove, onCancel }) {
-  const ref = useRef(null)
-  useEffect(() => { if (ref.current && typeof ref.current.focus === 'function') ref.current.focus() }, [pending.pv.intent])
-  return e('div', { className: 'rc-review', role: 'group', 'aria-label': 'Review before Ruby changes anything', tabIndex: -1, ref, 'data-review': pending.op.action },
-    e('p', { className: 'rc-review-head' }, pending.heading),
-    pending.schedule ? e('p', { className: 'rc-sched', 'data-rc': 'review-schedule' }, pending.schedule) : null,
-    e('p', { className: 'rc-muted' }, 'Ruby says this change will:'),
-    e('ul', { className: 'rc-list', 'data-rc': 'effects' }, ...pending.pv.effects.map((t, i) => e('li', { key: String(i) }, t))),
-    expired ? e('p', { className: 'rc-muted', role: 'alert', 'data-rc': 'expired' }, 'This preview expired. Cancel and preview again.')
-      : e('p', { className: 'rc-muted' }, `Nothing changes unless you approve. This preview is valid for ${Math.max(1, Math.round(pending.pv.expires_in_s / 60))} min.`),
-    e('div', { className: 'rc-row' },
-      e('button', { type: 'button', 'data-kind': pending.op.action === 'remove' ? 'danger' : 'primary', disabled: busy || blocked || expired, onClick: onApprove }, pending.approve),
-      e('button', { type: 'button', disabled: busy, onClick: onCancel }, pending.op.action === 'create' || pending.op.action === 'edit' ? 'Back' : 'Cancel')))
-}
-
-function IdeasBoard({ ctx, ideas, reload, setup, setSetup, stale = null }) {
+function IdeasBoard({ ctx, ideas, reload, setup, setSetup, stale = null, onePressList = ONE_PRESS }) {
   const [form, setForm] = useState(null)       // { target: 'card:<recipe>' | 'routine:<id>', ... fields }
   const [pending, setPending] = useState(null) // { target, op, base_revision, pv, at, heading, schedule, approve, routine }
   const [busy, setBusy] = useState(false)
-  const [msg, setMsg] = useState(null)
+  const [msg, setMsg] = useState(null)         // { tone, text, code, at: target | 'list' }
   const [, setTick] = useState(0)
   const live = useRef(true)
   const used = useRef(new Set())
+  const flight = useRef(false)                 // a request for Ruby's preview is running: a second press in the same instant is ignored
+  const seen = useRef(null)                    // what the latest render knows; a one-press commit checks it again
+  seen.current = { revision: ideas.revision, stale }
+  const boxRef = useFocusOnOpen(pending ? pending.pv.intent : null)   // focus moves to the confirm box when it opens
   useEffect(() => () => { live.current = false }, [])
   // A preview is bound to the revision it was made on: a newer revision invalidates it (fail closed).
   useEffect(() => {
     if (pending && pending.base_revision !== ideas.revision) {
+      setMsg({ tone: 'warn', at: pending.target, text: 'Ruby\u2019s routines changed while this was open, so it can no longer be confirmed. Nothing was changed; try again.' })
       setPending(null)
-      setMsg({ tone: 'warn', text: 'Ruby\u2019s routines changed since this preview, so it can no longer be approved. Nothing was changed; preview again.' })
     }
   }, [ideas.revision])
   useEffect(() => {
@@ -2311,26 +3778,59 @@ function IdeasBoard({ ctx, ideas, reload, setup, setSetup, stale = null }) {
   const recipeName = (id) => (id === 'custom' ? 'Your own check-in' : (byRecipe[id] && byRecipe[id].title) || id)
   const locked = busy || !!pending || !!stale   // stale: the last poll failed, so nothing new is previewed or approved
   const expired = !!(pending && Date.now() >= pending.at + pending.pv.expires_in_s * 1000)
+  const titleOf = (op, routine) => (op.title ? op.title : routine ? routine.title : 'This routine')
+  const doneText = (op, routine, schedule) => ({ create: `\u201c${op.title}\u201d is on. ${schedule}.`, edit: `\u201c${op.title}\u201d was updated.`,
+    pause: `\u201c${titleOf(op, routine)}\u201d is paused.`, resume: `\u201c${titleOf(op, routine)}\u201d is back on. ${schedule}.`,
+    remove: `\u201c${titleOf(op, routine)}\u201d was removed.` }[op.action])
 
+  // Every change starts with Ruby's own preview. One-press actions (ONE_PRESS.ideas) commit it at once under the
+  // rule stated at ONE_PRESS; the rest open the confirm box next to the control and wait for the person.
   const preview = async (target, op, routine) => {
-    if (busy || stale) return
+    if (busy || stale || flight.current) return
+    flight.current = true
     const base = ideas.revision
+    const one = onePress('ideas', { op }, onePressList)
+    const sched = op.time ? routineScheduleText(op.time, op.days) : routine ? routineScheduleText(routine.time, routine.days) : null
+    const schedule = op.action === 'pause' || op.action === 'remove' ? null : `${sched}, your local time`
+    const still = one ? `\u201c${titleOf(op, routine)}\u201d is still ${op.action === 'pause' ? 'on' : 'paused'}. ` : ''
+    const sent = Date.now()   // Ruby's clock for the preview starts before its answer arrives
+    let committing = false
     setBusy(true); setMsg(null)
     try {
       const pv = await ideasCall(ctx, '/ideas/preview', { target_profile: TARGET, base_revision: base, op })
       if (!live.current) return
       if (!previewUsable(pv)) {
-        setMsg({ tone: 'bad', text: 'Ruby did not return a complete preview (schedule, purpose and where results go), so this cannot be approved. Nothing was changed.' })
+        setMsg({ tone: 'bad', at: target, text: `${still}${ROUTINE_INCOMPLETE}` })
         return
       }
-      const sched = op.time ? routineScheduleText(op.time, op.days) : routine ? routineScheduleText(routine.time, routine.days) : null
-      const heading = { create: `Turn on \u201c${op.title}\u201d`, edit: `Change \u201c${op.title}\u201d`, pause: `Pause \u201c${routine && routine.title}\u201d`,
-        resume: `Turn \u201c${routine && routine.title}\u201d back on`, remove: `Remove \u201c${routine && routine.title}\u201d` }[op.action]
-      setPending({ target, op, base_revision: base, pv, at: Date.now(), heading, routine,
-        schedule: op.action === 'pause' || op.action === 'remove' ? null : `${sched}, your local time`, approve: approveLabel(op, routine) })
+      if (!one) {
+        const heading = { create: 'What will happen', edit: 'What will change', pause: `Pause \u201c${titleOf(op, routine)}\u201d?`,
+          resume: `Turn \u201c${titleOf(op, routine)}\u201d back on?`, remove: `Remove \u201c${titleOf(op, routine)}\u201d?` }[op.action]
+        setPending({ target, op, base_revision: base, pv, at: Date.now(), heading, routine, schedule, approve: approveLabel(op, routine) })
+        return
+      }
+      if (Date.now() >= sent + pv.expires_in_s * 1000) {
+        setMsg({ tone: 'bad', at: target, text: `${still}Ruby\u2019s answer came back too late to use, so nothing was changed. Try again.` })
+        return
+      }
+      if (seen.current.stale || seen.current.revision !== base) {
+        setMsg({ tone: 'warn', at: target, text: `${still}Ruby\u2019s routines changed while this was being checked, so nothing was changed. Try again.` })
+        return
+      }
+      if (used.current.has(pv.intent)) {   // Ruby's previews are single-use: one that was already spent is never sent again
+        setMsg({ tone: 'bad', at: target, text: `${still}Ruby\u2019s answer had already been used, so nothing was changed. Try again.` })
+        return
+      }
+      used.current.add(pv.intent)   // one press, one commit: never re-sent
+      committing = true
+      await ideasCall(ctx, '/ideas/commit', { target_profile: TARGET, base_revision: base, op, intent: pv.intent, digest: pv.digest })
+      if (!live.current) return
+      setMsg({ tone: 'ok', at: target, text: doneText(op, routine, schedule) })
+      await reload()
     } catch (x) {
-      if (live.current) setMsg({ tone: 'bad', text: `Not previewed: ${ideasErrText(x && x.code)}` })
-    } finally { if (live.current) setBusy(false) }
+      const code = (x && x.code) || 'error'
+      if (live.current) setMsg({ tone: 'bad', at: target, code, text: `${committing ? '' : still}${ideasErrPlain(code)}` })
+    } finally { flight.current = false; if (live.current) setBusy(false) }
   }
 
   const approve = async () => {
@@ -2345,18 +3845,27 @@ function IdeasBoard({ ctx, ideas, reload, setup, setSetup, stale = null }) {
       await ideasCall(ctx, '/ideas/commit', { target_profile: TARGET, base_revision: p.base_revision, op: p.op, intent: p.pv.intent, digest: p.pv.digest })
       if (!live.current) return
       setPending(null); setForm(null)
-      const done = { create: `\u201c${p.op.title}\u201d is on: ${p.schedule}.`, edit: `\u201c${p.op.title}\u201d updated.`, pause: `\u201c${p.routine && p.routine.title}\u201d paused.`,
-        resume: `\u201c${p.routine && p.routine.title}\u201d is back on: ${p.schedule}.`, remove: `\u201c${p.routine && p.routine.title}\u201d removed.` }[p.op.action]
-      setMsg({ tone: 'ok', text: `Done by Ruby \u2014 ${done}` })
+      setMsg({ tone: 'ok', at: p.op.action === 'create' || p.op.action === 'remove' ? 'list' : p.target, text: doneText(p.op, p.routine, p.schedule) })
       await reload()
     } catch (x) {
-      if (live.current) { setPending(null); setMsg({ tone: 'bad', text: `Not changed: ${ideasErrText(x && x.code)}` }) }
+      const code = (x && x.code) || 'error'
+      if (live.current) { setPending(null); setMsg({ tone: 'bad', at: p.target, code, text: ideasErrPlain(code) }) }
     } finally { if (live.current) setBusy(false) }
   }
 
   const cancel = () => { setPending(null) }
-  const review = (target) => (pending && pending.target === target
-    ? e(ReviewPanel, { key: pending.pv.intent, pending, busy, blocked: !!stale, expired, onApprove: approve, onCancel: cancel }) : null)
+  // The confirm box (rule D), drawn in the row that opened it: Ruby's own preview words, then the schedule it names.
+  const confirmFor = (target) => {
+    if (!pending || pending.target !== target) return null
+    const a = pending.op.action
+    return uiConfirm({ label: 'Check before Ruby changes anything', name: `routine-${a}`, title: pending.heading, lines: pending.pv.effects,
+      tone: a === 'remove' ? 'bad' : 'info', danger: a === 'remove', confirmLabel: pending.approve,
+      cancelLabel: a === 'create' || a === 'edit' ? 'Back' : a === 'remove' ? 'Keep it' : 'Cancel',
+      onConfirm: approve, onCancel: cancel, busy, blocked: !!stale || expired, boxRef },
+    pending.schedule ? e('p', { className: 'rc-sched', 'data-rc': 'review-schedule' }, pending.schedule) : null,
+    expired ? e('p', { className: 'rc-muted', role: 'alert', 'data-rc': 'expired' }, 'This is too old to confirm now. Go back and try again.')
+      : e('p', { className: 'rc-muted' }, `Nothing changes until you press \u201c${pending.approve}\u201d.`))
+  }
   const formFor = (target, opts) => (form && form.target === target && !(pending && pending.target === target)
     ? e(RoutineForm, { form, setForm, busy: locked, onCancel: () => setForm(null), ...opts }) : null)
 
@@ -2364,18 +3873,32 @@ function IdeasBoard({ ctx, ideas, reload, setup, setSetup, stale = null }) {
   const catalog = (ideas.catalog || [])
   const supported = catalog.filter((i) => Object.hasOwn(caps, i.id))
   const chatOnly = catalog.filter((i) => !Object.hasOwn(caps, i.id))
+  const hasCustom = Object.hasOwn(caps, 'custom')
+  // A result line sits in the row it is about; when that row is gone (removed) or it is about the list, on top.
+  const rows = new Set([...routines.map((r) => `routine:${r.id}`), ...supported.map((i) => `card:${i.id}`), ...(hasCustom ? ['card:custom'] : [])])
+  const msgAt = (target) => (msg && msg.at === target ? b2Msg(msg, 'routine-msg') : null)
+  const msgTop = msg && !rows.has(msg.at) ? b2Msg(msg, 'routine-msg') : null
 
-  const routineCard = (r) => {
+  const routineRow = (r) => {
     const target = `routine:${r.id}`
-    const editing = form && form.target === target
-    return e('section', { key: r.id, className: 'rc-card rc-routine', 'data-routine': r.id, 'data-enabled': String(r.enabled), 'aria-label': `Routine ${r.title}` },
-      e('div', { className: 'rc-routine-top' },
-        e('span', { className: 'rc-mark' }, sectionIcon('ideas')),
-        e('div', { className: 'rc-routine-id' },
+    const editing = !!(form && form.target === target)
+    const mine = !!(pending && pending.target === target)
+    const runs = Object.hasOwn(caps, r.recipe)
+    return e('div', { key: r.id, className: 'rc-b2-item rc-b2-routine', role: 'group', 'aria-label': `Routine ${r.title}`, 'data-routine': r.id, 'data-enabled': String(r.enabled) },
+      e('div', { className: 'rc-b2-line' },
+        // On = running on its schedule, off = paused. One press: Ruby checks first, then it is done.
+        uiSwitch({ checked: r.enabled, label: r.title, name: `routine-${r.id}`, disabled: locked || !!form || (!r.enabled && !runs),
+          onChange: (next) => preview(target, ideasOp(next ? 'resume' : 'pause', r), r) }),
+        e('div', { className: 'rc-b2-text' },
           e('h3', null, r.title),
-          e('p', { className: 'rc-muted' }, recipeName(r.recipe))),
-        e('span', { className: 'rc-state', 'data-tone': r.enabled ? 'ok' : 'warn' }, r.enabled ? 'On' : 'Paused')),
-      e('p', { className: 'rc-sched' }, `${routineScheduleText(r.time, r.days)}${r.enabled ? '' : ' \u00b7 paused'}`),
+          e('p', { className: 'rc-sched' }, `${routineScheduleText(r.time, r.days)}${r.enabled ? '' : ' \u00b7 paused'}`),
+          // The kind of routine, only when it says something the name does not (a "Morning plan" is not named twice).
+          recipeName(r.recipe) === r.title ? null : e('p', { className: 'rc-muted', 'data-rc': 'routine-kind' }, recipeName(r.recipe))),
+        editing || mine ? null : e('div', { className: 'rc-row rc-actions' },
+          e('button', { type: 'button', className: 'rc-b2-link', disabled: locked || !!form || !runs, onClick: () => setForm({ target, ...formFromRoutine(r) }) }, 'Edit'),
+          e('button', { type: 'button', className: 'rc-b2-link', 'data-kind': 'danger', disabled: locked || !!form, onClick: () => preview(target, ideasOp('remove', r), r) }, 'Remove'))),
+      runs ? null : e('p', { className: 'rc-muted', 'data-rc': 'routine-unsupported' }, r.enabled ? 'Ruby can no longer change this kind of routine. You can pause or remove it.'
+        : 'Ruby can no longer run this kind of routine, so it stays paused. You can remove it.'),
       r.description ? e('p', { className: 'rc-quote', 'data-rc': 'description' }, r.description) : null,
       e('div', { className: 'rc-result', 'data-rc': 'result' },
         e('p', { className: 'rc-result-head' }, isStr(r.last_result) && r.last_result ? `Latest result \u00b7 ${whenText(r.last_run)}` : 'Latest result'),
@@ -2384,129 +3907,233 @@ function IdeasBoard({ ctx, ideas, reload, setup, setSetup, stale = null }) {
           : e('p', { className: 'rc-muted' }, r.last_run ? `Last ran ${whenText(r.last_run)}; no result recorded.` : 'No result yet. It appears here after the first run.')),
       editing ? formFor(target, { custom: r.recipe === 'custom', capability: caps[r.recipe] || null, editing: true,
         onPreview: () => preview(target, ideasOp('edit', form), r) }) : null,
-      review(target),
-      editing || (pending && pending.target === target) ? null : e('div', { className: 'rc-row rc-actions' },
-        e('button', { type: 'button', disabled: locked || !!form || !Object.hasOwn(caps, r.recipe), onClick: () => setForm({ target, ...formFromRoutine(r) }) }, 'Edit'),
-        r.enabled
-          ? e('button', { type: 'button', disabled: locked || !!form, onClick: () => preview(target, ideasOp('pause', r), r) }, 'Pause')
-          : e('button', { type: 'button', disabled: locked || !!form || !Object.hasOwn(caps, r.recipe), onClick: () => preview(target, ideasOp('resume', r), r) }, 'Resume'),
-        e('button', { type: 'button', 'data-kind': 'danger', disabled: locked || !!form, onClick: () => preview(target, ideasOp('remove', r), r) }, 'Remove')))
+      confirmFor(target),
+      msgAt(target))
   }
 
-  const ideaCard = (i) => {
-    const target = `card:${i.id}`
-    const open = form && form.target === target
-    return e('section', { key: i.id, className: 'rc-card rc-idea', 'data-idea': i.id, 'data-supported': 'true', 'aria-label': `Idea ${i.title}` },
-      // The chat catalog can describe a different schedule or outcome. Show the engine's actual offer.
-      e('h2', null, i.title),
-      open || (pending && pending.target === target) ? null : e('p', { className: 'rc-cap' }, e('strong', null, 'As a routine: '), caps[i.id]),
-      formFor(target, { custom: false, capability: caps[i.id], editing: false, onPreview: () => preview(target, ideasOp('create', form)) }),
-      review(target),
-      open || (pending && pending.target === target) ? null
-        : e('button', { type: 'button', 'data-kind': 'primary', disabled: locked || !!form, onClick: () => setForm({ target, ...blankForm(i.id, i.title) }) }, 'Set up\u2026'))
+  // One recipe Ruby can run as a routine. The words under the title are Ruby's own (capabilities), not the chat catalog's.
+  const ideaRow = (id, title, custom) => {
+    const target = `card:${id}`
+    const open = !!(form && form.target === target)
+    const mine = !!(pending && pending.target === target)
+    return e('div', { key: id, className: 'rc-b2-item rc-b2-idea', role: 'group', 'aria-label': `Routine you can add: ${title}`, 'data-idea': id, 'data-supported': 'true' },
+      e('div', { className: 'rc-b2-line' },
+        e('div', { className: 'rc-b2-text' },
+          e('h3', null, title),
+          custom ? e('p', { className: 'rc-muted' }, 'A regular check-in in your own words.') : null,
+          open || mine ? null : e('p', { className: 'rc-muted', 'data-rc': 'capability' }, caps[id])),
+        open || mine ? null : e('button', { type: 'button', 'data-kind': 'primary', disabled: locked || !!form, 'aria-label': `Set up ${title}`,
+          onClick: () => setForm({ target, ...blankForm(id, custom ? '' : title) }) }, 'Set up')),
+      formFor(target, { custom, capability: caps[id], editing: false, onPreview: () => preview(target, ideasOp('create', form)) }),
+      confirmFor(target),
+      msgAt(target))
   }
 
-  const customTarget = 'card:custom'
-  const customOpen = form && form.target === customTarget
-  const customCard = Object.hasOwn(caps, 'custom') ? e('section', { key: 'custom', className: 'rc-card rc-idea rc-custom', 'data-idea': 'custom', 'data-supported': 'true', 'aria-label': 'Idea Something else' },
-    e('h2', null, 'Something else'),
-    e('p', null, 'Describe a regular check-in in your own words.'),
-    customOpen || (pending && pending.target === customTarget) ? null : e('p', { className: 'rc-cap' }, e('strong', null, 'As a routine: '), caps.custom),
-    formFor(customTarget, { custom: true, capability: caps.custom, editing: false, onPreview: () => preview(customTarget, ideasOp('create', form)) }),
-    review(customTarget),
-    customOpen || (pending && pending.target === customTarget) ? null
-      : e('button', { type: 'button', 'data-kind': 'primary', disabled: locked || !!form, onClick: () => setForm({ target: customTarget, ...blankForm('custom', '') }) }, 'Describe it\u2026')) : null
-
-  return e('div', { className: 'rc-grid rc-ideas', 'data-engine': 'v1' },
-    e('section', { className: 'rc-card rc-span rc-ideas-hero', 'aria-label': 'Welcome' },
-      e('h2', null, 'What would you like Ruby to help with?'),
-      e('p', { className: 'rc-muted' }, 'Pick an idea and a time. Ruby shows you exactly what it would set up \u2014 when it runs, what it does and where the result appears \u2014 and nothing starts until you approve it. Results stay here on this page; routines send no messages.')),
-    msg ? e('div', { className: 'rc-msg rc-span', 'data-tone': msg.tone, role: 'status' }, msg.text) : null,
-    e('h2', { className: 'rc-span rc-section-title' }, routines.length ? `Your routines \u00b7 ${routines.filter((r) => r.enabled).length} on${routines.some((r) => !r.enabled) ? `, ${routines.filter((r) => !r.enabled).length} paused` : ''}` : 'Your routines'),
-    routines.length ? null : e('p', { className: 'rc-muted rc-span' }, 'None yet. Choose an idea below to set up your first one.'),
-    ...routines.map(routineCard),
-    e('h2', { className: 'rc-span rc-section-title' }, 'Ideas you can turn on'),
-    ...supported.map(ideaCard),
-    customCard,
-    chatOnly.length ? e('section', { className: 'rc-card rc-span rc-chat-only', 'aria-label': 'Available in chat' },
-      e('h2', null, 'Available in chat'),
-      e('p', { className: 'rc-muted' }, 'These are not routines on this page yet. Ruby can talk them through with you in chat; nothing is sent or set up from here.'),
+  const on = routines.filter((r) => r.enabled).length
+  return e('div', { className: 'rc-b2-stack', 'data-engine': 'v1', 'data-rc': 'routines' },
+    e('section', { className: 'rc-card', 'aria-label': 'Your routines', 'data-rc': 'your-routines' },
+      e('h2', null, 'Your routines'),
+      e('p', { className: 'rc-muted' }, 'Things Ruby does for you on a schedule. Results appear on this page; routines send no messages.'),
+      routines.length ? e('p', { className: 'rc-muted', 'data-rc': 'routine-counts' }, routineCountsText(on, routines.length)) : null,
+      msgTop,
+      routines.length ? e('div', { className: 'rc-b2-list' }, ...routines.map(routineRow))
+        : e('p', { className: 'rc-muted', 'data-rc': 'routines-empty' }, 'None yet. Pick one below.')),
+    e('section', { className: 'rc-card', 'aria-label': 'Add a routine', 'data-rc': 'add-routine' },
+      e('h2', null, 'Add a routine'),
+      e('p', { className: 'rc-muted' }, 'These are the routines Ruby can run. Pick one and a time; Ruby shows what will happen, and nothing starts until you turn it on.'),
+      supported.length || hasCustom ? e('div', { className: 'rc-b2-list' }, ...supported.map((i) => ideaRow(i.id, i.title, false)), hasCustom ? ideaRow('custom', 'Your own check-in', true) : null)
+        : e('p', { className: 'rc-muted' }, 'Ruby has no routines to offer right now.')),
+    chatOnly.length ? e('section', { className: 'rc-card rc-chat-only', 'aria-label': 'Ask Ruby in chat' },
+      e('h2', null, 'Ask Ruby in chat'),
+      e('p', { className: 'rc-muted' }, 'Ruby cannot run these from this page yet. You can set them up by talking to Ruby; nothing is sent or set up from here.'),
       ...chatOnly.map((i) => e('div', { key: i.id, className: 'rc-chat-idea', 'data-idea': i.id, 'data-supported': 'false' },
         e('div', { className: 'rc-row' }, e('strong', null, i.title), e('span', { className: 'rc-muted' }, i.one_liner)),
         e('button', { type: 'button', 'aria-expanded': String(setup === i.id), onClick: () => setSetup(setup === i.id ? null : i.id) }, 'Set up in chat'),
         setup === i.id ? e('div', { className: 'rc-note' }, 'Send Ruby this message in chat (nothing was sent or set up from here):', e('p', null, e('strong', null, i.setup_phrase)),
           i.invariant ? e('p', { className: 'rc-muted' }, i.invariant) : null) : null))) : null,
-    ideas.installed && ideas.installed.length ? e('section', { className: 'rc-card rc-span', 'aria-label': 'Installed ideas' }, e('h2', null, 'Other scheduled jobs (read only)'),
+    ideas.installed && ideas.installed.length ? e('details', { className: 'rc-b2-more', 'data-rc': 'routine-jobs' },
+      e('summary', null, 'Technical details'),
+      e('p', { className: 'rc-muted' }, 'Other scheduled jobs (read only)'),
       e('ul', { className: 'rc-list' }, ...ideas.installed.map((j) => e('li', { key: j.name, className: 'rc-job', 'data-red': String(!!j.red) }, `${j.name}: ${jobStateText(j)} \u00b7 last run ${when(j.last_run_at)}`)))) : null)
 }
 
-function IdeasTab({ ctx, ideas, setup, setSetup, reload, stale = null }) {
-  if (!ideas) return e('div', { className: 'rc-msg', 'data-tone': 'bad' }, `Ideas: ${unknown()}`)
-  if (ideasEngine(ideas)) return e(IdeasBoard, { ctx, ideas, reload, setup, setSetup, stale })
+function IdeasTab({ ctx, ideas, setup, setSetup, reload, stale = null, onePressList = ONE_PRESS }) {
+  if (!ideas) return e('div', { className: 'rc-msg', 'data-tone': 'bad', 'data-rc': 'routines-unknown' }, e('span', null, 'Ruby did not report its routines, so none can be shown here.'), b2Code('not_reported'))
+  if (ideasEngine(ideas)) return e(IdeasBoard, { ctx, ideas, reload, setup, setSetup, stale, onePressList })
   return e(IdeasReadOnly, { ideas, setup, setSetup })
 }
 
+// A Ruby without the routine engine (or one whose routine data this page cannot read): ideas are set up in chat only.
 function IdeasReadOnly({ ideas, setup, setSetup }) {
-  return e('div', { className: 'rc-grid' },
-    ideas.engine === 'v1' ? e('div', { className: 'rc-msg rc-span', 'data-tone': 'warn', 'data-rc': 'engine-unreadable' }, 'Ruby reported routines in a form this page does not understand, so they are shown read-only and nothing can be changed here.') : null,
-    e('div', { className: 'rc-note rc-span' }, `${ideas.mechanism || 'Read only'}. Nothing on this page installs, schedules or turns anything on.`),
-    ...(ideas.catalog || []).map((i) => e('section', { key: i.id, className: 'rc-card rc-idea', 'aria-label': `Idea ${i.title}` },
-      e('h2', null, i.title), e('p', null, i.one_liner),
-      e('details', { key: setup === i.id ? 'setup' : 'info', open: setup === i.id || undefined },
-        e('summary', null, 'Access & approvals'),
-        e('p', { className: 'rc-muted' }, `Reads: ${i.reads.join(', ')}`),
-        e('p', { className: 'rc-muted' }, `Would create: ${i.creates.join(', ')}`),
-        e('p', { className: 'rc-muted' }, i.never_without_yes.length ? `Never without your yes (${i.approval}): ${i.never_without_yes.join(', ')}` : 'Sends nothing to anyone but you.'),
-        i.invariant ? e('p', { className: 'rc-muted' }, i.invariant) : null),
-      e('button', { type: 'button', 'aria-expanded': String(setup === i.id), onClick: () => setSetup(setup === i.id ? null : i.id) }, 'Set up in chat'),
-      setup === i.id ? e('div', { className: 'rc-note' }, 'Send Ruby this message in chat (nothing was sent or set up from here):', e('p', null, e('strong', null, i.setup_phrase))) : null)),
-    e('section', { className: 'rc-card rc-span', 'aria-label': 'Installed ideas' }, e('h2', null, 'Installed'),
+  return e('div', { className: 'rc-b2-stack', 'data-rc': 'routines-readonly' },
+    ideas.engine === 'v1' ? e('div', { className: 'rc-msg', 'data-tone': 'warn', 'data-rc': 'engine-unreadable' }, 'Ruby described its routines in a way this page does not understand, so they are shown read-only and nothing can be changed here.') : null,
+    e('section', { className: 'rc-card', 'aria-label': 'Ideas to set up in chat' },
+      e('h2', null, 'Ideas to set up in chat'),
+      e('p', { className: 'rc-muted' }, 'Nothing on this page installs, schedules or turns anything on. To start one, send Ruby its message in chat.'),
+      ideas.mechanism ? e('p', { className: 'rc-note' }, `Ruby says: ${String(ideas.mechanism).replace(/\.$/, '')}.`) : null,
+      e('div', { className: 'rc-b2-list' }, ...(ideas.catalog || []).map((i) => e('div', { key: i.id, className: 'rc-b2-item rc-b2-idea', role: 'group', 'aria-label': `Routine to set up in chat: ${i.title}`, 'data-idea': i.id },
+        e('div', { className: 'rc-b2-line' },
+          e('div', { className: 'rc-b2-text' }, e('h3', null, i.title), e('p', { className: 'rc-muted' }, i.one_liner)),
+          e('button', { type: 'button', 'aria-expanded': String(setup === i.id), onClick: () => setSetup(setup === i.id ? null : i.id) }, 'Set up in chat')),
+        setup === i.id ? e('div', { className: 'rc-note' }, 'Send Ruby this message in chat (nothing was sent or set up from here):', e('p', null, e('strong', null, i.setup_phrase))) : null,
+        e('details', { key: setup === i.id ? 'setup' : 'info', className: 'rc-b2-more', open: setup === i.id || undefined },
+          e('summary', null, 'What it reads and what needs your yes'),
+          e('p', { className: 'rc-muted' }, `Reads: ${i.reads.join(', ')}`),
+          e('p', { className: 'rc-muted' }, `Would create: ${i.creates.join(', ')}`),
+          e('p', { className: 'rc-muted' }, i.never_without_yes.length ? `Never without your yes (${i.approval}): ${i.never_without_yes.join(', ')}` : 'Sends nothing to anyone but you.'),
+          i.invariant ? e('p', { className: 'rc-muted' }, i.invariant) : null))))),
+    e('details', { className: 'rc-b2-more', 'data-rc': 'routine-jobs' },
+      e('summary', null, 'Technical details'),
+      e('p', { className: 'rc-muted' }, 'Scheduled jobs (read only)'),
       ideas.installed && ideas.installed.length ? e('ul', { className: 'rc-list' }, ...ideas.installed.map((j) => e('li', { key: j.name, className: 'rc-job', 'data-red': String(!!j.red) }, `${j.name}: ${jobStateText(j)} \u00b7 last run ${when(j.last_run_at)}`)))
         : e('p', { className: 'rc-muted' }, 'None installed.')))
 }
 
-function SteeringTab({ desc, s, busy, review }) {
-  const [text, setText] = useState(s && s.ok ? s.text : '')
-  const [dirty, setDirty] = useState(false)
-  useEffect(() => { if (!dirty && s && s.ok) setText(s.text) }, [s && s.sha])
-  if (!s || !s.ok) return e('div', { className: 'rc-msg', 'data-tone': 'bad' }, `Steering page: ${unknown(s && s.code)}`)
-  const m = s.mutes || {}
+// "What Ruby should bring up": Ruby's one steering page. A page that is empty or that this editor can read and
+// write back byte for byte (topicsParse) is shown as two lists and "Anything else Ruby should know"; any other page,
+// and a page Ruby had to cut short, is shown as the plain text it is. Either way one text is saved, through the
+// steering preview and an explicit confirm next to "Save these notes" (rule D).
+function SteeringTab({ desc, s, busy, frozen = false, stale = false, run, slot, saved }) {
+  const [d, setD] = useState(null)   // unsaved edits: { m } (lists) or { text } (plain text); null = showing Ruby's page
+  const [add, setAdd] = useState({ tell: '', never: '' })
+  // After a save the editor shows Ruby's page again, but only once that page has been read back: if the read after
+  // the save failed, the saved text stays on screen until Ruby answers (or the user edits it further).
+  const shownSave = useRef(saved)
+  useEffect(() => { if (saved !== shownSave.current && !stale) { shownSave.current = saved; setD(null) } }, [saved, stale])
+  // While Ruby is checking or saving the notes, and while "Save these notes?" is open, nothing in the editor can
+  // change: what is on screen is what Ruby was asked about. Every control is disabled and every handler refuses.
+  const change = (next) => { if (frozen) return; shownSave.current = saved; setD(next) }
+  const typeAdd = (k, v) => { if (!frozen) setAdd((x) => ({ ...x, [k]: v })) }
+  if (!s || !s.ok) return bUnread('your notes for Ruby', s && s.code)
+  const max = desc.steering.max_chars
+  const page = typeof s.text === 'string' ? s.text : ''
+  const savedM = s.too_long ? null : topicsParse(page)
+  const lists = d ? !!d.m : !!savedM
+  const m = lists ? (d ? d.m : savedM) : null
+  const text = lists ? topicsText(m) : d ? d.text : page   // the one text that would be saved
+  const dirty = d !== null && text !== page
+  const over = text.length > max
+  const edit = (next) => change({ m: { ...m, ...next } })
+  const addTopic = (k) => {
+    const t = topicClean(add[k])
+    if (frozen || t === null) return
+    if (!m[k].includes(t)) edit({ [k]: [...m[k], t] })
+    setAdd((x) => ({ ...x, [k]: '' }))
+  }
+  const list = (k, title, addLabel) => e('div', { 'data-rc': `topics-${k}` },
+    e('h3', null, title),
+    e('div', { className: 'rc-pills' }, m[k].length
+      ? m[k].map((t, i) => uiPill(t, { key: `${i}:${t}`, tone: k === 'never' ? 'none' : null, removeLabel: `Remove ${t}`, disabled: frozen, onRemove: () => edit({ [k]: m[k].filter((_, j) => j !== i) }) }))
+      : e('span', { className: 'rc-muted' }, 'Nothing added.')),
+    e('div', { className: 'rc-b-add' },
+      e('input', { 'aria-label': addLabel, placeholder: 'Add a topic', value: add[k], disabled: frozen, onChange: (ev) => typeAdd(k, ev.target.value), onKeyDown: bEnter(() => addTopic(k)) }),
+      e('button', { type: 'button', 'data-rc': `topic-add-${k}`, disabled: frozen || topicClean(add[k]) === null, onClick: () => addTopic(k) }, 'Add')))
   return e('div', { className: 'rc-grid' },
-    e('section', { className: 'rc-card', 'aria-label': 'Steering page' },
-      e('h2', null, 'Tell me about / Never tell me about / When / How'),
-      e('p', { className: 'rc-muted' }, s.mechanism),
-      s.too_long ? e('div', { className: 'rc-msg', 'data-tone': 'warn' }, `The page has ${s.chars} characters; only the first ${s.max_chars} are shown and a save keeps only what is here.`) : null,
-      e('textarea', { 'aria-label': 'Steering page text', maxLength: desc.steering.max_chars, value: text, onChange: (ev) => { setText(ev.target.value); setDirty(true) } }),
-      e('div', { className: 'rc-row' }, e('span', { className: 'rc-muted' }, `${text.length} / ${desc.steering.max_chars}${s.exists ? '' : ' \u00b7 page does not exist yet'}`),
-        e('button', { type: 'button', disabled: busy || !dirty, onClick: () => { setText(s.text); setDirty(false) } }, 'Revert'),
-        e('button', { type: 'button', disabled: busy || !dirty, onClick: () => review('steering', { text }, 'Save steering page') }, 'Review changes'))),
-    e('section', { className: 'rc-card', 'aria-label': 'Mutes (read only)' },
-      e('h2', null, 'Mutes and drops (read only)'),
-      m.ok === false ? e('p', { className: 'rc-muted' }, unknown(m.code)) : null,
-      m.ok ? e('p', { className: 'rc-muted' }, `${m.mutes_total} muted item${m.mutes_total === 1 ? '' : 's'} (enforced by Ruby). Items are not named here.`) : null,
-      m.ok && m.mutes.length ? e('ul', { className: 'rc-list' }, ...m.mutes.map((x, i) => e('li', { key: String(i) }, `${x.kind} \u00b7 ${x.source} \u00b7 ${day(x.muted_at)}`))) : null,
-      m.ok && m.rhythm_mutes.length ? e('p', null, `Muted check-in slots: ${m.rhythm_mutes.map((x) => x.slot).join(', ')}`) : null))
+    e('section', { className: 'rc-card rc-span', 'aria-label': 'What Ruby should bring up', 'data-rc': 'topics', 'data-mode': lists ? 'lists' : 'text' },
+      e('h2', null, 'What Ruby should bring up'),
+      lists ? e('div', { className: 'rc-b-topics' },
+        list('tell', 'Tell me about', 'Add a topic to tell me about'),
+        list('never', 'Never tell me about', 'Add a topic to never tell me about')) : null,
+      lists ? e('h3', null, 'Anything else Ruby should know') : null,
+      lists ? e('textarea', { className: 'rc-b-else', 'aria-label': 'Anything else Ruby should know', placeholder: 'For example: mornings are for deep work, save small stuff for after lunch.',
+        value: m.extra, disabled: frozen, onChange: (ev) => edit({ extra: ev.target.value }) }) : null,
+      lists ? null : e('p', { className: 'rc-muted', 'data-rc': 'topics-plain' }, 'These notes are written in their own way, so they are shown as plain text. Ruby reads them just as they are.'),
+      !lists && s.too_long ? e('div', { className: 'rc-msg rc-b-msg', 'data-tone': 'warn', 'data-rc': 'topics-long' }, `The page has ${s.chars} characters; only the first ${s.max_chars} are shown and a save keeps only what is here.`) : null,
+      lists ? null : e('textarea', { 'aria-label': 'What Ruby should bring up, as plain text', maxLength: max, value: text, disabled: frozen, onChange: (ev) => change({ text: ev.target.value }) }),
+      e('div', { className: 'rc-row' },
+        e('button', { type: 'button', 'data-kind': 'primary', 'data-rc': 'topics-save', disabled: busy || !dirty || over, onClick: () => run('steering', { text }, 'steering', B_ASK.steering) }, 'Save these notes'),
+        e('button', { type: 'button', 'data-rc': 'topics-undo', disabled: busy || d === null, onClick: () => { if (frozen) return; shownSave.current = saved; setD(null); setAdd({ tell: '', never: '' }) } }, 'Undo my edits'),
+        e('span', { className: 'rc-muted', 'data-rc': 'topics-count', 'data-over': String(over) }, over ? `Too long: ${text.length} of ${max} characters. Shorten it to save.` : `${text.length} of ${max} characters`)),
+      slot('steering'),
+      // Whether Ruby's check-ins use the notes, in one plain line when Ruby says so (in_ruby_prompts). Ruby's own
+      // sentence can name a switch and a file, so it is one click away, word for word.
+      typeof s.in_ruby_prompts === 'boolean' ? e('p', { className: 'rc-muted', 'data-rc': 'topics-use-plain' },
+        s.in_ruby_prompts ? 'Ruby uses these notes in its check-ins and daily messages.' : s.switch === 'on' ? 'Ruby is not using these notes right now.' : 'Ruby is not using these notes yet.') : null,
+      bStr(s.mechanism) ? e('details', { className: 'rc-b-more', 'data-rc': 'topics-how' }, e('summary', null, 'How Ruby uses these notes'),
+        e('p', { className: 'rc-muted', 'data-rc': 'topics-use' }, s.mechanism)) : null),
+    bMutes(s.mutes))
+}
+// What the user muted, as Ruby reports it (kind, where it came from and when; never the muted item itself).
+function bMutes(mu) {
+  const m = mu || {}
+  return e('section', { className: 'rc-card rc-span', 'aria-label': 'What you have muted', 'data-rc': 'mutes' },
+    e('h2', null, 'What you have muted'),
+    m.ok ? e('p', { className: 'rc-muted' }, m.mutes_total
+      ? `Ruby stays quiet about ${bCount(m.mutes_total, 'thing')} you muted. They are not named here, and they cannot be changed on this page.`
+      : 'Nothing is muted.') : bUnread('what you muted', m.code),
+    m.ok && m.mutes.length ? e('ul', { className: 'rc-list' }, ...m.mutes.map((x, i) => e('li', { key: String(i) }, `${bCap(x.kind)} from ${bWords(x.source)}, muted ${bDate(x.muted_at)}`))) : null,
+    m.ok && m.rhythm_mutes.length ? e('p', null, `Daily check-ins you muted: ${m.rhythm_mutes.map((x) => bWords(x.slot)).join(', ')}`) : null)
+}
+
+// "Is everything working?": one plain line each for Ruby's model, the inbox and the scheduled check-ins, each with a
+// dot AND a word (never colour alone). Job names, codes and the two tables are under Technical details.
+const B_HEALTH_WORD = { ok: 'Working', bad: 'Problem', none: 'Not set up', unknown: 'Not known' }
+export function healthLines(a, nowMs = Date.now()) {
+  const mh = a.model_health || {}
+  const ib = a.inbox || null
+  const cron = a.cron || null
+  const jobs = (cron && cron.jobs) || []
+  const broken = jobs.filter((j) => j.red || j.state === 'failed')
+  const paused = jobs.filter((j) => j.state === 'paused').length
+  const last = jobs.map((j) => Date.parse(j.last_run_at)).filter(Number.isFinite).sort((x, y) => y - x)[0]
+  const next = jobs.map((j) => Date.parse(j.next_run_at)).filter((t) => Number.isFinite(t) && t >= nowMs).sort((x, y) => x - y)[0]
+  // Whole sentences only. When all is well the next run is part of the main sentence; otherwise it is its own.
+  const lastText = last !== undefined ? `Last ran ${bStamp(new Date(last).toISOString(), nowMs)}.` : null
+  const nextAt = next !== undefined ? bStamp(new Date(next).toISOString(), nowMs) : null
+  const fine = !!cron && cron.ok !== false && !broken.length && jobs.length > 0
+  const model = { key: 'model', title: 'Ruby\u2019s thinking',
+    tone: mh.state === 'ok' ? 'ok' : mh.state ? 'bad' : 'unknown',   // Ruby counts every reported state but ok as a problem
+    text: mh.summary || (mh.state === 'ok' ? 'The AI model is answering.' : mh.state ? 'Ruby could not check its AI model.' : 'Ruby did not report on its AI model.'),
+    more: mh.state && mh.state !== 'ok' && mh.since ? `Since ${bStamp(mh.since, nowMs)}. ${bCount(mh.failed_checks || 0, 'check')} failed.` : null }
+  const inbox = { key: 'inbox', title: 'Reading your inbox',
+    tone: !ib ? 'unknown' : ib.state === 'ok' ? 'ok' : ['dark', 'failed'].includes(ib.state) ? 'bad' : ib.state === 'not_configured' ? 'none' : 'unknown',
+    text: inboxText(ib, nowMs), more: ib && ib.scope ? `What Ruby reads: ${ib.scope}` : null }
+  const checks = { key: 'checks', title: 'Checking in on schedule',
+    tone: !cron || cron.ok === false ? 'unknown' : broken.length ? 'bad' : jobs.length ? 'ok' : 'none',
+    text: !cron || cron.ok === false ? 'Ruby could not read its schedule.'
+      : broken.length ? `${broken.length} of Ruby\u2019s ${bCount(jobs.length, 'scheduled check')} ${broken.length === 1 ? 'has' : 'have'} a problem. Open Technical details to see which.`
+        : jobs.length ? `${jobs.length === 1 ? 'Ruby\u2019s scheduled check is' : `All ${jobs.length} of Ruby\u2019s scheduled checks are`} fine${paused ? ` (${paused} paused)` : ''}${nextAt ? `, and the next one is at ${nextAt}` : ''}.` : 'Ruby has nothing scheduled yet.',
+    more: cron && cron.ok !== false && jobs.length ? [lastText, !fine && nextAt ? `The next one is at ${nextAt}.` : null].filter(Boolean).join(' ') || null : null }
+  return [model, inbox, checks]
+}
+// The answer to the card's question. Ruby's own count of problems wins; an unknown line is never "all good".
+export function healthVerdict(a, lines) {
+  const n = Number.isInteger(a.alerts) && a.alerts > 0 ? a.alerts : 0
+  if (n) return { tone: 'bad', text: `${n} problem${n === 1 ? '' : 's'}` }
+  if (lines.some((l) => l.tone === 'bad')) return { tone: 'bad', text: 'Needs a look' }
+  if (lines.some((l) => l.tone === 'unknown')) return { tone: 'none', text: 'Not sure' }
+  return { tone: 'ok', text: 'Yes, all good' }
 }
 
 function ActivityTab({ a }) {
-  if (!a) return e('div', { className: 'rc-msg', 'data-tone': 'bad' }, `Activity: ${unknown()}`)
+  if (!a) return bUnread('how it is running')
   const mh = a.model_health || {}
+  const ib = a.inbox || {}
   const jobs = (a.cron && a.cron.jobs) || []
+  const lines = healthLines(a)
+  const verdict = healthVerdict(a, lines)
+  const codes = [['AI model', [mh.state, mh.code, mh.cause, mh.notice]], ['Inbox', [ib.state, ib.code]], ['Schedule', [a.cron && a.cron.ok === false ? a.cron.code || 'error' : null]],
+    ['Recent checks', [a.ticks && a.ticks.ok === false ? a.ticks.code || 'error' : null]]]
+    .map(([k, v]) => [k, v.filter(bStr)]).filter(([, v]) => v.length)
   return e('div', { className: 'rc-grid' },
-    e('section', { className: 'rc-card', 'aria-label': 'Health' }, e('h2', null, 'Health'),
-      e('p', null, e('span', { className: 'rc-chip', 'data-tone': mh.state === 'ok' ? 'ok' : 'bad' }, `Local model: ${mh.summary || unknown(mh.code || mh.state)}`)),
-      mh.state && mh.state !== 'ok' && mh.since ? e('p', { className: 'rc-muted' }, `Since ${when(mh.since)} \u00b7 ${mh.failed_checks} failed checks`) : null,
-      e('p', null, e('span', { className: 'rc-chip', 'data-tone': a.inbox && a.inbox.state === 'ok' ? 'ok' : (a.inbox && ['dark', 'failed'].includes(a.inbox.state) ? 'bad' : null) }, `Inbox: ${inboxText(a.inbox)}`)),
-      a.inbox && a.inbox.scope ? e('p', { className: 'rc-muted' }, `Scope: ${a.inbox.scope}`) : null),
-    e('section', { className: 'rc-card', 'aria-label': 'Jobs' }, e('h2', null, 'Jobs'),
-      a.cron && a.cron.ok === false ? e('p', { className: 'rc-muted' }, unknown(a.cron.code)) : null,
-      jobs.length ? e('table', { className: 'rc-table' }, e('tbody', null, ...jobs.map((j) => e('tr', { key: j.name, className: 'rc-job', 'data-red': String(!!j.red) },
-        e('td', null, j.name), e('td', null, e('span',{className:'rc-state','data-tone':j.red ? 'bad' : j.state === 'ok' ? 'ok' : 'neutral'},jobStateText(j))), e('td', null, `last ${when(j.last_run_at)}`), e('td', null, `next ${when(j.next_run_at)}`)))))
-        : (a.cron && a.cron.ok ? e('p', { className: 'rc-muted' }, 'No jobs.') : null)),
-    e('section', { className: 'rc-card rc-span', 'aria-label': 'Recent checks' }, e('h2', null, 'Recent checks'),
-      a.ticks && a.ticks.ok && a.ticks.recent.length ? e('table', { className: 'rc-table' }, e('tbody', null, ...a.ticks.recent.map((t, i) => e('tr', { key: String(i) },
-        e('td', null, when(t.at)), e('td', null, t.decision || '\u2014'), e('td', null, t.outcome || '\u2014')))))
-        : e('p', { className: 'rc-muted' }, a.ticks && a.ticks.ok ? 'No checks recorded yet.' : unknown(a.ticks && a.ticks.code))))
+    e('section', { className: 'rc-card rc-span', 'aria-label': 'Is everything working?', 'data-rc': 'health' },
+      e('div', { className: 'rc-b-top' }, e('h2', null, 'Is everything working?'), uiPill(verdict.text, { tone: verdict.tone })),
+      ...lines.map((l) => e('div', { key: l.key, className: 'rc-b-line', 'data-rc': `health-${l.key}`, 'data-tone': l.tone },
+        e('span', { className: 'rc-b-dot', 'data-tone': l.tone, 'aria-hidden': true }),
+        e('span', { className: 'rc-b-line-text' }, e('strong', null, l.title), e('span', null, l.text), l.more ? e('span', { className: 'rc-muted' }, l.more) : null),
+        e('span', { className: 'rc-state', 'data-tone': l.tone === 'ok' || l.tone === 'bad' ? l.tone : 'neutral', 'data-rc': 'health-word' }, B_HEALTH_WORD[l.tone]))),
+      e('details', { className: 'rc-b-more', 'data-rc': 'tech' }, e('summary', null, 'Technical details'),
+        e('section', { 'aria-label': 'Jobs' }, e('h3', null, 'Jobs'),
+          a.cron && a.cron.ok === false ? e('p', { className: 'rc-muted' }, unknown(a.cron.code)) : null,
+          jobs.length ? e('div', { className: 'rc-scroll' }, e('table', { className: 'rc-table' }, e('tbody', null, ...jobs.map((j) => e('tr', { key: j.name, className: 'rc-job', 'data-red': String(!!j.red) },
+            e('td', null, j.name), e('td', null, e('span', { className: 'rc-state', 'data-tone': j.red ? 'bad' : j.state === 'ok' ? 'ok' : 'neutral' }, jobStateText(j))), e('td', null, `last ${when(j.last_run_at)}`), e('td', null, `next ${when(j.next_run_at)}`))))))
+            : (a.cron && a.cron.ok ? e('p', { className: 'rc-muted' }, 'No jobs.') : null)),
+        e('section', { 'aria-label': 'Recent checks' }, e('h3', null, 'Recent checks'),
+          a.ticks && a.ticks.ok && a.ticks.recent.length ? e('div', { className: 'rc-scroll' }, e('table', { className: 'rc-table' }, e('tbody', null, ...a.ticks.recent.map((t, i) => e('tr', { key: String(i) },
+            e('td', null, when(t.at)), e('td', null, t.decision || '\u2014'), e('td', null, t.outcome || '\u2014'))))))
+            : e('p', { className: 'rc-muted' }, a.ticks && a.ticks.ok ? 'No checks recorded yet.' : unknown(a.ticks && a.ticks.code))),
+        codes.length ? e('section', { 'aria-label': 'What Ruby reported', 'data-rc': 'health-codes' }, e('h3', null, 'What Ruby reported'),
+          e('ul', { className: 'rc-list' }, ...codes.map(([k, v]) => e('li', { key: k }, `${k}: ${v.join(', ')}`)))) : null)))
 }
 
 // ---------------------------------------------------------------- Missions (Beta 5)
@@ -2518,12 +4145,12 @@ export const MISSION_CAPS = ['local_brief', 'local_drafts', 'deadline_check', 'p
 export const MISSION_MODES = ['off', 'ask', 'auto']
 export const MISSION_LABELS = ['useful', 'not_useful', 'too_late', 'incorrect']
 const MISSION_CAP_TEXT = {
-  local_brief: ['Local brief', 'A short brief for an upcoming event or deadline, made from what is on this Mac.'],
-  local_drafts: ['Local drafts', 'Unsent drafts, such as two introductions for a conference. Ruby never sends them.'],
-  deadline_check: ['Deadline check', 'A checklist of what is still open before a deadline.'],
-  public_research: ['Public research', 'Reading public agenda and speaker pages of an event catalog you approved.']
+  local_brief: ['A short brief', 'For an upcoming event or deadline, made from what is on this computer.'],
+  local_drafts: ['Draft messages', 'Unsent drafts, such as two introductions for a conference. Ruby never sends them.'],
+  deadline_check: ['A deadline checklist', 'What is still open before a deadline.'],
+  public_research: ['Public research', 'Reading public agenda and speaker pages for an event you approved.']
 }
-const MISSION_MODE_TEXT = { off: 'Off', ask: 'Ask each time', auto: 'Automatic' }
+const MISSION_MODE_TEXT = { off: 'Off', ask: 'Ask me first', auto: 'Automatic' }
 const MISSION_LABEL_TEXT = { useful: 'Useful', not_useful: 'Not useful', too_late: 'Too late', incorrect: 'Incorrect' }
 const MISSION_KIND_TEXT = { conference: 'Conference packet', meeting: 'Meeting packet', deadline: 'Deadline checklist',
   comparison: 'Options comparison' }
@@ -2535,37 +4162,37 @@ const MISSION_STATE_TEXT = {
   cancelled: ['Cancelled', 'neutral'], expired: ['Expired', 'neutral'], failed: ['Failed', 'bad'],
   superseded: ['Replaced by a newer version', 'neutral'], undone: ['Undone', 'neutral']
 }
-const MISSION_PROPOSAL_TEXT = { raise_priority: 'Prepare missions like this one earlier',
-  lower_priority: 'Prepare missions like this one later' }
+const MISSION_PROPOSAL_TEXT = { raise_priority: 'Prepare things like this one earlier',
+  lower_priority: 'Prepare things like this one later' }
 const MISSION_ACTIVE = ['proposed', 'ready', 'running', 'verifying', 'waiting_approval', 'blocked', 'retry_at', 'needs_review']
 const MISSION_CODE_TEXT = {
-  needs_missions: 'This Ruby has no mission support yet: the checkout Ruby was installed from has no mission adapter. Nothing runs.',
-  missions_unpinned: 'This Ruby Controls build does not trust any mission adapter yet. Missions stay unavailable until Ruby and Ruby Controls are updated together.',
-  contract_mismatch: 'Ruby\u2019s mission adapter is not the version this Ruby Controls was built for, so it was not started. Update Ruby or Ruby Controls so they match.',
-  unsafe_path: 'Ruby\u2019s install manifest or checkout failed the safety check (a link, another owner, or writable by others), so nothing was started.',
-  crlf_checkout: 'Ruby\u2019s checkout has Windows (CRLF) line endings, so its mission files do not match what Ruby Controls trusts and nothing was started. Ruby itself is not out of date: clone it again with LF line endings (for example git -c core.autocrlf=false clone) or use the release ZIP, then reinstall.',
+  needs_missions: 'This Ruby cannot do prep work yet: the copy Ruby was installed from does not include it. Nothing runs.',
+  missions_unpinned: 'This version of Ruby Controls does not trust any prep work code yet. Prep work stays unavailable until Ruby and Ruby Controls are updated together.',
+  contract_mismatch: 'Ruby\u2019s prep work code is not the version this Ruby Controls was built for, so it was not started. Update Ruby or Ruby Controls so they match.',
+  unsafe_path: 'Ruby\u2019s install record or its folder failed the safety check (a link, another owner, or writable by others), so nothing was started.',
+  crlf_checkout: 'Ruby\u2019s checkout has Windows (CRLF) line endings, so its prep work files do not match what Ruby Controls trusts and nothing was started. Ruby itself is not out of date: clone it again with LF line endings (for example git -c core.autocrlf=false clone) or use the release ZIP, then reinstall.',
   checkout_group_writable: 'Ruby\u2019s checkout can be changed by your group or by other users (usual after a clone made with umask 002), so nothing was started. Use a fresh private clone with umask 077, then reload this page.',
-  mission_unavailable: 'Ruby\u2019s mission adapter did not answer in time. Nothing was changed.',
-  mission_bad_reply: 'Ruby\u2019s mission adapter answered in a form this page does not accept. Nothing was changed.',
+  mission_unavailable: 'Ruby did not answer about prep work in time. Nothing was changed.',
+  mission_bad_reply: 'Ruby answered about prep work in a form this page does not accept. Nothing was changed.',
   mission_denied: 'Ruby refused without a reason this page can show. Nothing was changed.',
-  stale_revision: 'Mission settings changed elsewhere since you reviewed them. Nothing was changed; review again.',
+  ...B_RETRY_TEXT,
   no_change: 'Nothing would change.',
-  not_found: 'That mission or suggestion is no longer there (it may have changed elsewhere).',
+  not_found: 'That is no longer there (it may have changed somewhere else).',
   disclosure_required: 'Automatic public research needs its sources set up and the disclosure accepted in Ruby\u2019s own local setup first. Nothing was changed.',
-  intent_expired: 'This review expired. Nothing was changed; review again.',
-  intent_invalid: 'This review is no longer valid. Nothing was changed; review again.',
   unsupported_topology: TOPOLOGY_TEXT,
-  not_ruby_profile: 'Missions belong to the Ruby profile. Switch to it to see them.',
-  not_set_up: 'Missions are not set up yet. Set them up with Ruby\u2019s own local mission setup on this computer first; this page cannot do that.',
-  missions_held: 'Ruby is paused, so Missions cannot be turned on now. Turning them off or cancelling a mission still works. Nothing was changed.',
-  missions_stopped: 'Your STOP pauses Missions, and saving with Missions on cannot resume them. To resume, turn Missions off and save, then turn them on and save. Nothing was changed.',
-  invalidate_failed: 'Ruby could not confirm that the mission approvals it handed to Hands were withdrawn, so it refused this change. Nothing was changed.',
-  bridge_unavailable: 'Ruby\u2019s mission approval bridge did not answer, so Ruby refused this change. Nothing was changed.',
+  not_ruby_profile: 'Prep work belongs to Ruby\u2019s own profile. Switch to it to see it.',
+  not_set_up: 'Prep work is not set up yet. Set it up with Ruby\u2019s own local setup on this computer first; this page cannot do that.',
+  missions_held: 'Ruby is paused, so prep work cannot be turned on now. Turning it off or cancelling something still works. Nothing was changed.',
+  missions_stopped: 'Your Stop pauses prep work, and saving with prep work on cannot start it again. To start it again, turn prep work off and save, then turn it on and save. Nothing was changed.',
+  invalidate_failed: 'Ruby could not confirm that the prep work approvals it passed on were withdrawn, so it refused this change. Nothing was changed.',
+  bridge_unavailable: 'The part of Ruby that passes on prep work approvals did not answer, so Ruby refused this change. Nothing was changed.',
   unreachable: 'Ruby Controls did not answer. Nothing was changed.'
 }
 // Ruby's own gate codes (optional in the summary) that mean the user paused Ruby or its control state is unreadable.
 const MISSION_HELD_GATES = ['held', 'stop_invalid', 'control_unavailable']
-export const missionErrText = (code) => `${MISSION_CODE_TEXT[code] || 'Ruby refused this change. Nothing was changed.'} (${isStr(code) && code ? code : 'error'})`
+// The plain sentence for a code Ruby returned; on screen the code sits beside it in b2Code(). missionErrText (sentence + code) stays for logs and tests.
+export const missionErrPlain = (code) => (isStr(code) && Object.hasOwn(MISSION_CODE_TEXT, code) ? MISSION_CODE_TEXT[code] : 'Ruby refused this change. Nothing was changed.')
+export const missionErrText = (code) => `${missionErrPlain(code)} (${isStr(code) && code ? code : 'error'})`
 export const missionStateText = (s) => (Object.hasOwn(MISSION_STATE_TEXT, s) ? MISSION_STATE_TEXT[s][0] : 'Unknown state')
 export const missionKindText = (k) => (Object.hasOwn(MISSION_KIND_TEXT, k) ? MISSION_KIND_TEXT[k] : 'Unrecognised kind')
 
@@ -2584,11 +4211,11 @@ export function missionsUsable(m) {
 
 // One plain line for the activity count: what Ruby is doing, by state, never by content.
 export function missionCountsText(list) {
-  if (!list.length) return 'No missions.'
+  if (!list.length) return 'Nothing prepared yet.'
   const n = {}
   for (const x of list) n[x.state] = (n[x.state] || 0) + 1
   const parts = Object.entries(n).map(([s, k]) => `${k} ${missionStateText(s).toLowerCase()}`)
-  return `${list.length} mission${list.length === 1 ? '' : 's'}: ${parts.join(', ')}.`
+  return `${list.length} ${list.length === 1 ? 'piece' : 'pieces'} of prep work: ${parts.join(', ')}.`
 }
 
 // What Ruby actually does. Held: Ruby's gate reports a hold, or the backend's reading of the markers by Ruby's own
@@ -2623,35 +4250,44 @@ export function missionShortIds(list) {
   return new Map(ids.map((id, i) => [id, base[i].slice(0, n)]))
 }
 export const missionReadyCount = (m) => (missionsUsable(m) ? m.missions.filter((x) => x.state === 'complete').length : 0)
-const PENDING_TEXT = 'Ruby has not confirmed that the mission approvals it handed to Hands were withdrawn. What this page shows is Ruby\u2019s state on this computer; nothing outside this computer is confirmed as cancelled.'
+const PENDING_TEXT = 'Ruby has not confirmed that the prep work approvals it passed on were withdrawn. What this page shows is Ruby\u2019s state on this computer; nothing outside this computer is confirmed as cancelled.'
+// "Was it useful?" answers, in the order Ruby lists its feedback labels.
+const MISSION_ANSWER_TEXT = { useful: 'Yes', not_useful: 'No', too_late: 'Too late', incorrect: 'It was wrong' }
+const MISSION_NEVER = [
+  'Buy or delete anything, whatever the settings say.',
+  'Send messages, change your calendar or create tasks. Ruby has no approved way to do that here.',
+  'Change Todoist. That only happens through Ruby\u2019s own exact approval, never from this page.',
+  'Approve its own work. You do that, in Ruby\u2019s local tool on this computer; nothing on this page approves.',
+  'Research the web on its own. Public research needs its sources set up and a disclosure accepted in Ruby\u2019s local setup first.',
+  'Show the text, titles or file paths of prepared work here. You read prepared packets in Ruby\u2019s local viewer.'
+]
 
 export function MissionsPanel({ ctx, m, stale = null, reload }) {
   const usable = missionsUsable(m)
   const [draft, setDraft] = useState(usable ? draftOf(m) : null)
-  const [pending, setPending] = useState(null)   // { op, payload, pv, at, label, done }
+  const [pending, setPending] = useState(null)   // { where, op, payload, pv, at, label, done, yes, danger }
   const [busy, setBusy] = useState(false)
-  const [msg, setMsg] = useState(null)
-  const [labels, setLabels] = useState({})
+  const [msg, setMsg] = useState(null)           // { tone, text, code, where }
   const [, setTick] = useState(0)
   const live = useRef(true)
   const used = useRef(new Set())
-  const reviewRef = useRef(null)
+  const flight = useRef(false)                   // a request for Ruby's review is running: a second press in the same instant is ignored
+  const boxRef = useFocusOnOpen(pending ? pending.pv.intent : null)   // focus moves to the confirm box when it opens
   useEffect(() => () => { live.current = false }, [])
-  useEffect(() => { if (pending && reviewRef.current && typeof reviewRef.current.focus === 'function') reviewRef.current.focus() }, [pending && pending.pv.intent])
   const rev = usable ? m.revision : null
   // Ruby's revision moved (another tab, the worker, the CLI): an open review is withdrawn; an untouched draft follows.
   useEffect(() => {
     if (!usable) return
     if (pending && pending.payload.revision !== rev) {
+      setMsg({ tone: 'warn', where: pending.where, text: 'Prep work changed in Ruby while this was open, so it can no longer be confirmed. Nothing was changed; try again.' })
       setPending(null)
-      setMsg({ tone: 'warn', text: 'Mission settings changed in Ruby since you reviewed them, so this review can no longer be confirmed. Nothing was changed; review again.' })
     }
     setDraft((d) => (!d || !draftDirty(d, m) ? draftOf(m) : d))   // edits in progress are kept (they stay bound to their base)
   }, [rev, usable])
   useEffect(() => {
     if (stale && pending) {
+      setMsg({ tone: 'warn', where: pending.where, text: 'This was closed because Ruby could not be reached. Nothing was changed.' })
       setPending(null)
-      setMsg({ tone: 'warn', text: 'The open review was withdrawn because Ruby could not be reached. Nothing was changed.' })
     }
   }, [stale])
   useEffect(() => {
@@ -2661,49 +4297,49 @@ export function MissionsPanel({ ctx, m, stale = null, reload }) {
     return () => { if (typeof stop === 'function') stop() }
   }, [pending])
 
-  const restrictions = e('section', { className: 'rc-card rc-span', 'aria-label': 'Mission restrictions', 'data-rc': 'mission-restrictions' },
-    e('h2', null, 'What missions can never do'),
-    e('ul', { className: 'rc-list' },
-      e('li', null, 'Buy anything or delete anything: never delegated, whatever the settings say.'),
-      e('li', null, 'Send messages, change your calendar or create tasks: not available (Ruby has no qualified way to do it).'),
-      e('li', null, 'Change Todoist: only through Ruby\u2019s existing exact approval, never from this page.'),
-      e('li', null, 'Approve prepared work: only in Ruby\u2019s local tool, with an interactive check. Nothing here approves.'),
-      e('li', null, 'Research the web on its own: public research needs its sources set up and a disclosure accepted in Ruby\u2019s local setup first.'),
-      e('li', null, 'Show mission text, titles or file paths here. Read prepared packets in Ruby\u2019s local viewer.')))
-  const staleBox = stale ? e('div', { className: 'rc-msg rc-span', 'data-tone': 'warn', role: 'alert', 'data-rc': 'stale' },
-    `Ruby Controls could not refresh Missions from Ruby (${stale}). What you see may be out of date; changes are paused until Ruby answers again.`) : null
-  const wrap = (...kids) => e('div', { className: 'rc', role: 'region', 'aria-label': 'Ruby Missions' },
-    e('div', { className: 'rc-head' }, e('h1', null, 'Missions'), e('span', { className: 'rc-chip' }, `Profile: ${TARGET}`)),
-    e('div', { className: 'rc-grid' }, staleBox, ...kids, restrictions))
+  const never = e('details', { className: 'rc-b2-more', 'data-rc': 'mission-restrictions' },
+    e('summary', null, 'What Ruby will never do here'),
+    e('ul', { className: 'rc-list' }, ...MISSION_NEVER.map((t, i) => e('li', { key: String(i) }, t))))
+  const staleBox = stale ? e('div', { className: 'rc-msg', 'data-tone': 'warn', role: 'alert', 'data-rc': 'stale' },
+    e('span', null, 'Ruby Controls could not refresh prep work from Ruby. What you see may be out of date; changes are paused until Ruby answers again.'), b2Code(stale)) : null
+  const wrap = (...kids) => e('div', { className: 'rc', role: 'region', 'aria-label': 'Ruby Prep work' },
+    e('div', { className: 'rc-b2-stack' }, staleBox, ...kids))
 
   if (!m || m.ok !== true) {
-    return wrap(e('section', { className: 'rc-card rc-span', 'aria-label': 'Missions unavailable', 'data-rc': 'missions-unavailable' },
-      e('h2', null, 'Missions are not available'),
-      e('p', null, missionErrText(m && m.code)),
-      e('p', { className: 'rc-muted' }, 'Nothing on this page can start, change or approve a mission while this is shown.')))
+    return wrap(e('section', { className: 'rc-card', 'aria-label': 'Prep work', 'data-rc': 'missions-unavailable' },
+      e('h2', null, 'Prep work is not available'),
+      e('p', null, missionErrPlain(m && m.code)),
+      b2Code(isStr(m && m.code) && m.code ? m.code : 'error'),
+      e('p', { className: 'rc-muted' }, 'Nothing on this page can start, change or approve prep work while this is shown.'),
+      never))
   }
   if (!usable || !draft) {
-    return wrap(e('div', { className: 'rc-msg rc-span', 'data-tone': 'warn', 'data-rc': 'missions-unreadable' },
-      'Ruby reported missions in a form this page does not understand, so nothing can be changed here.'))
+    return wrap(e('section', { className: 'rc-card', 'aria-label': 'Prep work', 'data-rc': 'missions-unreadable' },
+      e('h2', null, 'Prep work cannot be shown'),
+      e('p', null, 'Ruby described prep work in a way this page does not understand, so nothing can be changed here.'),
+      never))
   }
 
   const expired = !!(pending && Date.now() >= pending.at + pending.pv.expires_in_s * 1000)
   const locked = busy || !!pending || !!stale
-  const review = async (op, payload, label, done) => {
-    if (busy || stale) return
+  // Every change (rule D): Ruby's review first, then an explicit confirm drawn next to the control that asked (where).
+  const review = async (where, op, payload, label, done, yes, danger = false) => {
+    if (busy || stale || pending || flight.current) return
+    flight.current = true
     setBusy(true); setMsg(null)
     try {
       const pv = await ctx.rest('/missions/intent', { method: 'POST', body: { target_profile: TARGET, op, payload } })
       if (!live.current) return
       if (!pv || pv.ok !== true || !isStr(pv.intent) || !pv.intent || !Array.isArray(pv.effects) || !pv.effects.length ||
           !pv.effects.every(isStr) || typeof pv.expires_in_s !== 'number' || pv.expires_in_s <= 0) {
-        setMsg({ tone: 'bad', text: 'Ruby Controls did not return a complete review, so this cannot be confirmed. Nothing was changed.' })
+        setMsg({ tone: 'bad', where, text: 'Ruby did not give a complete answer, so this cannot be confirmed. Nothing was changed.' })
         return
       }
-      setPending({ op, payload, pv, at: Date.now(), label, done })
+      setPending({ where, op, payload, pv, at: Date.now(), label, done, yes, danger })
     } catch (err) {
-      if (live.current) setMsg({ tone: 'bad', text: `Not reviewed: ${missionErrText(parseRestError(err).code)}` })
-    } finally { if (live.current) setBusy(false) }
+      const code = parseRestError(err).code
+      if (live.current) setMsg({ tone: 'bad', where, code: isStr(code) && code ? code : 'error', text: missionErrPlain(code) })
+    } finally { flight.current = false; if (live.current) setBusy(false) }
   }
   const confirm = async () => {
     const p = pending
@@ -2716,22 +4352,19 @@ export function MissionsPanel({ ctx, m, stale = null, reload }) {
       if (!live.current) return
       setPending(null)
       setMsg(r && r.revocations_pending === true
-        ? { tone: 'warn', text: `Done by Ruby on this computer \u2014 ${p.done} ${PENDING_TEXT}` }
-        : { tone: 'ok', text: `Done by Ruby \u2014 ${p.done}` })
+        ? { tone: 'warn', where: p.where, text: `Done on this computer. ${p.done} ${PENDING_TEXT}` }
+        : { tone: 'ok', where: p.where, text: p.done })
       await reload()
     } catch (err) {
-      if (live.current) { setPending(null); setMsg({ tone: 'bad', text: `Not changed: ${missionErrText(parseRestError(err).code)}` }) }
+      const code = parseRestError(err).code
+      if (live.current) { setPending(null); setMsg({ tone: 'bad', where: p.where, code: isStr(code) && code ? code : 'error', text: missionErrPlain(code) }) }
     } finally { if (live.current) setBusy(false) }
   }
-  const reviewBox = pending ? e('div', { className: 'rc-review rc-span', role: 'group', 'aria-label': 'Review before Ruby changes anything', 'data-review': pending.op, tabIndex: -1, ref: reviewRef },
-    e('p', { className: 'rc-review-head' }, pending.label),
-    e('p', { className: 'rc-muted' }, 'Ruby says this change will:'),
-    e('ul', { className: 'rc-list', 'data-rc': 'effects' }, ...pending.pv.effects.map((t, i) => e('li', { key: String(i) }, t))),
-    expired ? e('p', { className: 'rc-muted', role: 'alert', 'data-rc': 'expired' }, 'This review expired. Cancel and review again.')
-      : e('p', { className: 'rc-muted' }, `Nothing changes unless you confirm. This review is valid for ${Math.max(1, Math.round(pending.pv.expires_in_s / 60))} min.`),
-    e('div', { className: 'rc-row' },
-      e('button', { type: 'button', 'data-kind': 'primary', disabled: busy || !!stale || expired, onClick: confirm }, 'Confirm'),
-      e('button', { type: 'button', disabled: busy, onClick: () => setPending(null) }, 'Cancel'))) : null
+  const confirmAt = (where) => (pending && pending.where === where ? uiConfirm({ label: 'Check before Ruby changes anything', name: `prep-${pending.op}`,
+    title: pending.label, lines: pending.pv.effects, tone: pending.danger ? 'bad' : 'warn', danger: pending.danger, confirmLabel: pending.yes, cancelLabel: 'Never mind',
+    onConfirm: confirm, onCancel: () => setPending(null), busy, blocked: !!stale || expired, boxRef },
+  expired ? e('p', { className: 'rc-muted', role: 'alert', 'data-rc': 'expired' }, 'This is too old to confirm now. Close it and try again.')
+    : e('p', { className: 'rc-muted' }, `Ruby says this is what will happen. Nothing changes until you press \u201c${pending.yes}\u201d.`)) : null)
 
   const d = draft.base === m.revision || draftDirty(draft, m) ? draft : draftOf(m)
   const dirty = draftDirty(d, m)
@@ -2743,105 +4376,126 @@ export function MissionsPanel({ ctx, m, stale = null, reload }) {
   // off), never turned on; Ruby Controls refuses that too (missions_held). Stop-paused: modes change only with them off.
   const capsLocked = locked || g.notSetUp || ((g.held || stopPaused) && d.enabled)
   const lockReason = g.notSetUp || locked ? null
-    : g.held && d.enabled ? 'Ruby is paused: the modes stay locked while Missions are on. Turn Missions off to change them; turning Missions on waits until Ruby resumes.'
-    : g.held ? 'Ruby is paused, so Missions cannot be turned on until Ruby resumes.'
-    : stopPaused && d.enabled ? 'Your STOP pauses Missions. To resume, turn Missions off and save, then turn them on and save: each step has its own review, and a mode change never resumes them.'
+    : g.held && d.enabled ? 'Ruby is paused: these choices stay locked while prep work is on. Turn prep work off to change them; turning it on waits until Ruby resumes.'
+    : g.held ? 'Ruby is paused, so prep work cannot be turned on until Ruby resumes.'
+    : stopPaused && d.enabled ? 'Your Stop pauses prep work. To start it again, turn prep work off and save, then turn it on and save: each step is checked on its own, and changing a choice never starts it again.'
     : null
-  const setCap = (k) => (ev) => { const v = ev.target.value; setDraft((x) => ({ ...x, capabilities: { ...x.capabilities, [k]: v } })) }
-  const settings = e('section', { className: 'rc-card', 'aria-label': 'Mission settings', 'data-rc': 'mission-settings' },
-    e('h2', null, 'Settings'),
-    e('p', { className: 'rc-muted' }, 'Ruby prepares a finite piece of work \u2014 a conference or meeting packet, a deadline checklist or an options comparison \u2014 before a deadline, and stops at the deadline. Missing settings mean off.'),
-    e('div', { className: 'rc-form' },
-      e('label', { htmlFor: 'rc-ms-enabled' }, 'Missions'),
-      e('div', { className: 'rc-row' }, e('input', { id: 'rc-ms-enabled', type: 'checkbox', checked: d.enabled, disabled: locked || g.notSetUp || (g.held && !d.enabled),
-        onChange: (ev) => { const v = ev.target.checked; setDraft((x) => ({ ...x, enabled: v })) } }), e('span', null, d.enabled ? 'On' : 'Off'),
-        stopPaused && d.enabled ? e('span', { className: 'rc-state', 'data-tone': 'warn', 'data-rc': 'missions-stop-chip' }, 'Paused by your STOP') : null),
-      ...MISSION_CAPS.flatMap((k) => [
-        e('label', { key: `l-${k}`, htmlFor: `rc-ms-${k}` }, MISSION_CAP_TEXT[k][0]),
-        e('div', { key: `c-${k}` },
-          e('select', { id: `rc-ms-${k}`, value: d.capabilities[k], disabled: capsLocked, onChange: setCap(k), 'aria-describedby': `rc-ms-${k}-note` },
-            ...MISSION_MODES.map((v) => e('option', { key: v, value: v }, MISSION_MODE_TEXT[v]))),
-          e('p', { id: `rc-ms-${k}-note`, className: 'rc-muted' }, MISSION_CAP_TEXT[k][1],
-            k === 'public_research' ? ' Automatic stays off until its sources and disclosure are set up in Ruby\u2019s local setup.' : ''))])),
-    e('div', { className: 'rc-row' },
-      e('button', { type: 'button', 'data-kind': 'primary', disabled: locked || !dirty || g.notSetUp || ((g.held || stopPaused) && d.enabled),
-        onClick: () => review('configure', { revision: d.base, enabled: d.enabled, capabilities: { ...d.capabilities } }, 'Change mission settings', 'mission settings saved.') }, 'Review changes'),
-      e('button', { type: 'button', disabled: locked || !dirty, onClick: () => setDraft(draftOf(m)) }, 'Revert')),
-    dirty && d.base !== m.revision ? e('p', { className: 'rc-muted', role: 'status' }, 'Ruby\u2019s mission settings changed while you were editing. Revert to see the current ones, or review to find out whether yours still apply.') : null,
-    g.notSetUp ? e('p', { className: 'rc-muted', 'data-rc': 'missions-setup-note' }, 'Set Missions up first with Ruby\u2019s local mission setup on this computer (ruby_mission_setup.py): the events, sources and limits Ruby may use are chosen there, never on this page.') : null,
+  const setCap = (k, v) => setDraft((x) => ({ ...x, capabilities: { ...x.capabilities, [k]: v } }))
+
+  const [statusText, statusTone, statusCode = null] = g.notSetUp
+    ? ['Prep work is not set up. Nothing runs until you set it up in Ruby\u2019s own local setup.', 'neutral']
+    : g.held ? ['Ruby is paused, so no prep work is done. You can turn prep work off or cancel something here; turning it on waits until Ruby resumes.', 'warn']
+    : g.stopped && m.enabled ? ['Prep work is stopped: Ruby has prepared nothing since your Stop. To start it again, turn prep work off and save, then turn it on and save.', 'warn']
+    : g.blocked ? ['Prep work is on, but Ruby says it cannot run right now. Nothing is prepared until Ruby\u2019s own check passes again.', 'warn', g.blocked]
+    : m.enabled && g.stopOnRecord ? ['Prep work is on in your settings and a Stop is on record, but Ruby did not say whether that Stop pauses it, so treat it as stopped. To start it again, turn prep work off and save, then turn it on and save.', 'warn']
+    : m.enabled ? ['Prep work is on. Ruby prepares things only within the choices below and its own limits.', 'ok']
+    : ['Prep work is off.', 'neutral']
+  // A result line sits next to the control it is about; when that row is gone, on top of the page.
+  const rows = new Set(['settings', 'reset', ...m.missions.map((x) => `mission:${x.id}`), ...m.proposals.map((q) => `proposal:${q.id}`)])
+  const msgAt = (where) => (msg && msg.where === where ? b2Msg(msg, 'prep-msg') : null)
+  const msgTop = msg && !rows.has(msg.where) ? b2Msg(msg, 'prep-msg') : null
+
+  const settings = e('section', { className: 'rc-card', 'aria-label': 'Prep work', 'data-rc': 'mission-settings' },
+    e('h2', null, 'Prep work'),
+    uiSwitchRow({ checked: d.enabled, name: 'prep', label: 'Let Ruby prepare things ahead of a deadline',
+      hint: 'A meeting or conference packet, a checklist, a comparison of options. Ruby stops at the deadline.',
+      disabled: locked || g.notSetUp || (g.held && !d.enabled), onChange: (v) => setDraft((x) => ({ ...x, enabled: v })) }),
+    e(statusTone === 'warn' ? 'div' : 'p', { className: statusTone === 'warn' ? 'rc-msg' : 'rc-muted', 'data-tone': statusTone, 'data-rc': 'missions-status' },
+      e('span', null, statusText), b2Code(statusCode)),
+    stopPaused && d.enabled ? e('p', { 'data-rc': 'missions-stop-chip' }, uiPill('Paused by your Stop', { tone: 'warn' })) : null,
+    e('h3', { className: 'rc-b2-sub' }, 'What Ruby may prepare'),
+    ...MISSION_CAPS.map((k) => e('div', { key: k, className: 'rc-switch-row rc-b2-cap', 'data-rc': `prep-cap-${k}` },
+      e('span', { className: 'rc-switch-text' }, e('strong', null, MISSION_CAP_TEXT[k][0]),
+        e('span', null, MISSION_CAP_TEXT[k][1], k === 'public_research' ? ' Automatic stays off until its sources and disclosure are set up in Ruby\u2019s local setup.' : '')),
+      uiSegmented({ label: MISSION_CAP_TEXT[k][0], name: `prep-${k}`, value: d.capabilities[k], disabled: capsLocked,
+        options: MISSION_MODES.map((v) => [v, MISSION_MODE_TEXT[v]]), onChange: (v) => setCap(k, v) }))),
     lockReason ? e('p', { className: 'rc-muted', role: 'note', 'data-rc': 'missions-locked-reason' }, lockReason) : null,
-    !g.notSetUp && !g.held && d.enabled && !m.enabled && m.stop === true ? e('p', { className: 'rc-muted', 'data-rc': 'missions-consent-note' }, 'A STOP is on record. Turning Missions on is your fresh consent from now: that STOP no longer pauses Missions.') : null)
+    !g.notSetUp && !g.held && d.enabled && !m.enabled && m.stop === true ? e('p', { className: 'rc-muted', 'data-rc': 'missions-consent-note' }, 'A Stop is on record. Turning prep work on is your fresh consent from now: that Stop no longer pauses prep work.') : null,
+    dirty && d.base !== m.revision ? e('p', { className: 'rc-muted', role: 'status' }, 'Ruby\u2019s prep work settings changed while you were editing. Discard your prep work changes to see the current ones, or save them to find out whether yours still apply.') : null,
+    g.notSetUp ? e('div', { className: 'rc-muted', 'data-rc': 'missions-setup-note' }, 'Set prep work up first with Ruby\u2019s own local setup on this computer: the events, sources and limits Ruby may use are chosen there, never on this page.',
+      e('details', { className: 'rc-b2-code' }, e('summary', null, 'Show the command'), e('code', null, 'ruby_mission_setup.py'))) : null,
+    e('div', { className: 'rc-row' },
+      e('button', { type: 'button', 'data-kind': 'primary', 'data-rc': 'prep-save', disabled: locked || !dirty || g.notSetUp || ((g.held || stopPaused) && d.enabled),
+        onClick: () => review('settings', 'configure', { revision: d.base, enabled: d.enabled, capabilities: { ...d.capabilities } }, 'Save these prep work settings?', 'Prep work settings saved.', 'Yes, save them') }, 'Save prep work settings\u2026'),
+      // Named for prep work on purpose: the settings Save bar ("Not saved yet", Undo changes, Save) can be on the same screen.
+      e('button', { type: 'button', 'data-rc': 'prep-undo', disabled: locked || !dirty, onClick: () => setDraft(draftOf(m)) }, 'Discard prep work changes'),
+      dirty ? e('span', { className: 'rc-muted', 'data-rc': 'prep-unsaved' }, 'Prep work changes not saved yet.') : null),
+    confirmAt('settings'),
+    msgAt('settings'),
+    never)
 
   const shortIds = missionShortIds(m.missions)
   const row = (x) => {
     const [stText, tone] = Object.hasOwn(MISSION_STATE_TEXT, x.state) ? MISSION_STATE_TEXT[x.state] : ['Unknown state', 'neutral']
-    const name = `${missionKindText(x.kind)} ${x.id}`
-    const label = Object.hasOwn(labels, x.id) ? labels[x.id] : 'useful'
-    return e('li', { key: x.id, className: 'rc-mission', 'data-mission': x.id, 'data-state': x.state },
-      e('div', { className: 'rc-row' }, e('strong', null, missionKindText(x.kind)),
-        e('span', { className: 'rc-chip', 'data-rc': 'mission-short', title: `Mission ${x.id}` }, `#${shortIds.get(String(x.id))}`),
-        e('span', { className: 'rc-muted' }, x.id),
-        e('span', { className: 'rc-state', 'data-tone': tone }, stText)),
+    // The short label tells prep work of the same kind apart; Ruby's full code stays in its title.
+    const name = `${missionKindText(x.kind)} #${shortIds.get(String(x.id))}`
+    const where = `mission:${x.id}`
+    const mine = !!(pending && pending.where === where)
+    return e('li', { key: x.id, className: 'rc-b2-item rc-mission', 'data-mission': x.id, 'data-state': x.state },
+      e('div', { className: 'rc-b2-line' },
+        e('div', { className: 'rc-b2-text' },
+          e('strong', null, missionKindText(x.kind)), ' ',
+          e('span', { className: 'rc-muted', 'data-rc': 'mission-short', title: `Ruby\u2019s code for it: ${x.id}` }, `#${shortIds.get(String(x.id))}`)),
+        uiPill(stText, { tone: tone === 'neutral' ? 'none' : tone })),
       x.state === 'waiting_approval' ? e('p', { className: 'rc-muted' }, 'Approve or decline it in Ruby\u2019s local tool. This page cannot approve.') : null,
-      x.state === 'complete' && SAFE_ID.test(String(x.id)) ? e('p', { className: 'rc-muted', 'data-rc': 'mission-viewer' }, 'Read it in Ruby\u2019s local viewer on this computer: ',
-        e('code', null, `ruby_mission_setup.py --data-dir <Ruby workspace> inspect ${x.id}`), ' lists its files, then ',
-        e('code', null, 'ruby_mission_setup.py --data-dir <Ruby workspace> read a-<file id>'), ' shows one in your terminal.') : null,
-      e('div', { className: 'rc-row rc-actions' },
-        MISSION_ACTIVE.includes(x.state) ? e('button', { type: 'button', 'data-kind': 'danger', disabled: locked, 'aria-label': `Cancel ${name}`,
-          onClick: () => review('cancel', { revision: m.revision, id: x.id }, `Cancel ${name}`, `${name} cancelled.`) }, 'Cancel\u2026') : null,
-        x.state === 'complete' ? e('button', { type: 'button', disabled: locked, 'aria-label': `Undo ${name}`,
-          onClick: () => review('undo', { revision: m.revision, id: x.id }, `Undo ${name}`, `${name} undone.`) }, 'Undo\u2026') : null,
-        x.state === 'complete' ? e('select', { 'aria-label': `Feedback for ${name}`, value: label, disabled: locked,
-          onChange: (ev) => { const v = ev.target.value; setLabels((o) => ({ ...o, [x.id]: v })) } },
-        ...MISSION_LABELS.map((v) => e('option', { key: v, value: v }, MISSION_LABEL_TEXT[v]))) : null,
-        x.state === 'complete' ? e('button', { type: 'button', disabled: locked, 'aria-label': `Send feedback for ${name}`,
-          onClick: () => review('feedback', { revision: m.revision, id: x.id, label }, `Feedback for ${name}: ${MISSION_LABEL_TEXT[label]}`, `feedback recorded for ${name}.`) }, 'Send feedback\u2026') : null))
+      x.state === 'complete' && SAFE_ID.test(String(x.id)) ? e('details', { className: 'rc-b2-more', 'data-rc': 'mission-viewer' },
+        e('summary', null, 'How to read it'),
+        e('p', { className: 'rc-muted' }, 'Read it in Ruby\u2019s local viewer on this computer: ',
+          e('code', null, `ruby_mission_setup.py --data-dir <Ruby workspace> inspect ${x.id}`), ' lists its files, then ',
+          e('code', null, 'ruby_mission_setup.py --data-dir <Ruby workspace> read a-<file id>'), ' shows one in your terminal.')) : null,
+      mine ? null : x.state === 'complete' ? e('div', { className: 'rc-row rc-actions', role: 'group', 'aria-label': `Feedback for ${name}` },
+        e('span', { className: 'rc-muted' }, 'Was it useful?'),
+        ...MISSION_LABELS.map((v) => e('button', { key: v, type: 'button', disabled: locked, 'data-feedback': v, 'aria-label': `Feedback for ${name}: ${MISSION_LABEL_TEXT[v]}`,
+          onClick: () => review(where, 'feedback', { revision: m.revision, id: x.id, label: v }, `Feedback for ${name}: ${MISSION_LABEL_TEXT[v]}`, `Thanks. Ruby recorded your feedback for ${name}.`, 'Send feedback') }, MISSION_ANSWER_TEXT[v])),
+        e('button', { type: 'button', className: 'rc-b2-link', disabled: locked, 'aria-label': `Undo ${name}`,
+          onClick: () => review(where, 'undo', { revision: m.revision, id: x.id }, `Undo ${name}?`, `${name} was undone.`, 'Yes, undo it') }, 'Undo\u2026')) : null,
+      mine || !MISSION_ACTIVE.includes(x.state) ? null : e('div', { className: 'rc-row rc-actions' },
+        e('button', { type: 'button', 'data-kind': 'danger', disabled: locked, 'aria-label': `Cancel ${name}`,
+          onClick: () => review(where, 'cancel', { revision: m.revision, id: x.id }, `Cancel ${name}?`, `${name} was cancelled.`, 'Yes, cancel it', true) }, 'Cancel\u2026')),
+      confirmAt(where),
+      msgAt(where))
   }
-  const activity = e('section', { className: 'rc-card', 'aria-label': 'Mission activity', 'data-rc': 'mission-activity' },
-    e('h2', null, 'Activity'),
-    e('p', { className: 'rc-muted', 'data-rc': 'mission-counts' }, missionCountsText(m.missions)),
-    m.missions.length ? e('ul', { className: 'rc-list' }, ...m.missions.map(row))
-      : e('p', { className: 'rc-muted', 'data-rc': 'missions-empty' }, g.notSetUp
-        ? 'No missions. Nothing is set up, so Ruby prepares nothing.'
-        : m.enabled
-        ? 'No missions yet. Ruby starts one only for an event or deadline you set up in Ruby\u2019s own local setup.'
-        : 'Missions are off, so Ruby prepares nothing. Turn them on in Settings to let Ruby prepare work before your deadlines.'))
-  const learning = e('section', { className: 'rc-card', 'aria-label': 'Mission learning', 'data-rc': 'mission-learning' },
-    e('h2', null, 'Learning'),
-    e('p', { className: 'rc-muted' }, 'Ruby learns only from your feedback on finished missions. It suggests a change after repeated feedback of the same kind, and nothing changes until you accept. Learning never widens what Ruby may do.'),
-    m.proposals.length ? e('ul', { className: 'rc-list' }, ...m.proposals.map((q) => {
-      const what = Object.hasOwn(MISSION_PROPOSAL_TEXT, q.kind) ? MISSION_PROPOSAL_TEXT[q.kind] : 'Unrecognised suggestion'
-      return e('li', { key: q.id, 'data-proposal': q.id },
-        e('div', { className: 'rc-row' }, e('strong', null, what), e('span', { className: 'rc-muted' }, q.id)),
-        e('div', { className: 'rc-row rc-actions' },
-          e('button', { type: 'button', disabled: locked || !Object.hasOwn(MISSION_PROPOSAL_TEXT, q.kind), 'aria-label': `Accept suggestion ${q.id}`,
-            onClick: () => review('decide', { revision: m.revision, id: q.id, accept: true }, `Accept: ${what}`, `suggestion ${q.id} accepted.`) }, 'Accept\u2026'),
-          e('button', { type: 'button', disabled: locked, 'aria-label': `Reject suggestion ${q.id}`,
-            onClick: () => review('decide', { revision: m.revision, id: q.id, accept: false }, `Reject: ${what}`, `suggestion ${q.id} rejected.`) }, 'Reject\u2026')))
-    })) : e('p', { className: 'rc-muted', 'data-rc': 'proposals-empty' }, 'No suggestions.'),
-    e('button', { type: 'button', disabled: locked || g.notSetUp, onClick: () => review('reset', { revision: m.revision }, 'Reset mission learning', 'mission learning reset.') }, 'Reset learning\u2026'))
-
-  const [statusText, statusTone] = g.notSetUp
-    ? ['Missions are not set up. Nothing runs until you set them up in Ruby\u2019s own local mission setup.', 'neutral']
-    : g.held ? ['Ruby is paused, so Missions do no work. You can turn Missions off or cancel a mission here; turning them on waits until Ruby resumes.', 'warn']
-    : g.stopped && m.enabled ? ['Missions are stopped: Ruby has done no mission work since your STOP. To resume, turn Missions off and save, then turn them on and save.', 'warn']
-    : g.blocked ? [`Missions are on, but Ruby reports that they cannot run right now (${g.blocked}). Nothing is prepared until Ruby\u2019s own check passes again.`, 'warn']
-    : m.enabled && g.stopOnRecord ? ['Missions are on in settings and a STOP is on record, but Ruby did not report whether that STOP pauses them, so treat them as stopped. To resume, turn Missions off and save, then turn them on and save.', 'warn']
-    : m.enabled ? ['Missions are on. Ruby prepares work only within the settings below and Ruby\u2019s own limits.', 'ok']
-    : ['Missions are off.', 'neutral']
-  const expiredHold = m.hold === true && !g.held && !g.notSetUp
-    ? e('p', { className: 'rc-muted rc-span', 'data-rc': 'missions-hold-expired' }, Object.hasOwn(m, 'gate') && m.gate === null
-      ? 'A pause marker is still on record, but it has expired: Ruby reports that Missions are running.'
-      : 'A pause marker is still on record, but it has expired, so it does not pause Missions.') : null
   const ready = m.missions.filter((x) => x.state === 'complete').length
-  const readyBox = ready ? e('div', { className: 'rc-msg rc-span', 'data-tone': 'ok', 'data-rc': 'missions-ready' },
-    `${ready} prepared ${ready === 1 ? 'packet is' : 'packets are'} ready to read. Open ${ready === 1 ? 'it' : 'them'} in Ruby\u2019s local viewer on this computer (see each mission below); this page never shows their text.`) : null
-  const pendingBox = m.revocations_pending === true ? e('div', { className: 'rc-msg rc-span', 'data-tone': 'warn', role: 'status', 'data-rc': 'missions-revocations' }, PENDING_TEXT) : null
-  return wrap(
-    e('div', { className: 'rc-msg rc-span', 'data-tone': statusTone, 'data-rc': 'missions-status' }, statusText),
-    expiredHold, pendingBox, readyBox,
-    msg ? e('div', { className: 'rc-msg rc-span', 'data-tone': msg.tone, role: 'status' }, msg.text) : null,
-    reviewBox, settings, activity, learning)
+  const ordered = [...m.missions.filter((x) => x.state === 'complete'), ...m.missions.filter((x) => x.state !== 'complete')]
+  const activity = e('section', { className: 'rc-card', 'aria-label': 'Ready for you', 'data-rc': 'mission-activity' },
+    e('h2', null, 'Ready for you'),
+    ready ? e('p', { 'data-rc': 'missions-ready' }, `${ready} prepared ${ready === 1 ? 'packet is' : 'packets are'} ready to read. Open ${ready === 1 ? 'it' : 'them'} in Ruby\u2019s local viewer on this computer (see \u201cHow to read it\u201d below); this page never shows their text.`) : null,
+    e('p', { className: 'rc-muted', 'data-rc': 'mission-counts' }, missionCountsText(m.missions)),
+    m.missions.length ? e('ul', { className: 'rc-b2-list' }, ...ordered.map(row))
+      : e('p', { className: 'rc-muted', 'data-rc': 'missions-empty' }, g.notSetUp
+        ? 'Nothing is set up, so Ruby prepares nothing.'
+        : m.enabled
+        ? 'Ruby starts preparing only for an event or deadline you set up in Ruby\u2019s own local setup.'
+        : 'Prep work is off, so Ruby prepares nothing. Turn it on above to let Ruby get things ready before your deadlines.'))
+  const learning = e('section', { className: 'rc-card', 'aria-label': 'Suggestions from Ruby', 'data-rc': 'mission-learning' },
+    e('h2', null, 'Suggestions from Ruby'),
+    e('p', { className: 'rc-muted' }, 'Ruby learns only from your answers to \u201cWas it useful?\u201d. After the same answer a few times it suggests a change here, and nothing changes until you accept. Learning never widens what Ruby may do.'),
+    m.proposals.length ? e('ul', { className: 'rc-b2-list' }, ...m.proposals.map((q, i) => {
+      const known = Object.hasOwn(MISSION_PROPOSAL_TEXT, q.kind)
+      const what = known ? MISSION_PROPOSAL_TEXT[q.kind] : 'Unrecognised suggestion'
+      const where = `proposal:${q.id}`
+      return e('li', { key: q.id, className: 'rc-b2-item', 'data-proposal': q.id },
+        e('div', { className: 'rc-b2-line' },
+          e('div', { className: 'rc-b2-text' }, e('strong', { title: `Ruby\u2019s code for it: ${q.id}` }, what)),
+          pending && pending.where === where ? null : e('div', { className: 'rc-row rc-actions' },
+            e('button', { type: 'button', disabled: locked || !known, 'aria-label': `Accept suggestion ${i + 1}: ${what}`,
+              onClick: () => review(where, 'decide', { revision: m.revision, id: q.id, accept: true }, `Accept: ${what}?`, 'Suggestion accepted.', 'Yes, accept it') }, 'Accept\u2026'),
+            e('button', { type: 'button', disabled: locked, 'aria-label': `Reject suggestion ${i + 1}: ${what}`,
+              onClick: () => review(where, 'decide', { revision: m.revision, id: q.id, accept: false }, `Reject: ${what}?`, 'Suggestion rejected.', 'Yes, reject it') }, 'No thanks\u2026'))),
+        confirmAt(where),
+        msgAt(where))
+    })) : e('p', { className: 'rc-muted', 'data-rc': 'proposals-empty' }, 'No suggestions.'),
+    e('button', { type: 'button', 'data-rc': 'prep-reset', disabled: locked || g.notSetUp,
+      onClick: () => review('reset', 'reset', { revision: m.revision }, 'Forget what Ruby has learned from your answers?', 'Ruby forgot what it had learned.', 'Yes, forget it') }, 'Forget what Ruby learned\u2026'),
+    confirmAt('reset'),
+    msgAt('reset'))
+
+  const expiredHold = m.hold === true && !g.held && !g.notSetUp
+    ? e('p', { className: 'rc-muted', 'data-rc': 'missions-hold-expired' }, Object.hasOwn(m, 'gate') && m.gate === null
+      ? 'A pause is still on record, but it has ended: Ruby says prep work is running.'
+      : 'A pause is still on record, but it has ended, so it does not pause prep work.') : null
+  const pendingBox = m.revocations_pending === true ? e('div', { className: 'rc-msg', 'data-tone': 'warn', role: 'status', 'data-rc': 'missions-revocations' }, PENDING_TEXT) : null
+  return wrap(expiredHold, pendingBox, msgTop, settings, activity, learning)
 }
 
 // ---------- Provider choices (Beta 6): task manager, model, private messages ----------
@@ -2850,7 +4504,6 @@ export function MissionsPanel({ ctx, m, stale = null, reload }) {
 // confirm; nothing here signs in, asks for a credential or grants the model permission.
 
 const PROVIDER_ROLES = [['tasks', 'Task manager'], ['model', 'Model'], ['messages', 'Private messages']]
-const PROVIDER_NOUN = { tasks: 'task manager', model: 'model route', messages: 'private messaging channel' }
 const PROVIDER_FEATURE_TEXT = { read: 'read tasks', edit: 'edit tasks', complete: 'complete tasks', chat: 'answer prompts',
   structured: 'give structured answers', notify: 'send you private messages', feedback: 'read your replies as feedback' }
 const PROVIDER_STATE_LABEL = { off: 'Not chosen', selected: 'Chosen', unavailable: 'Unavailable', changed: 'Changed in Hermes',
@@ -2866,20 +4519,20 @@ const PROVIDER_GRANT_TEXT = {
   unverified: ['warn', 'Ruby Controls cannot check the model permission here, so this model is not shown as active.'],
   unreadable: ['bad', 'Ruby could not read its model permission, so it does not use this model.']
 }
-const PROVIDER_LEGACY_TASK = { todoist: 'Todoist collector settings', reminders: 'Reminders collector settings', unreadable: 'collector settings Ruby Controls could not read' }
-const PROVIDER_LEGACY_MODEL = { 'llama.cpp': 'a local model server (llama.cpp)', 'openai-local': 'a local compatible model server', hermes: 'a Hermes model route', unreadable: 'model settings Ruby Controls could not read' }
+const PROVIDER_LEGACY_TASK = { todoist: 'Todoist settings', reminders: 'Reminders settings', unreadable: 'settings Ruby Controls could not read' }
+const PROVIDER_LEGACY_MODEL = { 'llama.cpp': 'a local model server (llama.cpp)', 'openai-local': 'a local compatible model server', hermes: 'a model connected through Hermes', unreadable: 'model settings Ruby Controls could not read' }
 const PROVIDER_CODE_TEXT = {
-  needs_providers: 'This Ruby has no provider choices yet (or its install record is missing). Update Ruby, then reload this page.',
-  contract_mismatch: 'Ruby\u2019s provider choice files do not match the version Ruby Controls trusts. Nothing was changed. Update Ruby or Ruby Controls so they match, then reload.',
+  needs_providers: 'This Ruby cannot offer connections yet (or its install record is missing). Update Ruby, then reload this page.',
+  contract_mismatch: 'Ruby\u2019s connection files do not match the version Ruby Controls trusts. Nothing was changed. Update Ruby or Ruby Controls so they match, then reload.',
   crlf_checkout: 'Ruby\u2019s checkout has Windows line endings, so Ruby Controls does not trust its provider files. Check it out with LF line endings.',
   checkout_group_writable: 'Ruby\u2019s checkout can be changed by other users, so Ruby Controls does not run its provider code. Remove group and other write permission from it.',
   unsafe_path: 'A Ruby path is a link or is not private, so Ruby Controls does not use it. Nothing was changed.',
-  invalid_settings: 'Ruby\u2019s saved provider choices (providers.json) are damaged, so Ruby uses none of them. Reset them with \u201crubyctl.py providers disconnect all\u201d.',
-  unsafe_storage: 'Ruby\u2019s saved provider choices are not private to you (or are a link), so Ruby uses none of them. Make providers.json owner-only, or reset it with \u201crubyctl.py providers disconnect all\u201d.',
+  invalid_settings: 'Ruby\u2019s saved connection choices are damaged, so Ruby uses none of them. \u201cTechnical details\u201d shows how to reset them.',
+  unsafe_storage: 'Ruby\u2019s saved connection choices are not private to you (or are a link), so Ruby uses none of them. \u201cTechnical details\u201d shows how to fix this.',
   no_workspace: 'Ruby\u2019s workspace is missing. Install or repair Ruby first.',
-  invalid_inventory: 'Hermes supplied provider details that Ruby does not accept, so nothing can be chosen. Nothing was changed.',
-  host_unavailable: 'Hermes has not supplied this profile\u2019s connections to Ruby Controls, so nothing can be chosen right now.',
-  unavailable: 'That option is not connected in this Hermes profile right now. Nothing was changed.',
+  invalid_inventory: 'Hermes reported connection details that Ruby does not accept, so nothing can be chosen. Nothing was changed.',
+  host_unavailable: 'Hermes has not told Ruby Controls what is connected, so nothing can be chosen right now.',
+  unavailable: 'That option is not connected in Hermes right now. Nothing was changed.',
   confirm_cloud: 'A cloud model needs its disclosure confirmed first. Nothing was changed.',
   confirm_cloud_mismatch: 'The cloud disclosure changed since you read it. Read it again and confirm. Nothing was changed.',
   confirmation_not_applicable: 'Only cloud models need a disclosure confirmation. Nothing was changed.',
@@ -2887,19 +4540,26 @@ const PROVIDER_CODE_TEXT = {
   intent_invalid: 'Something changed in Ruby or Hermes since you reviewed this, so it was not done. Review again.',
   intent_expired: 'This review expired. Review again.',
   unsupported_topology: TOPOLOGY_TEXT,
-  provider_unavailable: 'Ruby could not be reached for provider choices right now. Nothing was changed.',
+  provider_unavailable: 'Ruby could not be reached for your connections right now. Nothing was changed.',
   provider_bad_reply: 'Ruby answered in a form this page does not understand, so nothing can be changed here.',
-  provider_host_error: 'Hermes could not supply this profile\u2019s connections right now. Nothing was changed.',
+  provider_host_error: 'Hermes could not tell Ruby Controls what is connected right now. Nothing was changed.',
   ruby_not_installed: 'Ruby is not installed in this profile.',
-  not_ruby_profile: 'Provider choices are only available in the Ruby profile.'
+  not_ruby_profile: 'Connections are only available in the Ruby profile.'
 }
-const providerErrText = (code) => PROVIDER_CODE_TEXT[code] || `Not available (${code || 'unknown'}).`
+// The file name and the command behind a plain sentence above: drawn only inside a closed "Technical details".
+const PROVIDER_CODE_TECH = {
+  invalid_settings: 'The file is providers.json. Reset it with \u201crubyctl.py providers disconnect all\u201d.',
+  unsafe_storage: 'Make providers.json owner-only, or reset it with \u201crubyctl.py providers disconnect all\u201d.'
+}
+// The sentence never carries the code; providerErrTech is what the disclosure under it shows.
+const providerErrText = (code) => PROVIDER_CODE_TEXT[code] || 'Not available right now.'
+const providerErrTech = (code) => [PROVIDER_CODE_TECH[code], `Code: ${code || 'unknown'}`].filter(Boolean)
 const PROVIDER_LIMITS = [
   'Each choice is optional. Ruby works with any of them left unchosen.',
   'Choosing is not permission: Ruby checks the account, recipient, cost and content again every time it uses a choice.',
   'No sign-in here. Ruby reuses what Hermes already authorized, and this page never asks for a password, token or account.',
   'Ruby never switches to another provider on its own. If a choice stops being available, it shows here and Ruby does not use it.',
-  'Choosing a model does not grant Ruby permission to use it. That permission (label, model and daily limits) is granted outside this page, with \u201crubyctl.py providers permit\u201d. The label is your own name for it, kept in Ruby; it does not choose a Hermes account.',
+  'Choosing a model does not grant Ruby permission to use it. That permission (label, model and daily limits) is granted outside this page; the row shows the command once a model is chosen. The label is your own name for it, kept in Ruby; it does not choose a Hermes account.',
   'Ruby treats every Hermes model route as remote, even one on this computer: it cannot verify where an endpoint processes requests. Work and local-only items are never sent to it, and a different provider or endpoint always needs a new confirmation.',
   'Disconnecting works even when Hermes cannot be reached, and changes nothing in Hermes.'
 ]
@@ -2922,12 +4582,12 @@ export const PROVIDER_CLI = {
 }
 export const PROVIDER_TASKS_EXAMPLE = 'For example, Hermes Kanban appears here once this profile has the kanban toolset turned on in Hermes. Ruby only reads its board.'
 function providerCliBox() {
-  return e('div', { className: 'rc-note rc-span', 'data-rc': 'providers-cli' },
+  return cCommand('providers-cli',
     e('p', null, 'You can still choose from a terminal, in the folder of Ruby\u2019s checkout. This asks this profile\u2019s Hermes directly and changes only Ruby\u2019s choice:'),
     e('p', null, e('code', { 'data-rc': 'providers-cli-status' }, PROVIDER_CLI.status)),
     e('p', null, e('code', { 'data-rc': 'providers-cli-select' }, PROVIDER_CLI.select)),
     e('p', null, e('code', { 'data-rc': 'providers-cli-select-model' }, PROVIDER_CLI.selectModel)),
-    e('p', { className: 'rc-muted' }, 'Use the key that status lists. For a model, status also shows the provider, the endpoint, the disclosure and its confirmation code; read it, then select with that code. If Hermes is installed somewhere else, use those paths and add --hermes-home <Hermes folder>. Reload this page afterwards to see the choice.'))
+    e('p', { className: 'rc-muted' }, 'status shows what Hermes has connected, with a key for each. Use the key that status lists. For a model, status also shows the provider, the endpoint, the disclosure and its confirmation code; read it, then select with that code. If Hermes is installed somewhere else, use those paths and add --hermes-home <Hermes folder>. Reload this page afterwards to see the choice.'))
 }
 
 // controls11: how a model route's endpoint descriptor is named (the same words as Ruby's hermes_model.endpoint_text).
@@ -2945,28 +4605,61 @@ export function providerOptionText(role, o) {
   return `${o.key}${where ? ` \u00b7 ${where}` : ''}${route ? ` \u00b7 ${route}` : ''} \u00b7 may ${may}`
 }
 
-export function providerStateText(role, row, host, permission = null) {
-  const noun = PROVIDER_NOUN[role]
-  const key = row.selected
-  if (row.state === 'off') {
-    if (host !== 'supplied') return `Not chosen. ${host === 'error' ? 'Hermes could not supply' : 'Hermes has not supplied'} this profile\u2019s connections, so no ${noun} can be offered here. You can choose one with the terminal steps above.`
-    return row.options.length ? `Not chosen. Ruby works without a ${noun}; choose one below if you want to.`
-      : `No reviewed ${noun} is connected in this Hermes profile. Connect one in Hermes and it appears here. Ruby works without one.`
-  }
-  if (row.state === 'selected' && role === 'model' && permission !== 'granted') return `Chosen as your model route. Ruby uses \u2018${key}\u2019 only once its model permission covers this exact route (see below).`
-  if (row.state === 'selected') return `Ruby may use \u2018${key}\u2019 within the rights shown below.`
-  if (row.state === 'unavailable') return `\u2018${key}\u2019 is no longer available in this Hermes profile, so Ruby does not use it. Reconnect it in Hermes, or choose another one or disconnect it here. Ruby will not switch on its own.`
-  if (row.state === 'changed') return `\u2018${key}\u2019 changed in Hermes since you chose it (${(row.changed || []).map((c) => PROVIDER_CHANGED_TEXT[c] || c).join(', ') || 'details'}), so Ruby does not use it. Review it and choose it again, or disconnect it.${role === 'model' && (row.changed || []).includes('binding') ? ' For a model route this means its provider or endpoint changed: your earlier confirmation and model permission do not cover the new one.' : ''}`
-  if (row.state === 'needs_confirmation') return `The cloud disclosure for \u2018${key}\u2019 changed, so Ruby does not use it until you read and confirm the new one.`
-  if (row.state === 'unverified') return `Saved as \u2018${key}\u2019, but Hermes has not supplied this profile\u2019s connections, so it cannot be checked here and is not shown as in use. You can still disconnect it.`
-  return unknown(row.state)
+
+// A name a person would recognise: the option's own label when Ruby or Hermes supplies one, otherwise the key with
+// its separators turned into spaces and each word capitalised ("hermes_kanban" -> "Hermes Kanban"). Display only:
+// every request, and the "Technical details" of the row, keep the key.
+export function providerName(key, label = null) {
+  if (isStr(label) && label.trim() && label.trim().length <= 64) return label.trim()
+  const words = String(key ?? '').split(/[_\-\s]+/).filter(Boolean)
+  return words.length ? words.map((w) => w[0].toUpperCase() + w.slice(1)).join(' ') : String(key ?? '')
+}
+// The names of one row's options and saved choice. Two that would read the same keep their keys instead, so one can
+// never be picked for the other; the order is Ruby's, and nothing is ranked or marked as preferred.
+export function providerNames(row) {
+  const names = new Map((row.options || []).map((o) => [o.key, providerName(o.key, o.label)]))
+  if (row.selected && !names.has(row.selected)) names.set(row.selected, providerName(row.selected))
+  const seen = new Map()
+  for (const n of names.values()) seen.set(n.toLowerCase(), (seen.get(n.toLowerCase()) || 0) + 1)
+  for (const [k, n] of names) if (seen.get(n.toLowerCase()) > 1) names.set(k, k)
+  return names
+}
+const PROVIDER_WHERE = { local: 'on this computer', cloud: 'cloud service', model_cloud: 'handled as a cloud service' }
+// The line a person chooses from. The key, the provider, the endpoint and "treated as remote" are providerOptionText,
+// in the row's Technical details; the sentences that say where the data goes are in the cloud disclosure, in the open.
+export function providerOptionPlain(role, o, name = providerName(o.key, o.label)) {
+  const where = o.location === 'cloud' ? PROVIDER_WHERE[role === 'model' ? 'model_cloud' : 'cloud'] : o.location === 'local' ? PROVIDER_WHERE.local : ''
+  const may = (o.features || []).map((f) => PROVIDER_FEATURE_TEXT[f] || f).join(', ')
+  return `${name}${where ? ` \u00b7 ${where}` : ''} \u00b7 may ${may}`
 }
 
+// The one short line under a row's title, or null when the pill already says it (not chosen; a chosen model, whose
+// permission line is its state).
+export function providerStateText(role, row, host, permission = null) {
+  const name = providerNames(row).get(row.selected) || ''
+  if (row.state === 'off') {
+    if (host !== 'supplied') return 'Nothing can be chosen here right now. To choose from a terminal, see \u201cShow the command\u201d above.'
+    return row.options.length ? null : 'Nothing to choose yet. Connect one in Hermes and it appears here.'
+  }
+  if (row.state === 'selected' && role === 'model') return null
+  if (row.state === 'selected') {
+    const o = row.options.find((x) => x.key === row.selected)
+    const may = o ? (o.features || []).map((f) => PROVIDER_FEATURE_TEXT[f] || f).join(', ') : ''
+    return may ? `Ruby may use it to ${may}.` : 'Ruby may use it.'
+  }
+  if (row.state === 'unavailable') return `${name} is no longer available in Hermes, so Ruby does not use it. Reconnect it in Hermes, or choose another one or disconnect it here. Ruby will not switch on its own.`
+  if (row.state === 'changed') return `${name} changed in Hermes since you chose it (${(row.changed || []).map((c) => PROVIDER_CHANGED_TEXT[c] || c).join(', ') || 'details'}), so Ruby does not use it. Review it and choose it again, or disconnect it.${role === 'model' && (row.changed || []).includes('binding') ? ' For a model this means its provider or endpoint changed: your earlier confirmation and model permission do not cover the new one.' : ''}`
+  if (row.state === 'needs_confirmation') return `The cloud disclosure for ${name} changed, so Ruby does not use it until you read and confirm the new one.`
+  if (row.state === 'unverified') return `${name} is saved, but Hermes has not told Ruby Controls what is connected, so it cannot be checked here and is not shown as in use. You can still disconnect it.`
+  return 'Ruby reported a state this page does not know, so nothing here is shown as in use.'
+}
+
+// Secondary notes about an earlier setup: [sentence, what Technical details adds]. Folded under "More about this".
 function providerLegacyText(role, legacy) {
-  if (role === 'tasks' && legacy.tasks.includes('reminders')) return 'Reminders is configured in collectors.json. Check Almanac below before changing it. A saved Hermes task manager takes priority.'
-  if (role === 'tasks' && legacy.tasks.length) return `Earlier setup found: ${legacy.tasks.map((t) => PROVIDER_LEGACY_TASK[t] || t).join(' and ')}. It is kept as it is; this page does not read its credentials or change it.`
-  if (role === 'model' && legacy.model) return `Earlier setup found: ${PROVIDER_LEGACY_MODEL[legacy.model] || legacy.model} (router.json). It is kept as it is; this page does not change it.`
-  if (role === 'messages') return 'If Ruby was set up before this screen, its earlier delivery settings stay where they are; this page does not read or change them.'
+  if (role === 'tasks' && legacy.tasks.includes('reminders')) return ['Reminders is already set up for Ruby. Check Almanac below before changing it. A to-do list chosen here takes priority.', 'Reminders is configured in collectors.json.']
+  if (role === 'tasks' && legacy.tasks.length) return [`Earlier setup found: ${legacy.tasks.map((t) => PROVIDER_LEGACY_TASK[t] || t).join(' and ')}. It is kept as it is; this page does not read its credentials or change it.`, null]
+  if (role === 'model' && legacy.model) return [`Earlier setup found: ${PROVIDER_LEGACY_MODEL[legacy.model] || legacy.model}. It is kept as it is; this page does not change it.`, 'The earlier model settings are in router.json.']
+  if (role === 'messages') return ['If Ruby was set up before this screen, its earlier delivery settings stay where they are; this page does not read or change them.', null]
   return null
 }
 
@@ -2982,46 +4675,93 @@ const ALMANAC_STATUS = {
 const ALMANAC_BLOCK = {
   calendar_conflict: 'A Hermes calendar is already configured. Ruby will not replace it.',
   tasks_conflict: 'Todoist or a saved task choice (even one on hold) is already configured. Ruby will not replace it.',
-  needs_calendar: 'Enable Almanac Calendar first.',
-  legacy_travel: 'Your manual travel setup has an OSRM fallback. If Apple Maps cannot estimate a route, Ruby may use OSRM. Choices leaves that setup intact.',
-  settings_invalid: 'Ruby cannot verify the current settings. Pause jobs and check collectors.json before relying on this status.',
+  needs_calendar: 'Turn on Almanac Calendar first.',
+  legacy_travel: 'Your manual travel setup has an OSRM fallback. If Apple Maps cannot estimate a route, Ruby may use OSRM. Connections leaves that setup intact.',
+  settings_invalid: 'Ruby cannot verify the current settings, so do not rely on what is shown here.',
   unavailable: 'This source is unavailable.',
-  demo: 'You cannot enable this source in demo mode.'
+  demo: 'You cannot turn this on in demo mode.'
 }
+const ALMANAC_BLOCK_TECH = { settings_invalid: 'Pause jobs and check collectors.json before relying on this status.' }
+// Shown when a source is being turned on (in its review) and under the card's "More about this".
+const ALMANAC_PERMISSION = 'Access not checked. This page reads settings only. Almanac needs macOS permission for Calendars or Reminders when Ruby reads them. Enabling a source does not grant permission.'
+const ALMANAC_MORE = 'Any calendar or reminder list Ruby has not been told about is treated as work. Ruby keeps other setups intact. For new Almanac selections in Connections, Ruby does not fall back to another source if a read fails.'
 const ALMANAC_SOURCES = [
   ['calendar', 'Calendar', 'Ruby reads event titles, times and locations from Apple Calendar, plus calendar and account labels.'],
   ['reminders', 'Reminders', 'Ruby reads open reminder titles, lists and due dates from Apple Reminders. It discards any note previews returned by Almanac.'],
   ['travel', 'Travel', 'Almanac uses Apple Maps to estimate travel times from home or a previous event to event locations. Route locations may be sent to Apple Maps, including events Ruby later filters out.']
 ]
 
-function almanacCard(a, locked, review) {
+// ---- lane c (Beta 7 wave 2): Setup > Connections. One row per thing Ruby can use, a plain state line and a Change
+// button that opens the picker inside the row; Ruby's own review opens right under the control that asked for it.
+// Helpers here are lane-local (prefix c); the shared kit above is only called, never changed.
+const C_ROLE_TEXT = {
+  tasks: ['To-do list', 'Where Ruby reads your tasks.'],
+  model: ['Ruby\u2019s thinking', 'The AI model that reads and writes for Ruby.'],
+  messages: ['Where Ruby texts you', 'The private chat Ruby uses to reach you.']
+}
+// A state pill with its own hook (uiPill's hook is fixed). The words carry the state; the tone only supports them.
+function cPill(text, tone, rc, props = null) {
+  return e('span', { className: 'rc-pill', 'data-rc': rc, 'data-tone': tone || undefined, ...(props || {}) }, text)
+}
+// The top line of a row: title and one plain sentence, then whatever sits at its end (state pill, button, switch).
+function cRowHead(title, desc, ...end) {
+  return e('div', { className: 'rc-c-row' },
+    e('span', { className: 'rc-c-text' }, e('strong', null, title), desc ? e('span', null, desc) : null), ...end)
+}
+function cChangeButton(open, title, rc, onClick) {
+  return e('button', { type: 'button', 'data-rc': rc, 'aria-expanded': String(!!open), 'aria-label': `${open ? 'Done' : 'Change'}: ${title}`, onClick }, open ? 'Done' : 'Change')
+}
+// A plainly named disclosure, closed until asked for: command-line instructions ("Show the command"), secondary
+// caveats ("More about this") and everything a person should not have to read ("Technical details": keys, endpoints,
+// file names, Ruby's codes). A real <details>, so a keyboard and a screen reader reach it.
+function cFold(label, rc, ...kids) {
+  return e('details', { className: 'rc-c-fold', 'data-rc': rc || undefined }, e('summary', null, label), ...kids)
+}
+const cCommand = (rc, ...kids) => cFold('Show the command', rc, ...kids)
+const cTech = (rc, lines) => {
+  const kids = (lines || []).filter(Boolean)
+  return kids.length ? cFold('Technical details', rc, ...kids.map((t, i) => e('p', { key: String(i), className: 'rc-muted' }, t))) : null
+}
+// A Unix time as the rest of the page prints times (t12), with the day in front.
+const cStamp = (x) => {
+  const d = new Date(x * 1000)
+  return `${d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}, ${t12(`${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`)}`
+}
+
+function almanacCard(a, locked, review, slot) {
   if (!a) return null
   const status = Object.hasOwn(ALMANAC_STATUS, a.availability) ? ALMANAC_STATUS[a.availability] : ALMANAC_STATUS.unavailable
   return e('section', { className: 'rc-card rc-span', 'aria-label': 'Almanac', 'data-rc': 'provider-almanac' },
     e('h2', null, 'Almanac'),
-    e('p', null, status, ' Access not checked. This page reads settings only. Almanac needs macOS permission for Calendars or Reminders when Ruby reads them. Enabling a source does not grant permission.'),
-    e('p', { className: 'rc-muted' }, 'Read-only. Unmapped calendars and reminder lists default to WORK. Ruby keeps other setups intact. For new Almanac selections in Choices, Ruby does not fall back to another source if a read fails.'),
-    ...ALMANAC_SOURCES.map(([source, title, detail]) => {
+    e('p', { 'data-rc': 'almanac-intro' }, status, ' Ruby only reads from it.'),
+    cFold('More about this', 'almanac-more', e('p', { className: 'rc-muted', 'data-rc': 'almanac-permission' }, ALMANAC_PERMISSION), e('p', { className: 'rc-muted' }, ALMANAC_MORE)),
+    e('div', { className: 'rc-c-rows' }, ...ALMANAC_SOURCES.map(([source, title, detail]) => {
       const row = a.sources?.[source]
       const on = row?.enabled === true
       const cascade = on && source === 'calendar' && a.sources.travel?.enabled === true
-      // Refusals apply to enabling only. A saved source can be removed even if Almanac is gone.
+      // Refusals apply to turning on only. A saved source can be removed even if Almanac is gone.
       const blocked = !on && (row?.enabled !== false || row.block !== null || a.availability !== 'detected')
       const held = on && source === 'reminders' && row.block === 'tasks_conflict'
       const reason = Object.hasOwn(ALMANAC_BLOCK, row?.block) ? ALMANAC_BLOCK[row.block] : ALMANAC_BLOCK.unavailable
-      const action = `${on ? 'Disconnect' : 'Enable'} Almanac ${title}`
-      return e('div', { key: source, className: 'rc-note', role: 'group', 'aria-label': title, 'data-rc': `almanac-${source}` },
-        e('div', { className: 'rc-row' }, e('strong', null, title),
-          e('span', { className: 'rc-state' }, row?.block === 'settings_invalid' ? 'Unknown' : held ? 'Configured' : on ? 'Enabled' : row?.enabled === false ? 'Off' : 'Unknown'),
-          e('button', { type: 'button', disabled: locked || blocked,
+      const action = `Turn ${on ? 'off' : 'on'} Almanac ${title}`
+      const where = `almanac-${source}`
+      const state = row?.block === 'settings_invalid' ? 'Unknown' : held ? 'Configured' : on ? 'On' : row?.enabled === false ? 'Off' : 'Unknown'
+      // A button, not a switch: a press only asks. Ruby previews the change in the review that opens under it, and
+      // the pill moves when Ruby reports the saved setting.
+      return e('div', { key: source, className: 'rc-c-item', role: 'group', 'aria-label': title, 'data-rc': where },
+        cRowHead(title, detail,
+          cPill(state, state === 'On' ? 'ok' : state === 'Off' ? 'none' : 'warn', 'almanac-state'),
+          e('button', { type: 'button', 'data-rc': 'almanac-turn', 'aria-label': action, disabled: locked || blocked,
             onClick: () => review('almanac', { source, enabled: !on },
-              cascade ? `${action} and turn off Almanac Travel` : action,
-              cascade ? 'Almanac Calendar and Travel disconnected.' : `Almanac ${title} ${on ? 'disconnected' : 'enabled'}.`) }, on ? action : `Review: ${action}`)),
-        e('p', null, detail),
-        cascade ? e('p', { className: 'rc-muted' }, 'Disconnecting Calendar also turns off Almanac Travel.') : null,
+              cascade ? 'Turn off Almanac Calendar and Almanac Travel' : action,
+              cascade ? 'Almanac Calendar and Travel turned off.' : `Almanac ${title} turned ${on ? 'off' : 'on'}.`, where, on ? null : ALMANAC_PERMISSION) },
+          on ? 'Turn off\u2026' : 'Turn on\u2026')),
+        cascade ? e('p', { className: 'rc-muted' }, 'Turning off Calendar also turns off Almanac Travel.') : null,
         held ? e('p', { className: 'rc-muted' }, 'A saved Hermes task choice may be holding Reminders. Ruby may not read them even though they are configured.') : null,
-        blocked || row?.block === 'legacy_travel' ? e('p', { className: 'rc-muted' }, reason) : null)
-    }))
+        blocked || row?.block === 'legacy_travel' ? e('p', { className: 'rc-muted' }, reason) : null,
+        blocked ? cTech('almanac-tech', [ALMANAC_BLOCK_TECH[row?.block]]) : null,
+        slot(where))
+    })))
 }
 
 // Separate from provider setup: no provider, permissions, scheduler or real booking involved.
@@ -3034,21 +4774,26 @@ function practiceView(v) {
     [w.checked_at, w.next_check, w.deadline].every(stamp) && w.checked_at <= w.next_check && w.next_check < w.deadline) ? v : null
 }
 
+const PRACTICE_STATE = { on: ['On', 'ok'], paused: ['Paused', 'warn'], revoked: ['Revoked', 'none'], off: ['Off', 'none'] }
+
 function PracticePanel({ ctx, stale }) {
   const [view, setView] = useState(null)
-  const [pending, setPending] = useState(null)
+  const [pending, setPending] = useState(null)   // { id, where (a watch token, or null for the whole card), label, explain, body }
   const [busy, setBusy] = useState(false)
-  const [failed, setFailed] = useState(false)
+  const [failed, setFailed] = useState(false)   // false, or the reason (a code) Ruby's answer could not be used
   const seq = useRef(0)
+  const pid = useRef(0)
+  const boxRef = useFocusOnOpen(pending ? pending.id : null)
   const request = useCallback(async body => {
     const n = ++seq.current
     setBusy(true)
     setPending(null)
     try {
       const result = practiceView(await ctx.rest('/practice', body ? { method: 'POST', body } : {}))
-      if (n === seq.current) { setView(result); setFailed(!result) }
+      if (n === seq.current) { setView(result); setFailed(result ? false : 'bad_reply') }
     } catch (err) {
-      if (n === seq.current) { setView(null); setFailed(parseRestError(err).status !== 404) }
+      const x = parseRestError(err)
+      if (n === seq.current) { setView(null); setFailed(x.status !== 404 && (isStr(x.code) && NOTICE_SAFE_CODE.test(x.code) ? x.code : 'error')) }
     } finally { if (n === seq.current) setBusy(false) }
   }, [ctx])
   useEffect(() => { request(); return () => { seq.current++ } }, [request])
@@ -3056,59 +4801,62 @@ function PracticePanel({ ctx, stale }) {
   if (!view && !failed) return null
   const locked = busy || !!stale
   const button = (label, op, explain, token) => e('button', { type: 'button', 'data-rc': `practice-${op}`,
-    disabled: locked || !!pending, onClick: () => setPending({ label, explain,
+    disabled: locked || !!pending, onClick: () => setPending({ id: ++pid.current, where: token || null, label, explain,
       body: { op, target_profile: TARGET, grant: view.grant, ...(token ? { token } : {}) } }) }, label)
-  const stamp = x => new Date(x * 1000).toISOString().replace('T', ' ').replace('.000Z', ' UTC')
+  // The confirm opens next to the button that asked: under the card's own buttons, or inside that watch's row.
+  const confirmAt = (where) => (pending && pending.where === where ? uiConfirm({ label: 'Review practice change', name: 'practice', title: pending.explain,
+    confirmLabel: `Confirm: ${pending.label}`, onConfirm: () => request(pending.body), onCancel: () => setPending(null), busy, blocked: !!stale, boxRef }) : null)
   const state = view?.state
   return e('section', { className: 'rc-card rc-span', 'aria-label': 'Practice watches', 'data-rc': 'practice', 'data-state': state || 'unavailable' },
     e('h2', null, 'Practice watches'),
     e('p', null, 'Fictional personal bookings only. No accounts are read, no messages are sent and no bookings change.'),
     e('div', { className: 'rc-row' },
-      e('span', { role: 'status' }, failed ? 'Unavailable or changed. Refresh in a strict synthetic shadow profile to check the current state.'
-        : ({ on: 'On', paused: 'Paused', revoked: 'Revoked', off: 'Off' })[state]),
+      // Ruby answering "not available" is an expected answer, not a failure: a neutral pill and one calm line.
+      failed ? cPill('Not available', 'none', 'practice-state', { role: 'status' })
+        : cPill(PRACTICE_STATE[state][0], PRACTICE_STATE[state][1], 'practice-state', { role: 'status' }),
       e('button', { type: 'button', disabled: busy, onClick: () => request() }, 'Refresh watches'),
       view && (state === 'on' ? button('Pause', 'pause', 'Stop checks and keep the evidence for review.')
         : button(state === 'paused' ? 'Resume' : 'Opt in', 'opt-in', 'Allow local checks of fictional evidence in practice mode.')),
       ['on', 'paused'].includes(state) && button('Revoke', 'revoke', 'Stop checks and clear all active practice evidence.')),
-    pending && e('div', { className: 'rc-review', role: 'group', 'aria-label': 'Review practice change' },
-      e('p', null, pending.explain),
-      e('button', { type: 'button', disabled: locked, 'data-rc': 'practice-confirm', onClick: () => request(pending.body) }, `Confirm: ${pending.label}`),
-      e('button', { type: 'button', onClick: () => setPending(null) }, 'Cancel')),
+    failed ? e('p', { className: 'rc-muted' }, 'Practice watches are not available right now.') : null,
+    failed ? cTech('practice-tech', ['Unavailable or changed. Refresh in a strict synthetic shadow profile to check the current state.', `Code: ${failed}`]) : null,
+    confirmAt(null),
     view && view.watches.length === 128 && e('p', null, 'Showing the first 128 watches by deadline. Pause and revoke apply to all watches.'),
     view && !view.watches.length && e('p', null, 'No active practice watches.'),
-    ...(view?.watches || []).map(w => e('div', { key: w.token, className: 'rc-note' },
-      e('details', null, e('summary', null, `Inspect evidence · ${w.evidence.slice(0, 12)}`),
+    view && view.watches.length ? e('div', { className: 'rc-c-rows' }, ...view.watches.map((w, i) => e('div', { key: w.token, className: 'rc-c-item', role: 'group', 'aria-label': `Watch ${i + 1}`, 'data-rc': 'practice-watch' },
+      e('details', { className: 'rc-c-fold' }, e('summary', null, `Watch ${i + 1}: show details`),
         e('p', { style: { overflowWrap: 'anywhere' } }, `Evidence reference: ${w.evidence}`),
-        e('p', null, `Verified: ${stamp(w.checked_at)} · Next check: ${stamp(w.next_check)} · Deadline: ${stamp(w.deadline)}`)),
+        e('p', null, `Verified: ${cStamp(w.checked_at)} \u00b7 Next check: ${cStamp(w.next_check)} \u00b7 Deadline: ${cStamp(w.deadline)}`)),
       e('div', { className: 'rc-row' },
-        button('Correct', 'correct', `Dismiss incorrect watch ${w.evidence.slice(0, 12)}. No replacement text is saved.`, w.token),
-        button('Forget', 'forget', `Remove evidence for ${w.evidence.slice(0, 12)} and suppress its replay.`, w.token)))))
+        button('Correct', 'correct', `Dismiss incorrect watch ${i + 1}. No replacement text is saved.`, w.token),
+        button('Forget', 'forget', `Remove the evidence for watch ${i + 1} and suppress its replay.`, w.token)),
+      confirmAt(w.token)))) : null)
 }
 
 export function ProvidersPanel({ ctx, p, stale = null, reload }) {
   const [pick, setPick] = useState({})          // role -> option key being considered
   const [ack, setAck] = useState({})            // role -> confirm code of the disclosure the user ticked as read
-  const [pending, setPending] = useState(null)  // { op, payload, pv, at, label, done }
+  const [open, setOpen] = useState(null)        // the role whose picker is open: one at a time, never preset
+  const [pending, setPending] = useState(null)  // { op, payload, pv, at, label, done, fp, where, note }
   const [busy, setBusy] = useState(false)
-  const [msg, setMsg] = useState(null)
+  const [msg, setMsg] = useState(null)          // { tone, text, where, code }: drawn in the row it is about
   const [, setTick] = useState(0)
   const live = useRef(true)
   const used = useRef(new Set())
-  const reviewRef = useRef(null)
+  const reviewRef = useFocusOnOpen(pending ? pending.pv.intent : null)
   useEffect(() => () => { live.current = false }, [])
-  useEffect(() => { if (pending && reviewRef.current && typeof reviewRef.current.focus === 'function') reviewRef.current.focus() }, [pending && pending.pv.intent])
   const fp = p && p.fingerprint
   // Ruby or Hermes changed what the review was made on: it is withdrawn (the backend refuses it anyway).
   useEffect(() => {
     if (pending && pending.fp !== fp) {
       setPending(null)
-      setMsg({ tone: 'warn', text: 'Provider choices changed in Ruby or Hermes since you reviewed this, so it can no longer be confirmed. Nothing was changed; review again.' })
+      setMsg({ tone: 'warn', where: pending.where, text: 'Your connections changed in Ruby or Hermes since you reviewed this, so it can no longer be confirmed. Nothing was changed; review again.' })
     }
   }, [fp])
   useEffect(() => {
     if (stale && pending) {
       setPending(null)
-      setMsg({ tone: 'warn', text: 'The open review was withdrawn because Ruby could not be reached. Nothing was changed.' })
+      setMsg({ tone: 'warn', where: pending.where, text: 'The open review was withdrawn because Ruby could not be reached. Nothing was changed.' })
     }
   }, [stale])
   useEffect(() => {
@@ -3118,30 +4866,36 @@ export function ProvidersPanel({ ctx, p, stale = null, reload }) {
     return () => { if (typeof stop === 'function') stop() }
   }, [pending])
 
-  const limits = e('section', { className: 'rc-card rc-span', 'aria-label': 'What provider choices do not do', 'data-rc': 'provider-limits' },
-    e('h2', null, 'Good to know'),
+  // The same collapsed card as Setup's "Limits that never change" and "Permissions and sources" (.rc-fold is theirs).
+  const limits = e('details', { className: 'rc-card rc-fold', 'aria-label': 'Good to know about connections', 'data-rc': 'provider-limits' },
+    e('summary', null, e('h2', null, 'Good to know')),
     e('ul', { className: 'rc-list' }, ...PROVIDER_LIMITS.map((t, i) => e('li', { key: String(i) }, t))))
+  // The reason code is not part of the sentence; it is in a disclosure, so a keyboard and a screen reader reach it.
   const staleBox = stale ? e('div', { className: 'rc-msg rc-span', 'data-tone': 'warn', role: 'alert', 'data-rc': 'stale' },
-    `Ruby Controls could not refresh provider choices (${stale}). What you see may be out of date; changes are paused until Ruby answers again.`) : null
-  const wrap = (...kids) => e('div', { className: 'rc', role: 'region', 'aria-label': 'Ruby Choices' },
-    e('div', { className: 'rc-head' }, e('h1', null, 'Choices'), e('span', { className: 'rc-chip' }, `Profile: ${TARGET}`)),
-    e('p', { className: 'rc-muted' }, 'Choose which task manager, model and private messaging channel Ruby uses, from what this Hermes profile already has connected.'),
+    e('span', null, 'Ruby Controls could not refresh your connections. What you see may be out of date; changes are paused until Ruby answers again.'),
+    cTech('stale-tech', [`Code: ${String(stale)}`])) : null
+  const wrap = (...kids) => e('div', { className: 'rc rc-c', role: 'region', 'aria-label': 'Ruby Connections' },
     e('div', { className: 'rc-grid' }, staleBox, ...kids, e(PracticePanel, { key: 'practice', ctx, stale }), limits))
 
   if (!p || p.ok !== true) {
-    return wrap(e('section', { className: 'rc-card rc-span', 'aria-label': 'Provider choices unavailable', 'data-rc': 'providers-unavailable' },
-      e('h2', null, 'Provider choices are not available'),
-      e('p', null, providerErrText(p && p.code)),
-      e('p', { className: 'rc-muted' }, 'Nothing on this page can choose or change a provider while this is shown.')))
+    return wrap(e('section', { className: 'rc-card rc-span', 'aria-label': 'Connections', 'data-rc': 'providers-unavailable' },
+      e('h2', null, 'Connections'),
+      e('p', null, e('strong', null, 'Connections are not available right now.')),
+      e('p', { 'data-rc': 'provider-reason' }, providerErrText(p && p.code)),
+      e('p', { className: 'rc-muted' }, 'Nothing on this page can choose or change a connection while this is shown.'),
+      cTech('provider-tech', providerErrTech(p && p.code))))
   }
   if (!providersUsable(p)) {
-    return wrap(e('div', { className: 'rc-msg rc-span', 'data-tone': 'warn', 'data-rc': 'providers-unreadable' },
-      'Ruby reported provider choices in a form this page does not understand, so nothing can be changed here.'))
+    return wrap(e('section', { className: 'rc-card rc-span', 'aria-label': 'Connections' },
+      e('h2', null, 'Connections'),
+      e('div', { className: 'rc-msg', 'data-tone': 'warn', 'data-rc': 'providers-unreadable' },
+        'Ruby reported your connections in a form this page does not understand, so nothing can be changed here.')))
   }
 
   const expired = !!(pending && Date.now() >= pending.at + pending.pv.expires_in_s * 1000)
   const locked = busy || !!pending || !!stale
-  const review = async (op, payload, label, done) => {
+  // where: the row that asked (a role, or almanac-<source>); the review and its outcome are drawn there.
+  const review = async (op, payload, label, done, where, note = null) => {
     if (busy || stale) return
     setBusy(true); setMsg(null)
     try {
@@ -3149,12 +4903,13 @@ export function ProvidersPanel({ ctx, p, stale = null, reload }) {
       if (!live.current) return
       if (!pv || pv.ok !== true || !isStr(pv.intent) || !pv.intent || !Array.isArray(pv.effects) || !pv.effects.length ||
           !pv.effects.every(isStr) || typeof pv.expires_in_s !== 'number' || pv.expires_in_s <= 0) {
-        setMsg({ tone: 'bad', text: 'Ruby Controls did not return a complete review, so this cannot be confirmed. Nothing was changed.' })
+        setMsg({ tone: 'bad', where, text: 'Ruby Controls did not return a complete review, so this cannot be confirmed. Nothing was changed.' })
         return
       }
-      setPending({ op, payload, pv, at: Date.now(), label, done, fp })
+      setPending({ op, payload, pv, at: Date.now(), label, done, fp, where, note })
     } catch (err) {
-      if (live.current) setMsg({ tone: 'bad', text: `Not reviewed: ${providerErrText(parseRestError(err).code)}` })
+      const code = parseRestError(err).code
+      if (live.current) setMsg({ tone: 'bad', where, code, text: `Not reviewed: ${providerErrText(code)}` })
     } finally { if (live.current) setBusy(false) }
   }
   const confirm = async () => {
@@ -3167,36 +4922,46 @@ export function ProvidersPanel({ ctx, p, stale = null, reload }) {
       const r = await ctx.rest('/providers/commit', { method: 'POST', body: { target_profile: TARGET, op: q.op, payload: q.payload, intent: q.pv.intent } })
       if (!live.current) return
       setPending(null)
-      setPick({}); setAck({})
+      setPick({}); setAck({}); setOpen(null)
       setMsg(r && r.model_permission === 'unconfirmed'
-        ? { tone: 'warn', text: `Done by Ruby \u2014 ${q.done} Ruby could not confirm that its model permission was withdrawn; it uses no model it cannot confirm.` }
-        : { tone: 'ok', text: `Done by Ruby \u2014 ${q.done}` })
+        ? { tone: 'warn', where: q.where, text: `Done by Ruby \u2014 ${q.done} Ruby could not confirm that its model permission was withdrawn; it uses no model it cannot confirm.` }
+        : { tone: 'ok', where: q.where, text: `Done by Ruby \u2014 ${q.done}` })
       await reload()
     } catch (err) {
-      if (live.current) { setPending(null); setMsg({ tone: 'bad', text: `Not changed: ${providerErrText(parseRestError(err).code)}` }) }
+      const code = parseRestError(err).code
+      if (live.current) { setPending(null); setMsg({ tone: 'bad', where: q.where, code, text: `Not changed: ${providerErrText(code)}` }) }
     } finally { if (live.current) setBusy(false) }
   }
-  const reviewBox = pending ? e('div', { className: 'rc-review rc-span', role: 'group', 'aria-label': 'Review before Ruby changes anything', 'data-review': pending.op, tabIndex: -1, ref: reviewRef },
-    e('p', { className: 'rc-review-head' }, pending.label),
-    e('p', { className: 'rc-muted' }, 'Ruby says this change will:'),
-    e('ul', { className: 'rc-list', 'data-rc': 'effects' }, ...pending.pv.effects.map((t, i) => e('li', { key: String(i) }, t))),
-    expired ? e('p', { className: 'rc-muted', role: 'alert', 'data-rc': 'expired' }, 'This review expired. Cancel and review again.')
-      : e('p', { className: 'rc-muted' }, `Nothing changes unless you confirm. This review is valid for ${Math.max(1, Math.round(pending.pv.expires_in_s / 60))} min.`),
-    e('div', { className: 'rc-row' },
-      e('button', { type: 'button', 'data-kind': 'primary', disabled: busy || !!stale || expired, onClick: confirm }, 'Confirm'),
-      e('button', { type: 'button', disabled: busy, onClick: () => setPending(null) }, 'Cancel'))) : null
+  // Ruby's own preview words and the one Confirm, placed by slot() in the row that asked.
+  const reviewBox = pending ? uiConfirm({ label: 'Review before Ruby changes anything', title: pending.label, name: `provider-${pending.op}`, tone: 'info',
+    boxRef: reviewRef, onConfirm: confirm, onCancel: () => setPending(null), busy, blocked: !!stale || expired },
+  e('p', { className: 'rc-muted' }, 'Ruby says this change will:'),
+  e('ul', { className: 'rc-list', 'data-rc': 'effects' }, ...pending.pv.effects.map((t, i) => e('li', { key: String(i) }, t))),
+  pending.note ? e('p', { 'data-rc': 'review-note' }, pending.note) : null,
+  expired ? e('p', { className: 'rc-muted', role: 'alert', 'data-rc': 'expired' }, 'This review expired. Cancel and review again.')
+    : e('p', { className: 'rc-muted' }, `Nothing changes unless you confirm. This review is valid for ${Math.max(1, Math.round(pending.pv.expires_in_s / 60))} min.`)) : null
+  // A refusal says what happened in a sentence; Ruby's code for it is in the disclosure right under the message.
+  const msgAt = (where) => (msg && (msg.where || null) === where ? e('div', { className: 'rc-c-note' },
+    e('div', { className: 'rc-msg', 'data-tone': msg.tone, role: 'status', 'data-rc': 'provider-msg' }, msg.text),
+    msg.code ? cTech('provider-msg-tech', providerErrTech(msg.code)) : null) : null)
+  const slot = (where) => [msgAt(where), pending && pending.where === where ? reviewBox : null]
 
   const hostBox = p.host === 'supplied' ? null
     : e('div', { className: 'rc-msg rc-span', 'data-tone': 'warn', role: 'status', 'data-rc': 'providers-host' },
       p.host === 'error'
-        ? 'Hermes could not supply this profile\u2019s connected tools, gateway platforms and model routes just now, so no Hermes connection can be chosen. Saved choices are not shown as in use. Disconnecting still works.'
-        : 'Hermes has not supplied this profile\u2019s connected tools, gateway platforms and model routes to Ruby Controls, so no Hermes connection can be chosen here yet. Saved choices are shown but cannot be checked. Disconnecting still works; on the command line, \u201crubyctl.py providers status\u201d shows the same.')
+        ? 'Hermes could not tell Ruby Controls what is connected just now, so nothing can be chosen here. Saved choices are not shown as in use. Disconnecting still works.'
+        : 'Hermes has not told Ruby Controls what is connected, so nothing can be chosen here yet. Saved choices are shown but cannot be checked. Disconnecting still works.')
   const cliBox = p.host === 'supplied' ? null : providerCliBox()
+  // Opening or closing a picker forgets what was picked and ticked: nothing is carried over or pre-confirmed.
+  const toggle = (role) => { setOpen((o) => (o === role ? null : role)); setPick({}); setAck({}) }
 
-  const card = ([role, title]) => {
+  const item = ([role]) => {
+    const [title, desc] = C_ROLE_TEXT[role]
     const row = p.roles[role]
     const opts = row.options
-    const want = pick[role] !== undefined && opts.some((o) => o.key === pick[role]) ? pick[role] : null
+    const names = providerNames(row)
+    const isOpen = open === role
+    const want = isOpen && pick[role] !== undefined && opts.some((o) => o.key === pick[role]) ? pick[role] : null
     const opt = want ? opts.find((o) => o.key === want) : null
     const cloud = !!(opt && opt.location === 'cloud')
     const acked = cloud && ack[role] === opt.confirm_code
@@ -3205,26 +4970,37 @@ export function ProvidersPanel({ ctx, p, stale = null, reload }) {
     const grant = role === 'model' && row.state === 'selected' ? (PROVIDER_GRANT_TEXT[p.model_permission || 'unverified'] || PROVIDER_GRANT_TEXT.unverified) : null
     // The option text names what the alias is bound to NOW; shown as the current choice only while it is that choice.
     const chosen = row.selected && row.state === 'selected' ? opts.find((o) => o.key === row.selected) : null
+    const how = grant ? providerGrantHow(row.selected, p.model_permission, !!(chosen && chosen.location === 'cloud')) : null
+    // The pill names the choice only while Ruby may use it; a model without its permission is never shown as in use.
+    const inUse = row.state === 'selected' && (role !== 'model' || p.model_permission === 'granted')
+    const known = Object.hasOwn(PROVIDER_STATE_LABEL, row.state)
+    const explain = providerStateText(role, row, p.host, p.model_permission)
     const name = `rc-pv-${role}`
-    return e('section', { key: role, className: 'rc-card', 'aria-label': title, 'data-rc': `provider-${role}`, 'data-state': row.state },
-      e('h2', null, title),
-      e('div', { className: 'rc-row' },
-        e('span', { className: 'rc-state', 'data-tone': PROVIDER_STATE_TONE[row.state] || undefined, 'data-rc': 'provider-state' }, PROVIDER_STATE_LABEL[row.state] || unknown(row.state)),
-        row.selected ? e('span', { 'data-rc': 'provider-current' }, chosen ? providerOptionText(role, chosen) : row.selected) : null),
-      e('p', { 'data-rc': 'provider-explain' }, providerStateText(role, row, p.host, p.model_permission)),
+    // Secondary caveats: in the open inside the picker (where a choice or a disconnect is made), folded at rest.
+    const caveats = [
+      legacy ? e('p', { key: 'legacy', className: 'rc-muted', 'data-rc': `legacy-${role}` }, legacy[0]) : null,
       role === 'tasks' && row.state === 'off' && p.host === 'supplied' && !opts.length
-        ? e('p', { className: 'rc-muted', 'data-rc': 'provider-example' }, PROVIDER_TASKS_EXAMPLE) : null,
-      grant ? e('p', { className: 'rc-msg', 'data-tone': grant[0], 'data-rc': 'model-permission' }, grant[1]) : null,
-      grant && providerGrantHow(row.selected, p.model_permission, !!(chosen && chosen.location === 'cloud')) ? e('p', { className: 'rc-muted', 'data-rc': 'model-permission-how' }, providerGrantHow(row.selected, p.model_permission, !!(chosen && chosen.location === 'cloud'))) : null,
-      legacy ? e('p', { className: 'rc-muted', 'data-rc': `legacy-${role}` }, legacy) : null,
-      role === 'tasks' && p.almanac ? e('p', { className: 'rc-muted' }, 'Disconnecting a Hermes task manager puts older task sources on hold until you explicitly re-enable them.') : null,
+        ? e('p', { key: 'example', className: 'rc-muted', 'data-rc': 'provider-example' }, PROVIDER_TASKS_EXAMPLE) : null,
+      role === 'tasks' && p.almanac ? e('p', { key: 'hold', className: 'rc-muted', 'data-rc': 'provider-hold' }, 'Disconnecting a to-do list chosen here puts older task sources on hold until you explicitly re-enable them.') : null
+    ].filter(Boolean)
+    // Everything raw: the key, and for a model its provider, its endpoint and "treated as remote". The options are
+    // listed only while the picker is open, so a changed choice is never described by what it is bound to now.
+    const tech = [
+      row.selected ? e('p', { key: 'current', className: 'rc-muted' }, 'Your choice: ', e('span', { 'data-rc': 'provider-current' }, chosen ? providerOptionText(role, chosen) : row.selected)) : null,
+      isOpen && opts.length ? e('p', { key: 'offered', className: 'rc-muted' }, 'Connected in Hermes:') : null,
+      isOpen && opts.length ? e('ul', { key: 'options', className: 'rc-list rc-muted', 'data-rc': 'provider-tech-options' }, ...opts.map((o) => e('li', { key: o.key }, providerOptionText(role, o)))) : null,
+      legacy && legacy[1] ? e('p', { key: 'legacy', className: 'rc-muted' }, legacy[1]) : null,
+      known ? null : e('p', { key: 'state', className: 'rc-muted' }, `State: ${String(row.state)}`)
+    ].filter(Boolean)
+    const picker = isOpen ? e('div', { className: 'rc-c-picker', role: 'group', 'aria-label': `Choose: ${title}`, 'data-rc': 'provider-picker' },
       opts.length ? e('fieldset', { className: 'rc-options', disabled: locked },
-        e('legend', null, `Connected in Hermes (${opts.length})`),
+        e('legend', null, `Already connected in Hermes (${opts.length})`),
         ...opts.map((o) => e('label', { key: o.key, className: 'rc-row' },
           e('input', { type: 'radio', name, value: o.key, checked: want === o.key, disabled: locked,
             onChange: () => setPick((x) => ({ ...x, [role]: o.key })) }),
-          e('span', null, providerOptionText(role, o), o.key === row.selected ? ' (your choice)' : '')))) : null,
-      cloud ? e('div', { className: 'rc-msg', 'data-tone': 'warn', role: 'group', 'aria-label': `Cloud disclosure for ${opt.key}`, 'data-rc': 'cloud-disclosure' },
+          e('span', null, providerOptionPlain(role, o, names.get(o.key)), o.key === row.selected ? ' (your choice)' : '')))) : null,
+      // Where the data goes: Ruby's own disclosure and the route sentence, word for word and never folded.
+      cloud ? e('div', { className: 'rc-msg', 'data-tone': 'warn', role: 'group', 'aria-label': `Cloud disclosure for ${names.get(opt.key)}`, 'data-rc': 'cloud-disclosure' },
         role === 'model' ? e('p', { 'data-rc': 'model-route' }, `Requests go to ${providerRouteText(opt) || 'a provider Ruby Controls was not told'}. Ruby treats this route as remote, even when the endpoint is on this computer, because it cannot verify where requests are processed. Work and local-only items are never sent to it.`) : null,
         e('p', null, opt.disclosure),
         e('label', { className: 'rc-row' },
@@ -3234,15 +5010,35 @@ export function ProvidersPanel({ ctx, p, stale = null, reload }) {
       e('div', { className: 'rc-row' },
         e('button', { type: 'button', 'data-kind': 'primary', 'data-rc': 'provider-review', disabled: locked || p.host !== 'supplied' || !want || same || (cloud && !acked),
           onClick: () => review('select', { role, key: want, ...(cloud ? { confirm_cloud: opt.confirm_code } : {}) },
-            row.selected && row.selected !== want ? `Change ${PROVIDER_NOUN[role]} to ${want}` : `Choose ${want} as your ${PROVIDER_NOUN[role]}`,
-            `${PROVIDER_NOUN[role]} set to ${want}.`) }, row.selected && row.selected !== want ? 'Review change' : 'Review choice'),
+            `${title}: ${row.selected && row.selected !== want ? 'change to' : 'use'} ${names.get(want)}`,
+            `${title} is now ${names.get(want)}.`, role) }, row.selected && row.selected !== want ? 'Review change' : 'Review choice'),
         e('button', { type: 'button', 'data-rc': 'provider-disconnect', disabled: locked || !row.selected,
-          onClick: () => review('disconnect', { role }, `Disconnect ${PROVIDER_NOUN[role]} ${row.selected}`, `${PROVIDER_NOUN[role]} disconnected.`) }, 'Disconnect')))
+          onClick: () => review('disconnect', { role }, `${title}: disconnect ${names.get(row.selected)}`, `${title} disconnected.`, role) }, 'Disconnect')),
+      p.host === 'supplied' ? e('p', { className: 'rc-muted' }, 'Not listed? Connect it in Hermes first, then it appears here.') : null,
+      ...caveats) : null
+    return e('div', { key: role, className: 'rc-c-item', role: 'group', 'aria-label': title, 'data-rc': `provider-${role}`, 'data-state': row.state },
+      cRowHead(title, desc,
+        cPill(inUse ? names.get(row.selected) : known ? PROVIDER_STATE_LABEL[row.state] : 'Unknown',
+          row.state === 'off' ? 'none' : row.state === 'selected' && !inUse ? 'warn' : (PROVIDER_STATE_TONE[row.state] || (known ? 'none' : 'warn')), 'provider-state'),
+        cChangeButton(isOpen, title, 'provider-change', () => toggle(role))),
+      explain ? e('p', { 'data-rc': 'provider-explain' }, explain) : null,
+      grant ? e('p', { className: 'rc-msg', 'data-tone': grant[0], 'data-rc': 'model-permission' }, grant[1]) : null,
+      picker,
+      // One quiet line of closed disclosures; an opened one takes the full width under it.
+      e('div', { className: 'rc-c-folds' },
+        how ? cCommand(null, e('p', { className: 'rc-muted', 'data-rc': 'model-permission-how' }, how)) : null,
+        !isOpen && caveats.length ? cFold('More about this', 'provider-more', ...caveats) : null,
+        tech.length ? cFold('Technical details', 'provider-tech', ...tech) : null),
+      slot(role))
   }
-  return wrap(hostBox, cliBox,
-    msg ? e('div', { className: 'rc-msg rc-span', 'data-tone': msg.tone, role: 'status' }, msg.text) : null,
-    reviewBox, ...PROVIDER_ROLES.map(card), almanacCard(p.almanac, locked, review),
-    e(NoticesSection, { key: 'notices', ctx, refresh: p, stale, messages: p.roles.messages }))
+  return wrap(
+    e('section', { className: 'rc-card rc-span', 'aria-label': 'Connections', 'data-rc': 'connections' },
+      e('h2', null, 'Connections'),
+      e('p', { className: 'rc-muted' }, 'Ruby uses whatever you have connected in Hermes. Pick one for each, or leave any of them empty.'),
+      hostBox, cliBox, msgAt(null),
+      e('div', { className: 'rc-c-rows' }, ...PROVIDER_ROLES.map(item),
+        e(NoticesSection, { key: 'notices', ctx, refresh: p, stale, messages: p.roles.messages }))),
+    almanacCard(p.almanac, locked, review, slot))
 }
 
 // native1215: inbox notifications. Instead of Ruby's usual messaging path, Hermes sends one fixed generic alert to
@@ -3261,11 +5057,12 @@ const NOTICE_STATE_LABEL = { off: 'Not chosen', active: 'On', changed: 'Changed 
 const NOTICE_STATE_TONE = { active: 'ok', changed: 'warn', unavailable: 'bad', invalid: 'bad', held: 'warn' }
 const NOTICE_PLATFORM_LABEL = { telegram: 'Telegram', discord: 'Discord', slack: 'Slack', whatsapp: 'WhatsApp', signal: 'Signal',
   matrix: 'Matrix', mattermost: 'Mattermost', email: 'Email', sms: 'SMS', imessage: 'iMessage' }
-const noticePlatformText = (k) => NOTICE_PLATFORM_LABEL[k] || k
+const noticePlatformText = (k) => NOTICE_PLATFORM_LABEL[k] || providerName(k)
+const NOTICE_READ = 'How to read a suggestion'
 const NOTICE_ABOUT = [
-  'Optional, and separate from a private messaging channel. Ruby changes nothing until you choose a platform here.',
+  'Optional, and separate from \u201cWhere Ruby texts you\u201d. Ruby changes nothing until you choose a platform here.',
   `Instead of Ruby\u2019s usual messages, Hermes sends one fixed, generic alert to the home channel this profile has set for the platform you choose: \u201c${NOTICE_TEXT}\u201d Nothing else is ever in it.`,
-  'Only for personal, non-work suggestions. You read the suggestion itself on this computer with \u201crubyctl.py notices review\u201d; it is never sent.',
+  `Only for personal, non-work suggestions. You read the suggestion itself on this computer (see \u201c${NOTICE_READ}\u201d below); it is never sent.`,
   'The alert is one-way: Ruby reads no replies, and nothing there approves, answers or does anything.',
   'It goes to the platform\u2019s Hermes home channel, which may be a group: anyone who can see that channel sees the alert.',
   'Earlier delivery settings (from before this screen) stay where they are; this page does not read or change them. While notices are chosen, Ruby uses neither them nor any other messaging path.',
@@ -3277,9 +5074,9 @@ const NOTICE_ERR_TEXT = {
   stale_revision: 'Ruby\u2019s notification settings changed since you reviewed this. Review again.',
   notices_unpinned: 'Ruby Controls does not trust this Ruby\u2019s notification files yet. Update Ruby or Ruby Controls so they match.',
   unsafe_path: 'A Ruby notification file is a link or is not private, so Ruby Controls does not use it.',
-  not_eligible: 'That platform cannot receive notices in this Hermes profile right now.',
-  unavailable: 'Notifications are not available in this Hermes profile right now.',
-  private_channel_selected: 'A private messaging channel is chosen; disconnect it first.',
+  not_eligible: 'That platform cannot receive notices in Hermes right now.',
+  unavailable: 'Notifications are not available in Hermes right now.',
+  private_channel_selected: 'Something is chosen under \u201cWhere Ruby texts you\u201d; disconnect it first.',
   unsupported_topology: TOPOLOGY_TEXT,
   intent_invalid: 'Something changed in Ruby or Hermes since you reviewed this. Review again.',
   intent_expired: 'This review expired. Review again.'
@@ -3288,10 +5085,11 @@ const NOTICE_ERR_TEXT = {
 // reported as "not changed": the page re-reads and shows what Ruby reports.
 const NOTICE_UNSURE = ['unreachable', 'error', 'refresh_failed']
 const safeNoticeCode = (code) => (isStr(code) && NOTICE_SAFE_CODE.test(code) ? code : 'error')
+// The sentence never carries Ruby's code: the row shows it under "Technical details" (safeNoticeCode).
 const noticeErrText = (code) => {
   const c = safeNoticeCode(code)
-  if (NOTICE_UNSURE.includes(c)) return `Ruby Controls could not confirm what happened (${c}). What Ruby reports now is shown below.`
-  return `Not changed: ${NOTICE_ERR_TEXT[c] || 'Ruby refused it.'} Nothing was changed. (${c})`
+  if (NOTICE_UNSURE.includes(c)) return 'Ruby Controls could not confirm what happened. What Ruby reports now is shown here.'
+  return `Not changed: ${NOTICE_ERR_TEXT[c] || 'Ruby refused it.'} Nothing was changed.`
 }
 // Shown for the default ~/.hermes install, the same form as PROVIDER_CLI.
 const NOTICE_CLI_BASE = 'HERMES_HOME=~/.hermes/profiles/ruby PYTHONPATH=~/.hermes/hermes-agent ~/.hermes/hermes-agent/venv/bin/python rubyctl.py notices'
@@ -3315,19 +5113,19 @@ export function noticesStatus(s) {
 
 export function noticesStateText(s) {
   const name = noticePlatformText(s.selected)
-  if (s.state === 'off') return s.options.length ? 'Not chosen. Nothing changes until you choose a platform below.'
-    : 'No platform with a Hermes home channel Ruby can use is set up in this profile. Set a home channel in Hermes and it appears here. Ruby works without notices.'
+  if (s.state === 'off') return s.options.length ? 'Not chosen. Nothing changes until you press Change and choose a platform.'
+    : 'No platform with a Hermes home channel Ruby can use is set up yet. Set a home channel in Hermes and it appears here. Ruby works without notices.'
   if (s.state === 'active') return `On: Ruby sends the fixed alert to your ${name} home channel, and no other messages.`
   if (s.state === 'changed') return `Your ${name} home channel changed in Hermes since you chose it, so Ruby sends nothing. Choose again to keep notices on, or turn them off.`
   if (s.state === 'unavailable') return s.selected
-    ? `${name} is no longer available in this Hermes profile, so Ruby sends nothing and does not switch to another platform. Reconnect it in Hermes, choose again, or turn notices off.`
-    : 'Notifications are not available in this Hermes profile right now, so nothing can be chosen. Nothing is sent.'
-  if (s.state === 'invalid') return 'Ruby\u2019s notification settings (native-notices.json) are damaged or not private, so Ruby sends no notices and no other messages. Turn notices off to reset them, or check with \u201crubyctl.py notices status\u201d.'
+    ? `${name} is no longer available in Hermes, so Ruby sends nothing and does not switch to another platform. Reconnect it in Hermes, choose again, or turn notices off.`
+    : 'Notifications are not available in Hermes right now, so nothing can be chosen. Nothing is sent.'
+  if (s.state === 'invalid') return 'Ruby\u2019s notification settings are damaged or not private, so Ruby sends no notices and no other messages. Turn notices off to reset them.'
   return 'Off and held: notices were turned off, so Ruby sends nothing on any channel until you explicitly choose one again.'
 }
 
 function noticesCliBox() {
-  return e('div', { className: 'rc-note', 'data-rc': 'notices-cli' },
+  return cCommand('notices-cli',
     e('p', null, 'You can do the same from a terminal, in the folder of Ruby\u2019s checkout:'),
     e('p', null, e('code', { 'data-rc': 'notices-cli-status' }, NOTICE_CLI.status)),
     e('p', null, e('code', { 'data-rc': 'notices-cli-select' }, NOTICE_CLI.select)),
@@ -3336,17 +5134,30 @@ function noticesCliBox() {
     e('p', { className: 'rc-muted' }, 'status lists each platform with its confirmation code and the current revision; select or turn off only with the values it shows. review shows waiting suggestions on this computer only. Reload this page afterwards.'))
 }
 
+// The suggestion is read on this computer; how is a command, so it sits under its own plainly named disclosure.
+function noticesReadBox() {
+  return cFold(NOTICE_READ, 'notices-read-cli',
+    e('p', null, 'In a terminal, in the folder of Ruby\u2019s checkout:'),
+    e('p', null, e('code', null, NOTICE_CLI.review)),
+    e('p', { className: 'rc-muted' }, 'It shows waiting suggestions on this computer only.'))
+}
+
+const NOTICE_TITLE = 'Alert when a suggestion is waiting'
+const NOTICE_LEAD = 'One short generic alert. The suggestion itself stays on this computer.'
+
+// A row of the Connections card (ProvidersPanel mounts it after the three role rows).
 export function NoticesSection({ ctx, refresh = null, stale = null, messages = null }) {
   const [st, setSt] = useState(null)              // null = reading | { s } | { err }
   const [pick, setPick] = useState(null)          // platform being considered; never preset
+  const [open, setOpen] = useState(false)         // the picker; closed until Change is pressed
   const [pending, setPending] = useState(null)    // { id, op, body, revision, label, effects }
   const [busy, setBusy] = useState(false)
-  const [msg, setMsg] = useState(null)            // { tone, text, cli }
+  const [msg, setMsg] = useState(null)            // { tone, text, cli, code }
   const live = useRef(true)
   const seq = useRef(0)
   const rid = useRef(0)
   const used = useRef(new Set())
-  const reviewRef = useRef(null)
+  const reviewRef = useFocusOnOpen(pending ? pending.id : null)
   useEffect(() => () => { live.current = false }, [])
   const load = useCallback(async () => {
     const n = ++seq.current
@@ -3361,7 +5172,7 @@ export function NoticesSection({ ctx, refresh = null, stale = null, messages = n
       setSt({ err: x.status === 404 || x.code === 'needs_notices' ? 'notices_unsupported' : x.code })
     }
   }, [ctx])
-  // Re-read whenever Choices re-reads (each successful poll hands down a new providers view).
+  // Re-read whenever Connections re-reads (each successful poll hands down a new providers view).
   useEffect(() => { load() }, [load, refresh])
   const s = st && st.s ? st.s : null
   const rev = s ? s.revision : null
@@ -3377,23 +5188,25 @@ export function NoticesSection({ ctx, refresh = null, stale = null, messages = n
       setMsg({ tone: 'warn', text: 'The open review was withdrawn because Ruby could not be reached. Nothing was changed.' })
     }
   }, [stale])
-  useEffect(() => { if (pending && reviewRef.current && typeof reviewRef.current.focus === 'function') reviewRef.current.focus() }, [pending && pending.id])
 
-  const head = e('h2', null, 'Inbox notifications')
+  // Where the alert goes and who can see it. In the open while choosing; folded, not removed, the rest of the time.
   const about = e('ul', { className: 'rc-list', 'data-rc': 'notices-about' }, ...NOTICE_ABOUT.map((t, i) => e('li', { key: String(i) }, t)))
-  const box = (state, ...kids) => e('section', { className: 'rc-card rc-span', 'aria-label': 'Inbox notifications', 'data-rc': 'notices', 'data-state': state }, head, ...kids, about)
-  if (st === null) return box('reading', e('p', { className: 'rc-muted' }, 'Reading notification choices\u2026'))
+  const aboutFold = cFold('What this alert does and does not do', 'notices-about-fold', about, noticesReadBox())
+  const box = (state, ...kids) => e('div', { className: 'rc-c-item', role: 'group', 'aria-label': NOTICE_TITLE, 'data-rc': 'notices', 'data-state': state }, ...kids)
+  if (st === null) return box('reading', cRowHead(NOTICE_TITLE, NOTICE_LEAD), e('p', { className: 'rc-muted' }, 'Reading notification choices\u2026'), aboutFold)
   if (!s) {
     const code = isStr(st.err) && NOTICE_SAFE_CODE.test(st.err) ? st.err : 'error'
     const text = code === 'notices_unsupported' ? 'This Ruby Controls does not offer notification choices yet, so nothing here can turn them on.'
       : code === 'notices_bad_reply' ? 'Ruby reported notification choices in a form this page does not understand, so nothing can be chosen here.'
-        : `Ruby Controls could not read notification choices (${code}), so nothing can be chosen here right now.`
-    return box('unknown', e('p', { className: 'rc-msg', 'data-tone': 'warn', role: 'status', 'data-rc': 'notices-unavailable' }, text), noticesCliBox())
+        : 'Ruby Controls could not read notification choices, so nothing can be chosen here right now.'
+    return box('unknown', cRowHead(NOTICE_TITLE, NOTICE_LEAD),
+      e('p', { className: 'rc-msg', 'data-tone': 'warn', role: 'status', 'data-rc': 'notices-unavailable' }, text),
+      cTech('notices-tech', [`Code: ${code}`]), noticesCliBox(), aboutFold)
   }
 
   const privateChosen = !!(messages && isStr(messages.selected) && messages.selected)
   const locked = busy || !!pending || !!stale
-  const want = pick && s.options.some((o) => o.platform === pick) ? pick : null
+  const want = open && pick && s.options.some((o) => o.platform === pick) ? pick : null
   const same = want !== null && s.state === 'active' && want === s.selected
   const canSelect = !locked && !!want && !same && !privateChosen && s.state !== 'invalid'
   const canOff = !locked && (!!s.selected || s.state === 'invalid')
@@ -3407,7 +5220,7 @@ export function NoticesSection({ ctx, refresh = null, stale = null, messages = n
       label: `Send Ruby notices to your ${name} home channel`,
       effects: [
         `Hermes sends only this fixed alert to the home channel this profile has set for ${name}: \u201c${NOTICE_TEXT}\u201d`,
-        'Only for personal, non-work suggestions. The suggestion stays on this computer; read it with \u201crubyctl.py notices review\u201d.',
+        `Only for personal, non-work suggestions. The suggestion stays on this computer; see \u201c${NOTICE_READ}\u201d above.`,
         'This replaces Ruby\u2019s usual messaging path: while notices are on, Ruby sends no other messages anywhere.',
         'Ruby reads no replies there, and nothing there approves, answers or does anything.',
         `If that home channel changes in Hermes or ${name} stops being available, Ruby sends nothing and does not switch to another platform. Anyone who can see that channel can see the alert.`,
@@ -3433,10 +5246,11 @@ export function NoticesSection({ ctx, refresh = null, stale = null, messages = n
     try {
       const r = await ctx.rest('/notices', { method: 'POST', body: q.body })
       if (!live.current) return
-      setPending(null); setPick(null)
+      setPending(null); setPick(null); setOpen(false)
       const s2 = noticesStatus(r)
       if (!s2) {
-        setMsg({ tone: 'bad', cli: true, text: noticeErrText(r && isStr(r.error) ? r.error : 'error') })
+        const code = safeNoticeCode(r && isStr(r.error) ? r.error : 'error')
+        setMsg({ tone: 'bad', cli: true, code, text: noticeErrText(code) })
         await load()
         return
       }
@@ -3446,48 +5260,54 @@ export function NoticesSection({ ctx, refresh = null, stale = null, messages = n
       if (q.op === 'select') {
         setMsg(s2.state === 'active' && s2.selected === q.body.platform
           ? { tone: 'ok', text: `Done by Ruby \u2014 notices go to your ${name} home channel. Ruby sends only the fixed alert there.` }
-          : { tone: 'warn', text: `Ruby answered, but notices are not on (${NOTICE_STATE_LABEL[s2.state]}). See below.` })
+          : { tone: 'warn', text: `Ruby answered, but notices are not on (${NOTICE_STATE_LABEL[s2.state]}). The row shows what Ruby reports.` })
       } else {
         setMsg(s2.state === 'held' || s2.state === 'off'
           ? { tone: 'ok', text: `Done by Ruby \u2014 notices are off.${s2.state === 'held' ? ' Ruby\u2019s messages are held until you explicitly choose a channel again.' : ''}` }
-          : { tone: 'warn', text: `Ruby answered, but notices are not off (${NOTICE_STATE_LABEL[s2.state]}). See below.` })
+          : { tone: 'warn', text: `Ruby answered, but notices are not off (${NOTICE_STATE_LABEL[s2.state]}). The row shows what Ruby reports.` })
       }
     } catch (err) {
       if (!live.current) return
       setPending(null)
-      setMsg({ tone: 'bad', cli: true, text: noticeErrText(parseRestError(err).code) })
+      const code = safeNoticeCode(parseRestError(err).code)
+      setMsg({ tone: 'bad', cli: true, code, text: noticeErrText(code) })
       await load()
     } finally { if (live.current) setBusy(false) }
   }
 
-  const reviewBox = pending ? e('div', { className: 'rc-review', role: 'group', 'aria-label': 'Review before Ruby changes notifications', 'data-rc': 'notices-pending', 'data-review': pending.op, tabIndex: -1, ref: reviewRef },
-    e('p', { className: 'rc-review-head' }, pending.label),
-    e('p', { className: 'rc-muted' }, 'If you confirm:'),
-    e('ul', { className: 'rc-list' }, ...pending.effects.map((t, i) => e('li', { key: String(i) }, t))),
-    e('p', { className: 'rc-muted' }, 'Nothing changes unless you confirm.'),
-    e('div', { className: 'rc-row' },
-      e('button', { type: 'button', 'data-kind': 'primary', disabled: busy || !!stale, onClick: confirm }, 'Confirm'),
-      e('button', { type: 'button', disabled: busy, onClick: () => setPending(null) }, 'Cancel'))) : null
-  return box(s.state,
-    e('div', { className: 'rc-row' },
-      e('span', { className: 'rc-state', 'data-tone': NOTICE_STATE_TONE[s.state] || undefined, 'data-rc': 'notices-state' }, NOTICE_STATE_LABEL[s.state]),
-      s.selected ? e('span', { 'data-rc': 'notices-current' }, `${noticePlatformText(s.selected)} home channel`) : null),
-    e('p', { 'data-rc': 'notices-explain' }, noticesStateText(s)),
-    privateChosen ? e('p', { className: 'rc-msg', 'data-tone': 'warn', 'data-rc': 'notices-conflict' },
-      `You have a private messaging channel chosen (\u2018${messages.selected}\u2019). Notifications replace it and cannot be chosen alongside it: disconnect it above first.`) : null,
-    msg ? e('div', { className: 'rc-msg', 'data-tone': msg.tone, role: msg.tone === 'bad' ? 'alert' : 'status' }, msg.text) : null,
-    msg && msg.cli ? noticesCliBox() : null,
-    reviewBox,
+  const reviewBox = pending ? uiConfirm({ label: 'Review before Ruby changes notifications', title: pending.label, name: `notices-${pending.op}`,
+    tone: pending.op === 'select' ? 'info' : 'warn', boxRef: reviewRef, onConfirm: confirm, onCancel: () => setPending(null), busy, blocked: !!stale },
+  e('p', { className: 'rc-muted' }, 'If you confirm:'),
+  e('ul', { className: 'rc-list', 'data-rc': 'effects' }, ...pending.effects.map((t, i) => e('li', { key: String(i) }, t))),
+  e('p', { className: 'rc-muted' }, 'Nothing changes unless you confirm.')) : null
+  const picker = open ? e('div', { className: 'rc-c-picker', role: 'group', 'aria-label': `Choose: ${NOTICE_TITLE}`, 'data-rc': 'notices-picker' },
+    about, noticesReadBox(),
     s.options.length ? e('fieldset', { className: 'rc-options', disabled: locked },
       e('legend', null, `Platforms with a Hermes home channel (${s.options.length})`),
       ...s.options.map((o) => e('label', { key: o.platform, className: 'rc-row' },
         e('input', { type: 'radio', name: 'rc-notices', value: o.platform, checked: want === o.platform, disabled: locked,
           onChange: () => setPick(o.platform) }),
-        e('span', null, `${noticePlatformText(o.platform)} \u00b7 its home channel in this Hermes profile`, o.platform === s.selected ? ' (your choice)' : '')))) : null,
+        e('span', null, `${noticePlatformText(o.platform)} \u00b7 its Hermes home channel`, o.platform === s.selected ? ' (your choice)' : '')))) : null,
     e('div', { className: 'rc-row' },
       e('button', { type: 'button', 'data-kind': 'primary', 'data-rc': 'notices-review', disabled: !canSelect, onClick: reviewSelect },
         s.selected && want && want !== s.selected ? 'Review change' : 'Review choice'),
-      e('button', { type: 'button', 'data-rc': 'notices-disconnect', disabled: !canOff, onClick: reviewOff }, 'Turn off')))
+      e('button', { type: 'button', 'data-rc': 'notices-disconnect', disabled: !canOff, onClick: reviewOff }, 'Turn off'))) : aboutFold
+  // At rest: title, the one line about where the suggestion stays, the pill and the button. A state line only when
+  // the pill does not say it all; it names the chosen platform, so there is no separate "Your choice" line.
+  const explain = s.state === 'off' && s.options.length ? null : noticesStateText(s)
+  return box(s.state,
+    cRowHead(NOTICE_TITLE, NOTICE_LEAD,
+      cPill(NOTICE_STATE_LABEL[s.state], NOTICE_STATE_TONE[s.state] || 'none', 'notices-state'),
+      cChangeButton(open, NOTICE_TITLE, 'notices-change', () => { setOpen((o) => !o); setPick(null) })),
+    explain ? e('p', { 'data-rc': 'notices-explain' }, explain) : null,
+    s.state === 'invalid' ? cTech('notices-tech', ['The settings file is native-notices.json. \u201crubyctl.py notices status\u201d shows what Ruby reads.']) : null,
+    privateChosen ? e('p', { className: 'rc-msg', 'data-tone': 'warn', 'data-rc': 'notices-conflict' },
+      `${providerNames(messages).get(messages.selected)} is chosen under \u201cWhere Ruby texts you\u201d. The alert replaces it and cannot be chosen alongside it: disconnect it above first.`) : null,
+    picker,
+    msg ? e('div', { className: 'rc-msg', 'data-tone': msg.tone, role: msg.tone === 'bad' ? 'alert' : 'status' }, msg.text) : null,
+    msg && msg.code ? cTech('notices-msg-tech', [`Code: ${msg.code}`]) : null,
+    msg && msg.cli ? noticesCliBox() : null,
+    reviewBox)
 }
 
 export default {

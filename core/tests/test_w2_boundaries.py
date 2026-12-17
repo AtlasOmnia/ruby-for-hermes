@@ -218,10 +218,12 @@ def test_non_plan_grant_keeps_the_plain_ttl(data, monkeypatch):
     assert authority.parse_ts(grant["expires_at"]) == now + authority.GRANT_TTL
 
 
-@pytest.mark.parametrize("tz,minutes", [("Asia/Tokyo", 30), (None, 120)])
-def test_day_driver_go_reply_grants_end_at_the_users_midnight(data_dir, queues, monkeypatch, tz, minutes):
-    """Public entry point: the authenticated ``go`` reply (feedback -> Day Driver -> issuer) at NY 09:30 = Tokyo
-    23:30. Tokyo settings: every plan grant ends at Tokyo midnight; no settings: the legacy 2 h."""
+@pytest.mark.parametrize("tz,minute,minutes,count", [
+    ("Asia/Tokyo", 9, 51, 3), (None, 9, 120, 3),
+    ("Asia/Tokyo", 30, 30, 2), (None, 30, 120, 2),
+])
+def test_day_driver_go_reply_grants_end_at_the_users_midnight(data_dir, queues, monkeypatch, tz, minute, minutes, count):
+    """Check local midnight and the default TTL both before and during the first block."""
     from dayplan_helpers import t
     from test_dayplan_live import plan_msg, planned
     from test_s17_consent import go, grants
@@ -229,13 +231,14 @@ def test_day_driver_go_reply_grants_end_at_the_users_midnight(data_dir, queues, 
     planned(data_dir)
     if tz:
         effective_double(monkeypatch, tz)
-    out = go(data_dir, plan_msg(data_dir), t(9, 30))
-    assert out["accepted"] is True and out["blocks"] == 3, out
+    out = go(data_dir, plan_msg(data_dir), t(9, minute))
+    assert out["accepted"] is True and out["blocks"] == count, out
+    assert out["partial"] is (count < 3)
     gs = grants(calq)
-    assert len(gs) == 3
+    assert len(gs) == count
     for g in gs:
         issued, expires = (authority.parse_ts(g[k]) for k in ("issued_at", "expires_at"))
-        assert issued == t(9, 30) and expires - issued == timedelta(minutes=minutes)
+        assert issued == t(9, minute) and expires - issued == timedelta(minutes=minutes)
 
 
 # ================================================================ 4. producer: reschedule options

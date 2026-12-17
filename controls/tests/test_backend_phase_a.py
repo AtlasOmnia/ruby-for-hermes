@@ -11,7 +11,7 @@ BASE = "/api/plugins/ruby-controls"
 def test_state_passes_rubys_acceptance_summary_through(host):
     client, auth = host
     st = client.get(f"{BASE}/state", headers=auth).json()
-    assert st["version"] == "0.6.0"
+    assert st["version"] == "0.7.0"
     stat = st["status"]
     has_outcomes = (RUBY_HOME / "scripts" / "ruby" / "outcomes.py").exists()
     if st.get("contract") == "ruby-controls/v4" and has_outcomes:

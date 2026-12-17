@@ -137,7 +137,7 @@ def inspect_mail(data, *, now, lane, protected, consent, cap=2000, mode='evidenc
             body = part.get_content(errors='strict')
             if part.defects or _CONTROL.search(body):
                 return Finding('unsupported')
-            from .mail_layout import Layout, triage
+            from .mail_layout import Layout, review_state
             aux = ''
             if part.get_content_type() == 'text/html':
                 try:
@@ -177,10 +177,10 @@ def inspect_mail(data, *, now, lane, protected, consent, cap=2000, mode='evidenc
             versions.append(lines)
     except Exception:  # malformed MIME, transfer encoding or HTML
         return Finding('unsupported')
-    # Complex CSS may mask or reorder claims. Report only lexical triage;
+    # Complex CSS may mask or reorder claims. Report only a lexical review state;
     # do not treat a keyword, a hidden element or an alt attribute as evidence.
     if complex_layout:
-        return Finding(triage(versions, now))
+        return Finding(review_state(versions, now))
     # Never confirm a fragment of a commercial template. Require a single
     # complete claim in every part, with no unexamined preface or appendix.
     results = [_screen(lines.copy(), now, lane, protected, consent, mode) for lines in versions]

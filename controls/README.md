@@ -1,13 +1,16 @@
-# Ruby Controls (plugin 0.6.0, Ruby for Hermes v0.1.0-beta.5)
+# Ruby Controls (plugin 0.7.0, Ruby for Hermes Beta 7 development)
 
-A Hermes unified plugin: a desktop control board for the **Ruby** profile (support intensity, temporary change,
-quiet hours, busy-meeting hold, follow-through preferences, Pause / Stop for today / Resume, plus Goals, Ideas,
-Steering and Activity) and an authenticated backend. Settings are validated, saved and enforced by Ruby's own runtime
+A Hermes unified plugin: a desktop settings page for the **Ruby** profile and an authenticated backend. The page has
+five places: **Home** (what Ruby is doing now, Pause and Resume, a temporary change), **Schedule** (everyday level,
+hours, busier or calmer times), **Goals & routines** (Goals, Routines, Prep work), **Style** (tone, check-in wording,
+follow-through, what Ruby should bring up) and **Setup** (health, Connections, limits and permissions). See
+[The page](#the-page). Settings are validated, saved and enforced by Ruby's own runtime
 (`ruby/controls.py`, `scripts/ruby_controls.py` and `scripts/ruby_controls_goals.py` in the Ruby profile). The wire
 contracts are in `contract/`; each is a byte copy of Ruby's text and both sides pin its SHA-256.
 
-**Development preview — Choices.** Review task, model and private messaging options separately. A trusted Hermes
-host must supply the options for this profile. If it cannot, the tab can still disconnect saved choices. It never asks
+**Development preview — Connections (provider choices).** On **Setup**, review task, model and private messaging
+options separately. A trusted Hermes host must supply the options for this profile. If it cannot, the page can still
+disconnect saved choices. It never asks
 for provider keys. [Almanac](../docs/PROVIDERS.md#almanac-on-macos) is a separate optional Mac source for
 Apple Calendar, Reminders and Apple Maps travel times. Detection does not start the app or check access. See [availability and consent](../docs/PROVIDERS.md).
 
@@ -21,6 +24,44 @@ Apple Calendar, Reminders and Apple Maps travel times. Detection does not start 
   Single-use 120 s intents bind each write to profile home, target, base revision and digest (or action).
 * `desktop/plugin.js` — disk ESM plugin (route `/ruby-controls`, sidebar row, command palette entry).
 
+## The page
+
+For step-by-step instructions in plain words, see
+[Using Ruby Controls](../README.md#using-ruby-controls) in the repository README. This section maps the page to Ruby's
+own names, which the rest of this document and the command-line tools use.
+
+| Place | What it holds | Ruby's name for it |
+|---|---|---|
+| **Home** | One sentence on what Ruby is doing now, **Pause Ruby** and **Resume now**, "Need something different right now?", today's timeline, "For you", "How it's going" | status, HOLD / STOP, the temporary override ("Just for now"), the acceptance summary |
+| **Schedule** | The everyday level as five cards (Quiet, Balanced, Active, Close, Max), "When is Ruby on?", "Busier or calmer times", a picture of the week | support intensity, weekly hours, the intensity schedule |
+| **Goals & routines** | Sub-sections **Goals**, **Routines** and **Prep work** | Goals, Ideas, Missions |
+| **Style** | Tone, check-in wording, follow-through, "What Ruby should bring up" | follow-through preferences, Steering |
+| **Setup** | "Is everything working?", **Connections**, Almanac, "Limits that never change", "Permissions and sources (read-only)" | Activity, provider choices (Choices), the hard ceiling |
+
+A place is offered only when Ruby supports it: Schedule needs a Ruby that describes v4, Goals and Routines need v5,
+Prep work needs the Missions routes, Connections needs the providers route. With a Ruby that describes only v1–v3,
+the earlier settings page is shown under Home, unchanged.
+
+How a change is saved depends on what it is. Ruby's backend, rules and limits are the same in every case:
+
+* **Settings on Home, Schedule and Style** share one draft and one Save bar at the bottom of the page ("Not saved
+  yet"). Shortly after the last edit the page asks Ruby to check the draft (`POST /preview`), and the bar shows Ruby's
+  answer under "See what will change". **Save** sends `POST /commit` with that preview's intent and exactly the
+  settings Ruby checked. A check older than its 120 s life is repeated first, and committed only if Ruby's digest is
+  unchanged. A refusal is shown in the bar and Save stays disabled until the draft changes. **Undo changes** drops the
+  draft.
+* **Pause Ruby** asks how long. Choosing a number of hours is the confirmation. **Rest of today** keeps its own
+  confirm, because it also cancels the questions Ruby is waiting on. **Resume now** is one press.
+* **Small additions apply in one press** (preview, then commit at once): a new goal, a new step, a step marked done,
+  logged progress, a note, an edit to a goal's details, and pausing or resuming a routine. If Ruby's preview is
+  refused, or is anything other than a plain acceptance, nothing is committed and the result is shown instead.
+* **Everything else asks first**, next to the control that started it, with Ruby's own preview words: marking a goal
+  done or deleting it, turning on, editing or removing a routine, saving the "What Ruby should bring up" notes, every
+  Prep work setting and action, and every Connections, Almanac and alert change.
+
+Revision numbers, digests, job names and codes are kept off the main screens. Where they help, they are under a
+closed "Technical details".
+
 ## Privacy
 
 | Label | Ruby Controls |
@@ -29,7 +70,7 @@ Apple Calendar, Reminders and Apple Maps travel times. Detection does not start 
 | Tracking, analytics, telemetry | None |
 | Network access | None. The page talks only to its own authenticated host routes; the backend opens no listener and makes no outbound request. |
 | Data shown | Ruby's own local status: saved settings, levels, counts, fixed codes and times, goal titles and notes, the steering text, routine titles and latest routine results. Shown on this Mac only. |
-| Data written | Nothing by the plugin itself. Only after a preview and an explicit Confirm does Ruby's own entry write `workspace/controls/settings.json`, goal records, `workspace/PROACTIVE_PREFERENCES.md` or its routine list. |
+| Data written | Nothing by the plugin itself. Ruby's own entry writes `workspace/controls/settings.json`, goal records, `workspace/PROACTIVE_PREFERENCES.md` or its routine list only after Ruby has checked the change in a preview and you press the button that applies it: **Save**, a one-press addition, or the confirm next to the control (see [The page](#the-page)). |
 | Protected work | Text that repeats a protected work record is refused (`work_content`); work details are never echoed back. |
 | Secrets | Steering or routine text that looks like a credential is refused (`steering_secret`, `ideas_secret`); a routine result that looks like one is withheld. |
 | Model access | None. No model-facing tool, hook or command can read or change these settings. |
@@ -37,26 +78,32 @@ Apple Calendar, Reminders and Apple Maps travel times. Detection does not start 
 Errors are fixed codes only: no paths, stack traces or settings text.
 
 ## Semantics
-Missing settings = Ruby's installed behaviour ("Current (installed)"); nothing is selected implicitly. Levels never
+Missing settings = Ruby's installed behaviour (Home says Ruby is using its starting settings); nothing is selected
+implicitly. Levels never
 exceed 12 weekday / 6 weekend / 3 per hour counted texts (gap >= 30 min); reserved brief/plan/digest unchanged;
 overnight silence, bands, grants, sources, action levels, never-list, HOLD ownership, STOP invalidation and privacy
-are untouched. The page says **Loaded** only when Ruby's tick wrote `effective.json` with the saved revision+digest.
+are untouched. After a save, Home says "Ruby picks up your latest saved changes at its next check-in." until Ruby's
+tick has written `effective.json` with the saved revision+digest.
 
 ## Contracts
 `/state` asks Ruby for `describe {"contract": "ruby-controls/v4"}`, then v3, then v2, then without a payload (v1),
 and accepts only the pinned hashes; anything else is `contract_mismatch` and the page saves nothing. `/v5/state`
 does the same for `ruby-controls/v5` and the Ideas addendum `ruby-controls/v5-ideas`; a Ruby without the v5 entry
-answers `needs_v5` and the page shows only the settings board.
+answers `needs_v5` and the page leaves out Goals, Routines, "What Ruby should bring up" and "Is everything working?".
 
 ## Max support hours (contract v3)
 
+* This is the earlier settings page, shown under Home when Ruby describes v3 but not v4. With a v4 Ruby, Max is one
+  of the level cards and a "Busier or calmer times" entry on Schedule.
 * With a v3 Ruby the page shows **Max support hours**: on/off plus From / To (default 08:00–22:00, only inside
-  08:00–22:00; quiet hours never change). It saves through the same preview -> Confirm save path as everything else,
+  08:00–22:00; quiet hours never change). It saves through that page's own **Review changes**, then **Confirm save**,
   as a `ruby-controls/v3` document with `support_schedule`. The line at the top of the card comes from Ruby's status:
   "Max on now until 22:00." or "Max off now — next starts 08:00 [tomorrow]." Pause / Stop always win.
 * UI fixtures: `scripts/make_ui_fixtures_v3.sh <v3-ruby> <new-root>`.
 
 ## Max support (contract v2)
+* This too is the earlier settings page (a Ruby that describes v2 or v3 but not v4). With a v4 Ruby, a temporary Max
+  is "Stay close" on Home.
 * The boost is **off unless the user ticks "Turn on temporary Max support"** and confirms a save. Durations: 30 min,
   1/2/4/8 h or until 22:00, limited to describe's 15 min–8 h and to 22:00 in the bands timezone. A boost and a
   temporary change are mutually exclusive. The Confirm button appears only if Ruby's preview returned the support
@@ -80,15 +127,18 @@ Try Ruby and this page first with nothing sent on your behalf. These steps touch
    runs on a schedule until you resume the jobs; `rubyctl.py mode` shows `shadow`. Its evening digest of what it
    would have sent can only reach a messaging channel you configured, so leave messaging unconfigured while you
    explore.
-2. Install this package (below) and open **Ruby Controls**. With no saved settings the page shows
-   "Current (installed)" and nothing is selected for you.
-3. Try a made-up plan, for example *weekdays Max 09:00–17:00, Balanced 17:00–19:00, quiet from 21:30*. Every change
-   is a preview first: the page lists the effects in plain words, and nothing is saved until you press **Confirm**.
-   A preview that is left or expires (120 s) saves nothing.
-4. **Pause** and **Resume** take effect at once, and Pause / Stop win over every level. **Stop for today** ends at
-   the next day's start.
-5. Goals, Steering and Ideas use the same preview → Confirm path. Goals stay read-only until Ruby's goals switch is
-   on (Controls never turns it on). Ideas never installs, schedules or runs anything unless you approve the named
+2. Install this package (below) and open **Ruby Controls**. With no saved settings Home says Ruby is using its
+   starting settings, and nothing is selected for you.
+3. On **Schedule**, try a made-up plan, for example *weekdays on from 8 am to 9:30 pm, Balanced as the everyday level,
+   Max from 9 am to 5 pm*. The changes collect in the Save bar at the bottom ("Not saved yet"). Ruby checks them by
+   itself, the bar shows the effects in plain words under "See what will change", and nothing is saved until you press
+   **Save**. **Undo changes** drops them. A check that has expired (120 s) is repeated before anything is saved.
+4. On **Home**, **Pause Ruby** (choose how long) and **Resume now** take effect at once, and Pause / Stop win over
+   every level. **Rest of today** asks first and ends at the next day's start.
+5. Goals, Routines (Ruby's Ideas) and "What Ruby should bring up" (Ruby's Steering page) are checked by Ruby in the
+   same way before anything is written. Small additions, such as a new goal or a step, apply in one press; the rest
+   asks first (see [The page](#the-page)). Goals stay read-only until Ruby's goals switch is on (Controls never
+   turns it on). A routine never installs, schedules or runs anything until you press **Turn it on** for the named
    schedule; a custom routine's words are stored and shown, never run.
 6. When you are ready, leave practice mode only through Ruby's own named opt-ins: `rubyctl.py install --live` on a
    fresh install, or `rubyctl.py mode pilot` plus resuming Ruby's paused jobs on an existing one. This page never
@@ -96,10 +146,11 @@ Try Ruby and this page first with nothing sent on your behalf. These steps touch
 
 ## Missions (Beta 5)
 
-A separate **Missions** tab (shown when the backend has the Missions routes). Ruby prepares a finite piece of work
+Missions are shown on the page as **Prep work**, a sub-section of **Goals & routines** (offered when the backend has
+the Missions routes). Ruby prepares a finite piece of work
 (a conference or meeting packet, a deadline checklist, an options comparison) before a deadline. The page shows and
 changes only what Ruby's mission adapter reports in its summary: on/off, the mode of each capability (`local_brief`,
-`local_drafts`, `deadline_check`, `public_research`: Off / Ask each time / Automatic), mission ids with their state
+`local_drafts`, `deadline_check`, `public_research`: Off / Ask me first / Automatic), mission ids with their state
 and kind, and learning suggestions. Mission text, titles and paths are never read or shown. Nothing here approves
 prepared work; approval is Ruby's local tool with an interactive check.
 
@@ -136,7 +187,8 @@ prepared work; approval is Ruby's local tool with an interactive check.
   summary or in an op's reply) the page and the commit reply say so; nothing outside this computer is ever reported
   as cancelled.
 * Missions list: each mission shows a short label (`#` and the shortest unique start of its random id), so missions
-  of the same kind can be told apart. Finished packets are counted at the top of the tab and on the tab itself, and
+  of the same kind can be told apart. Finished packets are counted at the top of Prep work, on its sub-section button
+  and on the **Goals & routines** tab, and
   each one names the local viewer commands (`ruby_mission_setup.py ... inspect <mission id>`, `read a-<file id>`).
 * Checkout diagnostics (Missions stay refused): `crlf_checkout` when the pinned files only differ by CRLF line endings
   (a Git for Windows `autocrlf` clone: re-clone with LF or use the release ZIP); `checkout_group_writable` when the
@@ -150,9 +202,13 @@ prepared work; approval is Ruby's local tool with an interactive check.
   needs Ruby's separate local source setup and disclosure.
 
 ## Time zone
-Ruby's clock is fixed to `America/New_York` (US Eastern) in this release. Every time on this page (Max support hours,
-quiet hours, boosts "until 22:00", Stop for today) is an Eastern wall-clock time, whatever the Mac's own zone is, and
-Ruby refuses a settings document with any other `hours.timezone` (`invalid:hours_timezone`).
+Every time on this page is a wall-clock time in Ruby's saved time zone (`hours.timezone`; `America/New_York` unless
+you changed it), whatever the computer's own zone is. With a v4 Ruby, times are shown in 12-hour form, **Schedule →
+"When is Ruby on?"** says which zone the hours use, and **Change** beside that line offers the IANA zones Ruby accepts.
+Ruby refuses a zone its time zone database does not list (`invalid:hours_timezone`). Saving a new zone does not move
+jobs that already exist; see [Change Ruby's time zone](../README.md#change-rubys-time-zone). The earlier settings page
+(a Ruby that describes only v1–v3: Max support hours, quiet hours, boosts "until 22:00", Stop for today) uses
+`America/New_York` only.
 
 ## Tests
 All suites use synthetic data only and run offline (`RUBY_NO_NETWORK=1`).
@@ -196,7 +252,8 @@ source-only. `RC_PACKAGE=<tar.gz> scripts/run_backend_tests.sh …` runs the bac
 
 ## Install / rollback
 Install requires BOTH: (1) a Ruby release that ships `scripts/ruby_controls.py` + `ruby/controls.py` (and, for
-Goals / Ideas / Steering / Activity, `scripts/ruby_controls_goals.py`), installed with Ruby's `rubyctl.py`, and
+Goals, Routines, "What Ruby should bring up" and "Is everything working?" (Ruby's Goals / Ideas / Steering /
+Activity), `scripts/ruby_controls_goals.py`), installed with Ruby's `rubyctl.py`, and
 (2) copying this package to `<HERMES_HOME>/profiles/ruby/plugins/ruby-controls` and adding `ruby-controls` to that
 profile's `plugins.enabled`, then Desktop Capabilities → Plugins → Rescan/enable, and a restart of the process
 serving the Ruby profile's plugin routes. Without a saved settings file Ruby behaves exactly as before. Rollback:

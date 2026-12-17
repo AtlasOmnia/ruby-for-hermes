@@ -28,7 +28,7 @@ import re
 from dataclasses import dataclass, field
 from datetime import date, datetime, time
 
-from . import actions, validate, wake
+from . import actions, am_reconcile, validate, wake
 from .schedule import WEEKDAY_LANES, current_zone, to_local, to_utc, weekday_lane_ok
 
 PROMPT_VERSION = "judge-v7"  # v2 (S6): question topics; v3 (S10 repair): proposed_action; v4 (S13): pattern hints;
@@ -155,6 +155,7 @@ class Prompt:
     # R6 r4 (review R3 finding 1): or an earlier message in YOUR EARLIER MESSAGES that was WORK or of unknown taint
     # (``threads.tainted``); a learned fact with no lane counts as WORK (finding 4)
     work_taint: bool = True
+    reconciliation: dict = field(default_factory=dict)
     steering_shown: bool = False  # the steering section was rendered in the user message (``build(steering=...)``)
 
 
@@ -523,6 +524,9 @@ def build(records: list, now: datetime, *, band: str | None, facts, changed=None
         section.append(str(preferences)[:1200])
     if steer:  # steering page (user-written data under a fixed header; never in the system message)
         section.append(steer)
+    reconciliation = am_reconcile.reconcile(refs, shown_facts)
+    if reconciliation:
+        section.append(am_reconcile.GUIDANCE)
     not_now = render_not_now(held_back, refs)
     if not_now:
         section.append(not_now)
@@ -546,6 +550,6 @@ def build(records: list, now: datetime, *, band: str | None, facts, changed=None
                   dropped_by_source=dict(sorted(dropped_by.items())), profile_facts_total=len(facts or []),
                   profile_facts_shown=len(shown_facts), profile_chars=len(profile_text) if shown_facts else 0,
                   thread_items_shown=len(thread_refs), thread_chars=len(thread_text) if thread_refs else 0,
-                  steering_shown=bool(steer),
+                  steering_shown=bool(steer), reconciliation=reconciliation,
                   work_taint=(validate.work_tainted(refs.values(), shown_facts)
                              or thr.tainted(candidates_th, thread_refs)))   # R6 r4: earlier messages shown count too

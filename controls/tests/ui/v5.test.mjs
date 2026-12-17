@@ -20,6 +20,7 @@ const { createRoot } = await import('react-dom/client')
 const mod = await import('../../desktop/plugin.js')
 const sdk = await import('@hermes/plugin-sdk')
 const { act } = React
+const nav = await import('./nav.mjs')
 
 const read = (u) => JSON.parse(readFileSync(u, 'utf8'))
 const fx = (n) => read(new URL(`./fixtures/v5/${n}.json`, import.meta.url))
@@ -59,8 +60,6 @@ async function mount(ctx) {
   await settle(); await settle()
   return { el, root }
 }
-const tabs = (el) => [...el.querySelectorAll('[role=tab]')].map((b) => b.textContent)
-const tab = (el, name) => [...el.querySelectorAll('[role=tab]')].find((b) => b.textContent.startsWith(name))
 const byText = (el, t) => [...el.querySelectorAll('button')].find((b) => b.textContent.trim() === t)
 async function click(n) { await act(async () => { n.dispatchEvent(new window.MouseEvent('click', { bubbles: true })) }); await settle() }
 async function type(n, v) {
@@ -80,12 +79,16 @@ test('v5 contract shipped byte-identical, pinned in the backend and in the packa
   assert.ok(readFileSync(new URL('scripts/package_files.txt', ROOT), 'utf8').split('\n').includes('contract/controls-contract-v5.md'))
 })
 
-test('older Ruby (needs_v5): no tabs, the v4 page renders unchanged', async () => {
+test('older Ruby (needs_v5): no Goals & routines or Setup, only the v4 places (Home, Schedule, Style)', async () => {
   const ctx = makeCtx({ '/state': state4, '/v5/state': { ok: true, scope: SCOPE, v5: { ok: false, code: 'needs_v5' } } })
   const { el } = await mount(ctx)
-  assert.deepEqual(tabs(el), [])
-  assert.match(el.textContent, /Needs Ruby with Goals \(v5\)/)
+  assert.deepEqual(nav.places(el), ['home', 'schedule', 'style'])
+  assert.match(el.textContent, /Goals, routines and topics need a newer version of Ruby\./)
   assert.ok(el.querySelector('[aria-label="Ruby Controls"]'))
+  await nav.openPlace(el, 'style')
+  assert.ok(el.querySelector('section[aria-label="Follow-through style"]'))
+  assert.equal(el.querySelector('[aria-label="What Ruby should bring up"]'), null)
+  assert.ok(!ctx.calls.some((c) => /^\/(goals|steering|ideas)\//.test(c.path)))
   assert.deepEqual(writes(ctx.calls), [])
 })
 
@@ -93,54 +96,63 @@ test('other profile: nothing from v5 is requested', async () => {
   sdk.host.state.profile.set('assistant')
   const ctx = makeCtx({ '/state': state4, '/v5/state': v5state('status') })
   const { el } = await mount(ctx)
-  assert.deepEqual(tabs(el), [])
+  assert.deepEqual(nav.places(el), [])
   assert.ok(!ctx.calls.some((c) => c.path === '/v5/state'))
 })
 
-test('Goals tab: real list, detail, and create goes preview -> confirm -> commit with the previewed digest', async () => {
+test('Goals tab: real list, detail, and create goes preview -> commit with the previewed digest in one press (rule C)', async () => {
   const st = v5state('status')
   const pv = { ok: true, kind: 'goals', intent: 'n'.repeat(32), digest: 'd'.repeat(64), base_revision: 7,
     normalized: { op: 'create', title: 'Sleep by 11', category: 'health' }, effects: ['Create the goal \u201cSleep by 11\u201d (health) and its notes page.'] }
   const ctx = makeCtx({ '/state': state4, '/v5/state': st, '/goals/show': { ok: true, goal: fx('show-run-a-10k').goal },
     '/goals/preview': pv, '/goals/commit': { ok: true, saved: true, revision: 8, line: 'Saved goal sleep-by-11.' } })
   const { el } = await mount(ctx)
-  assert.deepEqual(tabs(el).map((t) => t.replace(/\d+$/, '')), ['Today', 'Goals', 'Ideas', 'Steering', 'Activity'])
-  await click(tab(el, 'Goals'))
+  assert.deepEqual(nav.places(el), ['home', 'schedule', 'helps', 'style', 'setup'])
+  assert.deepEqual(nav.placeLabels(el), ['Home', 'Schedule', 'Goals & routines', 'Style', 'Setup'])
+  await nav.openPlace(el, 'helps', 'goals')
   assert.match(el.textContent, /2 active, 1 completed/)
   assert.match(el.textContent, /Run a 10k/)
   assert.match(el.textContent, /On track/)
   await click([...el.querySelectorAll('button.rc-goal')][0])
   assert.match(el.textContent, /Run 5k twice/)
   assert.match(el.textContent, /you said\): Ran 4 km on Saturday/)
+  await click(el.querySelector('[data-rc=goal-new]'))
   await type(el.querySelector('#rc-g-title'), 'Sleep by 11')
-  await click(byText(el, 'Review new goal'))
-  assert.equal(writes(ctx.calls).length, 1)
+  assert.equal(writes(ctx.calls).length, 0, 'typing sends nothing')
+  await click(byText(el, 'Add goal'))
+  // One press: Ruby previews first, and the commit carries exactly that preview's nonce, digest and base.
+  assert.deepEqual(writes(ctx.calls).map((w) => w.path), ['/goals/preview', '/goals/commit'])
   assert.deepEqual(writes(ctx.calls)[0].body, { target_profile: 'ruby', op: { op: 'create', title: 'Sleep by 11', category: 'health' } })
-  assert.match(el.textContent, /Create the goal/)
-  await click(byText(el, 'Confirm save'))
   const c = writes(ctx.calls)[1]
   assert.equal(c.path, '/goals/commit')
   assert.deepEqual(c.body, { target_profile: 'ruby', intent: pv.intent, digest: pv.digest, base_revision: 7, op: pv.normalized })
-  assert.match(el.textContent, /Saved by Ruby: Saved goal sleep-by-11/)
+  assert.match(el.querySelector('.rc-msg[data-tone=ok] > span').textContent, /^Saved by Ruby: your new goal\.$/)
+  assert.match(el.querySelector('.rc-msg[data-tone=ok] details').textContent, /Ruby\u2019s record: Saved goal sleep-by-11/, 'Ruby\u2019s own line is kept, under Technical details')
+  assert.equal(el.querySelector('[data-rc^=confirm]'), null, 'a plain-ok preview of a one-press operation asks nothing')
 })
 
 test('Goals off: list readable, every write control disabled', async () => {
   const ctx = makeCtx({ '/state': state4, '/v5/state': v5state('status-goals-off'), '/goals/show': { ok: true, goal: fx('show-run-a-10k').goal } })
   const { el } = await mount(ctx)
-  await click(tab(el, 'Goals'))
+  await nav.openPlace(el, 'helps', 'goals')
   assert.match(el.textContent, /Goals are off in Ruby/)
-  await type(el.querySelector('#rc-g-title'), 'Anything')
-  assert.equal(byText(el, 'Review new goal').disabled, true)
+  assert.equal(byText(el, '+ New goal').disabled, true, 'the new-goal form cannot even be opened')
+  assert.equal(el.querySelector('#rc-g-title'), null)
   await click([...el.querySelectorAll('button.rc-goal')][0])
-  assert.equal(byText(el, 'Complete goal\u2026').disabled, true)
-  assert.equal(byText(el, 'Delete goal\u2026').disabled, true)
+  assert.equal(byText(el, 'Mark goal as done').disabled, true)
+  assert.equal(byText(el, 'Delete').disabled, true)
+  // Every write control inside the goal, not only the two above: buttons, the step checkbox, the status choice.
+  const detail = el.querySelector('[data-rc=goal-detail]')
+  const controls = [...detail.querySelectorAll('button, input[type=checkbox]')]
+  assert.ok(controls.length >= 8)
+  for (const b of controls) assert.equal(b.disabled, true, `disabled while goals are off: ${b.textContent || b.type}`)
   assert.deepEqual(writes(ctx.calls), [])
 })
 
 test('Ideas: Set up in chat only shows the phrase and never calls a write route', async () => {
   const ctx = makeCtx({ '/state': state4, '/v5/state': v5state('status') })
   const { el } = await mount(ctx)
-  await click(tab(el, 'Ideas'))
+  await nav.openPlace(el, 'helps', 'routines')
   const before = ctx.calls.length
   await click([...el.querySelectorAll('button')].find((b) => b.textContent === 'Set up in chat'))
   assert.match(el.textContent, /Ruby, set up inbox triage for me/)
@@ -148,22 +160,30 @@ test('Ideas: Set up in chat only shows the phrase and never calls a write route'
   assert.equal(ctx.calls.length, before)
 })
 
-test('Activity: failure badge, red job, no raw error text; Steering review uses its own kind', async () => {
+test('Setup health: failure badge, red job, no raw error text; the notes save uses the steering kind and its own confirm', async () => {
   const pv = { ok: true, kind: 'steering', intent: 's'.repeat(32), digest: 'e'.repeat(64), base_sha: 'absent', normalized: 'x', effects: ['Save 9 characters'] }
   const ctx = makeCtx({ '/state': state4, '/v5/state': v5state('status'), '/steering/preview': pv, '/steering/commit': { ok: true, saved: true, chars: 9 } })
   const { el } = await mount(ctx)
-  assert.equal(tab(el, 'Activity').querySelector('.rc-badge').textContent, '1')
-  await click(tab(el, 'Activity'))
+  assert.equal(nav.placeBadge(el, 'setup').textContent, '1')
+  assert.equal(nav.placeBadge(el, 'setup').getAttribute('aria-label'), '1 problem')
+  await nav.openPlace(el, 'setup')
   const red = el.querySelector('.rc-job[data-red=true]')
   assert.match(red.textContent, /Ruby dream.*failed \(error\) · 2 in a row/)
   assert.doesNotMatch(el.textContent, /must not be shown/)
-  await click(tab(el, 'Steering'))
-  await type(el.querySelector('textarea'), 'Tell me x')
-  await click(byText(el, 'Review changes'))
-  await click(byText(el, 'Confirm save'))
+  await nav.openPlace(el, 'style')
+  // Style also holds the settings dock, which has a save of its own: work inside the Steering region.
+  const steering = el.querySelector('.rc[role=region][aria-label="What Ruby should bring up"]')
+  await type(steering.querySelector('textarea[aria-label="Anything else Ruby should know"]'), 'Tell me x')
+  await click(byText(steering, 'Save these notes'))
+  assert.deepEqual(writes(ctx.calls).map((c) => c.path), ['/steering/preview'], 'the page save is never one press')
+  const box = steering.querySelector('[data-rc=confirm-steering]')
+  assert.match(box.textContent, /Save 9 characters/, 'Ruby\u2019s own preview words, next to the button')
+  await click(box.querySelector('[data-rc=confirm-yes]'))
   const w = writes(ctx.calls)
   assert.deepEqual(w.map((c) => c.path), ['/steering/preview', '/steering/commit'])
-  assert.deepEqual(w[1].body, { target_profile: 'ruby', intent: pv.intent, digest: pv.digest, base_sha: 'absent', text: 'Tell me x' })
+  const text = `${mod.TOPICS_HEADS.extra}\nTell me x\n`
+  assert.deepEqual(w[0].body, { target_profile: 'ruby', text })
+  assert.deepEqual(w[1].body, { target_profile: 'ruby', intent: pv.intent, digest: pv.digest, base_sha: 'absent', text })
 })
 
 test('protected work refusals (work_content, work_text) are explained in plain words for every code Ruby lists', () => {

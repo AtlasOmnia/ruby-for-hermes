@@ -1,5 +1,5 @@
-"""S15a.1: the Daily Rhythm must not change ordinary interrupts except through the documented cooldown dedupe
-(contract docs/design/s15-rhythm-contract.md §6). The invented three-day world in ``interrupt_world`` is ticked every
+"""Live briefs group routine interrupts; other slots only affect topic cooldown.
+The invented three-day world in ``interrupt_world`` is ticked every
 30 min through every slot minute; ``fixtures/interrupt_equivalence_pre_s15.json`` is the same driver's output recorded
 against Ruby 0.14.5 (no rhythm layer)."""
 from __future__ import annotations
@@ -91,32 +91,30 @@ def test_s16b_live_rhythm_unchanged_by_shadow_dayplan(data_dir, tmp_path):
         c = run_world(third, "live", "live")      # S16c: and with the Day Driver live
     finally:
         os.environ["RUBY_DATA"] = str(data_dir)
+    plan, brief = c["dayplan_texts"][0], c["rhythm_texts"][0]
+    assert plan.startswith("[D") and "Reply go" in plan
+    assert brief.startswith("[R") and "Reply go" not in brief
     for key in (*INTERRUPT_KEYS, "rhythm_texts"):
         assert a[key] == b[key] == c[key], key
 
 
 def test_interrupt_runs_at_every_slot_minute_with_rhythm_live(data_dir):
-    """A rhythm slot never consumes or short-circuits the tick: at 08:00 (weekday brief), 09:00 (weekend brief),
-    11:30 (midday) and 14:30 (wrap) the interrupt step still judges and sends, and the same tick row carries the
-    rhythm slot it evaluated afterwards."""
+    """Only live briefs can take priority over an ordinary interrupt."""
     got = run_world(data_dir, "live")
-    by_minute = {t[0]: t for t in got["ticks"]}
-    # tick focus: the 10:00 pick cooled by the brief is re-judged at once, so each later item moves one tick earlier
-    for minute, ref in (("2026-11-23 08:00", "todoist:1"), ("2026-11-23 11:30", "todoist:7"),
-                        ("2026-11-23 14:30", "todoist:8"), ("2026-11-24 08:00", "todoist:4"),
+    by_minute = {t[0]: t[1:] for t in got["ticks"]}
+    for minute, ref in (("2026-11-23 08:00", "todoist:1"), ("2026-11-24 08:00", "todoist:4"),
                         ("2026-11-28 09:00", "todoist:5")):
-        assert by_minute[minute][1:] == ["offer", "sent", "sent", ref], minute
+        assert by_minute[minute] == ["offer", "deferred_to_brief", "dropped", ref]
+    for minute, ref in (("2026-11-23 11:30", "todoist:7"), ("2026-11-23 14:30", "todoist:8")):
+        assert by_minute[minute] == ["offer", "sent", "sent", ref]
     slots = {(r["rhythm_slot"], r["decision"]) for r in q(
         data_dir, "SELECT decision, rhythm_slot FROM ticks WHERE rhythm_slot IS NOT NULL")}
     assert {("brief", "offer"), ("midday", "offer"), ("wrap", "offer")} <= slots
     assert got["rhythm_texts"]
 
 
-def test_live_rhythm_changes_interrupts_only_by_cooldown_dedupe(data_dir):
-    """No lost ticks: the same tick minutes as pre-S15. Tick focus (2026-12-04): an item a rhythm message already
-    delivered is cooling down, so the tick re-asks the judge once without it (``refocus``) instead of dropping the
-    offer. The interrupts therefore send exactly the pre-S15 items in the same order minus the rhythm-delivered ones,
-    the next item moves earlier, and every extra judge call is one of those re-asks."""
+def test_live_interrupt_differences_are_grouping_or_cooldown(data_dir):
+    """Account for every omitted offer and every additional judgment against the frozen world."""
     got = run_world(data_dir, "live")
     want = pre_s15()
     assert [t[0] for t in got["ticks"]] == [t[0] for t in want["ticks"]]
@@ -127,8 +125,12 @@ def test_live_rhythm_changes_interrupts_only_by_cooldown_dedupe(data_dir):
     assert not [t for t in got["ticks"] if t[2] == "cooldown"]          # no tick lost to a cooled pick
     delivered = {i["ref"] for r in q(data_dir, "SELECT items FROM rhythm_runs WHERE outcome = 'sent'")
                  for i in json.loads(r["items"] or "[]")}
-    assert set(dedup) <= delivered, "cooled down by something other than a rhythm delivery"
+    grouped = {tick[4] for tick in got["ticks"] if tick[2] == "deferred_to_brief"}
+    assert grouped == {"todoist:1", "todoist:4", "todoist:5"}
+    assert delivered == {"todoist:1", "todoist:2", "todoist:3"}
+    cooled = delivered - set(sent(got)) - grouped
+    assert set(dedup) == grouped | cooled
     refocus = q(data_dir, "SELECT tick_id FROM ticks WHERE gate_reason LIKE '%refocus%'")
-    assert len(refocus) == len(dedup)
-    assert got["judge_calls"] == want["judge_calls"] + len(refocus)
+    assert len(refocus) == len(cooled) == 1
+    assert got["judge_calls"] == want["judge_calls"] + len(refocus) + len(grouped - delivered)
     assert [t for t in want["offers"] if t not in got["offers"]] == [TEXT[r] for r in TEXT if r in dedup]

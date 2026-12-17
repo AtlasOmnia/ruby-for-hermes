@@ -2181,6 +2181,30 @@ def dayplan_cmd(data: Path, rest: list[str], by: str | None, day: str | None) ->
         print(f"dayplan mode {block['mode']} set by {block['mode_set_by']} at {block['mode_set_at']} "
               f"({data / 'config.json'})")
         return 0
+    if verb == "titles":
+        from ruby import paths as rpaths
+        keys = {"calendar": "calendar_titles", "messages": "work_message_titles"}
+        if len(rest) != 1 and (len(rest) != 3 or rest[1] not in keys):
+            print("usage: rubyctl.py dayplan titles [messages protected|private | calendar standard|protected]")
+            return 2
+        try:
+            raw = rpaths._read_config(data)
+            settings = driver.parse_config(raw.get("dayplan"))
+            if len(rest) == 3:
+                key = keys[rest[1]]
+                block = dict(raw.get("dayplan") or {})
+                block[key] = rest[2]
+                settings = driver.parse_config(block)
+                raw["dayplan"] = block
+                data.mkdir(mode=0o700, parents=True, exist_ok=True)
+                rpaths._write_config(data, raw)
+                rpaths._history(data, {"at": now.isoformat(timespec="seconds"), "via": "rubyctl",
+                                       "by": by or getpass.getuser(), key: settings[key]})
+        except (OSError, driver.ConfigError, rpaths.ConfigError) as exc:
+            print(f"Could not complete title settings operation: {exc}")
+            return 2
+        print(f"messages={settings['work_message_titles']} calendar={settings['calendar_titles']}")
+        return 0
     if verb == "set-calendar" and len(rest) == 2:
         try:
             block = driver.set_calendar(data, rest[1], by=by or getpass.getuser(), now=now)
@@ -2190,7 +2214,7 @@ def dayplan_cmd(data: Path, rest: list[str], by: str | None, day: str | None) ->
         print(f"dayplan calendar_id set ({len(block['calendar_id'])} chars) by {block['calendar_set_by']} at "
               f"{block['calendar_set_at']} ({data / 'config.json'})")
         return 0
-    print(f"usage: rubyctl.py dayplan [status | show [--date YYYY-MM-DD] | set-mode {'|'.join(driver.MODES)} "
+    print(f"usage: rubyctl.py dayplan [status | titles | show [--date YYYY-MM-DD] | set-mode {'|'.join(driver.MODES)} "
           f"[--by NAME] | set-calendar <id>@group.calendar.google.com [--by NAME]]  "
           f"({'/'.join(driver.REFUSED_MODES)} are not available)")
     return 2
@@ -2889,7 +2913,7 @@ def main() -> int:
                                             "dream: status | run --dry-run; level: [set <type> <level>]; "
                                             "hands: install | upgrade | status | verify | uninstall | undo <token>; "
                                             "rhythm: status | set-mode off|shadow|live | unmute <slot>; "
-                                            "dayplan: status | show [--date D] | set-mode off|shadow|live | set-calendar ID; "
+                                            "dayplan: status | titles | show [--date D] | set-mode off|shadow|live | set-calendar ID; "
                                             "missions: status | enable | disable | remove | recover")
     ap.add_argument("--date", dest="day", help="dayplan show: local date YYYY-MM-DD (default today)")
     ap.add_argument("--by", help="mode / level / rhythm set: who is switching (default: the OS user)")

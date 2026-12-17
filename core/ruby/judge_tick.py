@@ -70,6 +70,7 @@ import json
 from datetime import datetime, timedelta
 from pathlib import Path
 
+from . import am_reconcile
 from . import (acting, actions, caps, changes, commitments, controls, cooldown, findings, handling, judge, learned,
                planning_policy, patterns, prompt, questions, saferender, sender, snapshot, steering, store,
                task_sources, threads, validate, wake)
@@ -196,6 +197,15 @@ def _facts(conn) -> list[dict]:
     return out
 
 
+def _same_evidence(original, current, keys) -> bool:
+    """Compare cited content, allowing only the collection timestamp to advance."""
+    def content(row):
+        return {key: value for key, value in row.items() if key != "fetched_at"}
+
+    return all(key in original and key in current and content(original[key]) == content(current[key])
+               for key in keys)
+
+
 def _expires(item: dict, refs: dict, now: datetime) -> datetime:
     t = wake.item_time(item, refs)
     if t is not None and to_utc(t) > to_utc(now):
@@ -298,13 +308,14 @@ SEND_OUTCOMES = {"confirmed": ("sent", "sent"), "unconfirmed": ("unconfirmed", "
 
 def run(conn, rec: dict, *, cfg: dict, ccfg: dict, jcfg: dict, router, now: datetime, collectors, clock,
         held=lambda: False, data=None, transport=None, capture: bool = True, intake_cfg: dict | None = None,
-        task_binding=None, channel_binding=None) -> None:
+        task_binding=None, channel_binding=None, try_brief=None, tick_start=None) -> None:
     band_name = band_at(now).name
     snapper = _Snap(conn, rec, ccfg, collectors, jcfg, band_name, intake_cfg, shadow=cfg.get("mode") == "shadow",
                     task_binding=task_binding)
     try:
         _run(conn, rec, snapper, cfg=cfg, jcfg=jcfg, router=router, now=now, clock=clock, held=held, data=data,
-             transport=transport, band_name=band_name, channel_binding=channel_binding)
+             transport=transport, band_name=band_name, channel_binding=channel_binding,
+             try_brief=try_brief, tick_start=tick_start)
     finally:
         if capture and rec.get("decision") in CAPTURED_DECISIONS and snapper.last_records is not None:
             try:
@@ -314,11 +325,12 @@ def run(conn, rec: dict, *, cfg: dict, ccfg: dict, jcfg: dict, router, now: date
 
 
 def _run(conn, rec: dict, snapper: "_Snap", *, cfg: dict, jcfg: dict, router, now: datetime, clock, held, data,
-         transport, band_name: str, channel_binding=None) -> None:
-    t0 = clock()
+         transport, band_name: str, channel_binding=None, try_brief=None, tick_start=None) -> None:
+    t0 = clock()  # only the model budget starts here
+    origin = t0 if tick_start is None else tick_start
 
     def cur() -> datetime:
-        return now + timedelta(seconds=max(0.0, clock() - t0))
+        return now + timedelta(seconds=max(0.0, clock() - origin))
 
     def remaining() -> float:
         return max(0.0, float(jcfg["deadlines_s"][band_name]) - (clock() - t0))
@@ -379,19 +391,23 @@ def _run(conn, rec: dict, snapper: "_Snap", *, cfg: dict, jcfg: dict, router, no
     tdays = int(jcfg.get("thread_days", judge.DEFAULTS["thread_days"]))
     tchars = int(jcfg.get("thread_chars", judge.DEFAULTS["thread_chars"]))
     steer = steering.section(conn, data, now)   # the user's steering page (switch on, checked page) or None
-    while True:
+
+    def build_view(records, g, hb):
         try:  # S14.4: what Ruby already said about the records (a thread problem never breaks a tick)
             th = threads.collect(conn, records, cur(), shadow=snapper.shadow, days=tdays) if tchars > 0 else {}
         except Exception:  # noqa: BLE001
             th = {}
         ceff, _ = controls.for_conn(conn, cur())
-        p = prompt.build(records, cur(), band=band_name, facts=snapper.facts, changed=g.changed,
+        return prompt.build(records, cur(), band=band_name, facts=snapper.facts, changed=g.changed,
                          preferences=ceff.preferences_prompt() if ceff is not None else None,
                          questions_left=questions_left(conn, cur()), max_chars=int(jcfg["snapshot_chars"]),
                          hints=_hints(conn, records, cur(), jcfg), hint_k=int(jcfg["pattern_hints"]),
                          hint_chars=int(jcfg["pattern_hint_chars"]), lane_label=label,
                          profile_chars=int(jcfg.get("profile_chars", prompt.PROFILE_CHARS)), threads=th,
                          thread_chars=tchars, held_back=hb, steering=steer)
+
+    while True:
+        p = build_view(records, g, hb)
         rec.update(records_total=p.records_total, records_shown=p.records_shown, prompt_dropped=p.dropped,
                    dropped_by_source=p.dropped_by_source, profile_facts_total=p.profile_facts_total,
                    profile_facts_shown=p.profile_facts_shown, profile_chars=p.profile_chars,  # S14.1: counts only
@@ -467,11 +483,24 @@ def _run(conn, rec: dict, snapper: "_Snap", *, cfg: dict, jcfg: dict, router, no
             _finish(rec, "failed", "validator:already_applied", "failed", cur())
             return
         action = None
-    text = j.text
+    if j.decision == "offer":
+        from . import am_dates
+        j.text = am_dates.correct(j.text, to_local(now))
+        if len(j.text) > prompt.MAX_TEXT:
+            _finish(rec, "failed", "invalid:overlength", "failed", cur())
+            return
+    # Guard the plain offer too: a failed extra line falls back to this base.
+    # A rewrite must never make a rejected proposal eligible to act.
+    base_text = j.text
+    if j.decision == "offer" and j.item_ref in p.reconciliation and validate.validate(
+            j.text, kind="offer", item=item, records=records + snapper.restricted,
+            home_addresses=jcfg["home_address"], employee_names=jcfg["employee_names"], lane_label=label).ok:
+        base_text = am_reconcile.wording(j.text, j.item_ref, p.reconciliation)
+    text = base_text
     if action is not None and action["level"] in ("practice", "ask"):
         line = (actions.practice_line if action["level"] == "practice" else actions.ask_line)(
             action["action_type"], action["plan"])
-        text = actions.with_line(j.text, line)
+        text = actions.with_line(base_text, line)
     ask = bool(getattr(j, "ask_when", False)) and _ask_ok(conn, item, j.item_ref, shadow_mode)
     if ask:  # S14.4: "when do you think you'll get to it?" ends the text
         asked = actions.with_line(text, commitments.ASK_LINE)
@@ -482,10 +511,10 @@ def _run(conn, rec: dict, snapper: "_Snap", *, cfg: dict, jcfg: dict, router, no
     vrecords = records + snapper.restricted
     v = validate.validate(text, kind=j.decision, item=item, records=vrecords,
                           home_addresses=jcfg["home_address"], employee_names=jcfg["employee_names"], lane_label=label)
-    if not v.ok and text != j.text:  # an added line itself tripped a rule: keep the plain offer, drop the extras
+    if not v.ok and text != base_text:  # an added line itself tripped a rule: keep the plain offer, drop the extras
         if action is not None:
             rec["action_outcome"] = f"rejected:validator:{v.rule}"
-        action, text, ask = None, j.text, False
+        action, text, ask = None, base_text, False
         v = validate.validate(text, kind=j.decision, item=item, records=vrecords,
                               home_addresses=jcfg["home_address"], employee_names=jcfg["employee_names"],
                               lane_label=label)
@@ -515,8 +544,13 @@ def _run(conn, rec: dict, snapper: "_Snap", *, cfg: dict, jcfg: dict, router, no
         rec["validator_rule"] = v.rule
         _finish(rec, "failed", f"validator:{v.rule}", "failed", cur())
         return
-    if rec.get("render_step") is None and findings.absence_claim(j.text) and not findings.complete(findings.gaps(
-            (rec.get("coverage") or {}).get("sources"), records, dropped=p.dropped)):
+    absence = rec.get("render_step") is None and findings.absence_claim(j.text)
+
+    def complete_view(rows):
+        sources = (rec.get("coverage") or {}).get("sources")
+        return findings.complete(findings.gaps(sources, rows, dropped=p.dropped, ccfg=snapper.ccfg))
+
+    if absence and not complete_view(records):
         # goals-ideas-v1 §7.1: a "nothing else / none / all clear" finding over a failed source, a missing body or
         # records omitted for length is unsupported -- refused like any validator rule (no send, wake not consumed)
         rec["validator_rule"] = "absence_unchecked"
@@ -539,6 +573,55 @@ def _run(conn, rec: dict, snapper: "_Snap", *, cfg: dict, jcfg: dict, router, no
     time_critical = bool(j.time_critical) and not bool(item.get("intake_source"))
     reason = "held" if held() else _delivery_block(conn, j, item, p, band_name, at, cfg,
                                                    time_critical=time_critical, records=records, jcfg=jcfg)
+    # Urgent alerts and actions need their own message. Otherwise let a live brief go first.
+    if not reason and action is None and not time_critical and try_brief and try_brief():
+        at = cur()
+        if rec.get("rhythm_slot") == "brief" and rec.get("rhythm_outcome") in ("sent", "unconfirmed"):
+            # Rhythm cools only the topics it actually covered. Let the rest wake again.
+            store.restore_wake_state(conn, snapper.prev, at)
+            _finish(rec, j.decision, "deferred_to_brief", "dropped", at)
+            return
+
+        # A timed item that passed during the brief must not inherit the band's later expiry.
+        deadline = to_utc(_expires(item, p.refs, now))
+
+        def fallback_block(when):
+            if held():
+                return "held"
+            return "expired" if to_utc(when) >= deadline else None
+
+        reason = fallback_block(at)
+        if not reason:
+            fresh = snapper.collect(at)
+            at = cur()
+            if fresh is None:
+                store.restore_wake_state(conn, snapper.prev, at)
+                return  # collect recorded the source failure
+            records, fresh_gate = fresh
+            # An uncited update can change the status of an unchanged request.
+            # Reuse the judge's visibility and budget rules without another model call.
+            refreshed = build_view(records, fresh_gate, _held_back(conn, records, at, cfg, jcfg))
+            at = cur()
+            current = {row["ref"]: row for row in records}
+            cited = {j.item_ref, *(getattr(j, "related_refs", None) or ())}
+            if item.get("event_ref"):
+                cited.add(item["event_ref"])
+            reason = fallback_block(at)
+            if not reason:
+                if absence and (not complete_view(records) or current.keys() != p.refs.keys() or
+                                not _same_evidence(p.refs, current, current)):
+                    reason = "absence_unchecked"
+                elif (not _same_evidence(p.refs, current, cited) or
+                      any(refreshed.reconciliation.get(ref) != p.reconciliation.get(ref) for ref in cited)):
+                    reason = "stale_evidence"
+                elif data is not None and _busy_gate(conn, Path(data), records, at):
+                    reason = "controls_busy"
+                else:
+                    vrecords = records + snapper.restricted
+                    reason = _delivery_block(conn, j, item, p, band_name, at, cfg,
+                                             time_critical=time_critical, records=records, jcfg=jcfg)
+                if reason in ("absence_unchecked", "stale_evidence"):
+                    store.restore_wake_state(conn, snapper.prev, at)
     if reason:
         _finish(rec, j.decision, reason, "dropped", at)
         return

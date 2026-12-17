@@ -56,3 +56,12 @@ ledger check. Both ended with zero offer, send-ledger and delivery rows. The
 adapters differ; this is a capability replay, not a controlled model comparison.
 Plain Hermes: **unavailable**, not tested. No live scheduler, model, account,
 external action, time saved or real-world accuracy was evaluated.
+
+## Ruby Controls in Beta 7
+
+This replay does not use Ruby Controls: the harness supplies consent itself. On the
+page, these watches have a **Practice watches** card on **Setup**, with **Opt in**,
+**Pause** and **Revoke**; each asks you to confirm first. Beta 7 also rebuilds the
+page into five places (Home, Schedule, Goals & routines, Style and Setup). Ruby's
+rules and limits are unchanged. See
+[Using Ruby Controls](../README.md#using-ruby-controls).

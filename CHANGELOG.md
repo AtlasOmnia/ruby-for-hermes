@@ -3,11 +3,26 @@
 All notable changes to Ruby for Hermes are listed here. Releases cover both components in this repository; each
 component also keeps its own version.
 
-## Unreleased
+## Unreleased — Beta 7 development
+
+- Keep the [morning brief and day plan](docs/morning-plans.md) separate. Routine reminders can wait for the
+  brief. A late approval applies only to unchanged blocks that haven't started. Message and calendar titles have
+  separate privacy settings; work titles in messages remain protected by default.
+- Add [hotel](docs/BETA7.md) and [mail](docs/BETA7-LOOP.md) replays. These shadow-only checks use fictional
+  evidence and record local previews, not real alerts, deliveries or transactions. Setup adds Practice watches
+  for strict synthetic shadow profiles. Opting in does not start a feed.
+- Rebuild the Ruby Controls page for people who are not technical. Five places (Home, Schedule, Goals & routines,
+  Style, Setup) replace the earlier tabs, level cards replace the slider, and one Save bar replaces "Review changes"
+  then "Confirm" for settings. Small additions apply in one press; anything destructive still asks first. The redesign
+  preserves Ruby's rules and limits. See
+  [Using Ruby Controls](README.md#using-ruby-controls) and [controls/CHANGELOG.md](controls/CHANGELOG.md).
+
+### Beta 6 features carried forward (untagged)
 
 - Add IANA time zones and explicit job rescheduling, plus opt-in summary import and commitment feedback.
-- Add provider choices and read-only Hermes Kanban integration. Model and private channel adapters still need a
-  compatible host. Disconnecting a chosen channel holds delivery instead of resuming an older destination.
+- Add [provider choices](docs/PROVIDERS.md), including read-only Hermes Kanban, opt-in model routes and fixed
+  inbox notifications to a Hermes home channel. These alerts do not support private replies or approvals.
+  Disconnecting a chosen channel holds delivery instead of resuming an older destination.
 - Context stores migrate on first access. Back up the **entire** `context/` directory including `.tombstone-key`;
   earlier development builds cannot read the migrated store. See [context retention](docs/CONTEXT.md).
 

@@ -5,7 +5,7 @@ table, column or source: everything is read from what a run already has (its sna
 prompt budget) and from the existing ``ticks.coverage`` receipts.
 
 - Coverage (:func:`gaps`): what this run could NOT check — an enabled source whose collector reported ``ok: False``,
-  the open-candidates read failing, records omitted from the prompt for length, mail / note bodies that were wanted but
+  capped or incomplete lists, truncated bodies, a failed candidate read, prompt omissions and requested mail / note bodies
   not read (``error`` / ``unavailable`` / ``unparseable`` / ``budget_exhausted``; ``disabled`` is the owner's setting).
   :func:`complete` = no gap at all: only then is an absence finding a verified zero.
 - Absence claims (:func:`absence_claim`): a fixed list of "nothing / none / nothing more / all clear" finding phrases
@@ -17,8 +17,8 @@ prompt budget) and from the existing ``ticks.coverage`` receipts.
   otherwise the brief says what it couldn't check.
 - Open faults (:func:`open_faults`): for each source failing in this run, the first failure of the current unbroken
   run of failures and the last verified-healthy check (``None`` = unknown), from ``ticks.coverage``. Only an ``ok``
-  entry for that source is recovery; a tick that did not check it (gated, held, skipped, lease) is not. Coalesced into
-  one dated line (:func:`fault_line`).
+  entry for that source is recovery; a tick that did not check it (gated, held, skipped, lease) is not. Dates stay in receipts;
+  only the affected categories appear in the brief (:func:`fault_line`).
 Fixed labels only: source ids map to fixed words; no error code, record text or title ever appears in a line.
 """
 from __future__ import annotations
@@ -75,43 +75,54 @@ def absence_claim(text) -> bool:
     return isinstance(text, str) and ABSENCE.search(text) is not None
 
 
-def gaps(coverage, records=(), *, dropped=0, candidates_ok: bool = True) -> dict:
+def gaps(coverage, records=(), *, dropped=0, candidates_ok: bool = True, ccfg=None) -> dict:
     """What this run checked and what it could not (source ids and counts only)."""
+    from . import planning_policy
+
     cov = [c for c in (coverage or []) if isinstance(c, dict) and c.get("source")]
+    # Rows from a partial read remain usable, but cannot establish a zero.
+    partial = {str(c["source"]) for c in cov if c.get("ok") and
+               (c.get("complete", True) is not True or planning_policy._capped(ccfg, c))}
     bodies: dict = {}
     for r in records or ():
-        if isinstance(r, dict) and r.get("body_status") in MISSING_BODY:
+        if isinstance(r, dict) and (r.get("body_truncated") or r.get("body_status") in MISSING_BODY):
             word = BODY_LABELS.get(str(r.get("source")))
             if word:
                 bodies[word] = bodies.get(word, 0) + 1
     return {"checked": sorted({str(c["source"]) for c in cov if c.get("ok")}),
             "failed": sorted({str(c["source"]) for c in cov if not c.get("ok")}),
+            **({"partial": sorted(partial)} if partial else {}),
             "bodies_missing": dict(sorted(bodies.items())),
             "prompt_dropped": max(0, int(dropped or 0)),
             "candidates_failed": not candidates_ok}
 
 
 def complete(g: dict) -> bool:
-    return not (g["failed"] or g["bodies_missing"] or g["prompt_dropped"] or g["candidates_failed"])
+    return bool(g["checked"]) and not any((g["failed"], g.get("partial"), g["bodies_missing"],
+                                          g["prompt_dropped"], g["candidates_failed"]))
 
 
-def _hm(now: datetime) -> str:
-    return to_local(now).strftime("%H:%M")
-
-
-def _when(iso_text, now: datetime) -> str:
-    try:
-        dt = to_local(store.parse_iso(str(iso_text)))
-    except (TypeError, ValueError):
-        return "unknown"
-    day = "today" if dt.date() == to_local(now).date() else f"{dt:%b} {dt.day}"
-    return f"{day} {dt:%H:%M}"
+def _join(words: list[str]) -> str:
+    if len(words) <= 2:
+        return " and ".join(words)
+    return f"{', '.join(words[:-1])}, and {words[-1]}"
 
 
 def checked_line(g: dict, now: datetime) -> str:
-    total = len(set(g["checked"]) | set(g["failed"]))
-    words = _labels(g["checked"])
-    return f"Checked {len(g['checked'])} of {total} sources at {_hm(now)}: {', '.join(words) or 'none'}."
+    sources = _join(_labels(g["checked"]))
+    if not sources:
+        return "I couldn't check any sources."
+    return f"Checked at {to_local(now):%H:%M}: {sources}."
+
+
+def dated_list(sources) -> str:
+    return _join(["calendar events" if name == "calendar" else name for name in _labels(sources)])
+
+
+def partial_line(sources) -> str | None:
+    plural = {"calendar": "calendar events", "mail": "emails", "weather": "weather updates", OTHER: "items"}
+    names = _join([plural.get(name, name) for name in _labels(sorted(sources))])
+    return f"Some {names} may be missing." if names else None
 
 
 def open_faults(conn, sources, now: datetime) -> list[dict]:
@@ -146,21 +157,19 @@ def open_faults(conn, sources, now: datetime) -> list[dict]:
 
 
 def fault_line(g: dict, faults: list, now: datetime) -> str | None:
-    """One compact dated line naming everything this run couldn't check, or None when coverage is complete."""
-    parts, seen = [], set()
-    for f in faults:
-        word = label(f["source"])
-        if word in seen:
-            continue
-        seen.add(word)
-        last = _when(f["last_ok"], now) if f["last_ok"] else "unknown"
-        parts.append(f"{word} (failing since {_when(f['first_failure'], now)}; last OK {last})")
-    if len(parts) > MAX_FAULTS:
-        parts = parts[:MAX_FAULTS] + [f"+{len(parts) - MAX_FAULTS} more"]
+    """Keep counts, error codes and dates in the receipts, not in the brief."""
+    names = _labels(fault["source"] for fault in faults)
+    if len(names) > MAX_FAULTS:
+        names[MAX_FAULTS:] = ["other sources"]
     if g["candidates_failed"]:
-        parts.append(CANDIDATES)
-    for word, n in g["bodies_missing"].items():
-        parts.append(f"{n} {word} {'body' if n == 1 else 'bodies'}")
+        names.append(CANDIDATES)
+    parts = []
+    if names:
+        parts.append(f"I couldn't check {_join(names)}.")
+    labels = {"mail": "emails", "note": "notes"}
+    unread = [word for key, word in labels.items() if key in g["bodies_missing"]]
+    if unread:
+        parts.append(f"I couldn't read some {_join(unread)} in full.")
     if g["prompt_dropped"]:
-        parts.append(f"{g['prompt_dropped']} more {'item' if g['prompt_dropped'] == 1 else 'items'} (too many to review)")
-    return f"Couldn't check: {'; '.join(parts)}." if parts else None
+        parts.append("Some items went unreviewed.")
+    return " ".join(parts) or None

@@ -12,7 +12,7 @@ Every role is optional and independent. Ruby works with any of them left unchose
 
 ## Inbox notifications through Hermes
 
-In **Controls → Choices → Inbox notifications**, review one connected platform's Hermes home channel and confirm it. No extra plugin, bot token or Hermes patch is required. If no option appears, check that the Ruby profile has a connected platform with a home channel. Ruby only lists destinations Hermes can resolve to one explicit channel. Threads, named destinations, relays and Bot Chat aren't offered. A home channel can be a group: anyone there may see that you received a notice.
+In **Ruby Controls → Setup → Connections**, find the row **Alert when a suggestion is waiting** (inbox notifications). Select **Change**, pick one connected platform's Hermes home channel, select **Review choice** and confirm it. No extra plugin, bot token or Hermes patch is required. If no option appears, check that the Ruby profile has a connected platform with a home channel. Ruby only lists destinations Hermes can resolve to one explicit channel. Threads, named destinations, relays and Bot Chat aren't offered. A home channel can be a group: anyone there may see that you received a notice.
 
 For eligible personal suggestions, Hermes delivers only **“Ruby has a suggestion. Open Ruby to review it.”** Run `python rubyctl.py notices review` from `core/` in the Ruby profile to read the actual suggestion locally. Replies and reactions don't approve anything. This isn't a private chat connection or a delivery receipt. Work suggestions and action proposals are excluded. While selected, this replaces earlier message delivery, including other proactive messages such as digests. Don't enable it if you rely on those messages.
 
@@ -42,36 +42,36 @@ A changed home channel needs a new selection. Disconnecting holds delivery rathe
 
 ## Almanac on macOS
 
-Open **Ruby Controls → Choices → Almanac** in the Ruby profile. This optional integration uses a separate
+Open **Ruby Controls → Setup** in the Ruby profile and find the **Almanac** card, below **Connections**. This optional integration uses a separate
 `Almanac.app` on the Mac that runs Ruby, not the device displaying Controls. Ruby does not include or install it.
 [Build Almanac from source](https://github.com/AtlasOmnia/almanac#build-and-try-it). Ruby does not require the optional Hermes Calendar plugin.
 The check looks for an executable in `~/Applications/Almanac.app` or `/Applications/Almanac.app`. It does not
 open Almanac, check permissions, read events or reminders, or contact Maps. **Detected** is not proof of access,
 compatibility or app identity. Use only an app you trust. Windows and Linux need no helper.
 
-Review a source, read the effects, then **Confirm**. Repeat only for the sources you want. Nothing here starts
+Select **Turn on…** for a source, read the effects, then **Confirm**. Repeat only for the sources you want. Nothing here starts
 jobs or grants access. On subsequent reads Ruby can open Almanac in the background. These are read-only requests:
 
 | Source | What happens when Ruby reads it |
 |---|---|
 | Calendar | Apple Calendar event IDs, titles, times, calendar/account labels, recurrence and locations. This can include synced Google and work calendars. The normal window starts at local midnight and ends 24 hours ahead by default. Planning and place checks can read wider windows. |
 | Reminders | Up to 200 open Apple reminders, including IDs, lists, titles and due dates. The bridge can return note previews; Ruby discards them. Ruby uses overdue and upcoming dated items (48 hours ahead by default). No Calendar access is needed. |
-| Travel | Requires Almanac Calendar. Almanac may send locations, including a previous stop or saved home, to Apple Maps for estimates. Its window request can cover events even on calendars filtered out later by Ruby. Ruby uses minutes and departure times. New Choices setups disable external OSRM fallback. |
+| Travel | Requires Almanac Calendar. Almanac may send locations, including a previous stop or saved home, to Apple Maps for estimates. Its window request can cover events even on calendars filtered out later by Ruby. Ruby uses minutes and departure times. New setups made on this card disable external OSRM fallback. |
 
 These are production sources, not demo data. Unmapped items default to WORK. Existing lane mappings, privacy,
 model and delivery rules still apply: read-only does not mean the results never leave the Mac. On access denial,
 check Almanac under **System Settings → Privacy & Security → Calendars** or **Reminders**. A failed calendar read
 skips the tick and travel; a failed reminders read leaves a coverage gap. Ruby does not substitute a new provider.
 
-**Avoid duplicates.** For Google Calendar alone, use the [Hermes reader](CONNECTORS.md) instead. Choices won't
+**Avoid duplicates.** For Google Calendar alone, use the [Hermes reader](CONNECTORS.md) instead. The Almanac card won't
 replace even a disabled Hermes calendar configuration, or add Reminders beside enabled Todoist or a saved Hermes
 task choice. Hermes Kanban is a separate task option, not Apple Reminders. A saved Hermes task choice suppresses
 older task collectors. Disconnecting it holds each one separately without changing `collectors.json`. To release
-just one, enable Reminders in Choices, or run `python rubyctl.py providers resume-collector todoist` or
+just one, turn on Reminders on the Almanac card, or run `python rubyctl.py providers resume-collector todoist` or
 `python rubyctl.py providers resume-collector reminders` for an already configured source. Resume refuses if
 another task source is active. It does not check permissions or sign you in. Independent tools such as the Google brief are unchanged.
 
-**Disconnect** a source here, even if the app is gone. Disconnecting Calendar also turns off travel; turning
+Turn a source off here (**Turn off…**, then **Confirm**), even if the app is gone. Disconnecting Calendar also turns off travel; turning
 Calendar back on does not resume travel. Disconnecting Travel leaves Calendar on. Saved history, reads already
 underway and macOS permissions are not removed. `providers disconnect all` concerns the three Hermes roles,
 not these collector switches. Manual app overrides, bridge directories, JSON fixtures and older travel fallback
@@ -80,24 +80,29 @@ can still contact public geocoding and routing services until disabled.
 
 ## Where to choose
 
-### Ruby Controls: the Choices tab
+### Ruby Controls: Setup → Connections
 
-The tab appears when the Controls backend has the `/providers` routes. It shows, per role:
+Provider choices are the **Connections** card on the page's **Setup** place (this was the Choices tab before the page
+was rebuilt). The card appears when the Controls backend has the `/providers` routes. It has one row per role:
+**To-do list** (`tasks`), **Ruby's thinking** (`model`) and **Where Ruby texts you** (`messages`). Each row shows:
 
 - the current state;
-- the options Hermes has connected, with what each may do. A model option also names its actual Hermes provider id
-  and endpoint (`provider custom at http://127.0.0.1:8080/v1`, or "Hermes' built-in endpoint for provider X"), and
-  a Hermes route is labelled "treated as remote";
-- a review step before anything is saved, then one confirm;
+- behind **Change**, the options Hermes has connected, in plain words, with what each may do. The row's "Technical
+  details" lists each option by its key; there a model option also names its actual Hermes provider id and endpoint
+  (`provider custom at http://127.0.0.1:8080/v1`, or "Hermes' built-in endpoint for provider X"), and a Hermes route
+  is labelled "treated as remote";
+- a review step before anything is saved (**Review choice**, or **Review change** when something else is already
+  chosen), then one **Confirm**, shown in the same row;
 - for a cloud model, the provider and endpoint, the treated-as-remote rule (work and local-only items are never sent),
-  the disclosure and a tick box. "Review" stays disabled until it is ticked. The tick belongs to that disclosure's
+  the disclosure and a tick box. **Review choice** stays disabled until it is ticked. The tick belongs to that disclosure's
   confirmation code, so a moved endpoint (new code) is never pre-ticked;
 - for a chosen model, whether Ruby's model permission covers it: granted, missing, stale, `outdated` (a permission
   from before Ruby bound the provider and endpoint), for another route (another provider or endpoint), or cannot be
   checked. Without a covering permission the model is shown as "not active", with the exact `permit` command
-  (`--label`, plus the cost flags for a cloud route);
-- when Hermes cannot supply the connections, the terminal commands that choose a task manager or a model instead;
-- earlier settings it found (see below).
+  (`--label`, plus the cost flags for a cloud route) under "Show the command";
+- when Hermes cannot supply the connections, the terminal commands that choose a task manager or a model instead
+  (under "Show the command");
+- earlier settings it found (see below), under "More about this".
 
 The page sends only the role, the option name and, for a cloud model, the confirmation code it showed. The backend
 re-reads Ruby's state and the host inventory before saving. If anything changed since the review (including the
@@ -119,7 +124,7 @@ python rubyctl.py providers resume-collector <todoist|reminders>
 The command gets this profile's connections from Ruby's own Hermes binding, `ruby.hermes_host.setup_inventory(home)`,
 when the checkout has it (`home` is the Ruby profile home). That binding asks the Hermes of this process, so run it from
 Ruby's checkout with the Python that runs Hermes, Hermes' checkout on `PYTHONPATH` and `HERMES_HOME` set to the Ruby
-profile. For the default install (this is the form the Choices tab shows when it cannot ask Hermes itself):
+profile. For the default install (this is the form Connections shows when it cannot ask Hermes itself):
 
 ```
 HERMES_HOME=~/.hermes/profiles/ruby PYTHONPATH=~/.hermes/hermes-agent ~/.hermes/hermes-agent/venv/bin/python \
@@ -294,14 +299,14 @@ These surfaces have different levels of integration:
   can call `rubyctl.providers_cmd(workspace, argv, host=...)` in process with the same host.
 
 No UI activation is added. The authenticated Controls host supplies no auth profile, model or limits, and a browser
-must not claim them. The Choices tab therefore shows the permission state and the exact `permit` command.
+must not claim them. Connections therefore shows the permission state and the exact `permit` command.
 
 ## Current limits
 
 - **Ruby Controls offers Hermes Kanban and the profile's main Hermes model.** No Hermes component calls
-  `set_provider_host`, so the Choices tab uses Ruby's profile host. It offers Hermes Kanban (read only) when the
+  `set_provider_host`, so Connections uses Ruby's profile host. It offers Hermes Kanban (read only) when the
   profile has the `kanban` toolset, and `hermes-cloud` ("treated as remote") for the profile's configured
-  `model.provider` and endpoint. It offers no messaging route. When no host can answer, the tab shows the
+  `model.provider` and endpoint. It offers no messaging route. When no host can answer, the card shows the
   command-line form above.
 - A base-URL override in the environment of the scheduled tick (`OPENAI_BASE_URL`, ...) is not visible to the
   Controls child, which runs with a minimal environment. Such a route can be offered and chosen here and then be

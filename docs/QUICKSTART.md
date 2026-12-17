@@ -189,7 +189,7 @@ To see what a prepared morning brief looks like without connecting anything, run
    - **Model:** Ruby expects a llama.cpp router (`GET /models`, `GET /slots`, `POST /v1/chat/completions`).
      Ollama and LM Studio were not tested. Without `router.json` Ruby stays model-free and still runs in practice.
    - **Apple Calendar, Reminders and travel** need the separate [Almanac Mac app](https://github.com/AtlasOmnia/almanac#build-and-try-it). Review each under
-     [Controls → Choices → Almanac](PROVIDERS.md#almanac-on-macos). Without it, omit `reminders`
+     [the Almanac card in Controls → Setup](PROVIDERS.md#almanac-on-macos). Without it, omit `reminders`
      and `travel`. Omit `calendar` too unless using Google Calendar. An unreadable calendar skips the tick.
    - **Gmail, Google Calendar and Todoist:** see [optional hosted readers](CONNECTORS.md). No Google Contacts.
    - **Proactive Google brief:** off after install. To try it, follow
@@ -225,6 +225,7 @@ To see what a prepared morning brief looks like without connecting anything, run
 
 ## Ruby Controls (optional)
 
-Ruby Controls is a desktop control board for the `ruby` profile. Installing it, its preview -> Confirm save flow and
-its rollback are described in [controls/README.md](../controls/README.md). It never changes Ruby's mode,
-permissions, sources or grants.
+Ruby Controls is a desktop settings page for the `ruby` profile. To use it, follow
+[Using Ruby Controls](../README.md#using-ruby-controls). Installing it, how it saves (Ruby checks every change before
+anything is written) and its rollback are described in [controls/README.md](../controls/README.md). It never changes
+Ruby's mode, permissions, sources or grants.

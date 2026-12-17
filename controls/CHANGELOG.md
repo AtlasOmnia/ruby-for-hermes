@@ -1,5 +1,33 @@
 # Changelog
 
+## Unreleased — Beta 7 development
+
+- Add **Setup → Practice watches** and the `/practice` route for strict synthetic shadow profiles. Opt in,
+  pause, resume or revoke checks, and correct or forget a fictional watch. These controls don't connect an
+  account, start a scheduler, send messages or change bookings.
+
+- Rebuild the page for people who are not technical. Five places replace the earlier tabs: **Home** (what Ruby is
+  doing now, Pause Ruby, "Need something different right now?", today's timeline, "For you", "How it's going"),
+  **Schedule**, **Goals & routines**, **Style** and **Setup**. The redesign preserves Ruby's existing rules and limits.
+- Where things moved: Today is now Home and Schedule; Ideas is **Routines** and Missions is **Prep work**, both under
+  Goals & routines beside Goals; Steering is "What Ruby should bring up" under Style; Activity is "Is everything
+  working?" and Choices is **Connections**, both under Setup. What was under Advanced is now on Style (follow-through)
+  and Setup (limits, permissions).
+- Replace the level slider with five cards (Quiet, Balanced, Active, Close, Max), each with one plain line. Max is
+  still a level, and hours are still set by the user.
+- Replace the hour-by-hour strip with "Busier or calmer times" and a picture of the week. Hours get an on/off switch
+  per row, and times are shown in 12-hour form (the values sent to Ruby are unchanged).
+- Replace "Review changes" then "Confirm" for settings with one Save bar shared by Home, Schedule and Style. Ruby
+  checks the draft by itself, the bar shows the result, and one press on **Save** commits exactly what Ruby checked.
+  **Undo changes** drops the draft.
+- Pause Ruby asks how long; "Rest of today" still asks first. "Give me space" and "Stay close" set a temporary level.
+- Small additions apply in one press: a new goal, a step, a step marked done, logged progress, a note, an edit to a
+  goal's details, pausing or resuming a routine. Everything else still asks first, now next to the control that
+  started it: completing or deleting a goal, turning on, editing or removing a routine, saving the notes, every Prep
+  work setting and action, and every Connections change.
+- Keep revision numbers, digests, job names and codes off the main screens; they are under "Technical details".
+- With a Ruby that describes only v1–v3, the earlier settings page is shown under Home, unchanged.
+
 ## 0.6.0 — Missions (Ruby for Hermes Beta 5)
 
 - Add a separate Missions tab and the `/missions/state`, `/missions/intent` and `/missions/commit` routes for Ruby's

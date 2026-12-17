@@ -1,5 +1,5 @@
 """Non-rendering commercial HTML scan. Never fetch resources or evaluate CSS.
-Complex layouts may inform triage, never provide a positive claim.
+Complex layouts may inform a review state, never provide a positive claim.
 """
 from html.parser import HTMLParser
 import re
@@ -135,7 +135,7 @@ def _review_date(lines, now):
     return 'layout_multiple_link'
 
 
-def triage(versions, now):
+def review_state(versions, now):
     if len(versions) != 1:
         return 'layout_alternatives'
     outcomes = []

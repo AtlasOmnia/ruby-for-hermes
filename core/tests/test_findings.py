@@ -3,8 +3,8 @@ check-ins, model-outage record). Everything is invented: fake collectors, fake r
 
 - A "clear day" / "nothing" finding is shown only from a verified zero: every enabled source reported, no wanted body
   missing, nothing omitted from the prompt, the candidates read worked; it names the sources and the check time.
-- Otherwise the brief says what it couldn't check, in one compact dated line (first failure, last verified OK or
-  "unknown"), from the existing tick receipts; a tick that did not check a source is not recovery.
+- The brief names limitations without printing fault history; the receipts still retain dates.
+  A skipped check does not count as recovery.
 - Model absence wording is dropped while a run has a coverage gap; unrelated negatives are untouched.
 - A verified (degraded) model outage stays open across a gap with no checks; only an ``ok`` check recovers it.
 """
@@ -42,7 +42,7 @@ def runs(data):
     return q(data, "SELECT * FROM rhythm_runs ORDER BY id")
 
 
-ALL_OK = ("Checked 7 of 7 sources at 08:00: bills, calendar, mail, reminders, tasks, travel times, weather.")
+ALL_OK = "Checked at 08:00: bills, calendar, mail, reminders, tasks, travel times, and weather."
 
 
 # ---------- Empty results: the clear-day line ----------
@@ -65,9 +65,8 @@ def test_failed_source_is_couldnt_check_never_a_clear_day(data_dir):
     (text,) = tg.texts()
     assert "clear day" not in text and "nothing needs you" not in text
     assert text.split("\n") == [
-        "[R1] Morning brief: nothing flagged from what I checked, but I couldn't check everything.",
-        "Checked 6 of 7 sources at 08:00: bills, calendar, mail, reminders, travel times, weather.",
-        "Couldn't check: tasks (failing since today 08:00; last OK unknown)."]
+        "[R1] Morning brief: I only have a partial picture.",
+        "I couldn't check tasks."]
     assert "http_503" not in text                      # fixed labels only, never an error code
     row = runs(data_dir)[0]
     assert (row["outcome"], row["clear_day"]) == ("sent", 0)
@@ -80,7 +79,7 @@ def test_missing_mail_body_is_named_and_blocks_the_clear_day(data_dir):
     tg = FakeTelegram()
     run(et(*MON, 8, 0), {"mail": [m]}, Routed(rhythm_docs=[rdoc("brief", [])]), tg)
     (text,) = tg.texts()
-    assert "clear day" not in text and text.endswith("Couldn't check: 1 mail body.")
+    assert "clear day" not in text and text.endswith("I couldn't read some emails in full.")
     assert "Quarterly statement" not in text
 
 
@@ -100,7 +99,7 @@ def test_couldnt_check_empty_brief_is_fixed_text_and_keeps_the_channel_fallback(
     run(et(*MON, 8, 0), {"todoist": [TASK], "mail": [work]}, Routed(rhythm_docs=[rdoc("brief", [])]), tg,
         failing=("weather",))
     (text,) = tg.texts()
-    assert text.startswith("[R1] Morning brief: nothing flagged from what I checked")
+    assert text.startswith("[R1] Morning brief: I only have a partial picture.")
     assert "Resident" not in text and runs(data_dir)[0]["outcome"] == "sent"
 
 
@@ -113,7 +112,7 @@ def test_candidates_read_failing_is_not_a_verified_zero(data_dir, monkeypatch):
     tg = FakeTelegram()
     run(et(*MON, 8, 0), {"todoist": [TASK]}, Routed(rhythm_docs=[rdoc("brief", [])]), tg)
     (text,) = tg.texts()
-    assert "clear day" not in text and text.endswith("Couldn't check: saved follow-ups.")
+    assert "clear day" not in text and text.endswith("I couldn't check saved follow-ups.")
 
 
 def test_items_brief_with_a_gap_carries_exactly_one_couldnt_check_line(data_dir):
@@ -121,8 +120,7 @@ def test_items_brief_with_a_gap_carries_exactly_one_couldnt_check_line(data_dir)
     tg = FakeTelegram()
     run(et(*MON, 8, 0), {"todoist": [TASK]}, Routed(rhythm_docs=[rdoc("brief", [("todoist:1", WHY)])]), tg,
         failing=("weather", "bills"))
-    assert tg.texts() == ["[R1] Morning brief\n• " + WHY + "\nCouldn't check: bills (failing since today 08:00; "
-                          "last OK unknown); weather (failing since today 08:00; last OK unknown)."]
+    assert tg.texts() == ["[R1] Morning brief\n• " + WHY + "\nI couldn't check bills and weather."]
 
 
 def test_items_brief_with_full_coverage_is_unchanged(data_dir):
@@ -141,7 +139,7 @@ def test_shadow_brief_with_a_gap_reaches_the_digest_revalidated(data_dir):
         tg = FakeTelegram()
         out = digest.run(conn, data_dir, et(*MON, 21, 0), trigger="manual", transport=tg)
         assert out["posted"] == 1, out
-        assert "Couldn't check: tasks (failing since today 08:00; last OK unknown)." in tg.texts()[0]
+        assert "I couldn't check tasks." in tg.texts()[0]
         assert "clear day" not in tg.texts()[0]
     finally:
         conn.close()
@@ -149,7 +147,7 @@ def test_shadow_brief_with_a_gap_reaches_the_digest_revalidated(data_dir):
 
 # ---------- Empty results: model absence wording ----------
 
-BILLS_DOWN = "Couldn't check: bills (failing since today 08:00; last OK unknown)."
+BILLS_DOWN = "I couldn't check bills."
 TASK2 = task(2, "2026-11-23", title="Return drill")
 
 
@@ -190,7 +188,7 @@ def test_unrenderable_absence_item_never_silences_the_couldnt_check_line(data_di
     assert row["outcome"] == "sent" and row["silent_reason"] is None and row["clear_day"] == 0
     assert row["text"].split("\n") == [
         "[R1] Morning brief: I couldn't check everything, so I left out what I couldn't confirm.",
-        "Checked 6 of 7 sources at 08:00: calendar, mail, reminders, tasks, travel times, weather.", BILLS_DOWN]
+        BILLS_DOWN]
     assert rec["title"] not in row["text"] and "nothing" not in row["text"].lower()
     assert json.loads(row["dropped"])["absence"] == 1
 
@@ -286,7 +284,15 @@ def test_open_fault_dates_come_from_tick_receipts_and_missed_checks_are_not_reco
     assert sum(t["coverage"] is not None for t in ticks) == 2 and len(ticks) >= 3   # only 2 real checks
     tg = FakeTelegram()
     run(et(*MON, 8, 0), {"todoist": [TASK]}, Routed(rhythm_docs=[rdoc("brief", [])]), tg, failing=("todoist",))
-    assert tg.texts()[-1].split("\n")[-1] == "Couldn't check: tasks (failing since Nov 20 12:30; last OK Nov 20 12:00)."
+    assert tg.texts()[-1].splitlines()[-1] == "I couldn't check tasks."
+    from ruby import findings
+    conn = store.open_store(data_dir)
+    try:
+        faults = findings.open_faults(conn, ["todoist"], et(*MON, 8, 0))
+        assert faults == [dict(source="todoist", first_failure=store.iso(et(*FRI, 12, 30)),
+                               last_ok=store.iso(et(*FRI, 12, 0)))]
+    finally:
+        conn.close()
 
 
 def test_verified_ok_in_the_brief_itself_closes_the_fault(data_dir):
@@ -304,8 +310,8 @@ def test_fault_line_is_one_line_and_capped():
                       dropped=4)
     faults = findings.open_faults(None, g["failed"], now)
     line = findings.fault_line(g, faults, now)
-    assert "\n" not in line and line.count("failing since") == 3 and "+2 more" in line
-    assert line.endswith("4 more items (too many to review).")
+    assert line == "I couldn't check bills, mail, reminders, and other sources. Some items went unreviewed."
+    assert len(faults) == 5 and g["prompt_dropped"] == 4
     assert findings.fault_line(findings.gaps([{"source": "mail", "ok": True}]), [], now) is None
 
 

@@ -42,7 +42,7 @@ import stat
 import struct
 import sys
 
-from ruby import win_io
+from .. import win_io
 
 IS_WINDOWS = win_io.IS_WINDOWS
 IS_DARWIN = sys.platform == "darwin"

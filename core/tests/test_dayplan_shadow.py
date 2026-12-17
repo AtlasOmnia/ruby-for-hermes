@@ -88,9 +88,9 @@ def test_placement_uses_calendar_free_gaps_and_buffers(data_dir):
     assert got == [("todoist:1", "09:10", "09:40"), ("todoist:3", "09:50", "10:35"), ("todoist:9", "10:45", "11:15")]
 
 
-def test_placement_without_meeting_starts_at_band_start(data_dir):
+def test_placement_without_meeting_reserves_approval_time(data_dir):
     planned(data_dir, w=world(meeting=False))
-    assert hm(blocks(data_dir)[0]["start"]) == "08:00"
+    assert hm(blocks(data_dir)[0]["start"]) == "08:15"
 
 
 def test_weekend_plan_has_no_work_lane_records(data_dir):
@@ -541,7 +541,7 @@ def test_slips_count_per_task_across_days_and_never_a_fourth_move(data_dir):
     w.add(task(1, "2026-11-23", title="Renew library card"))
     setup(data_dir)
     r = Routed(plans=[plan_doc(item("todoist:1", 20)), plan_doc(item("todoist:1", 20))])
-    for hh, mm in ((8, 0), (8, 20), (8, 40), (9, 0), (9, 20)):        # Monday: two no-reply moves
+    for hh, mm in ((8, 0), (8, 35), (8, 55), (9, 15), (9, 35)):        # Monday: two no-reply moves
         run(t(hh, mm), w, r)
     assert len(events(data_dir, "request", action="calendar.block.move")) == 2
     now = t(8, 0, day=24)                                             # Tuesday: the same task again

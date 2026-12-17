@@ -8,9 +8,9 @@ quiet hours, privacy and delivery rules before sending a message.
 A fresh install is **practice mode** with every scheduled job paused: Ruby prepares messages and stores them instead of
 sending them. Choosing Max does not turn on live messages.
 
-Latest prerelease: [v0.1.0-beta.5](https://github.com/AtlasOmnia/ruby-for-hermes/releases/tag/v0.1.0-beta.5), still
-available for download. Beta 6 is in development on the `main` branch. It has no release tag or download of its own
-yet, and this README describes `main`. Platforms: macOS beta, [Linux and Docker](docs/LINUX.md), and native Windows
+**Beta 7 is in development.** This README describes the development branch, including the untagged Beta 6 features.
+The latest tagged prerelease is [Beta 5](https://github.com/AtlasOmnia/ruby-for-hermes/releases/tag/v0.1.0-beta.5).
+Platforms: macOS beta, [Linux and Docker](docs/LINUX.md), and native Windows
 practice preview. See [CHANGELOG.md](CHANGELOG.md). License: [MIT](LICENSE).
 
 ## What does Ruby actually say?
@@ -26,20 +26,29 @@ stores the brief and sends nothing. You can try it without giving Ruby your cale
 
 **What would you change about that brief?**
 
-- Too many interruptions? Start with **Quiet** in [Ruby Controls](controls/README.md). Prefer fewer words? Choose [Brief](#choose-tone-and-detail). You can change either without changing the other.
+- Too many interruptions? Start with **Quiet** in [Ruby Controls](#using-ruby-controls). Prefer fewer words? Choose [Brief](#choose-tone-and-detail). You can change either without changing the other.
 - Need help preparing for a meeting? Give a [Mission](docs/MISSIONS.md) an agenda and a deadline. Review the checklist locally before the meeting.
-- Already use Discord with Hermes? On `main`, you can opt into a generic alert in an eligible home channel. The suggestion stays on the Ruby computer. A reply in Discord can't approve an action.
+- Already use Discord with Hermes? On this branch, you can opt into a generic alert in an eligible home channel. The suggestion stays on the Ruby computer. A reply in Discord can't approve an action.
 
 [Walk through a first day with Ruby](https://github.com/AtlasOmnia/ruby-for-hermes/wiki/A-First-Day-with-Ruby) · [Setup by platform](#where-can-i-run-ruby)
 
-## Beta 6 on main (in development)
+## Beta 7 preview
+
+- [Ruby Controls](#using-ruby-controls) now has five sections, level cards instead of a slider and a shared Save bar.
+- [Morning plans](#morning-brief-and-day-plan-beta-7-preview) keep the brief separate from a plan you can approve.
+- Try a [hotel price watch](docs/BETA7.md) or [mail deadline replay](docs/BETA7-LOOP.md) with fictional data.
+  These shadow-only examples record what Ruby would show. They don't read an inbox, send alerts or change bookings.
+  **Setup → Practice watches** manages fictional watches in a strict synthetic shadow profile. Opting in doesn't
+  connect a source or schedule checks.
+
+## Beta 6 features on this branch
 
 Beta 6 lets Ruby use parts of the Hermes setup you already have. Every item below is opt-in, and practice still needs
 no task service, chat account or model server. These features were tested offline with synthetic data, not with live
 accounts, live model providers or live message delivery. If you need a tagged version, use the Beta 5 prerelease.
 
-- **Choices.** Choose a task manager, a model and inbox notifications separately in **Ruby Controls → Choices**, or
-  with `rubyctl.py providers` and `rubyctl.py notices`. Each is optional. Hermes supplies the options; Ruby never asks
+- **Connections.** Choose a task manager, a model and inbox notifications separately in **Ruby Controls → Setup →
+  Connections**, or with `rubyctl.py providers` and `rubyctl.py notices`. Each is optional. Hermes supplies the options; Ruby never asks
   for a password, token or key. Disconnecting holds that role. It never switches back to an older setting on its own.
   See the [provider guide](docs/PROVIDERS.md) for the exact commands, including the environment `providers` needs.
 - **Tasks.** Ruby can read Hermes Kanban (read-only) when the Ruby profile has the `kanban` toolset. Kanban cards count
@@ -63,18 +72,18 @@ accounts, live model providers or live message delivery. If you need a tagged ve
 - **Private chat channels** such as Discord, Matrix or Signal are not available yet. Hermes doesn't yet let Ruby's
   scheduled check send through a gateway or confirm that a chat is one-to-one, so Controls offers no private messaging
   choice. Telegram and iMessage work as before. [Why](docs/CHANNEL-ADAPTERS.md)
-- **Time zone.** Choose an IANA zone, such as `Europe/London`, under **When is Ruby on?** in Controls.
+- **Time zone.** Choose an IANA zone, such as `Europe/London`, under **Schedule → When is Ruby on?** in Controls.
   `America/New_York` remains the default. Saving doesn't move existing jobs; see
   [Change Ruby's time zone](#change-rubys-time-zone).
 - **Almanac (optional, Mac only).** If you use the separate Almanac app, choose Calendar, Reminders and travel times
-  individually in **Controls → Choices → Almanac**. Ruby doesn't include Almanac and works without it.
+  individually on the **Almanac** card in **Controls → Setup**. Ruby doesn't include Almanac and works without it.
   [Almanac on macOS](docs/PROVIDERS.md#almanac-on-macos)
 - **Local context (off by default).** Hand Ruby short items, or conversation summaries you exported yourself, with
   `rubyctl.py context`. They stay on this computer, carry no permissions, and conversation summaries don't feed
   prompts or messages. Back up the **whole** `context/` folder, including `.tombstone-key`.
   [Local context](docs/CONTEXT.md)
 
-**Known limits on main.** While a task, model or messaging choice is saved, Daily Rhythm (including the morning
+**Known limits with provider choices.** While a task, model or messaging choice is saved, Daily Rhythm (including the morning
 brief), Day Driver and Max support don't run, and a model or task choice also holds the overnight dream. Day plans and
 task actions remain Todoist-only. Provider choices were checked offline on macOS only. See
 [what is still missing](docs/PROVIDER-RUNTIME.md#paths-that-are-fenced-not-wired).
@@ -92,9 +101,9 @@ how often Ruby checks in. `rubyctl.py status` reports the optional job and missi
 - Tested: the offline, synthetic test suites and the practice-mode commands in [docs/QUICKSTART.md](docs/QUICKSTART.md),
   run against a disposable Hermes home. Real accounts, real models and real messaging were not part of those runs.
 - Time zone: Ruby's schedule follows the zone saved in Ruby's settings, not the host's time zone. In Beta 5 and on a
-  fresh install that is `America/New_York`. On `main` you can choose another zone; see
+  fresh install that is `America/New_York`. On this branch you can choose another zone; see
   [Change Ruby's time zone](#change-rubys-time-zone).
-- Beta 6 work on `main` is described [above](#beta-6-on-main-in-development). Beta 5 added Missions.
+- This branch includes the [Beta 7 preview](#beta-7-preview) and [Beta 6 features](#beta-6-features-on-this-branch). Beta 5 added Missions.
 - Beta 4 adds [optional Hermes connectors](docs/CONNECTORS.md) and [Linux setup](docs/LINUX.md).
 - Beta 3 adds deadline tracking, owner-approved corrections, checked Todoist changes, demo
   isolation and missed-check reporting. See
@@ -102,7 +111,7 @@ how often Ruby checks in. `rubyctl.py status` reports the optional job and missi
 
 ## Try Ruby on Windows 11
 
-Download the **Source code (zip)** from the Beta 5 release above, or use **Code → Download ZIP** on `main` for the Beta 6 development version. Extract it and open PowerShell in the folder containing `demo` and `core`. With Python 3.14 installed, run:
+Download the **Source code (zip)** from the Beta 5 release above, or use **Code → Download ZIP** on this branch for the Beta 7 preview. Extract it and open PowerShell in the folder containing `demo` and `core`. With Python 3.14 installed, run:
 
 ```powershell
 py -3.14 -m venv .ruby-demo
@@ -147,7 +156,7 @@ Android, iPhone or Mac to talk to a bot hosted on a Mac. You don't need Apple Me
 | See a sample day without connecting an account | Run the [offline demo](demo/README.md) on a Mac or the [Windows preview](docs/WINDOWS.md). |
 | Change settings in Hermes Desktop | Install [Ruby Controls](controls/README.md#install--rollback) alongside Ruby. The panel alone doesn't run the assistant. |
 | Run Ruby on Windows | **Practice preview:** native Windows 11 setup, recovery, Controls backend and simulated Telegram routing. The desktop UI and live delivery are unverified. |
-| Receive reminders | Start with Telegram for personal reminders. Work reminders require iMessage and are held without it. On `main`, [inbox notifications](docs/PROVIDERS.md#inbox-notifications-through-hermes) can post a fixed alert to a Hermes home channel instead. |
+| Receive reminders | Start with Telegram for personal reminders. Work reminders require iMessage and are held without it. On this branch, [inbox notifications](docs/PROVIDERS.md#inbox-notifications-through-hermes) can post a fixed alert to a Hermes home channel instead. |
 
 ## Connect your phone
 
@@ -220,48 +229,195 @@ message rather than sending a standalone command. An enabled binding makes iMess
 no fallback. **Disabled does not mute Telegram** if Telegram is configured. Work messages never fall back to Telegram.
 See the [binding rules](core/ruby/imsgcore/config.py). Neither channel was tested with real accounts for this beta.
 
-## Choose how closely Ruby follows up
+### Morning brief and day plan (Beta 7 preview)
 
-Open **Ruby Controls → Today**. Start with **Balanced**. Move the slider toward **Quiet** for fewer interruptions or
-toward **Max** for closer follow-up.
+[Morning plans and title privacy](docs/morning-plans.md) explains which reminders can wait for the brief, how late approvals work, and how to choose separate message and calendar settings. Work task names stay hidden in day-plan messages unless you opt in on a supported private route.
 
-![Today shows the current level, pause controls and support slider](docs/images/today-level-slider.png)
+## Using Ruby Controls
 
-| Level | Best for | Weekday / weekend daily limit |
+Ruby Controls is Ruby's settings page inside the Hermes desktop app. [Install it](controls/README.md#install--rollback)
+alongside Ruby, then open **Ruby Controls** from the Hermes sidebar. The page has five places, listed across the top.
+
+![Home in Ruby Controls: what Ruby is doing now, the Pause Ruby button, the two "right now" choices, today's timeline, and the For you and How it's going cards](docs/images/controls-home.png)
+
+### Find your way around
+
+| Place | What you do there |
+| --- | --- |
+| **Home** | See what Ruby is doing now. Pause Ruby. Ask for something different for a while. |
+| **Schedule** | Choose your everyday level, the hours Ruby is on, and busier or calmer times. |
+| **Goals & routines** | Keep your goals, set up routines, and let Ruby prepare things before a deadline. |
+| **Style** | Choose how Ruby words its messages and what it should bring up. |
+| **Setup** | Check that everything is working and choose what Ruby connects to. You rarely need this one. |
+
+A place appears only when your Ruby supports it. The page follows your Hermes theme, light or dark, and fits a narrow
+window.
+
+![The same Home screen in the dark theme](docs/images/controls-home-dark.png)
+
+![The same Home screen in a phone-width window, with the cards stacked in one column](docs/images/controls-home-phone.png)
+
+### Pause Ruby
+
+1. Open **Home** and select **Pause Ruby**.
+2. Under **Pause for how long?**, choose a length, for example 1 hour. Ruby pauses straight away.
+3. To stop until tomorrow instead, choose **Rest of today**. Ruby asks first, because this also cancels the questions
+   it is waiting on you for. Select **Yes, stop for today**.
+4. To start again early, select **Resume now**.
+
+A pause always wins. No level, not even Max, sends anything while Ruby is paused.
+
+### Choose how closely Ruby follows up
+
+1. Open **Schedule**.
+2. Under **How closely should Ruby keep up with you?**, pick one of the five cards. **Balanced** is a good start.
+3. Press **Save** in the bar at the bottom. See [Save your changes](#save-your-changes).
+
+| Level | What the page says | Most texts on a weekday / weekend day |
 | --- | --- | --- |
-| Quiet | Long stretches of focus | 4 / 2 |
-| Balanced | Everyday reminders | 8 / 4 |
-| Active | Busy days | 12 / 6 |
-| Close | More frequent checks in the evening and on weekends | 12 / 6 |
-| Max | Time blocks and agreed check-ins | 16 / 8 |
+| Quiet | Only the essentials | 4 / 2 |
+| Balanced | A steady, light rhythm | 8 / 4 |
+| Active | Regular nudges through the day | 12 / 6 |
+| Close | Keeps up evenings and weekends too | 12 / 6 |
+| Max | Right alongside you all day | 16 / 8 |
 
 These are ceilings, not targets. On Max, Ruby reserves four weekday messages (two on weekends) for your plan and
-check-ins. Startup limits can be lower.
+check-ins. Startup limits can be lower. To see Ruby's own numbers for a level, open **Show the exact numbers**.
 
-### Try Max just during work hours
+![Schedule in Ruby Controls: the five level cards from Quiet to Max, the hours Ruby is on for weekdays and weekends, the list of busier or calmer times, and a picture of the week](docs/images/controls-schedule.png)
 
-1. Under **When is Ruby on?**, choose your start and end times. They are in Ruby's time zone, New York unless you
-   changed it.
-2. Leave the slider on **Balanced**. Under **Advanced → Day by hour**, use **+** to set weekday hours from 9 am to 5 pm
-   to **Max**. Leave weekends alone.
-3. Select **Review changes**, check the hours and limits, then select **Confirm**. Look for **Settings loaded** after
-   Ruby checks again.
+You can use Max in three ways:
 
-![Weekday and weekend start and end times](docs/images/when-is-ruby-on.png)
+- **Max all day.** Pick the **Max** card as your everyday level, then **Save**. Ruby stays on Max for all the hours it
+  is on.
+- **Max only at certain hours.** Keep a calmer everyday level, such as **Balanced**, and add a Max time under
+  [Busier or calmer times](#busier-or-calmer-times).
+- **Max for a while.** On **Home**, choose **Stay close**. See [Change something just for now](#change-something-just-for-now).
 
-![Max on weekday working hours with Balanced elsewhere](docs/images/max-custom-hours.png)
+Max changes how often Ruby follows up. It does not turn on live messages, and it never overrides a pause or the hours
+you set.
 
-![Schedule and limits ready for confirmation](docs/images/review-and-confirm.png)
+### Set the hours Ruby is on
 
-Need a break? Choose a duration and **Pause**, or **Stop for today** until the next day's start. A higher level never
-overrides a pause.
+1. Open **Schedule** and find **When is Ruby on?**
+2. For **Weekdays** and for **Weekends**, choose a start time and an end time.
+3. To keep Ruby off on weekdays or on weekends, turn off the switch on that row.
+4. For different hours on each day, select **Use different hours for each day**.
+5. Press **Save**.
 
-### Change Ruby's time zone
+Outside these hours Ruby is completely quiet. Turn on **Stay quiet while my calendar shows I'm busy** if texts should
+wait until a meeting is over. The line under the hours says which time zone they use. To change it, see
+[Change Ruby's time zone](#change-rubys-time-zone).
 
-On `main`, **When is Ruby on?** has a **Change time zone** control. Choose an IANA zone such as `Europe/London` or
-`Asia/Kathmandu`, then select **Review changes** and **Confirm**. Ruby's hours, quiet hours and check-ins then follow
-that zone. Saving does not move jobs that already exist. From the repository root, using `HERMES_PY` from the
-quickstart:
+### Busier or calmer times
+
+Use this when you want more help at some hours and less at others.
+
+1. Open **Schedule** and find **Busier or calmer times**.
+2. Fill in the line: the days, a start time, an end time and a level. For Max during working hours, choose Weekdays,
+   9 am, 5 pm and Max.
+3. Select **Add this time**. It joins the list and shows in **Your week at a glance**.
+4. Press **Save**.
+
+To take a time away, select the × beside it, then **Save**. Choose the level Off for a time when Ruby should stay quiet
+inside its hours.
+
+### Change something just for now
+
+1. Open **Home** and find **Need something different right now?**
+2. Choose **Give me space** for only the essentials, or **Stay close** for more check-ins.
+3. Choose how long: from 1 to 4 hours, or **The rest of today**.
+4. Press **Save**. It starts when you save.
+
+It ends by itself, and your schedule takes over again. To end it early, select **End it now**, then **Save**. For any
+other level, open **Another level**.
+
+### Save your changes
+
+Changes on Home, Schedule and Style do not apply straight away. They collect in one bar at the bottom of the page.
+
+1. Make your changes. The bar appears and says **Not saved yet**.
+2. Wait a moment. Ruby checks the changes by itself. The bar says **Checking with Ruby…**, then **Ruby checked these
+   changes**.
+3. Select **See what will change** to read the list and the week Ruby will follow.
+4. Press **Save**. Ruby applies exactly what it checked. To drop the changes instead, select **Undo changes**.
+
+If Ruby cannot accept a change, the bar says why, and **Save** stays off until you change something. After a save,
+the page says "Saved. Ruby follows this from its next check-in."
+
+![The Save bar at the bottom of the page: "Not saved yet", a short list of what changed, Ruby's answer, and the Undo changes and Save buttons](docs/images/controls-save-bar.png)
+
+Not everything uses the bar. Small additions, such as a new goal, a step or a note, apply with one press. Anything
+that is hard to undo asks you first, right next to the button you pressed. Deleting a goal, turning on a routine and
+changing a connection all work that way.
+
+### Goals and routines
+
+Open **Goals & routines**. It has up to three parts: **Goals**, **Routines** and **Prep work**.
+
+To add a goal:
+
+1. In **Goals**, select **+ New goal**.
+2. Type what you want to achieve and select **Add goal**. It is added straight away.
+3. Open the goal to add a step, tick a step off, log progress or add a note. Each takes one press.
+4. **Mark goal as done** and **Delete** ask you first.
+
+![Goals in Ruby Controls: the list of goals with the New goal button, and one goal opened to show its steps, its progress log and the buttons to mark it done or delete it](docs/images/controls-goals.png)
+
+A routine is something Ruby does for you on a schedule. Its results appear on this page; routines send no messages. To
+set one up:
+
+1. In **Routines**, under **Add a routine**, pick one and select **Set up**.
+2. Choose a time and how often it repeats.
+3. Select **See what will happen** and read what Ruby says.
+4. Select **Turn it on**. Nothing starts before that.
+
+Use the switch beside a routine to pause it or turn it back on. **Edit** and **Remove** ask you first.
+
+![Routines in Ruby Controls: your routines, each with an on/off switch, its schedule and latest result, and the list of routines you can add](docs/images/controls-routines.png)
+
+**Prep work** is where Ruby gets things ready before a deadline, such as a meeting packet or a checklist. It stays
+off until it has been [set up](docs/MISSIONS.md) on the computer that runs Ruby. Every change there asks you first.
+
+### Tell Ruby what to bring up
+
+1. Open **Style** and find **What Ruby should bring up**.
+2. Under **Tell me about**, type a topic and select **Add**. Do the same under **Never tell me about**.
+3. Use **Anything else Ruby should know** for anything longer, in your own words.
+4. Select **Save these notes**, then **Yes, save these notes**.
+
+The line under the box says whether Ruby is using your notes. If your notes were written somewhere else, you may see
+one plain text box instead of the lists. It works the same way. These notes guide what Ruby says. They do not change
+what Ruby is allowed to do. Style also holds the tone and the check-in wording; see
+[Choose tone and detail](#choose-tone-and-detail).
+
+![Style in Ruby Controls: the tone cards with example messages, the check-in wording cards, the follow-through switches, and What Ruby should bring up](docs/images/controls-style.png)
+
+### Check that everything is working, and choose connections
+
+1. Open **Setup**. **Is everything working?** has one line each for Ruby's thinking, reading your inbox and checking in
+   on schedule. Each line says Working, Problem, Not set up or Not known.
+2. If something needs a look, **For you** on Home says so, and a number can appear on the **Setup** tab.
+3. Under **Connections**, each row is one thing Ruby can use: **To-do list**, **Ruby's thinking**, **Where Ruby texts
+   you** and **Alert when a suggestion is waiting**.
+4. To choose one, select **Change** and pick from what you have already connected in Hermes. Select **Review choice**,
+   read what Ruby says, then **Confirm**.
+5. To stop using one, select **Change**, then **Disconnect**, then **Confirm**.
+
+Every connection is optional, and Ruby works with any of them left empty. A row lists only what your own Hermes
+offers, so no particular to-do app, AI model or chat app is needed. If a row has nothing to choose, nothing is
+connected for it yet. Ruby never asks for a password here. [More about connections](docs/PROVIDERS.md).
+
+![Setup in Ruby Controls: the Is everything working? card with a status word on each line, and the Connections card with one row per connection](docs/images/controls-setup.png)
+
+Screenshots show the plugin in an isolated demo with fictional data.
+
+## Change Ruby's time zone
+
+On this branch, **Schedule → When is Ruby on?** has a line under the hours that says which time zone they use. Select
+**Change** beside it, choose an IANA zone such as `Europe/London` or `Asia/Kathmandu`, then press **Save** in the bar
+at the bottom. Ruby's hours, quiet hours and check-ins then follow that zone. Saving does not move jobs that already
+exist. From the repository root, using `HERMES_PY` from the quickstart:
 
 ```sh
 "$HERMES_PY" core/rubyctl.py reschedule --dry-run
@@ -273,21 +429,13 @@ Until you reschedule, reminders and overnight jobs can miss their window. Ruby a
 computer's time zone database lists. If a zone is refused, choose its current `Area/City` name instead of an old alias
 such as `US/Eastern`. The Hermes model's daily limits still count UTC days. Beta 5 accepts only `America/New_York`.
 
-### Track a goal
-
-Open **Goals**, enter a title and why it matters, then select **Review new goal** to check it before saving.
-
-![Three example goals and the new goal form](docs/images/goals.png)
-
-Screenshots show the plugin in an isolated demo with fictional data.
-
 ## Choose tone and detail
 
 Max changes how often Ruby follows up, not how much she says. For frequent but short check-ins, choose **Max** and
 **Brief**.
 
-**Tone.** In **Today → Advanced → Follow-through style**, choose a **Tone**, then **Review changes** and **Confirm**.
-Choose **Default** and save again to undo. Examples of the same reminder (not fixed scripts):
+**Tone.** Open **Style**. Under **Tone**, pick a card, then press **Save** in the bar at the bottom. Choose **Default**
+and save again to undo. Examples of the same reminder (not fixed scripts):
 
 | Tone | Use it to | Example |
 | --- | --- | --- |
@@ -296,19 +444,21 @@ Choose **Default** and save again to undo. Examples of the same reminder (not fi
 | Direct | Lead with the action | "Review your notes now. The call starts in 10 minutes." |
 | Gentle | Keep it warm and low-pressure | "You've got 10 minutes before your call if you'd like a moment to prepare." |
 
-**Check-ins.** In the same section, **Check-ins** sets how Ruby asks whether a planned task is done:
+**Check-ins.** On the same page, **When Ruby asks “did you do it?”** sets how Ruby asks whether a planned task is done:
 
 - **Adaptive** (default): "How did <task> go? All done?", with a short reply hint only when it helps.
 - **Conversational**: the same question, never a reply menu.
 - **Quick replies**: the `done · +30 · later · skip` menu every time (plus `tomorrow` once you've accepted the plan).
 
-Select **Review changes**, then **Confirm**. Reply done, +30, later or skip in any style; short answers such as
+Pick a card, then press **Save**. Reply done, +30, later or skip in any style; short answers such as
 "finished" or "give me another half hour" work too. A plain "yes" never marks a task done; reply done. If Ruby can't
 use the saved settings, it falls back to Quick replies. Check-ins change wording only.
 
-**Detail in check-ins and daily briefings.** Open **Steering**, add a line such as "Lead with the deadline. Give me
-just the next step." or "Tell me why this matters today, then suggest one next step.", select **Review changes** and
-confirm. Check that Steering is active; saving the text alone does not turn it on.
+**Detail in check-ins and daily briefings.** Open **Style** and find **What Ruby should bring up** (Ruby's Steering
+page). Under **Anything else Ruby should know**, add a line such as "Lead with the deadline. Give me just the next
+step." or "Tell me why this matters today, then suggest one next step.", select **Save these notes**, then **Yes, save
+these notes**. Check that the line under the box says Ruby uses these notes; saving the text alone does not turn
+Steering on.
 
 **Detail in chat replies.** Tell Ruby in the conversation, for example "Keep answers to one sentence unless I ask for
 more". For a lasting preference, add the wording to the Ruby profile's `SOUL.md` without replacing its existing
@@ -353,7 +503,8 @@ This week:
 
 ### Figures in drafts
 
-Ideas results in Ruby Controls (such as the morning summary and the bill check) and the brief's commitment lines are
+Ideas results in Ruby Controls (shown there as **Routines**, such as the morning summary and the bill check) and the
+brief's commitment lines are
 built as checked drafts. Each figure must come from a source record or be recalculated from one. Anything else must
 be labelled as an estimate or shown as missing, with a follow-up. A figure is never guessed: a brief line that
 fails this check is left out, and an Ideas result is replaced by "This result was withheld: it would have shown a
@@ -446,7 +597,7 @@ starts the record.
   you configured yourself, so leave Telegram unconfigured while you explore.
 - Every Ruby job is created paused in the `ruby` profile's own cron store. Nothing runs until you resume a job.
 - The installer configures no model, chat or source; each needs its own config file in Ruby's data directory
-  (`core/config/*.example.json` lists the keys) or, on `main`, an explicit choice. The default model client refuses
+  (`core/config/*.example.json` lists the keys) or, on this branch, an explicit choice. The default model client refuses
   public and DNS hosts other than `localhost`, and the opt-in OpenAI-compatible client accepts only `127.0.0.1`. A
   Hermes model route is never chosen for you, and there is no automatic fallback to another model or a cloud service.
 - Ruby's validator drops any line that claims Ruby did something itself ("I booked ..."), looks like a credential,
@@ -469,7 +620,7 @@ starts the record.
   app.
 - The [new features in Beta 3](#new-in-beta-3) with real sources, a real model, live
   delivery or real Todoist writes; they were run only on synthetic fixtures.
-- Beta 6 work on `main` with a live Hermes Kanban board, a live model provider through Hermes, a real
+- Beta 6 features with a live Hermes Kanban board, a live model provider through Hermes, a real
   OpenAI-compatible server, a live gateway for inbox notifications, or the real Almanac app.
 
 ## Optional connections and limitations
@@ -482,12 +633,12 @@ starts the record.
   Ruby does not enable it; you create `google_brief.json` yourself. It never sends, drafts or changes anything,
   and read-only demo checks verified combined brief composition. macOS and Linux only; on Windows it refuses and reads nothing.
 - **Ollama, LM Studio and other OpenAI-compatible model servers.** Ruby's default model client expects a llama.cpp
-  router (`GET /models`, `GET /slots`, `POST /v1/chat/completions`) and reports other servers `offline`. On `main`,
+  router (`GET /models`, `GET /slots`, `POST /v1/chat/completions`) and reports other servers `offline`. On this branch,
   the opt-in [OpenAI-compatible client](docs/LOCAL-INFERENCE.md) talks to a server at `http://127.0.0.1:<port>`, but
   regular check-ins do no model work with it. It was tested with synthetic fixtures only. Without any model Ruby still
   runs in practice mode and records no-model ticks.
 - **Apple Calendar, Reminders and Apple Maps travel times.** These need the separate [Almanac Mac app](https://github.com/AtlasOmnia/almanac#build-and-try-it),
-  not distributed with Ruby. On `main`, choose each in [Controls → Choices → Almanac](docs/PROVIDERS.md#almanac-on-macos).
+  not distributed with Ruby. On this branch, choose each on the [Almanac card in Controls → Setup](docs/PROVIDERS.md#almanac-on-macos).
   Detection only looks for the app; it doesn't open it or check access. Without it, omit `reminders` and `travel`,
   and omit `calendar` unless using the Google Calendar connector. An unavailable configured calendar skips the tick.
   Windows and Linux don't need Almanac.
@@ -499,7 +650,7 @@ core/        Ruby itself: the `ruby` Python package, rubyctl.py (install / statu
              cron entry scripts, the ruby_feedback Hermes plugin, the opt-in ruby_model plugin, example configs, tests
 controls/    Ruby Controls: an optional Hermes desktop plugin (control board + authenticated backend)
 demo/        An offline, synthetic morning-brief demo (sends nothing)
-docs/        QUICKSTART.md, RECOVERY.md, WINDOWS.md, LINUX.md, MISSIONS.md, CONNECTORS.md, the Beta 6 guides
+docs/        QUICKSTART.md, RECOVERY.md, WINDOWS.md, LINUX.md, MISSIONS.md, CONNECTORS.md, provider and preview guides
              (PROVIDERS.md, CONTEXT.md, HERMES-MODEL.md, LOCAL-INFERENCE.md and design notes) and the screenshots above
 ```
 

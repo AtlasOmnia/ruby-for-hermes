@@ -24,6 +24,7 @@ const { createRoot } = await import('react-dom/client')
 const mod = await import('../../desktop/plugin.js')
 const sdk = await import('@hermes/plugin-sdk')
 const { act } = React
+const nav = await import('./nav.mjs')
 
 const read = (u) => JSON.parse(readFileSync(u, 'utf8'))
 const fx4 = (n) => read(new URL(`./fixtures/v4/${n}.json`, import.meta.url))
@@ -91,17 +92,20 @@ async function mount(ctx) {
   await settle(); await settle()
   return { el, root }
 }
-const tab = (el, name) => [...el.querySelectorAll('[role=tab]')].find((b) => b.textContent.startsWith(name))
 const byText = (el, t) => [...el.querySelectorAll('button')].find((b) => b.textContent.trim() === t)
 async function click(n) { await act(async () => { n.dispatchEvent(new window.MouseEvent('click', { bubbles: true })) }); await settle() }
 const card = (el, role) => el.querySelector(`[data-rc="provider-${role}"]`)
 const btn = (el, role, rc) => card(el, role).querySelector(`[data-rc="provider-${rc}"]`)
 const radio = (el, role, key) => card(el, role).querySelector(`input[type=radio][value="${key}"]`)
 const writes = (calls) => calls.filter((c) => c.method === 'POST' && c.path.startsWith('/providers/'))
+// Beta 7: the options and the Review / Disconnect buttons are in the picker each row opens with its Change button.
+async function openPicker(el, role) { const b = btn(el, role, 'change'); if (b.getAttribute('aria-expanded') !== 'true') await click(b) }
+// Ruby's review opens inside the row that asked (uiConfirm, data-rc="confirm-provider-<op>").
+const reviewOf = (el, op) => el.querySelector(`[data-rc="confirm-provider-${op}"]`)
 async function openChoices(script) {
   const ctx = makeCtx({ '/state': state4, '/v5/state': v5off, ...script })
   const { el } = await mount(ctx)
-  await click(tab(el, 'Choices'))
+  await nav.openPlace(el, 'setup')
   return { ctx, el }
 }
 
@@ -116,28 +120,34 @@ test('discovered Hermes Kanban is offered and chosen with one review and one con
   assert.equal(el.querySelector('[data-rc="providers-host"]'), null, 'Hermes supplied the inventory')
   assert.equal(el.querySelector('[data-rc="providers-cli"]'), null, 'no command-line fallback while discovery works')
   assert.equal(el.querySelector('[data-rc="provider-example"]'), null, 'no example once something is connected')
-  assert.match(card(el, 'tasks').textContent, /Connected in Hermes \(1\)/)
-  assert.match(card(el, 'tasks').textContent, /hermes_kanban · may read tasks/)
+  await openPicker(el, 'tasks')
+  assert.match(card(el, 'tasks').textContent, /Already connected in Hermes \(1\)/)
+  assert.equal(radio(el, 'tasks', 'hermes_kanban').closest('label').textContent, 'Hermes Kanban · may read tasks')
+  assert.match(card(el, 'tasks').querySelector('[data-rc="provider-tech"]').textContent, /hermes_kanban · may read tasks/)
   assert.doesNotMatch(el.textContent, /kanban_list/)
   await click(radio(el, 'tasks', 'hermes_kanban'))
   await click(btn(el, 'tasks', 'review'))
   assert.deepEqual(writes(ctx.calls)[0].body, { target_profile: 'ruby', op: 'select', payload: { role: 'tasks', key: 'hermes_kanban' } })
-  const review = el.querySelector('[data-review="select"]')
-  assert.match(review.textContent, /Choose hermes_kanban as your task manager/)
+  const review = reviewOf(el, 'select')
+  assert.ok(card(el, 'tasks').contains(review), 'the review is in the row that asked')
+  assert.match(review.textContent, /To-do list: use Hermes Kanban/)
   assert.match(review.textContent, /It may read tasks, and nothing else\./)
   await click(byText(review, 'Confirm'))
   assert.deepEqual(writes(ctx.calls)[1].body, { target_profile: 'ruby', op: 'select', payload: { role: 'tasks', key: 'hermes_kanban' },
     intent: REAL.kanban_intent.intent })
   assert.equal(writes(ctx.calls).length, 2)
-  assert.match(el.textContent, /Done by Ruby \u2014 task manager set to hermes_kanban\./)
+  assert.match(el.textContent, /Done by Ruby \u2014 To-do list is now Hermes Kanban\./)
   assert.equal(card(el, 'tasks').dataset.state, 'selected')
-  assert.match(card(el, 'tasks').textContent, /Ruby may use \u2018hermes_kanban\u2019 within the rights shown below\./)
+  assert.equal(card(el, 'tasks').querySelector('[data-rc="provider-state"]').textContent, 'Hermes Kanban')
+  assert.equal(card(el, 'tasks').querySelector('[data-rc="provider-explain"]').textContent, 'Ruby may use it to read tasks.')
 })
 
 test('turned off in Hermes: the saved Kanban choice is unavailable and nothing else is picked', async () => {
   const { ctx, el } = await openChoices({ '/providers/state': REAL.kanban_revoked })
   assert.equal(card(el, 'tasks').dataset.state, 'unavailable')
-  assert.match(card(el, 'tasks').textContent, /\u2018hermes_kanban\u2019 is no longer available in this Hermes profile, so Ruby does not use it\./)
+  assert.match(card(el, 'tasks').textContent, /Hermes Kanban is no longer available in Hermes, so Ruby does not use it\./)
+  await openPicker(el, 'tasks')
+  assert.equal(card(el, 'tasks').querySelectorAll('input').length, 0, 'nothing else is offered, so nothing else can be picked')
   assert.equal(btn(el, 'tasks', 'review').disabled, true)
   assert.equal(btn(el, 'tasks', 'disconnect').disabled, false)
   assert.deepEqual(writes(ctx.calls), [])
@@ -153,8 +163,8 @@ test('toolset off: the tasks card names the missing Hermes setting as an example
   assert.equal(el.querySelector('[data-rc="providers-cli"]'), null)
 })
 
-for (const [name, view, host] of [['older Ruby without the host module', 'no_host_module', /Hermes has not supplied/],
-  ['host refused or not the reviewed version', 'host_error', /Hermes could not supply/]]) {
+for (const [name, view, host] of [['older Ruby without the host module', 'no_host_module', /Hermes has not told Ruby Controls what is connected/],
+  ['host refused or not the reviewed version', 'host_error', /Hermes could not tell Ruby Controls what is connected just now/]]) {
   test(`${name}: nothing can be chosen here, and the tested command-line fallback is shown`, async () => {
     const { ctx, el } = await openChoices({ '/providers/state': REAL[view] })
     assert.match(el.querySelector('[data-rc="providers-host"]').textContent, host)
@@ -168,6 +178,7 @@ for (const [name, view, host] of [['older Ruby without the host module', 'no_hos
     }
     assert.match(mod.PROVIDER_CLI.select, / providers select tasks <key>$/)
     assert.equal(el.querySelector('[data-rc="provider-example"]'), null)
+    await openPicker(el, 'tasks')
     assert.equal(btn(el, 'tasks', 'review').disabled, true)
     assert.equal(el.querySelectorAll('input[type=password], input[type=text], textarea').length, 0)
     assert.deepEqual(writes(ctx.calls), [])
@@ -184,8 +195,10 @@ test('a discovered Hermes model shows its actual provider and endpoint, treated 
     '/providers/intent': () => MODEL.model_intent,
     '/providers/commit': () => { committed = true; return { ok: true, op: 'select', role: 'model', key: 'hermes-cloud', result: 'selected' } } })
   const c = card(el, 'model')
-  assert.match(c.textContent, /Connected in Hermes \(1\)/)
-  assert.match(c.textContent, new RegExp(`hermes-cloud · treated as remote · provider custom at ${MODEL_A.replace(/[.]/g, '\\.')} · may answer prompts`))
+  await openPicker(el, 'model')
+  assert.match(c.textContent, /Already connected in Hermes \(1\)/)
+  assert.match(c.querySelector('[data-rc="provider-tech"]').textContent, new RegExp(`hermes-cloud · treated as remote · provider custom at ${MODEL_A.replace(/[.]/g, '\\.')} · may answer prompts`))
+  assert.equal(radio(el, 'model', 'hermes-cloud').closest('label').textContent, 'Hermes Cloud · handled as a cloud service · may answer prompts')
   assert.doesNotMatch(c.textContent, /· local/, 'no Hermes route is offered as local')
   await click(radio(el, 'model', 'hermes-cloud'))
   const route = c.querySelector('[data-rc="model-route"]')
@@ -196,7 +209,8 @@ test('a discovered Hermes model shows its actual provider and endpoint, treated 
   await click(c.querySelector('[data-rc="cloud-ack"]'))
   await click(btn(el, 'model', 'review'))
   assert.deepEqual(writes(ctx.calls)[0].body, { target_profile: 'ruby', op: 'select', payload: { role: 'model', key: 'hermes-cloud', confirm_cloud: code } })
-  const review = el.querySelector('[data-review="select"]')
+  const review = reviewOf(el, 'select')
+  assert.ok(c.contains(review), 'the review is in the row that asked')
   assert.match(review.textContent, /through Hermes to provider custom at http:\/\/127\.0\.0\.1:9\/v1\. Ruby treats it as remote/)
   assert.match(review.textContent, /\(label, model and daily limits\)/)
   assert.doesNotMatch(review.textContent, /account, model and daily limits/)
@@ -216,7 +230,8 @@ test('granted for this endpoint shows active; the same endpoint shown in the cho
   const { el } = await openChoices({ '/providers/state': MODEL.model_granted })
   const c = card(el, 'model')
   assert.match(c.querySelector('[data-rc="model-permission"]').textContent, /granted for this exact route/)
-  assert.match(c.textContent, /Ruby may use \u2018hermes-cloud\u2019 within the rights shown below\./)
+  const pill = c.querySelector('[data-rc="provider-state"]')
+  assert.deepEqual([pill.textContent, pill.dataset.tone], ['Hermes Cloud', 'ok'], 'named as in use only with its permission')
   assert.equal(c.querySelector('[data-rc="model-permission-how"]'), null)
 })
 
@@ -228,6 +243,8 @@ test('the endpoint moved in Hermes: the choice is stale, the old confirmation do
   assert.match(c.textContent, /its provider or endpoint changed: your earlier confirmation and model permission do not cover the new one/)
   assert.equal(c.querySelector('[data-rc="model-permission"]'), null, 'no permission state for a stale choice')
   assert.equal(c.querySelector('[data-rc="provider-current"]').textContent, 'hermes-cloud', 'the new endpoint is not shown as the choice')
+  assert.doesNotMatch(c.textContent, /127\.0\.0\.1:10/, 'the row does not name the new endpoint until the options are opened')
+  await openPicker(el, 'model')
   assert.match(c.textContent, new RegExp(`provider custom at ${MODEL_B.replace(/[.]/g, '\\.')}`))
   await click(radio(el, 'model', 'hermes-cloud'))
   assert.equal(c.querySelector('[data-rc="cloud-ack"]').checked, false, 'nothing is pre-confirmed')
@@ -242,4 +259,5 @@ test('chosen again on the moved endpoint: the old permission names another route
   assert.match(c.querySelector('[data-rc="model-permission"]').textContent, /different route \(another provider or endpoint\)/)
   assert.match(c.querySelector('[data-rc="model-permission-how"]').textContent, /--label/)
   assert.doesNotMatch(c.textContent, /Ruby may use/)
+  assert.equal(c.querySelector('[data-rc="provider-state"]').textContent, 'Chosen', 'not named as in use')
 })

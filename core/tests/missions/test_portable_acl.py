@@ -148,18 +148,32 @@ def test_darwin_entry_evaluation():
 # ---------------------------------------------------------------- static boundary
 
 def test_permissions_imports_only_stdlib_and_win_io():
-    src = (PKG / "permissions.py").read_text(encoding="utf-8")
+    _check_permissions_source((PKG / "permissions.py").read_text(encoding="utf-8"))
+
+
+def test_permissions_disallow_other_relative_or_global_package_imports():
+    for statement in ("from . import win_io", "from ... import win_io", "from .. import win_io, other",
+                      "from .. import other", "from ..os import path", "from ruby import win_io",
+                      "import socket", "from subprocess import run"):
+        with pytest.raises(AssertionError):
+            _check_permissions_source(statement)
+
+
+def _check_permissions_source(src):
     forbidden = {"socket", "ssl", "http", "urllib", "subprocess", "ftplib", "smtplib", "asyncio", "pickle",
                  "multiprocessing", "importlib", "shutil"}
     for node in ast.walk(ast.parse(src)):
         if isinstance(node, (ast.Import, ast.ImportFrom)):
+            if isinstance(node, ast.ImportFrom) and node.level:
+                # The feedback loader names its package privately. Resolve only
+                # the exact sibling win_io, never a globally installed ruby.
+                assert node.level == 2 and node.module is None
+                assert [(a.name, a.asname) for a in node.names] == [("win_io", None)]
+                continue
             names = [a.name for a in node.names] if isinstance(node, ast.Import) else [node.module or ""]
             for name in names:
-                if name.startswith("ruby"):
-                    assert name == "ruby" and [a.name for a in node.names] == ["win_io"], name
-                else:
-                    root = name.split(".")[0]
-                    assert root in sys.stdlib_module_names and root not in forbidden, name
+                root = name.split(".")[0]
+                assert root in sys.stdlib_module_names and root not in forbidden, name
     assert "os.environ" not in src and "getenv" not in src
     names = {n.attr for n in ast.walk(ast.parse(src)) if isinstance(n, ast.Attribute)}
     names |= {n.id for n in ast.walk(ast.parse(src)) if isinstance(n, ast.Name)}

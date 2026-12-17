@@ -7,7 +7,7 @@ set -eu
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
 CORE="${HERMES_CORE:-$HOME/.hermes/hermes-agent}"
 cd "$HERE"
-SUITES="tests/ui/plugin.test.mjs tests/ui/max-support.test.mjs tests/ui/boost-tz.test.mjs tests/ui/behavior-status.test.mjs tests/ui/schedule.test.mjs tests/ui/strip.test.mjs tests/ui/v4.test.mjs tests/ui/acceptance.test.mjs tests/ui/r6.test.mjs tests/ui/v5.test.mjs tests/ui/style.test.mjs tests/ui/remed-T10.test.mjs tests/ui/missions.test.mjs tests/ui/hours-zone.test.mjs tests/ui/providers.test.mjs tests/ui/provider-activation.test.mjs tests/ui/discovery.test.mjs tests/ui/notices.test.mjs"
+SUITES="tests/ui/plugin.test.mjs tests/ui/max-support.test.mjs tests/ui/boost-tz.test.mjs tests/ui/behavior-status.test.mjs tests/ui/schedule.test.mjs tests/ui/strip.test.mjs tests/ui/v4.test.mjs tests/ui/acceptance.test.mjs tests/ui/r6.test.mjs tests/ui/v5.test.mjs tests/ui/style.test.mjs tests/ui/remed-T10.test.mjs tests/ui/missions.test.mjs tests/ui/hours-zone.test.mjs tests/ui/providers.test.mjs tests/ui/provider-activation.test.mjs tests/ui/discovery.test.mjs tests/ui/notices.test.mjs tests/ui/shell.test.mjs tests/ui/savebar.test.mjs tests/ui/home.test.mjs tests/ui/goals.test.mjs tests/ui/topics.test.mjs tests/ui/health.test.mjs tests/ui/routines.test.mjs tests/ui/prep.test.mjs tests/ui/connections.test.mjs tests/ui/review.test.mjs"
 
 check_suites() {
   bad=0 found=0 direct=0 via=""

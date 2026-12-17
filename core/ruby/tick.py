@@ -160,17 +160,15 @@ def _elapsed(clock, t_start: float):
 
 
 def _rhythm_step(conn, rec: dict, *, data: Path, cfg: dict, rcfg: dict, ccfg: dict, jcfg: dict, router, now: datetime,
-                 collectors, intake_cfg, transport, holder: str, ttl: int, clock=None) -> None:
-    """S15a: the Daily Rhythm slot due now (``ruby.rhythm``), after the interrupt step, under the same tick lease
-    (renewed for one more router call). Independent of the interrupt slot; never changes the interrupt row's
-    decision; a rhythm bug never fails the tick."""
+                 collectors, intake_cfg, transport, holder: str, ttl: int, clock=None, pending_offer=False) -> None:
+    """Renew the tick lease for rhythm, optionally while a routine offer awaits a live brief."""
     try:
         rttl = int(LEASE_TTL_S + float(rcfg["deadline_s"])
                    + 2 * float(getattr(router, "cfg", {}).get("total_timeout_s", 300)) + 60)
         store.acquire_lease(conn, LEASE_NAME, holder, max(ttl, rttl), now)
         rhythm.maybe_run(conn, rec, data=data, cfg=cfg, rcfg=rcfg, ccfg=ccfg, jcfg=jcfg, router=router, now=now,
                          collectors=collectors, intake_cfg=intake_cfg, transport=transport,
-                         held=lambda: paths.hold_path(data).exists(), clock=clock)
+                         held=lambda: paths.hold_path(data).exists(), clock=clock, pending_offer=pending_offer)
     except Exception:  # noqa: BLE001
         pass
 
@@ -452,6 +450,28 @@ def _run_loaded(now, data, rec, cfg, ccfg, dcfg, icfg, rcfg, dpcfg, jcfg, judge_
                     _finish(rec, "failed", f"intake:{type(exc).__name__}", "failed", now)
                     store.record_tick(conn, rec)
                     return rec
+            secondary = not rt.secondary_fenced
+            rhythm_enabled = secondary and slot is not None and not dnd and jcfg is not None and rcfg["mode"] != "off"
+            rhythm_attempted = False
+
+            def run_rhythm(at, *, pending_offer=False):
+                nonlocal rhythm_attempted
+                rhythm_attempted = True  # failed slots may retry on a later tick, never twice here
+                _rhythm_step(conn, rec, data=data, cfg=cfg, rcfg=rcfg, ccfg=ccfg, jcfg=jcfg, router=judge_router,
+                             now=at, collectors=collectors, intake_cfg=icfg, transport=transport, holder=holder,
+                             ttl=ttl, clock=clock, pending_offer=pending_offer)
+
+            def try_brief():
+                at = now + _elapsed(clock, t_start)
+                try:
+                    due = rhythm.slot_at(at, rcfg)
+                except Exception:  # rhythm scheduling cannot suppress an interrupt
+                    return False
+                if not due or due[0] != "brief":
+                    return False
+                run_rhythm(at, pending_offer=True)
+                return True
+
             if slot is None:
                 _finish(rec, "gated_off_band", "overnight", "silent", now)
             elif dnd:  # Controls v0.1: user DND = no check at all (slot not consumed); sends refused at global_claim
@@ -463,7 +483,9 @@ def _run_loaded(now, data, rec, cfg, ccfg, dcfg, icfg, rcfg, dpcfg, jcfg, judge_
             elif jcfg is not None:
                 try:
                     judge_tick.run(conn, rec, cfg=cfg, ccfg=ccfg, jcfg=jcfg, router=judge_router, now=now,
-                                   collectors=collectors, clock=clock,
+                                   collectors=collectors, clock=clock, tick_start=t_start,
+                                   try_brief=(try_brief if rhythm_enabled and rhythm.effective_mode(rcfg, cfg) == "live"
+                                              else None),
                                    held=lambda: paths.hold_path(data).exists(), data=data, transport=transport,
                                    capture=dcfg["capture_snapshots"], intake_cfg=icfg,
                                    **({"task_binding": rt.task_binding} if rt.task_binding is not None else {}),
@@ -495,11 +517,8 @@ def _run_loaded(now, data, rec, cfg, ccfg, dcfg, icfg, rcfg, dpcfg, jcfg, judge_
                     practice_feed.process(conn, now, allowed)
                 except Exception:  # isolate practice failures; never log source content
                     practice_feed.result = None
-            secondary = not rt.secondary_fenced      # runtime6: not wired to saved choices -> not run with any
-            if secondary and slot is not None and not dnd and jcfg is not None and rcfg["mode"] != "off":
-                _rhythm_step(conn, rec, data=data, cfg=cfg, rcfg=rcfg, ccfg=ccfg, jcfg=jcfg, router=judge_router,
-                             now=now + _elapsed(clock, t_start), collectors=collectors, intake_cfg=icfg,
-                             transport=transport, holder=holder, ttl=ttl, clock=clock)
+            if rhythm_enabled and not rhythm_attempted:
+                run_rhythm(now + _elapsed(clock, t_start))
             if secondary and slot is not None and not dnd and jcfg is not None and dpcfg["mode"] != "off":
                 _dayplan_step(conn, rec, dpcfg=dpcfg, rcfg=rcfg, ccfg=ccfg, jcfg=jcfg, router=judge_router,
                               now=now + _elapsed(clock, t_start), collectors=collectors, holder=holder, ttl=ttl,
