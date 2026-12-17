@@ -76,10 +76,10 @@ RUBY_NO_NETWORK=1 PYTHONPATH=/opt/data/home/.local/lib/python3.14/site-packages 
   - **iMessage (`imsgcore`)**: the real `imsg` tool is macOS-only. Ruby spawns whatever `imsg_bin` the binding names, so reconciliation is unaffected by the host OS — it is a no-op when no iMessage binding exists. Use Telegram for delivery.
   - **Apple Notes (`notes_apple`)**: relies on JXA (`osascript -l JavaScript`). On non-`darwin` it collects nothing and reports coverage error `unsupported_platform`. Use Obsidian (`notes_obsidian`) instead.
   - **Calendar / Reminders helper app (`almanac`)**: the native `Almanac.app` bridge uses `/usr/bin/open` on macOS. On non-`darwin` (unless `almanac.json_dir` is configured for local JSON fixtures) it collects nothing and reports `unsupported_platform`.
-- **Fixed clock**: Ruby's schedule clock is fixed to `America/New_York` (`zoneinfo`).
+- **Clock**: `America/New_York` is the default. On `main`, [choose a time zone and reschedule existing jobs](USER-GUIDE.md#change-rubys-time-zone). Use the Linux interpreter `"$HERMES_PY"` above and append `--hermes-home "$HERMES_ROOT"` to each `rubyctl.py` command.
 - **Loopback-only model router**: the local model router only accepts loopback URLs (`127.0.0.1`, `::1`, `localhost`).
 
-Telegram delivery, Obsidian notes (`notes_obsidian`), mail, and the local model router remain fully functional on Linux.
+Linux options include Telegram, Obsidian notes (`notes_obsidian`) and the local model router. We did not test live delivery or mail access on Linux. The Apple Mail index requires a Mac. See [connector notes](CONNECTORS.md).
 ## Read-only store limits
 
 The Ideas engine refuses to preview a routine while the Ruby store has an active WAL or SHM file on Linux.

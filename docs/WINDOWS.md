@@ -7,8 +7,8 @@ Tested on Windows 11 with Python 3.14.2. Start with the [three-command demo](../
 - A Windows checkout of this repository (the directory that contains `core\` and `demo\`).
 - CPython 3.11 or newer. The commands below use the Python launcher's `py -3.14`; with no launcher, use the full
   path to `python.exe` instead.
-- The `tzdata` package in that Python. Windows has no system time-zone database, and Ruby's clock is fixed to
-  `America/New_York`. Check it with:
+- The `tzdata` package in that Python. Windows has no system time-zone database, and Ruby defaults to
+  `America/New_York`. On `main`, [other time zones](USER-GUIDE.md#change-rubys-time-zone) are selectable in Ruby Controls. Changing zones has not been tested on Windows; the smoke test checks the default. Check it with:
 
   ```
   py -3.14 -c "import zoneinfo; print(zoneinfo.ZoneInfo('America/New_York'))"

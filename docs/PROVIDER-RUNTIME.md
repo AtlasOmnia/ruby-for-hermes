@@ -1,8 +1,8 @@
 # Provider runtime: saved choices in a real tick
 
-Beta 6 runtime6. This page covers how the three saved provider choices (tasks, model and messages, saved in
+On `main`, the three saved provider choices (tasks, model and messages, saved in
 `providers.json` by `rubyctl providers` / Controls, see [PROVIDERS.md](PROVIDERS.md)) reach an actual
-`ruby.tick.run`. It also lists what the host still has to provide. Everything below was verified only with synthetic,
+`ruby.tick.run` as described below. These runtime checks used synthetic,
 offline hosts. No live provider, account or gateway was used.
 
 ## Entry point
@@ -13,9 +13,7 @@ The installed no-agent job runs `ruby_tick.py`, which calls `ruby.hermes_host.ma
 
 1. Nothing saved in `providers.json` → `tick.run(host=None)`. This is the standalone tick, exactly as before. Hermes is
    not even imported.
-2. A saved choice → `hermes_host.build_host(<HERMES_HOME>/workspace)`. That host is built from the installed Hermes
-   that Hermes' own cron runner puts on the script's path. Nothing comes from a file, the environment, a message or
-   an argument.
+2. A saved model choice → Ruby asks the `ruby_model` plugin to run the tick in the same process. Without that plugin, the host can still supply tasks but cannot serve the model. Other saved choices use the scheduled host directly.
 3. No verifiable host (Hermes not importable, unverifiable profile, workspace outside the profile) → `host=None`.
    Every saved role is then refused with `no_host`.
 
@@ -24,7 +22,7 @@ What `build_host` supplies:
 | role | host capability |
 |---|---|
 | tasks | **Hermes Kanban** (`kanban_list`). It is offered only while the live `tools.registry.registry` holds the tool as a Hermes built-in in the `kanban` toolset and its own `check_fn` passes, i.e. the profile has the Kanban toolset on. Reads go through `registry.dispatch` with the reviewed mapping's fixed arguments, after the same check. The account is the verified profile name, and it is the only account accepted. |
-| model | **none.** A no-agent cron script runs in its own process, without the plugin context that owns `ctx.llm`. Hermes builds a `PluginLlm` only in `PluginContext`, which binds the plugin's identity and trust policy. The inventory offers no model route, so nothing can be selected and a model choice saved earlier is refused (`unavailable`). |
+| model | A reviewed route for this profile’s main Hermes model may appear in setup. To use it, the enabled `ruby_model` plugin must supply its own verified `ctx.llm`. See [Hermes model setup](HERMES-MODEL.md). |
 | messages | **none.** There is no reviewed Hermes send / membership bridge (see below). No platform is offered, and a choice saved earlier is refused (`unavailable`). |
 
 **Profile identity.** A home is served only when Hermes verifies it:
@@ -36,14 +34,12 @@ What `build_host` supplies:
 A `profiles/<x>` directory with no identity marker is refused, and so is another profile's home. A `HERMES_HOME`
 outside any `profiles/` directory is its own Hermes root, and Hermes names it `default`.
 
-Only `tools.registry` and the built-in `tools.kanban_tools` are imported. There is no tool discovery, no plugin
-loader and no toolset assembly.
+Setup reads the profile’s model configuration and the built-in Kanban registry. Listing a model does not grant permission to use it.
 
 ### Controls setup: `hermes_host.setup_inventory(home)`
 
 This is the `fn(home)` for `controls/dashboard/plugin_api.set_provider_host`. It returns
-`{"registry", "gateway": None, "model_routes": {}, "adapters": [HERMES_KANBAN_ADAPTER], "profile": <verified name>}`.
-It is the same reduced inventory the tick resolves, so a choice saved in Controls is `selected` in the tick. An
+the verified profile, registry, `gateway: None`, model routes and adapters for Kanban and eligible models. The tick checks availability again. An
 unverifiable home raises `HostUnavailable`, and Controls then offers nothing (`host: error`). The caller's process
 home must be `home`, because the registry gate and the board read that home's configuration.
 
@@ -148,15 +144,7 @@ rather than allowed to fall back:
 
 ## Host operations still required (not done by Ruby, not verified live)
 
-1. **Model in the scheduled tick.**
-   - The cron entry now builds the host for tasks only (see above).
-   - A scheduled model needs an admitted plugin's `ctx.llm` in the process that runs the tick. The Ruby plugin has
-     two ways to get there:
-     - run the tick in-process;
-     - get a Hermes API that lends `ctx.llm` to the plugin's own cron script.
-   - `ctx.register_idle_task` is the only in-process scheduler today. It runs at most hourly and only after
-     `min_idle_hours` without activity, so it cannot drive a 30-minute tick.
-   - Ruby never constructs `PluginLlm` itself.
+1. **Scheduled model.** With a saved model choice, the cron entry calls `hermes ruby-model tick` in-process. Hermes must load the plugin and allow the request. Ruby never constructs `PluginLlm` itself.
 2. **Gateway bridge.** Hermes needs a reviewed synchronous send bridge for `HostGateway.send` and a membership read for
    `HostGateway.members`. Neither exists in Hermes today (see [CHANNEL-ADAPTERS.md](CHANNEL-ADAPTERS.md)). Without
    them, every channel send refuses.
