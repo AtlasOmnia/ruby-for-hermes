@@ -2686,7 +2686,7 @@ NOTICES_TRUST: dict[str, str] = {
     "ruby/support_budget.py": "8d4931b0c66d64f42293e195dfe009561d3e9f8285fc7b17c8e430863ac0fb68",
     "ruby/task_sources.py": "6be4782f0132b7c12e433c933f24ec7e104eaee16176ad67ad236fe274ad5ea1",
     "ruby/threads.py": "795eae536f55034ec22930af79f99c4223503b21a8e237406361a8274d2192ce",
-    "ruby/tick.py": "99c86bc13fd4a29b72cab76df075f0a60c7d3fa367f02be521134f218846acfd",
+    "ruby/tick.py": "06bccdd532b8284f8081196f5b3b6a10ab9258d79ae3672fc1dc28799e7373a9",
     "ruby/validate.py": "919d10e98020b10c32d4a7dbc6b6da5a97e3023dc1ed89d61ffd08c08aa0f774",
     "ruby/verbatim.py": "939655dd4f849b51647a97cf22a8bf3c52936b6ace04c6746df9caf510f089d6",
     "ruby/wake.py": "85aa09e3a2e4cabb9fc1837c42ac69e2117dfc66583ac4238d406b861cf49bae",
@@ -2940,3 +2940,91 @@ async def notices_change(request: Request):
         return _fail(bad)
     res = await run_in_threadpool(_notices_call, scope["home"], req)
     return res["status"] if res["ok"] else _fail(res["code"])
+
+
+# Practice has its own complete stdlib-only closure. No agent imports, provider pins or mission trust fallback.
+WATCH_TRUST = {
+    "ruby/__init__.py": "f6a33f22f2c4da301841fdc2e311ebaf630ec26677046a2bf0fb44f3b1f7d980",
+    "ruby/responsibilities.py": "78768d4fdb7b3bce0061acc59084de0b214ca4afbaa87318205b0b5d264eebe9",
+    "ruby/watch_health.py": "bf5d814b54af86f4c49ba782f974bf5590c4fb8d3554c85030279ab4ff35d71d",
+    "ruby/watch_controls.py": "bb9ef2a5b94a5569364c42dcaded96042f1fb1b62ca7f7fc369ffe910c0c3bbf",
+}
+_WATCH_DRIVER = """
+import json, os, sys
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).parent))
+from ruby.watch_controls import command
+print(json.dumps(command(Path(os.environ['HERMES_HOME']) / 'workspace', **json.load(sys.stdin))))
+"""
+
+
+def _watch_ref(value):
+    return isinstance(value, str) and re.fullmatch(r"[0-9a-f]{64}", value) is not None
+
+
+def _watch_view(doc):
+    if (not isinstance(doc, dict) or set(doc) != {"state", "grant", "watches"}
+            or doc["state"] not in ("off", "on", "paused", "revoked") or not _watch_ref(doc["grant"])
+            or not isinstance(doc["watches"], list) or len(doc["watches"]) > 128
+            or doc["state"] in ("off", "revoked") and doc["watches"]):
+        return None
+    for row in doc["watches"]:
+        if (not isinstance(row, dict) or set(row) != {"token", "evidence", "checked_at", "next_check", "deadline"}
+                or not _watch_ref(row["token"]) or not _watch_ref(row["evidence"])
+                or not all(type(row[k]) is int for k in ("checked_at", "next_check", "deadline"))
+                or not 0 <= row["checked_at"] <= row["next_check"] < row["deadline"] <= 253402300799):
+            return None
+    return doc
+
+
+def _watch_call(home, req):
+    if not WATCH_TRUST:
+        return None
+    files, bad = _provider_files(home, WATCH_TRUST, optional="ruby/watch_controls.py")
+    env = _child_env(home)
+    if bad or not files or env is None:
+        return None
+    snap = _mission_snapshot(home, {**files, "practice.py": _WATCH_DRIVER.encode()}, prefix="rc-practice-")
+    if snap is None:
+        return None
+    try:
+        p = subprocess.run([_child_python(), "-I", "-B", str(snap / "practice.py")], input=json.dumps(req),
+                           capture_output=True, env=env, timeout=8, cwd=str(home), **_child_options())
+        if not p.returncode and len(p.stdout) <= 65536:
+            return _watch_view(json.loads(p.stdout))
+    except (OSError, ValueError, RecursionError, subprocess.SubprocessError):
+        return None
+    finally:
+        shutil.rmtree(snap, ignore_errors=True)
+    return None
+
+
+@router.get("/practice")
+async def practice_state():
+    scope = _scope()
+    if scope["state"] != "ruby":
+        return _fail(scope["state"])
+    return await run_in_threadpool(_watch_call, scope["home"], {"op": "inspect"}) or _fail("practice_unavailable")
+
+
+@router.post("/practice")
+async def practice_change(request: Request):
+    doc, err = await _body(request)
+    if err:
+        return _fail(err)
+    scope = _scope()
+    bad = _target_ok(scope, doc)
+    if bad:
+        return _fail(bad)
+    op = doc.get("op")
+    fields = {"target_profile", "op", "grant"}
+    if op in ("correct", "forget"):
+        fields.add("token")
+        if not _watch_ref(doc.get("token")):
+            return _fail("invalid:token")
+    elif op not in ("opt-in", "pause", "revoke"):
+        return _fail("invalid:op")
+    if set(doc) != fields or not _watch_ref(doc.get("grant")):
+        return _fail("invalid:payload")
+    del doc["target_profile"]
+    return await run_in_threadpool(_watch_call, scope["home"], doc) or _fail("practice_unavailable")

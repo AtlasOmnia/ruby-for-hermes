@@ -1,0 +1,24 @@
+{
+  "start": "2026-11-23T09:00:00-05:00",
+  "minutes_per_slot": 30,
+  "booking": "Reservation TEST77 confirmed at INN42\nStay: 2026-12-03 to 2026-12-07; 4 guests; 2 queens; breakfast included\nTotal including taxes and fees: USD 900.00\nFree cancellation before ",
+  "minimum_minor": 10000,
+  "confidence_floor": 90,
+  "quotes": {
+    "saving": {"total_minor": 71400},
+    "wrong_room": {"total_minor": 60000, "beds": "1 king"},
+    "small": {"total_minor": 85000},
+    "stale": {"total_minor": 71400, "age_minutes": 20},
+    "handled": {"total_minor": 71400, "handled": true}
+  },
+  "cases": [
+    {"id":"stay", "kind":"hotel", "cutoff_slot":6, "events":["book","wrong_room","saving","saving","handled","saving"], "preview_slot":2, "closure_slot":4},
+    {"id":"outage", "kind":"hotel", "cutoff_slot":5, "events":["book","lost","lost","saving","handled"], "preview_slot":3, "closure_slot":4, "recovery_slot":3},
+    {"id":"last_chance", "kind":"hotel", "cutoff_slot":2, "events":["book","saving","saving"], "preview_slot":1},
+    {"id":"too_late", "kind":"hotel", "cutoff_slot":2, "events":["book","wrong_room","saving","saving"]},
+    {"id":"closed_before_check", "kind":"hotel", "cutoff_slot":4, "events":["book","handled","saving"], "closure_slot":1},
+    {"id":"noise", "kind":"hotel", "cutoff_slot":4, "events":["book","small","stale","wrong_room"]},
+    {"id":"return_parcel", "kind":"return", "purchase":"PARCEL77", "cutoff_slot":4, "events":["register","pending","returned","pending"], "due_slot":1, "closure_slot":2},
+    {"id":"return_expired", "kind":"return", "purchase":"PARCEL88", "cutoff_slot":2, "events":["register","pending","pending"], "due_slot":1}
+  ]
+}

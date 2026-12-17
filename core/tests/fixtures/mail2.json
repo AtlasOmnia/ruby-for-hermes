@@ -1,0 +1,202 @@
+[
+  [
+    "return",
+    "2027-01-08",
+    "<p>Order confirmed. Return by 2027-01-08.</p><p>https://shop.invalid/help</p>"
+  ],
+  [
+    "hotel",
+    "2027-02-12",
+    "<h1>Booking confirmed</h1><p>Free cancellation until February 12, 2027.</p><p>Questions?</p>"
+  ],
+  [
+    "renewal",
+    "2027-03-01",
+    "<p>Your membership renews on March 1, 2027 for USD 29.99.</p><p>https://club.invalid</p>"
+  ],
+  [
+    "return",
+    "2027-01-17",
+    "<table><tr><td>Order confirmed</td><td>Return by</td><td>2027-01-17</td></tr></table>"
+  ],
+  [
+    "hotel",
+    "2027-04-10",
+    "<div>Room reservation confirmed.</div><div>Cancel without penalty by 2027-04-10.</div>"
+  ],
+  [
+    "renewal",
+    "2027-02-03",
+    "<p>Stream plan</p><p>Subscription will renew on 2027-02-03.</p><p>Need help?</p>"
+  ],
+  [
+    "return",
+    "2027-01-20",
+    "<h2>Your order has shipped</h2><p>Eligible for return until Jan 20, 2027.</p><p>Help: https://parcel.invalid</p>"
+  ],
+  [
+    "hotel",
+    "2027-05-12",
+    "<table><tr><th>Reservation confirmed</th></tr><tr><td>Cancellation deadline:</td><td>May 12, 2027.</td></tr></table>"
+  ],
+  [
+    "return",
+    "2027-01-09",
+    "<div>Purchase confirmed.<br>Returns accepted until January 9, 2027.</div><p>Questions?</p>"
+  ],
+  [
+    "renewal",
+    "2027-01-02",
+    "<p>Membership automatically renews on January 2, 2027.</p>"
+  ],
+  [
+    "hotel",
+    "2027-01-31",
+    "<h2>Booking is confirmed</h2><p>Cancel for free before 2027-01-31.</p><div>https://inn.invalid/stay</div>"
+  ],
+  [
+    "return",
+    "2027-04-09",
+    "<p>Your order was delivered.</p><p>Return window closes on April 9, 2027.</p><p>Need help?</p>"
+  ],
+  [
+    "renewal",
+    "2027-03-18",
+    "<table><tr><td>Subscription renews on</td><td>Mar 18, 2027</td></tr></table>"
+  ],
+  [
+    "hotel",
+    "2027-01-06",
+    "<p>Hotel booking confirmed. Free cancellation through 2027-01-06.</p><p>Questions?</p>"
+  ],
+  [
+    "return",
+    "2027-01-30",
+    "<p>Order is confirmed.</p><p>Return by <strong>2027-01-30</strong>.</p><p>https://store.invalid/support</p>"
+  ],
+  [
+    "renewal",
+    "2027-06-01",
+    "<div>Annual subscription renews on June 1, 2027 for $19.99.</div><p>Need help?</p>"
+  ],
+  [
+    "return",
+    "2027-02-28",
+    "<p>Order confirmed. Return by February 28, 2027.</p><a href=\"https://a.invalid\">Manage order</a>"
+  ],
+  [
+    "hotel",
+    "2027-02-11",
+    "<p>Reservation has been confirmed.</p><p>Free cancellation before 2027-02-11.</p><p>https://travel.invalid</p>"
+  ],
+  [
+    "renewal",
+    "2027-04-01",
+    "<p>Your membership will renew on April 1, 2027.</p><p>Questions?</p>"
+  ],
+  [
+    "return",
+    "2027-01-19",
+    "<p>We received your order. Send it back by January 19, 2027.</p>"
+  ],
+  [
+    "hotel",
+    "2027-03-08",
+    "<p>Stay secured. Last day to cancel for free: 8 March 2027.</p>"
+  ],
+  [
+    "renewal",
+    "2027-01-24",
+    "<p>Next automatic renewal: January 24, 2027.</p>"
+  ],
+  [
+    "return",
+    "2027-01-27",
+    "<p>Order confirmed on December 4, 2026. Return by January 27, 2027.</p>"
+  ],
+  [
+    "hotel",
+    "2027-06-09",
+    "<div>Reservation confirmed</div><p>Cancel by June 9, 2027.</p><p>Check-in June 12, 2027.</p>"
+  ],
+  [
+    null,
+    null,
+    "<p>Order confirmed. Return by 2027-01-08.</p><p>Final sale.</p>"
+  ],
+  [
+    null,
+    null,
+    "<p>Booking confirmed. Cancel by 2027-01-08.</p><p>Reservation canceled.</p>"
+  ],
+  [
+    null,
+    null,
+    "<div hidden>Membership renews on 2027-01-08.</div>"
+  ],
+  [
+    null,
+    null,
+    "<p style=\"display:none\">Order confirmed. Return by 2027-01-08.</p>"
+  ],
+  [
+    null,
+    null,
+    "<blockquote>Booking confirmed. Free cancellation until 2027-02-01.</blockquote>"
+  ],
+  [
+    null,
+    null,
+    "<p>Order confirmed. Return by 2027-01-08.</p><p>Return by 2027-01-09.</p>"
+  ],
+  [
+    null,
+    null,
+    "<p>Order confirmed.</p><p>https://help.invalid</p><p>Return by 2027-01-08.</p>"
+  ],
+  [
+    null,
+    null,
+    "<p>Subscription renews on 2027-01-08 for USD 30.00.</p><p>All prices CAD</p>"
+  ],
+  [
+    null,
+    null,
+    "<p>Membership renews on 2026-11-01.</p>"
+  ],
+  [
+    null,
+    null,
+    "<p>If your booking is confirmed, cancel by 2027-01-09.</p>"
+  ],
+  [
+    null,
+    null,
+    "<p>Order confirmed. Return by 2027-02-30.</p>"
+  ],
+  [
+    null,
+    null,
+    "<p>Order confirmed. Return by 2027-01-08.</p><!-- refunded -->"
+  ],
+  [
+    null,
+    null,
+    "<p>Questions? Membership renews on 2027-02-01?</p>"
+  ],
+  [
+    null,
+    null,
+    "<p>Free cancellation until 2027-01-01. Book today!</p>"
+  ],
+  [
+    null,
+    null,
+    "<p>Order confirmed.</p><p>Return by 2027-01-08.</p><p>Not eligible for returns. https://x.invalid</p>"
+  ],
+  [
+    null,
+    null,
+    "<p>Reservation confirmed. Cancel before 2027-01-08.</p><p>Non-refundable</p>"
+  ]
+]

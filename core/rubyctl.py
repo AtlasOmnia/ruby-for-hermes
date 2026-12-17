@@ -10,6 +10,7 @@ Run with Hermes' own Python so the supported cron store API (file-locked, same a
   ~/.hermes/hermes-agent/venv/bin/python rubyctl.py upgrade   [--hermes-home ~/.hermes] [--dry-run] [--force]
   ~/.hermes/hermes-agent/venv/bin/python rubyctl.py reschedule [--hermes-home ~/.hermes] [--dry-run]   # v4: jobs -> jobs.json grid + tz
   ~/.hermes/hermes-agent/venv/bin/python rubyctl.py status|verify [--hermes-home ~/.hermes]
+  HERMES_HOME=<synthetic-root>/profiles/ruby python rubyctl.py practice inspect|opt-in|pause|correct|forget|revoke [TOKEN]
   ~/.hermes/hermes-agent/venv/bin/python rubyctl.py hold|unhold   [--hermes-home ~/.hermes]
   ~/.hermes/hermes-agent/venv/bin/python rubyctl.py uninstall [--hermes-home ~/.hermes] [--dry-run]
   ~/.hermes/hermes-agent/venv/bin/python rubyctl.py facts list|show <id>|forget <id> [--json] [--data-dir DIR]
@@ -2853,8 +2854,27 @@ def goals_cmd(argv: list[str]) -> int:
     return 0 if doc.get("ok") else 2
 
 
+def practice_main(argv: list[str]) -> int:
+    """No data-dir, shell, or provider options. HERMES_HOME must name the ruby profile."""
+    from ruby import watch_controls
+    ap = argparse.ArgumentParser(prog="rubyctl.py practice", allow_abbrev=False,
+                                 description="Fictional personal watches only, in a strict synthetic shadow profile.")
+    ap.add_argument("op", choices=("inspect", "opt-in", "pause", "correct", "forget", "revoke"))
+    ap.add_argument("token", nargs="?", help="correct/forget only: the current token from inspect")
+    args = ap.parse_args(argv)
+    home = Path(os.environ.get("HERMES_HOME", ""))
+    if not home.is_absolute() or home.parts[-2:] != ("profiles", "ruby"):
+        print(json.dumps({"error": "ruby_profile_required"}))
+        return 2
+    result = watch_controls.command(home / "workspace", args.op, token=args.token)
+    print(json.dumps(result, sort_keys=True))
+    return 2 if "error" in result else 0
+
+
 def main() -> int:
     _safe_console()
+    if sys.argv[1:2] == ["practice"]:
+        return practice_main(sys.argv[2:])
     if sys.argv[1:2] == ["goals"]:   # its own option set (goal options would trip the shared parser below)
         return goals_cmd(sys.argv[2:])
     if sys.argv[1:2] == ["notices"]:   # W2 native notices: its own option set, the ruby profile only

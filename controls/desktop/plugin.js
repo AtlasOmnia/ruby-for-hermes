@@ -3024,6 +3024,67 @@ function almanacCard(a, locked, review) {
     }))
 }
 
+// Separate from provider setup: no provider, permissions, scheduler or real booking involved.
+function practiceView(v) {
+  const ref = x => typeof x === 'string' && /^[0-9a-f]{64}$/.test(x)
+  const stamp = x => Number.isSafeInteger(x) && x >= 0 && x <= 253402300799
+  if (!v || Object.keys(v).length !== 3 || !['off', 'on', 'paused', 'revoked'].includes(v.state) || !ref(v.grant) ||
+      !Array.isArray(v.watches) || v.watches.length > 128 || (['off', 'revoked'].includes(v.state) && v.watches.length)) return null
+  return v.watches.every(w => w && Object.keys(w).length === 5 && ref(w.token) && ref(w.evidence) &&
+    [w.checked_at, w.next_check, w.deadline].every(stamp) && w.checked_at <= w.next_check && w.next_check < w.deadline) ? v : null
+}
+
+function PracticePanel({ ctx, stale }) {
+  const [view, setView] = useState(null)
+  const [pending, setPending] = useState(null)
+  const [busy, setBusy] = useState(false)
+  const [failed, setFailed] = useState(false)
+  const seq = useRef(0)
+  const request = useCallback(async body => {
+    const n = ++seq.current
+    setBusy(true)
+    setPending(null)
+    try {
+      const result = practiceView(await ctx.rest('/practice', body ? { method: 'POST', body } : {}))
+      if (n === seq.current) { setView(result); setFailed(!result) }
+    } catch (err) {
+      if (n === seq.current) { setView(null); setFailed(parseRestError(err).status !== 404) }
+    } finally { if (n === seq.current) setBusy(false) }
+  }, [ctx])
+  useEffect(() => { request(); return () => { seq.current++ } }, [request])
+  useEffect(() => { if (stale) setPending(null) }, [stale])
+  if (!view && !failed) return null
+  const locked = busy || !!stale
+  const button = (label, op, explain, token) => e('button', { type: 'button', 'data-rc': `practice-${op}`,
+    disabled: locked || !!pending, onClick: () => setPending({ label, explain,
+      body: { op, target_profile: TARGET, grant: view.grant, ...(token ? { token } : {}) } }) }, label)
+  const stamp = x => new Date(x * 1000).toISOString().replace('T', ' ').replace('.000Z', ' UTC')
+  const state = view?.state
+  return e('section', { className: 'rc-card rc-span', 'aria-label': 'Practice watches', 'data-rc': 'practice', 'data-state': state || 'unavailable' },
+    e('h2', null, 'Practice watches'),
+    e('p', null, 'Fictional personal bookings only. No accounts are read, no messages are sent and no bookings change.'),
+    e('div', { className: 'rc-row' },
+      e('span', { role: 'status' }, failed ? 'Unavailable or changed. Refresh in a strict synthetic shadow profile to check the current state.'
+        : ({ on: 'On', paused: 'Paused', revoked: 'Revoked', off: 'Off' })[state]),
+      e('button', { type: 'button', disabled: busy, onClick: () => request() }, 'Refresh watches'),
+      view && (state === 'on' ? button('Pause', 'pause', 'Stop checks and keep the evidence for review.')
+        : button(state === 'paused' ? 'Resume' : 'Opt in', 'opt-in', 'Allow local checks of fictional evidence in practice mode.')),
+      ['on', 'paused'].includes(state) && button('Revoke', 'revoke', 'Stop checks and clear all active practice evidence.')),
+    pending && e('div', { className: 'rc-review', role: 'group', 'aria-label': 'Review practice change' },
+      e('p', null, pending.explain),
+      e('button', { type: 'button', disabled: locked, 'data-rc': 'practice-confirm', onClick: () => request(pending.body) }, `Confirm: ${pending.label}`),
+      e('button', { type: 'button', onClick: () => setPending(null) }, 'Cancel')),
+    view && view.watches.length === 128 && e('p', null, 'Showing the first 128 watches by deadline. Pause and revoke apply to all watches.'),
+    view && !view.watches.length && e('p', null, 'No active practice watches.'),
+    ...(view?.watches || []).map(w => e('div', { key: w.token, className: 'rc-note' },
+      e('details', null, e('summary', null, `Inspect evidence · ${w.evidence.slice(0, 12)}`),
+        e('p', { style: { overflowWrap: 'anywhere' } }, `Evidence reference: ${w.evidence}`),
+        e('p', null, `Verified: ${stamp(w.checked_at)} · Next check: ${stamp(w.next_check)} · Deadline: ${stamp(w.deadline)}`)),
+      e('div', { className: 'rc-row' },
+        button('Correct', 'correct', `Dismiss incorrect watch ${w.evidence.slice(0, 12)}. No replacement text is saved.`, w.token),
+        button('Forget', 'forget', `Remove evidence for ${w.evidence.slice(0, 12)} and suppress its replay.`, w.token)))))
+}
+
 export function ProvidersPanel({ ctx, p, stale = null, reload }) {
   const [pick, setPick] = useState({})          // role -> option key being considered
   const [ack, setAck] = useState({})            // role -> confirm code of the disclosure the user ticked as read
@@ -3065,7 +3126,7 @@ export function ProvidersPanel({ ctx, p, stale = null, reload }) {
   const wrap = (...kids) => e('div', { className: 'rc', role: 'region', 'aria-label': 'Ruby Choices' },
     e('div', { className: 'rc-head' }, e('h1', null, 'Choices'), e('span', { className: 'rc-chip' }, `Profile: ${TARGET}`)),
     e('p', { className: 'rc-muted' }, 'Choose which task manager, model and private messaging channel Ruby uses, from what this Hermes profile already has connected.'),
-    e('div', { className: 'rc-grid' }, staleBox, ...kids, limits))
+    e('div', { className: 'rc-grid' }, staleBox, ...kids, e(PracticePanel, { key: 'practice', ctx, stale }), limits))
 
   if (!p || p.ok !== true) {
     return wrap(e('section', { className: 'rc-card rc-span', 'aria-label': 'Provider choices unavailable', 'data-rc': 'providers-unavailable' },

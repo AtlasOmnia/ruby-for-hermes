@@ -85,6 +85,47 @@ const notices = (get, onPost = () => ({ error: 'unexpected' })) => (body, method
 
 test.beforeEach(() => { sdk.host.state.profile.set('ruby'); document.body.innerHTML = '' })
 
+// Exercise the sibling card through the same real Choices shell, not an isolated component.
+test('practice: explicit opt-in, inspect, pause, dismiss, forget and revoke with scoped requests', async () => {
+  const row = { token: hex('a'), evidence: hex('e'), checked_at: 10, next_check: 20, deadline: 30 }
+  const other = { ...row, token: hex('b') }
+  const states = [['off', []], ['on', [row, other]], ['paused', [row, other]], ['paused', [other]], ['paused', []], ['revoked', []]]
+  let idx = 0
+  const { ctx, el } = await open({ '/practice': (body, method) => {
+    if (method === 'POST') idx++
+    const [state, watches] = states[idx]
+    return { state, watches, grant: hex(String(idx)) }
+  } })
+  const panel = () => el.querySelector('[data-rc="practice"]')
+  const action = op => panel().querySelector(`[data-rc="practice-${op}"]`)
+  assert.equal(panel().dataset.state, 'off')
+  for (const op of ['opt-in', 'pause', 'correct', 'forget', 'revoke']) {
+    const grant = hex(String(idx))
+    const token = op === 'correct' ? row.token : op === 'forget' ? other.token : null
+    const n = idx
+    await click(action(op))
+    assert.equal(idx, n)
+    await click(action('confirm'))
+    assert.equal(idx, n + 1)
+    const last = ctx.calls.filter(c => c.path === '/practice').at(-1)
+    assert.deepEqual(last.body, { target_profile: 'ruby', op, grant, ...(token ? { token } : {}) })
+    assert.equal(panel().dataset.state, states[idx][0])
+    if (op === 'opt-in') {
+      await click(panel().querySelector('summary'))
+      assert.ok(panel().textContent.includes(row.evidence))
+      assert.ok(!panel().textContent.includes(row.token))
+    }
+  }
+})
+
+test('practice: unknown state exposes neither action nor raw payload', async () => {
+  const { el } = await open({ '/practice': { state: 'surprise', grant: hex('a'), watches: [] } })
+  const panel = el.querySelector('[data-rc="practice"]')
+  assert.equal(panel.dataset.state, 'unavailable')
+  assert.equal(panel.querySelector('[data-rc="practice-opt-in"]'), null)
+  assert.doesNotMatch(panel.textContent, /surprise/)
+})
+
 test('off with two eligible platforms: nothing preselected, nothing sent, the limits are explained', async () => {
   const { ctx, el } = await open({ '/notices': notices(() => status()) })
   const s = sec(el)

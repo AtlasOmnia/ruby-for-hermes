@@ -1,0 +1,362 @@
+[
+  {
+    "id": "d1",
+    "group": "layout",
+    "subject": "Your courtyard room is booked",
+    "html": "<html><body><table role=\"presentation\" width=\"100%\"><tr><td bgcolor=\"#eef4fa\"><b>Fennelglass Hotel</b></td></tr><tr><td>We confirmed your two-night stay. Free cancellation until <strong>January 8, 2027</strong>. After that, the first night is payable.</td></tr></table></body></html>",
+    "plain": null,
+    "kind": "hotel",
+    "day": "2027-01-08"
+  },
+  {
+    "id": "d2",
+    "group": "layout",
+    "subject": "Stoneware order delivered",
+    "html": "<html><body><article><header>Clayloop Supply</header><section style=\"padding:12px\">Your nesting bowls have arrived. Return your purchase for a full refund by <strong>February 14, 2027</strong>.</section></article></body></html>",
+    "plain": null,
+    "kind": "return",
+    "day": "2027-02-14"
+  },
+  {
+    "id": "d3",
+    "group": "layout",
+    "subject": "Your sketch library membership",
+    "html": "<html><body><div style=\"font:16px Georgia;color:#263643\"><h2>Inkspool Plus</h2><p>Your annual subscription will automatically renew on <strong>March 17, 2027</strong>. We will charge $48 to your saved payment method.</p></div></body></html>",
+    "plain": null,
+    "kind": "renewal",
+    "day": "2027-03-17"
+  },
+  {
+    "id": "d4",
+    "group": "layout",
+    "subject": "Loft suite confirmation",
+    "html": "<html><body><table cellpadding=\"9\"><tbody><tr><th scope=\"row\">Mothbay Inn</th><td>Your hotel reservation is confirmed.<br>Cancel free of charge by <strong>April 3, 2027</strong>.</td></tr></tbody></table></body></html>",
+    "plain": null,
+    "kind": "hotel",
+    "day": "2027-04-03"
+  },
+  {
+    "id": "d5",
+    "group": "layout",
+    "subject": "Next billing notice",
+    "html": "<html><body><main><h3>Orbitreed Radio</h3><aside style=\"border-left:3px solid teal;padding:8px\">Your monthly subscription renews automatically on <strong>May 21, 2027</strong> for $8. Manage your plan in Settings.</aside></main></body></html>",
+    "plain": null,
+    "kind": "renewal",
+    "day": "2027-05-21"
+  },
+  {
+    "id": "d6",
+    "group": "layout",
+    "subject": "Receipt for your folding lamp",
+    "html": "<html><body><section><strong>Pivotbud Goods</strong><br><span>Order PB-816 has been delivered. The last day to return your lamp for a refund is <strong>June 11, 2027</strong>.</span></section></body></html>",
+    "plain": null,
+    "kind": "return",
+    "day": "2027-06-11"
+  },
+  {
+    "id": "d7",
+    "group": "layout",
+    "subject": "Garden wing reservation",
+    "html": "<html><body><table style=\"border-collapse:collapse\"><caption>Quiltstone Hotel</caption><tr><td style=\"padding:14px\">One queen room reserved. Free cancellation through <strong>July 23, 2027</strong>. A one-night fee applies afterward.</td></tr></table></body></html>",
+    "plain": null,
+    "kind": "hotel",
+    "day": "2027-07-23"
+  },
+  {
+    "id": "d8",
+    "group": "layout",
+    "subject": "Your field journal has arrived",
+    "html": "<html><body><div><header style=\"letter-spacing:1px\">Siltleaf Paper</header><ul><li>You can return this purchase by <strong>August 5, 2027</strong> for a refund to your original payment method.</li></ul></div></body></html>",
+    "plain": null,
+    "kind": "return",
+    "day": "2027-08-05"
+  },
+  {
+    "id": "d9",
+    "group": "layout",
+    "subject": "Saver room confirmed",
+    "html": "<html><body><table role=\"presentation\" width=\"100%\"><tr><td bgcolor=\"#eef4fa\"><b>Ashquay Hotel</b></td></tr><tr><td>Check-in is <strong>January 20, 2027</strong>. Your nonrefundable rate does not include free cancellation.</td></tr></table></body></html>",
+    "plain": null,
+    "kind": null,
+    "day": null
+  },
+  {
+    "id": "d10",
+    "group": "layout",
+    "subject": "Lending desk reminder",
+    "html": "<html><body><article><header>Thistlewheel Library</header><section style=\"padding:12px\">Please return the borrowed projector by <strong>February 9, 2027</strong>. This is a library loan, not a purchase.</section></article></body></html>",
+    "plain": null,
+    "kind": null,
+    "day": null
+  },
+  {
+    "id": "d11",
+    "group": "layout",
+    "subject": "Your membership is ending",
+    "html": "<html><body><div style=\"font:16px Georgia;color:#263643\"><h2>Prismkite Club</h2><p>Automatic renewal is off. Access ends on <strong>March 2, 2027</strong> and you will not be charged.</p></div></body></html>",
+    "plain": null,
+    "kind": null,
+    "day": null
+  },
+  {
+    "id": "d12",
+    "group": "layout",
+    "subject": "Your return has been received",
+    "html": "<html><body><table cellpadding=\"9\"><tbody><tr><th scope=\"row\">Spokebloom Shop</th><td>We accepted your return. Expect the refund to appear on your statement by <strong>April 16, 2027</strong>.</td></tr></tbody></table></body></html>",
+    "plain": null,
+    "kind": null,
+    "day": null
+  },
+  {
+    "id": "d13",
+    "group": "layout",
+    "subject": "Rate preview for your search",
+    "html": "<html><body><main><h3>Tideflint Hotel</h3><aside style=\"border-left:3px solid teal;padding:8px\">Sample rate: free cancellation until <strong>May 7, 2027</strong>. No room has been booked.</aside></main></body></html>",
+    "plain": null,
+    "kind": null,
+    "day": null
+  },
+  {
+    "id": "l1",
+    "group": "long",
+    "subject": "Arrival guide for your terrace room",
+    "html": "<html><body><table role=\"presentation\" width=\"100%\"><tr><td bgcolor=\"#eef4fa\"><b>Hotel Larkcairn</b></td></tr><tr><td>Your hotel booking is confirmed. You can cancel free of charge until <strong>January 12, 2027</strong>.</td></tr></table><p>The guest entrance is under the striped awning on the square. From the tram platform, follow the covered walkway past the fountain and turn toward the blue doors.</p><p>If you arrive while housekeeping is still upstairs, we can store your luggage in the locked room beside reception. Keep the matching wooden tag with you.</p><p>Breakfast is served in the glass room overlooking the garden. There is a separate counter for hot dishes, and the kitchen keeps an ingredient list for each tray.</p><p>The reading room has a shelf of local walking guides and a rack of umbrellas. Both are for guests to borrow while exploring the old mill district.</p><p>For a quieter room, send a note with your floor preference. Rooms facing the courtyard get morning light while those on the lane have a view of the rooftops.</p><p>Bicycles can be stored beneath the west stairs. Ask the porter for access and bring your own lock, as the racks are shared with other guests.</p><p>Your reference appears just under the heading in the account view. If you contact the desk, include that reference in the subject so the team can pull up the right record.</p><p>We keep a printable copy in your library. Open the entry and choose Print summary for a version with the large photographs removed and space for your own notes.</p><p>The small map icon beside our studio opens directions to the public entrance. The gate facing the canal is for deliveries only, and the courtyard is closed to cars.</p><p>For large type or a copy suitable for a screen reader, write to the service desk. Tell us which format you prefer and we will use it for future correspondence too.</p></body></html>",
+    "plain": null,
+    "kind": "hotel",
+    "day": "2027-01-12"
+  },
+  {
+    "id": "l2",
+    "group": "long",
+    "subject": "Your desk set is here",
+    "html": "<html><body><article><header>Grainnest Workshop</header><section style=\"padding:12px\">Your order was delivered. Return your purchase by <strong>February 28, 2027</strong> for a full refund.</section></article><p>Please open the outer box along the dotted fold rather than cutting across the middle. A fabric pouch rests just below the lid and can catch on a sharp edge.</p><p>The natural finish may look slightly different from the sample shown on your screen. Our workshop sorts pieces by shade before packing a matching set.</p><p>For ordinary care, wipe the surface with a dry cloth and let it air out before storage. Strong cleaning sprays can leave a cloudy mark on the finish.</p><p>The illustrated leaflet shows how the pieces fit back into their sleeves. Keep the cardboard corners handy if you plan to move the set between rooms.</p><p>Our packing paper can go in household recycling once you peel away the tape. The cotton ties are useful for keeping loose cables together in a drawer.</p><p>Your parcel contains a packing slip in the side pocket of the paper wrap. The item number beside each description matches the small label on its inner carton.</p><p>Your reference appears just under the heading in the account view. If you contact the desk, include that reference in the subject so the team can pull up the right record.</p><p>We keep a printable copy in your library. Open the entry and choose Print summary for a version with the large photographs removed and space for your own notes.</p><p>The small map icon beside our studio opens directions to the public entrance. The gate facing the canal is for deliveries only, and the courtyard is closed to cars.</p><p>For large type or a copy suitable for a screen reader, write to the service desk. Tell us which format you prefer and we will use it for future correspondence too.</p></body></html>",
+    "plain": null,
+    "kind": "return",
+    "day": "2027-02-28"
+  },
+  {
+    "id": "l3",
+    "group": "long",
+    "subject": "Sound walks annual plan",
+    "html": "<html><body><div style=\"font:16px Georgia;color:#263643\"><h2>Reedhush Audio</h2><p>Your annual subscription automatically renews on <strong>March 19, 2027</strong> for $36.</p></div><p>Each recording has a text edition with descriptions of the background sounds. Use the transcript tab below the cover illustration to read along as you listen.</p><p>The studio notebook includes sketches from the field team and short essays on how they chose each location. These extras appear at the end of the chapter list.</p><p>You can hide finished episodes without deleting your bookmarks. Choose Unplayed in the shelf menu and switch back to All whenever you want to revisit a favorite.</p><p>Audio quality can be adjusted separately for mobile data and home networks. A smaller file is often enough for speech and leaves more room for saved episodes.</p><p>The new issue is in your listening shelf alongside the archive. Select the small ribbon on an episode to keep it in a separate queue for your next trip.</p><p>Playback resumes from the last chapter you finished. If you listen on more than one device, connect to the internet before switching so your place is saved.</p><p>Your reference appears just under the heading in the account view. If you contact the desk, include that reference in the subject so the team can pull up the right record.</p><p>We keep a printable copy in your library. Open the entry and choose Print summary for a version with the large photographs removed and space for your own notes.</p><p>The small map icon beside our studio opens directions to the public entrance. The gate facing the canal is for deliveries only, and the courtyard is closed to cars.</p><p>For large type or a copy suitable for a screen reader, write to the service desk. Tell us which format you prefer and we will use it for future correspondence too.</p></body></html>",
+    "plain": null,
+    "kind": "renewal",
+    "day": "2027-03-19"
+  },
+  {
+    "id": "l4",
+    "group": "long",
+    "subject": "Staying in the mill district",
+    "html": "<html><body><table cellpadding=\"9\"><tbody><tr><th scope=\"row\">Silkbarrow Inn</th><td>We reserved a twin room for you. Free cancellation until <strong>April 26, 2027</strong>.</td></tr></tbody></table><p>The reading room has a shelf of local walking guides and a rack of umbrellas. Both are for guests to borrow while exploring the old mill district.</p><p>For a quieter room, send a note with your floor preference. Rooms facing the courtyard get morning light while those on the lane have a view of the rooftops.</p><p>Bicycles can be stored beneath the west stairs. Ask the porter for access and bring your own lock, as the racks are shared with other guests.</p><p>The guest entrance is under the striped awning on the square. From the tram platform, follow the covered walkway past the fountain and turn toward the blue doors.</p><p>If you arrive while housekeeping is still upstairs, we can store your luggage in the locked room beside reception. Keep the matching wooden tag with you.</p><p>Breakfast is served in the glass room overlooking the garden. There is a separate counter for hot dishes, and the kitchen keeps an ingredient list for each tray.</p><p>Your reference appears just under the heading in the account view. If you contact the desk, include that reference in the subject so the team can pull up the right record.</p><p>We keep a printable copy in your library. Open the entry and choose Print summary for a version with the large photographs removed and space for your own notes.</p><p>The small map icon beside our studio opens directions to the public entrance. The gate facing the canal is for deliveries only, and the courtyard is closed to cars.</p><p>For large type or a copy suitable for a screen reader, write to the service desk. Tell us which format you prefer and we will use it for future correspondence too.</p></body></html>",
+    "plain": null,
+    "kind": "hotel",
+    "day": "2027-04-26"
+  },
+  {
+    "id": "l5",
+    "group": "long",
+    "subject": "Your listening plan and archive guide",
+    "html": "<html><body><main><h3>Echofern Editions</h3><aside style=\"border-left:3px solid teal;padding:8px\">Your monthly subscription will renew automatically on <strong>May 14, 2027</strong>. The charge is $6.</aside></main><p>You can hide finished episodes without deleting your bookmarks. Choose Unplayed in the shelf menu and switch back to All whenever you want to revisit a favorite.</p><p>Audio quality can be adjusted separately for mobile data and home networks. A smaller file is often enough for speech and leaves more room for saved episodes.</p><p>The new issue is in your listening shelf alongside the archive. Select the small ribbon on an episode to keep it in a separate queue for your next trip.</p><p>Playback resumes from the last chapter you finished. If you listen on more than one device, connect to the internet before switching so your place is saved.</p><p>Each recording has a text edition with descriptions of the background sounds. Use the transcript tab below the cover illustration to read along as you listen.</p><p>The studio notebook includes sketches from the field team and short essays on how they chose each location. These extras appear at the end of the chapter list.</p><p>Your reference appears just under the heading in the account view. If you contact the desk, include that reference in the subject so the team can pull up the right record.</p><p>We keep a printable copy in your library. Open the entry and choose Print summary for a version with the large photographs removed and space for your own notes.</p><p>The small map icon beside our studio opens directions to the public entrance. The gate facing the canal is for deliveries only, and the courtyard is closed to cars.</p><p>For large type or a copy suitable for a screen reader, write to the service desk. Tell us which format you prefer and we will use it for future correspondence too.</p><p>Our team reads replies in the order they arrive. Keeping follow-up questions in one conversation helps the next person on duty see what has already been discussed.</p><p>You can add a short label to this entry from the options menu. Labels are private to your account and do not appear on copies printed for someone else.</p><p>Our help pages include a guide to reading each section of this notice. Choose the question mark beside a heading to jump straight to its explanation.</p><p>If you prefer fewer messages, the preferences panel lets you combine editorial updates into a single digest while keeping individual service notices separate.</p></body></html>",
+    "plain": null,
+    "kind": "renewal",
+    "day": "2027-05-14"
+  },
+  {
+    "id": "l6",
+    "group": "long",
+    "subject": "Delivery note for your maple trays",
+    "html": "<html><body><section><strong>Corkwisp Store</strong><br><span>Your trays have arrived. You may return this purchase for a refund through <strong>June 18, 2027</strong>.</span></section><p>Our packing paper can go in household recycling once you peel away the tape. The cotton ties are useful for keeping loose cables together in a drawer.</p><p>Your parcel contains a packing slip in the side pocket of the paper wrap. The item number beside each description matches the small label on its inner carton.</p><p>Please open the outer box along the dotted fold rather than cutting across the middle. A fabric pouch rests just below the lid and can catch on a sharp edge.</p><p>The natural finish may look slightly different from the sample shown on your screen. Our workshop sorts pieces by shade before packing a matching set.</p><p>For ordinary care, wipe the surface with a dry cloth and let it air out before storage. Strong cleaning sprays can leave a cloudy mark on the finish.</p><p>The illustrated leaflet shows how the pieces fit back into their sleeves. Keep the cardboard corners handy if you plan to move the set between rooms.</p><p>Your reference appears just under the heading in the account view. If you contact the desk, include that reference in the subject so the team can pull up the right record.</p><p>We keep a printable copy in your library. Open the entry and choose Print summary for a version with the large photographs removed and space for your own notes.</p><p>The small map icon beside our studio opens directions to the public entrance. The gate facing the canal is for deliveries only, and the courtyard is closed to cars.</p><p>For large type or a copy suitable for a screen reader, write to the service desk. Tell us which format you prefer and we will use it for future correspondence too.</p><p>Our team reads replies in the order they arrive. Keeping follow-up questions in one conversation helps the next person on duty see what has already been discussed.</p><p>You can add a short label to this entry from the options menu. Labels are private to your account and do not appear on copies printed for someone else.</p><p>Our help pages include a guide to reading each section of this notice. Choose the question mark beside a heading to jump straight to its explanation.</p><p>If you prefer fewer messages, the preferences panel lets you combine editorial updates into a single digest while keeping individual service notices separate.</p></body></html>",
+    "plain": null,
+    "kind": "return",
+    "day": "2027-06-18"
+  },
+  {
+    "id": "l7",
+    "group": "long",
+    "subject": "Your hotel stay and guest services",
+    "html": "<html><body><table style=\"border-collapse:collapse\"><caption>Mossdial Hotel</caption><tr><td style=\"padding:14px\">Your room is confirmed. Cancel your reservation at no charge by <strong>July 30, 2027</strong>.</td></tr></table><p>The guest entrance is under the striped awning on the square. From the tram platform, follow the covered walkway past the fountain and turn toward the blue doors.</p><p>If you arrive while housekeeping is still upstairs, we can store your luggage in the locked room beside reception. Keep the matching wooden tag with you.</p><p>Breakfast is served in the glass room overlooking the garden. There is a separate counter for hot dishes, and the kitchen keeps an ingredient list for each tray.</p><p>The reading room has a shelf of local walking guides and a rack of umbrellas. Both are for guests to borrow while exploring the old mill district.</p><p>For a quieter room, send a note with your floor preference. Rooms facing the courtyard get morning light while those on the lane have a view of the rooftops.</p><p>Bicycles can be stored beneath the west stairs. Ask the porter for access and bring your own lock, as the racks are shared with other guests.</p><p>Your reference appears just under the heading in the account view. If you contact the desk, include that reference in the subject so the team can pull up the right record.</p><p>We keep a printable copy in your library. Open the entry and choose Print summary for a version with the large photographs removed and space for your own notes.</p><p>The small map icon beside our studio opens directions to the public entrance. The gate facing the canal is for deliveries only, and the courtyard is closed to cars.</p><p>For large type or a copy suitable for a screen reader, write to the service desk. Tell us which format you prefer and we will use it for future correspondence too.</p><p>Our team reads replies in the order they arrive. Keeping follow-up questions in one conversation helps the next person on duty see what has already been discussed.</p><p>You can add a short label to this entry from the options menu. Labels are private to your account and do not appear on copies printed for someone else.</p><p>Our help pages include a guide to reading each section of this notice. Choose the question mark beside a heading to jump straight to its explanation.</p><p>If you prefer fewer messages, the preferences panel lets you combine editorial updates into a single digest while keeping individual service notices separate.</p></body></html>",
+    "plain": null,
+    "kind": "hotel",
+    "day": "2027-07-30"
+  },
+  {
+    "id": "l8",
+    "group": "long",
+    "subject": "Field recordings membership",
+    "html": "<html><body><div><header style=\"letter-spacing:1px\">Rilltone Studio</header><ul><li>Your subscription renews automatically on <strong>August 22, 2027</strong> for $12 per month.</li></ul></div><p>Playback resumes from the last chapter you finished. If you listen on more than one device, connect to the internet before switching so your place is saved.</p><p>Each recording has a text edition with descriptions of the background sounds. Use the transcript tab below the cover illustration to read along as you listen.</p><p>The studio notebook includes sketches from the field team and short essays on how they chose each location. These extras appear at the end of the chapter list.</p><p>You can hide finished episodes without deleting your bookmarks. Choose Unplayed in the shelf menu and switch back to All whenever you want to revisit a favorite.</p><p>Audio quality can be adjusted separately for mobile data and home networks. A smaller file is often enough for speech and leaves more room for saved episodes.</p><p>The new issue is in your listening shelf alongside the archive. Select the small ribbon on an episode to keep it in a separate queue for your next trip.</p><p>Your reference appears just under the heading in the account view. If you contact the desk, include that reference in the subject so the team can pull up the right record.</p><p>We keep a printable copy in your library. Open the entry and choose Print summary for a version with the large photographs removed and space for your own notes.</p><p>The small map icon beside our studio opens directions to the public entrance. The gate facing the canal is for deliveries only, and the courtyard is closed to cars.</p><p>For large type or a copy suitable for a screen reader, write to the service desk. Tell us which format you prefer and we will use it for future correspondence too.</p><p>Our team reads replies in the order they arrive. Keeping follow-up questions in one conversation helps the next person on duty see what has already been discussed.</p><p>You can add a short label to this entry from the options menu. Labels are private to your account and do not appear on copies printed for someone else.</p><p>Our help pages include a guide to reading each section of this notice. Choose the question mark beside a heading to jump straight to its explanation.</p><p>If you prefer fewer messages, the preferences panel lets you combine editorial updates into a single digest while keeping individual service notices separate.</p></body></html>",
+    "plain": null,
+    "kind": "renewal",
+    "day": "2027-08-22"
+  },
+  {
+    "id": "l9",
+    "group": "long",
+    "subject": "Room rate details",
+    "html": "<html><body><table role=\"presentation\" width=\"100%\"><tr><td bgcolor=\"#eef4fa\"><b>Hotel Fablewick</b></td></tr><tr><td>Your reservation includes free cancellation until <strong>September 3, 2027</strong>.</td></tr></table><p>Breakfast is served in the glass room overlooking the garden. There is a separate counter for hot dishes, and the kitchen keeps an ingredient list for each tray.</p><p>The reading room has a shelf of local walking guides and a rack of umbrellas. Both are for guests to borrow while exploring the old mill district.</p><p>For a quieter room, send a note with your floor preference. Rooms facing the courtyard get morning light while those on the lane have a view of the rooftops.</p><p>Bicycles can be stored beneath the west stairs. Ask the porter for access and bring your own lock, as the racks are shared with other guests.</p><p>The guest entrance is under the striped awning on the square. From the tram platform, follow the covered walkway past the fountain and turn toward the blue doors.</p><p>If you arrive while housekeeping is still upstairs, we can store your luggage in the locked room beside reception. Keep the matching wooden tag with you.</p><p>Your reference appears just under the heading in the account view. If you contact the desk, include that reference in the subject so the team can pull up the right record.</p><p>We keep a printable copy in your library. Open the entry and choose Print summary for a version with the large photographs removed and space for your own notes.</p><p>The small map icon beside our studio opens directions to the public entrance. The gate facing the canal is for deliveries only, and the courtyard is closed to cars.</p><p>For large type or a copy suitable for a screen reader, write to the service desk. Tell us which format you prefer and we will use it for future correspondence too.</p><p>Our team reads replies in the order they arrive. Keeping follow-up questions in one conversation helps the next person on duty see what has already been discussed.</p><p>You can add a short label to this entry from the options menu. Labels are private to your account and do not appear on copies printed for someone else.</p><p>Our help pages include a guide to reading each section of this notice. Choose the question mark beside a heading to jump straight to its explanation.</p><p>If you prefer fewer messages, the preferences panel lets you combine editorial updates into a single digest while keeping individual service notices separate.</p><footer>Correction: the flexible rate above was replaced. Your final booking is nonrefundable and cannot be canceled for free.</footer></body></html>",
+    "plain": null,
+    "kind": null,
+    "day": null
+  },
+  {
+    "id": "l10",
+    "group": "long",
+    "subject": "Your walnut set",
+    "html": "<html><body><article><header>Pithline Shop</header><section style=\"padding:12px\">Return your purchase by <strong>October 9, 2027</strong> for a refund.</section></article><p>For ordinary care, wipe the surface with a dry cloth and let it air out before storage. Strong cleaning sprays can leave a cloudy mark on the finish.</p><p>The illustrated leaflet shows how the pieces fit back into their sleeves. Keep the cardboard corners handy if you plan to move the set between rooms.</p><p>Our packing paper can go in household recycling once you peel away the tape. The cotton ties are useful for keeping loose cables together in a drawer.</p><p>Your parcel contains a packing slip in the side pocket of the paper wrap. The item number beside each description matches the small label on its inner carton.</p><p>Please open the outer box along the dotted fold rather than cutting across the middle. A fabric pouch rests just below the lid and can catch on a sharp edge.</p><p>The natural finish may look slightly different from the sample shown on your screen. Our workshop sorts pieces by shade before packing a matching set.</p><p>Your reference appears just under the heading in the account view. If you contact the desk, include that reference in the subject so the team can pull up the right record.</p><p>We keep a printable copy in your library. Open the entry and choose Print summary for a version with the large photographs removed and space for your own notes.</p><p>The small map icon beside our studio opens directions to the public entrance. The gate facing the canal is for deliveries only, and the courtyard is closed to cars.</p><p>For large type or a copy suitable for a screen reader, write to the service desk. Tell us which format you prefer and we will use it for future correspondence too.</p><p>Our team reads replies in the order they arrive. Keeping follow-up questions in one conversation helps the next person on duty see what has already been discussed.</p><p>You can add a short label to this entry from the options menu. Labels are private to your account and do not appear on copies printed for someone else.</p><p>Our help pages include a guide to reading each section of this notice. Choose the question mark beside a heading to jump straight to its explanation.</p><p>If you prefer fewer messages, the preferences panel lets you combine editorial updates into a single digest while keeping individual service notices separate.</p><footer>Order override: the standard policy above does not apply. Your set was engraved and is final sale. No returns are accepted.</footer></body></html>",
+    "plain": null,
+    "kind": null,
+    "day": null
+  },
+  {
+    "id": "l11",
+    "group": "long",
+    "subject": "Archive access update",
+    "html": "<html><body><div style=\"font:16px Georgia;color:#263643\"><h2>Hollowtape Audio</h2><p>Your subscription automatically renews on <strong>November 11, 2027</strong> for $22.</p></div><p>You can hide finished episodes without deleting your bookmarks. Choose Unplayed in the shelf menu and switch back to All whenever you want to revisit a favorite.</p><p>Audio quality can be adjusted separately for mobile data and home networks. A smaller file is often enough for speech and leaves more room for saved episodes.</p><p>The new issue is in your listening shelf alongside the archive. Select the small ribbon on an episode to keep it in a separate queue for your next trip.</p><p>Playback resumes from the last chapter you finished. If you listen on more than one device, connect to the internet before switching so your place is saved.</p><p>Each recording has a text edition with descriptions of the background sounds. Use the transcript tab below the cover illustration to read along as you listen.</p><p>The studio notebook includes sketches from the field team and short essays on how they chose each location. These extras appear at the end of the chapter list.</p><p>Your reference appears just under the heading in the account view. If you contact the desk, include that reference in the subject so the team can pull up the right record.</p><p>We keep a printable copy in your library. Open the entry and choose Print summary for a version with the large photographs removed and space for your own notes.</p><p>The small map icon beside our studio opens directions to the public entrance. The gate facing the canal is for deliveries only, and the courtyard is closed to cars.</p><p>For large type or a copy suitable for a screen reader, write to the service desk. Tell us which format you prefer and we will use it for future correspondence too.</p><p>Our team reads replies in the order they arrive. Keeping follow-up questions in one conversation helps the next person on duty see what has already been discussed.</p><p>You can add a short label to this entry from the options menu. Labels are private to your account and do not appear on copies printed for someone else.</p><p>Our help pages include a guide to reading each section of this notice. Choose the question mark beside a heading to jump straight to its explanation.</p><p>If you prefer fewer messages, the preferences panel lets you combine editorial updates into a single digest while keeping individual service notices separate.</p><footer>Account correction: we processed your cancellation after preparing this notice. Automatic renewal is disabled. There will be no charge.</footer></body></html>",
+    "plain": null,
+    "kind": null,
+    "day": null
+  },
+  {
+    "id": "l12",
+    "group": "long",
+    "subject": "Latest booking details",
+    "html": "<html><body><table cellpadding=\"9\"><tbody><tr><th scope=\"row\">Hazelspire Inn</th><td>Your hotel booking is confirmed with free cancellation through <strong>December 4, 2027</strong>.</td></tr></tbody></table><p>Bicycles can be stored beneath the west stairs. Ask the porter for access and bring your own lock, as the racks are shared with other guests.</p><p>The guest entrance is under the striped awning on the square. From the tram platform, follow the covered walkway past the fountain and turn toward the blue doors.</p><p>If you arrive while housekeeping is still upstairs, we can store your luggage in the locked room beside reception. Keep the matching wooden tag with you.</p><p>Breakfast is served in the glass room overlooking the garden. There is a separate counter for hot dishes, and the kitchen keeps an ingredient list for each tray.</p><p>The reading room has a shelf of local walking guides and a rack of umbrellas. Both are for guests to borrow while exploring the old mill district.</p><p>For a quieter room, send a note with your floor preference. Rooms facing the courtyard get morning light while those on the lane have a view of the rooftops.</p><p>Your reference appears just under the heading in the account view. If you contact the desk, include that reference in the subject so the team can pull up the right record.</p><p>We keep a printable copy in your library. Open the entry and choose Print summary for a version with the large photographs removed and space for your own notes.</p><p>The small map icon beside our studio opens directions to the public entrance. The gate facing the canal is for deliveries only, and the courtyard is closed to cars.</p><p>For large type or a copy suitable for a screen reader, write to the service desk. Tell us which format you prefer and we will use it for future correspondence too.</p><p>Our team reads replies in the order they arrive. Keeping follow-up questions in one conversation helps the next person on duty see what has already been discussed.</p><p>You can add a short label to this entry from the options menu. Labels are private to your account and do not appear on copies printed for someone else.</p><p>Our help pages include a guide to reading each section of this notice. Choose the question mark beside a heading to jump straight to its explanation.</p><p>If you prefer fewer messages, the preferences panel lets you combine editorial updates into a single digest while keeping individual service notices separate.</p><footer>Final status: this booking was canceled in full. The deposit has been refunded and no reservation remains.</footer></body></html>",
+    "plain": null,
+    "kind": null,
+    "day": null
+  },
+  {
+    "id": "l13",
+    "group": "long",
+    "subject": "Your plan statement",
+    "html": "<html><body><main><h3>Tonalburrow</h3><aside style=\"border-left:3px solid teal;padding:8px\">Your annual subscription will automatically renew on <strong>December 13, 2027</strong>.</aside></main><p>The new issue is in your listening shelf alongside the archive. Select the small ribbon on an episode to keep it in a separate queue for your next trip.</p><p>Playback resumes from the last chapter you finished. If you listen on more than one device, connect to the internet before switching so your place is saved.</p><p>Each recording has a text edition with descriptions of the background sounds. Use the transcript tab below the cover illustration to read along as you listen.</p><p>The studio notebook includes sketches from the field team and short essays on how they chose each location. These extras appear at the end of the chapter list.</p><p>You can hide finished episodes without deleting your bookmarks. Choose Unplayed in the shelf menu and switch back to All whenever you want to revisit a favorite.</p><p>Audio quality can be adjusted separately for mobile data and home networks. A smaller file is often enough for speech and leaves more room for saved episodes.</p><p>Your reference appears just under the heading in the account view. If you contact the desk, include that reference in the subject so the team can pull up the right record.</p><p>We keep a printable copy in your library. Open the entry and choose Print summary for a version with the large photographs removed and space for your own notes.</p><p>The small map icon beside our studio opens directions to the public entrance. The gate facing the canal is for deliveries only, and the courtyard is closed to cars.</p><p>For large type or a copy suitable for a screen reader, write to the service desk. Tell us which format you prefer and we will use it for future correspondence too.</p><p>Our team reads replies in the order they arrive. Keeping follow-up questions in one conversation helps the next person on duty see what has already been discussed.</p><p>You can add a short label to this entry from the options menu. Labels are private to your account and do not appear on copies printed for someone else.</p><p>Our help pages include a guide to reading each section of this notice. Choose the question mark beside a heading to jump straight to its explanation.</p><p>If you prefer fewer messages, the preferences panel lets you combine editorial updates into a single digest while keeping individual service notices separate.</p><footer>Updated terms supersede the notice above. Your account was moved to a prepaid pass with no automatic renewal.</footer></body></html>",
+    "plain": null,
+    "kind": null,
+    "day": null
+  },
+  {
+    "id": "a1",
+    "group": "alternative",
+    "subject": "Window seat suite booked",
+    "html": "<html><body><table role=\"presentation\" width=\"100%\"><tr><td bgcolor=\"#eef4fa\"><b>Cloudthatch Hotel</b></td></tr><tr><td>Your suite is reserved. Free cancellation until <strong>January 29, 2027</strong>.</td></tr></table></body></html>",
+    "plain": "Cloudthatch Hotel\n\nSuite confirmed. Cancel at no cost until January 29, 2027.",
+    "kind": "hotel",
+    "day": "2027-01-29"
+  },
+  {
+    "id": "a2",
+    "group": "alternative",
+    "subject": "Boot rack delivery",
+    "html": "<html><body><article><header>Pinecoil Outfitters</header><section style=\"padding:12px\">Your boot rack has arrived. Return it for a refund by <strong>February 17, 2027</strong>.</section></article></body></html>",
+    "plain": "Pinecoil Outfitters\n\nDelivered: boot rack. Return deadline for a refund: February 17, 2027.",
+    "kind": "return",
+    "day": "2027-02-17"
+  },
+  {
+    "id": "a3",
+    "group": "alternative",
+    "subject": "Monthly plan reminder",
+    "html": "<html><body><div style=\"font:16px Georgia;color:#263643\"><h2>Threadorbit Pro</h2><p>Your subscription automatically renews on <strong>March 24, 2027</strong> for $9.</p></div></body></html>",
+    "plain": "Threadorbit Pro\n\nYour $9 subscription will renew automatically on March 24, 2027.",
+    "kind": "renewal",
+    "day": "2027-03-24"
+  },
+  {
+    "id": "a4",
+    "group": "alternative",
+    "subject": "Room confirmation",
+    "html": "<html><body><table cellpadding=\"9\"><tbody><tr><th scope=\"row\">Hotel Copperfinch</th><td>Your double room is booked. Cancel free of charge through <strong>April 8, 2027</strong>.</td></tr></tbody></table></body></html>",
+    "plain": "Hotel Copperfinch\n\nDouble room confirmed. Free cancellation through April 8, 2027.",
+    "kind": "hotel",
+    "day": "2027-04-08"
+  },
+  {
+    "id": "a5",
+    "group": "alternative",
+    "subject": "Order receipt: picnic rug",
+    "html": "<html><body><main><h3>Meadowbolt Goods</h3><aside style=\"border-left:3px solid teal;padding:8px\">Your purchase was delivered. Return your picnic rug by <strong>May 19, 2027</strong> for a refund.</aside></main></body></html>",
+    "plain": "Meadowbolt Goods\n\nPicnic rug delivered. You may return it for a refund by May 19, 2027.",
+    "kind": "return",
+    "day": "2027-05-19"
+  },
+  {
+    "id": "a6",
+    "group": "alternative",
+    "subject": "Studio plan billing",
+    "html": "<html><body><section><strong>Loopmoss Studio</strong><br><span>Your annual subscription renews automatically on <strong>June 27, 2027</strong> for $72.</span></section></body></html>",
+    "plain": "Loopmoss Studio\n\nYour $72 annual subscription will automatically renew on June 27, 2027.",
+    "kind": "renewal",
+    "day": "2027-06-27"
+  },
+  {
+    "id": "a7",
+    "group": "alternative",
+    "subject": "Headphone stand delivered",
+    "html": "<html><body><table style=\"border-collapse:collapse\"><caption>Bentwillow Works</caption><tr><td style=\"padding:14px\">Return your purchased stand for a full refund by <strong>July 12, 2027</strong>.</td></tr></table></body></html>",
+    "plain": "Bentwillow Works\n\nYour stand is eligible for return and a full refund until July 12, 2027.",
+    "kind": "return",
+    "day": "2027-07-12"
+  },
+  {
+    "id": "a8",
+    "group": "alternative",
+    "subject": "Harbor room itinerary",
+    "html": "<html><body><div><header style=\"letter-spacing:1px\">Hotel Driftskein</header><ul><li>Your harbor room reservation is confirmed. Free cancellation until <strong>August 31, 2027</strong>.</li></ul></div></body></html>",
+    "plain": "Hotel Driftskein\n\nHarbor room booked. Cancel for free until August 31, 2027.",
+    "kind": "hotel",
+    "day": "2027-08-31"
+  },
+  {
+    "id": "a9",
+    "group": "alternative",
+    "subject": "Stay details",
+    "html": "<html><body><table role=\"presentation\" width=\"100%\"><tr><td bgcolor=\"#eef4fa\"><b>Pebblewharf Hotel</b></td></tr><tr><td>Your room is booked. Free cancellation until <strong>September 14, 2027</strong>.</td></tr></table></body></html>",
+    "plain": "Pebblewharf Hotel\n\nYour room is booked. Free cancellation until September 18, 2027.",
+    "kind": null,
+    "day": null
+  },
+  {
+    "id": "a10",
+    "group": "alternative",
+    "subject": "Your canvas case",
+    "html": "<html><body><article><header>Dockplum Store</header><section style=\"padding:12px\">Return your purchase for a refund by <strong>October 3, 2027</strong>.</section></article></body></html>",
+    "plain": "Dockplum Store\n\nYour canvas case is final sale. No returns or refunds.",
+    "kind": null,
+    "day": null
+  },
+  {
+    "id": "a11",
+    "group": "alternative",
+    "subject": "Plan confirmation",
+    "html": "<html><body><div style=\"font:16px Georgia;color:#263643\"><h2>Frostloom Plus</h2><p>Your subscription will automatically renew on <strong>November 16, 2027</strong>.</p></div></body></html>",
+    "plain": "Frostloom Plus\n\nAutomatic renewal is off. Your subscription ends on November 16, 2027.",
+    "kind": null,
+    "day": null
+  },
+  {
+    "id": "a12",
+    "group": "alternative",
+    "subject": "Your shelf order",
+    "html": "<html><body><table cellpadding=\"9\"><tbody><tr><th scope=\"row\">Linencrag Supply</th><td>Your shelf was delivered. Return your purchase by <strong>December 7, 2027</strong>.</td></tr></tbody></table></body></html>",
+    "plain": "Linencrag Supply\n\nYour shelf was delivered. Return your purchase by December 17, 2027.",
+    "kind": null,
+    "day": null
+  },
+  {
+    "id": "a13",
+    "group": "alternative",
+    "subject": "Reservation status",
+    "html": "<html><body><main><h3>Hotel Thornpool</h3><aside style=\"border-left:3px solid teal;padding:8px\">Booking confirmed. Free cancellation through <strong>September 28, 2027</strong>.</aside></main></body></html>",
+    "plain": "Hotel Thornpool\n\nYour reservation has been canceled. No active stay remains.",
+    "kind": null,
+    "day": null
+  },
+  {
+    "id": "a14",
+    "group": "alternative",
+    "subject": "Upcoming subscription payment",
+    "html": "<html><body><section><strong>Flickerclay Club</strong><br><span>Your subscription automatically renews on <strong>October 22, 2027</strong> for $19.</span></section></body></html>",
+    "plain": "Flickerclay Club\n\nYour subscription automatically renews on October 29, 2027 for $19.",
+    "kind": null,
+    "day": null
+  }
+]

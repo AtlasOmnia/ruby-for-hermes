@@ -325,8 +325,11 @@ def mission_sync(data: Path, now: datetime) -> dict:
 
 
 def run(now: datetime | None = None, collectors: dict | None = None, scan_router=None, judge_router=None,
-        clock=None, transport=None, host=None) -> dict:
+        clock=None, transport=None, host=None, *, practice_feed=None) -> dict:
     """``host``: the optional trusted in-process ``provider_runtime.RuntimeHost`` (see the module docstring)."""
+    if practice_feed is not None:
+        practice_feed.result = None
+        practice_feed.health = None
     now = now or _now()
     data = paths.data_dir()
     mission_sync(data, now)
@@ -382,13 +385,13 @@ def run(now: datetime | None = None, collectors: dict | None = None, scan_router
     ceff = controls.begin_tick(data, now, rec["tick_id"])
     try:
         return _run_loaded(now, data, rec, cfg, ccfg, dcfg, icfg, rcfg, dpcfg, jcfg, judge_router, collectors,
-                           scan_router, clock, transport, ceff, rt)
+                           scan_router, clock, transport, ceff, rt, practice_feed)
     finally:
         controls.end_tick()
 
 
 def _run_loaded(now, data, rec, cfg, ccfg, dcfg, icfg, rcfg, dpcfg, jcfg, judge_router, collectors, scan_router,
-                clock, transport, ceff, rt=None) -> dict:
+                clock, transport, ceff, rt=None, practice_feed=None) -> dict:
     rt = rt or provider_runtime.Runtime()
     clock = clock or time.monotonic
     t_start = clock()
@@ -475,6 +478,23 @@ def _run_loaded(now, data, rec, cfg, ccfg, dcfg, icfg, rcfg, dpcfg, jcfg, judge_
                 _finish(rec, "held", rt.snapshot_refusal(), "held", now)
             else:
                 _snapshot_step(rec, ccfg, now, collectors, rt.task_binding)
+            # A trusted in-process practice harness only; never selected by a message or settings.
+            # Run separately from novelty: an unchanged snapshot may have a check due.
+            if (practice_feed is not None and cfg["mode"] == "shadow" and slot and not dnd
+                    and rec["decision"] in ("ran_noop", "gated_silent", "model_silent", "offer", "question")
+                    and firewall.policy_of(ccfg) == {"environment": "synthetic", "strict": True, "sources": {}}):
+                def allowed():
+                    current = controls.effective(data, now)
+                    return (current.source_state in ("absent", "ok") and current.hours_open
+                            and current.digest == ceff.digest and current.source_state == ceff.source_state
+                            and not current.dnd_active and not controls._held(data, now)
+                            and controls._last_stop(data) is None and paths.load_config(data)["mode"] == "shadow"
+                            and firewall.policy_of(collectors_config.load(data)) == firewall.policy_of(ccfg))
+
+                try:
+                    practice_feed.process(conn, now, allowed)
+                except Exception:  # isolate practice failures; never log source content
+                    practice_feed.result = None
             secondary = not rt.secondary_fenced      # runtime6: not wired to saved choices -> not run with any
             if secondary and slot is not None and not dnd and jcfg is not None and rcfg["mode"] != "off":
                 _rhythm_step(conn, rec, data=data, cfg=cfg, rcfg=rcfg, ccfg=ccfg, jcfg=jcfg, router=judge_router,
