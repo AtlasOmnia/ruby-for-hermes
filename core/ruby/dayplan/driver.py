@@ -893,6 +893,14 @@ def _ping(conn, plan, b, ping_kind: str, text: str, now: datetime, dcfg: dict, b
     return live.send(conn, plan, b, ping_kind, text, now, title_policy=tp, ladder=ladder)
 
 
+def _pinged(conn, eid: int) -> bool:
+    """Did event ``eid`` actually go out (live) or would it have (shadow)? Only PINGED outcomes count: a suppressed
+    or refused ping must NOT mark the block as asked/nudged, so a later tick can still ask it — the same rule
+    ``_conflict_ask`` applies when it sets its pending marker."""
+    ev = conn.execute("SELECT outcome FROM day_events WHERE id = ?", (eid,)).fetchone()
+    return ev is not None and ev["outcome"] in PINGED
+
+
 def _safe_task_title(title) -> bool:
     """Keep quoted task data distinct from links, plan times and reply instructions."""
     if (not isinstance(title, str) or not 1 <= len(title) <= 120 or title.strip() != title
@@ -1311,8 +1319,10 @@ def _loop(conn, plan, *, dcfg: dict, now: datetime, snap: dict, counts: dict, li
                        title_policy=schema.TITLE_POINTER_ONLY if b["pointer_only"] else schema.TITLE_TASK)
             elif dcfg["start_nudges"]:
                 oc = _off_calendar(plan, b, soft)
-                _ping(conn, plan, b, "start_nudge", _texts(b, "start_nudge", soft, oc), now, dcfg, busy_now, counts,
-                      live, ladder=_ping_ladder(b, "start_nudge", soft, oc))
+                eid = _ping(conn, plan, b, "start_nudge", _texts(b, "start_nudge", soft, oc), now, dcfg, busy_now,
+                            counts, live, ladder=_ping_ladder(b, "start_nudge", soft, oc))
+                if not _pinged(conn, eid):
+                    continue     # suppressed: do not mark nudged — a later tick retries (as _conflict_ask does)
             _set_block(conn, b, now, nudged_at=store.iso(now))
         elif now >= end:
             kind = replan.end_check_kind(_planned(conn, b))
@@ -1332,6 +1342,8 @@ def _loop(conn, plan, *, dcfg: dict, now: datetime, snap: dict, counts: dict, li
             oc = _off_calendar(plan, b, soft)
             eid = _ping(conn, plan, b, kind, _texts(b, kind, soft, oc, style, hint), now, dcfg, busy_now, counts, live,
                         ladder=_ping_ladder(b, kind, soft, oc, style, hint))
+            if not _pinged(conn, eid):
+                continue         # suppressed: the question stays pending for a later tick (as _conflict_ask does)
             _set_block(conn, b, now, checked_at=store.iso(now), check_event_id=eid, check_kind=kind)
     if no_slot:
         _conflict_ask(conn, plan, no_slot, now, dcfg, busy_now, counts, live)

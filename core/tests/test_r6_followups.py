@@ -152,8 +152,10 @@ def test_block_left_off_by_a_partial_go_is_not_called_a_block(data_dir, queues):
     late = _block_pings(data_dir)[before:]
     off = [e["text"] for e in late if e["ref"] == "todoist:1"]
     on = [e["text"] for e in late if e["ref"] in ("todoist:3", "todoist:9")]
-    assert off == ["Renew library card: planned for now, 30 min",                    # no "block" claimed;
-                   "Renew library card: done? Reply done · +30 · later · tomorrow · skip"]   # tomorrow still works
+    # the moved block's start nudge loses its cadence slot (suppressed, retried, the block ends before the slot
+    # frees — journal shows it); the end check still goes out and still never claims a "block". Nudge wording for
+    # off-calendar blocks is pinned in test_r5_soft_plan / test_private_imsg_titles.
+    assert off == ["Renew library card: done? Reply done · +30 · later · tomorrow · skip"]   # tomorrow still works
     assert "Quote follow-up for the office job block now, 45 min" in on        # on-calendar blocks keep their wording
 
 
