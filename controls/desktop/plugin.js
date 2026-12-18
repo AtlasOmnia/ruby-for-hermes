@@ -4181,7 +4181,7 @@ const MISSION_CODE_TEXT = {
   disclosure_required: 'Automatic public research needs its sources set up and the disclosure accepted in Ruby\u2019s own local setup first. Nothing was changed.',
   unsupported_topology: TOPOLOGY_TEXT,
   not_ruby_profile: 'Prep work belongs to Ruby\u2019s own profile. Switch to it to see it.',
-  not_set_up: 'Prep work is not set up yet. Set it up with Ruby\u2019s own local setup on this computer first; this page cannot do that.',
+  not_set_up: 'Prep work is not set up yet. Use Ruby\u2019s local setup to choose events, sources and limits.',
   missions_held: 'Ruby is paused, so prep work cannot be turned on now. Turning it off or cancelling something still works. Nothing was changed.',
   missions_stopped: 'Your Stop pauses prep work, and saving with prep work on cannot start it again. To start it again, turn prep work off and save, then turn it on and save. Nothing was changed.',
   invalidate_failed: 'Ruby could not confirm that the prep work approvals it passed on were withdrawn, so it refused this change. Nothing was changed.',
@@ -4254,19 +4254,453 @@ const PENDING_TEXT = 'Ruby has not confirmed that the prep work approvals it pas
 // "Was it useful?" answers, in the order Ruby lists its feedback labels.
 const MISSION_ANSWER_TEXT = { useful: 'Yes', not_useful: 'No', too_late: 'Too late', incorrect: 'It was wrong' }
 const MISSION_NEVER = [
-  'Buy or delete anything, whatever the settings say.',
+  'Buy or delete anything, whatever the settings say, while preparing a packet.',
   'Send messages, change your calendar or create tasks. Ruby has no approved way to do that here.',
   'Change Todoist. That only happens through Ruby\u2019s own exact approval, never from this page.',
-  'Approve its own work. You do that, in Ruby\u2019s local tool on this computer; nothing on this page approves.',
+  'Approve its own work. You do that, in Ruby\u2019s local tool on this computer; nothing on this page approves a prepared packet.',
   'Research the web on its own. Public research needs its sources set up and a disclosure accepted in Ruby\u2019s local setup first.',
   'Show the text, titles or file paths of prepared work here. You read prepared packets in Ruby\u2019s local viewer.'
 ]
+
+// ---------------------------------------------------------------- Personal meeting briefs (Beta 8)
+// One approval inside Prep work: Ruby may prepare previews of briefs for personal meetings only, for 7 days. Served by
+// GET /proactive/state. Every change goes POST /proactive/intent (Ruby's review: its fresh state, plain effects and a
+// short-lived single-use intent) -> an explicit confirm with its own unticked boxes -> POST /proactive/commit with
+// exactly the reviewed op, that intent and the two acknowledgements the review asked for. Afterwards the state is read
+// again and shown as Ruby reports it. A backend without the route (404) shows nothing. Nothing is sent on render or
+// reload; this page never shows previews and never clears a Stop or a Pause.
+export const PROACTIVE_STATES = ['off', 'on', 'expired', 'stopped', 'invalid']
+export const PROACTIVE_INTENT_S = 120
+const PROACTIVE_KEYS = ['state', 'setup_required', 'enable_required', 'stop_at', 'expires_at', 'can_enable', 'can_disable', 'reason']
+export const PROACTIVE_SCOPE = [
+  'This approval covers meetings in your personal calendar and dated personal tasks only. Turning on prep work can also resume choices you already made.',
+  'Briefs turn off 7 days after approval. They never renew on their own.',
+  'Ruby looks up to 72 hours ahead, makes at most 3 previews a day, and asks the model on this computer at most 12 times each time it runs.',
+  'No web search for briefs. Use a local model you trust not to forward data.',
+  'For briefs, Ruby never sends, books, accepts or replies to anything, and gets no new permissions.',
+  'Previews stay on this computer. This page never shows them.',
+  'Consent is local to your operating system account. Other software running under your operating system account can also record consent.'
+]
+const PROACTIVE_STATE_TEXT = {
+  off: ['Off. Ruby prepares no personal meeting briefs.', 'neutral'],
+  on: ['On. Ruby can prepare previews for personal meetings and dated personal tasks on this computer only.', 'ok'],
+  expired: ['Your 7-day approval has ended, so Ruby prepares no briefs. It does not renew on its own.', 'neutral'],
+  stopped: ['Your Stop is in force, so Ruby prepares no briefs.', 'warn'],
+  invalid: ['Ruby could not verify the current brief settings.', 'warn']
+}
+const CLEANUP_NOTICE = 'Personal meeting briefs are off, but some local previews may remain. Ruby could not confirm deletion.'
+const proactiveRestricted = (code) => code === 'caller_unknown' || code === 'scope_mismatch' || code === 'cleanup_blocked'
+const cleanupPending = (s) => s.state === 'off' && s.reason === 'cleanup_pending'
+// These explanations also appear on reads and after writes. Only a review is known to be read-only.
+const PROACTIVE_CODE_TEXT = {
+  caller_unknown: 'You are signed in, but this host cannot verify who is making the change. Open Ruby directly in Hermes. Hosted plugins and API tokens cannot manage briefs.',
+  scope_mismatch: 'Ruby has a different approval on file. It stays unchanged. Use Ruby\u2019s local tool to manage that approval.',
+  cleanup_blocked: 'Ruby blocked deletion because the preview folder contents changed or could not be checked safely. Some local previews may remain. Ruby will not delete unrelated files.',
+  'partial_disable:cleanup_pending': CLEANUP_NOTICE,
+  review_stale: 'This review expired or the settings changed. Review again.',
+  state_changed: 'The settings changed during this request. Check them before reviewing again.',
+  stale_revision: 'Prep work changed since this review. Review again.',
+  config_changed: 'Prep work settings changed. Check the current choices.',
+  stop_changed: 'Your Stop changed. Check the new status before reviewing again.',
+  disclosure_changed: 'The terms of approval changed. Read the new terms before approving.',
+  already_on: 'Ruby already has an approval for these briefs.',
+  local_model_required: 'Check proactive-model.json in your Ruby workspace. Set up the local model before approving briefs. If you changed models, turn briefs off and review again.',
+  already_off: 'Personal meeting briefs are already off.',
+  missions_off: 'Prep work is off or needs to resume before briefs can run.',
+  disabled: 'Prep work is switched off.',
+  revocations_pending: 'Ruby is still withdrawing earlier permissions. Check again later.',
+  missions_web_mode: 'Public research is selected. Turn it off in prep work before approving local briefs.',
+  missions_lanes_wider: 'Your prep work includes more than personal items. This review cannot turn it on.',
+  environment_changed: 'The profile or privacy settings changed since prep work was set up. Check them first.',
+  firewall_refused: 'Ruby could not verify the privacy rules for prep work.',
+  firewall_unconfigured: 'Set up the privacy rules for prep work first.',
+  control_unavailable: 'Ruby could not check your Pause and Stop settings.',
+  gate_error: 'Ruby could not check whether prep work can run.',
+  invalidate_failed: 'Ruby could not confirm that earlier prep work approvals were withdrawn.',
+  bridge_unavailable: 'Ruby could not reach the service that manages prep work approvals.',
+  busy: 'Prep work is busy. Wait a moment, then check again.',
+  proactive_busy: 'Another change to briefs is in progress. Wait for it to finish and review again.',
+  commit_unverified: 'Ruby could not verify which changes took effect.',
+  not_in_force: 'Ruby could not verify that the new setting took effect.',
+  cannot_enable: 'Ruby cannot turn on personal meeting briefs right now.',
+  cannot_disable: 'Ruby cannot turn off personal meeting briefs right now.',
+  ack_missions_required: 'Review and agree to the prep work changes separately.',
+  ack_missions_unexpected: 'The review did not ask for a change to prep work. Review again.',
+  ack_stop_required: 'Review and agree separately to running after your Stop.',
+  ack_stop_unexpected: 'The review did not ask to run after a Stop. Review again.',
+  proactive_invalid: 'The saved brief approval is invalid. Check the local settings.',
+  proactive_unreadable: 'Ruby could not read the saved brief approval.',
+  config_invalid: 'The saved prep work settings are invalid.',
+  config_unreadable: 'Ruby could not read the prep work settings.',
+  config_too_large: 'The prep work settings are too large to read safely.',
+  bad_data_dir: 'Ruby could not verify its local data folder.',
+  no_data_dir: 'Ruby could not find its local data folder.',
+  bad_profile: 'Ruby could not verify the profile for prep work.',
+  bad_now: 'Ruby could not check the current time.',
+  bad_revision: 'Ruby could not verify the version of the prep work settings.',
+  unsupported_platform: 'Ruby cannot check private file permissions on this system.',
+  needs_missions: 'This copy of Ruby does not include prep work. Update Ruby to use it.',
+  missions_unpinned: 'Ruby Controls cannot verify the installed prep work code. Update Ruby and Ruby Controls together.',
+  contract_mismatch: 'The installed Ruby and Ruby Controls versions do not match. Update them together.',
+  crlf_checkout: 'The line endings in the installed Ruby files differ from the verified copy. Reinstall from the release ZIP.',
+  checkout_group_writable: 'Other users may be able to edit this copy of Ruby. Use a private installation.',
+  mission_unavailable: 'Ruby did not answer about prep work in time.',
+  mission_bad_reply: 'Ruby Controls could not read the reply about prep work.',
+  mission_denied: 'Ruby did not give a reason this page can show for the prep work problem.',
+  proactive_unsupported: 'This version of Ruby does not support meeting brief approvals. Update Ruby and Ruby Controls together.',
+  unknown_op: 'This version of Ruby does not recognise the requested operation.',
+  refused: 'Ruby could not allow this request with the current settings.',
+  bad_action: 'Ruby did not recognise the requested change to briefs.',
+  bad_payload: 'Ruby could not read the requested brief settings.',
+  'invalid:body': 'The request did not match this review. Reload the page and review again.',
+  'invalid:op': 'The requested change is not available for briefs.',
+  'invalid:ack': 'Ruby could not read the confirmation boxes. Review again.',
+  bad_json: 'Ruby Controls could not read the request.',
+  too_large: 'The request was too large for Ruby Controls.',
+  wrong_profile: 'This request is for a different profile. Switch to Ruby and review again.',
+  ruby_not_installed: 'Ruby is not installed in this profile.',
+  ruby_unavailable: 'Ruby is not responding. Check again later.',
+  cleanup_pending: CLEANUP_NOTICE,
+  intent_expired: 'Ruby\u2019s review was too old to use.',
+  intent_invalid: 'Ruby\u2019s review is no longer valid: something changed, or it was already used.',
+  stale_state: 'Something changed in Ruby since you reviewed this.',
+  ack_required: 'Ruby needs every box in the review ticked.',
+  ack_mismatch: 'The boxes sent do not match what Ruby\u2019s review asked for.',
+  held: 'Ruby is paused, so briefs cannot be turned on now. Turning them off still works.',
+  missions_held: 'Ruby is paused, so briefs cannot be turned on now. Turning them off still works.',
+  stopped: 'Your Stop is in force.',
+  missions_stopped: 'Your Stop is in force.',
+  stop_invalid: 'Ruby could not read your Stop, so it treats it as in force.',
+  stop_future: 'Your Stop carries a time in the future, so Ruby treats it as in force.',
+  not_set_up: 'Prep work is not set up.',
+  permission_missing: 'Ruby does not have the permission it needs for this.',
+  permission_unsupported: 'Ruby\u2019s permission for this is of a kind this version does not support.',
+  unsafe_combination: 'Your current prep work settings cannot be combined with this safely.',
+  unsafe_path: 'A Ruby file or folder failed the safety check.',
+  not_ruby_profile: 'Personal meeting briefs belong to Ruby\u2019s own profile.',
+  forbidden: 'Ruby Controls could not confirm that this request came from this page.',
+  unsupported_topology: 'This review was made by a different dashboard process. Reload the page and review again.',
+  proactive_unavailable: 'Ruby did not answer in time.',
+  proactive_bad_reply: 'Ruby answered in a form this page does not accept.',
+  no_change: 'That is already how it is.',
+  unreachable: 'Ruby Controls did not answer.'
+}
+function proactiveReason(code) {
+  if (!isStr(code)) return null
+  if (Object.hasOwn(PROACTIVE_CODE_TEXT, code)) return PROACTIVE_CODE_TEXT[code]
+  if (code.startsWith('internal_')) return 'Ruby ran into an internal error while checking or saving these settings.'
+  if (code.startsWith('ledger_')) return 'Ruby could not safely access its local prep work records.'
+  if (code.startsWith('settings_')) return 'Ruby could not validate the saved prep work choices.'
+  return null
+}
+const proactiveStop = (iso) => {
+  const when = proactiveWhen(iso)
+  return when ? `Stop from ${when}` : 'Stop'
+}
+const readbackFailed = 'Ruby Controls could not read the result back. Check again before relying on it.'
+// partial_<step> names the last completed step, not the step that failed. Keep that history separate
+// from the current state: the Stop, the approval or prep work may have changed again in the meantime.
+function partialResult(code, review, now) {
+  const [step, cause] = code.split(':')
+  const stop = review && review.stop_at !== null ? proactiveStop(review.stop_at) : null
+  const parts = []
+  if (step === 'partial_setup') {
+    parts.push('Prep work was set up. Ruby could not confirm turning it on' + (stop ? ` or resuming after your ${stop}.` : '.'))
+  } else if (step === 'partial_rollback') {
+    parts.push('Approval for briefs failed, so Ruby turned prep work back off.')
+    if (stop) parts.push(`Your ${stop} stayed on record.`)
+    if (review && review.setup_required) parts.push('First-time setup may still be saved.')
+  } else if (step === 'partial_missions' || step === 'partial_consent') {
+    if (step === 'partial_missions' || (review && (review.setup_required || review.enable_required))) {
+      parts.push(review && review.setup_required ? 'Prep work was set up and turned on.'
+        : stop ? 'Prep work was enabled with the choices you reviewed.' : 'Prep work was turned on.')
+      if (stop) parts.push(`Your ${stop} stayed on record but no longer paused prep work.`)
+    }
+    if (step === 'partial_consent') parts.push('Ruby recorded your approval for briefs but could not confirm it took effect.')
+  } else if (step === 'partial_disable') {
+    parts.push('Ruby could not confirm turning briefs off or deleting all local previews.')
+  } else {
+    parts.push('Ruby completed only part of the change. Check both prep work and briefs before trying again.')
+  }
+  if (step === 'partial_setup' || step === 'partial_missions') {
+    parts.push(now && now.state === 'off' ? 'Personal meeting briefs are off.' : 'Ruby could not confirm approval for briefs.')
+  }
+  const why = proactiveReason(cause)
+  if (cause !== 'not_in_force' && why) parts.push(why)
+  if (step === 'partial_rollback') {
+    parts.push('Check the current status of prep work and briefs before trying again.')
+  } else if (step === 'partial_missions' || (review && (review.setup_required || review.enable_required) && step !== 'partial_disable')) {
+    parts.push('To turn prep work off, use its switch above and save the settings.')
+  }
+  if (!now) parts.push(readbackFailed)
+  return parts.join(' ')
+}
+export const proactiveErrPlain = (code, phase = 'review', review = null, now = null) => {
+  const base = proactiveReason(code)
+  if (proactiveRestricted(code)) return base
+  if (code === 'partial_disable:cleanup_pending' || code === 'cleanup_pending') {
+    return phase === 'commit' && !now ? `${base} ${readbackFailed}` : base
+  }
+  if (isStr(code) && code.startsWith('partial_')) return partialResult(code, review, now)
+  if (phase !== 'commit') return base ? `${base} Nothing was changed.` : 'Ruby Controls could not get a review. Check the settings and try again.'
+  const text = base || 'Ruby Controls could not confirm what changed.'
+  const uncertain = !now || !base || code.startsWith('internal_') || ['commit_unverified', 'mission_bad_reply', 'mission_unavailable',
+    'unreachable', 'proactive_unavailable', 'proactive_bad_reply'].includes(code)
+  const risk = uncertain && review && (review.setup_required || review.enable_required)
+    ? ` Prep work may have been ${review.setup_required ? 'set up and ' : ''}turned on${review.stop_at !== null ? ' and may now run after your Stop' : ''}.` : ''
+  return `${text}${risk} ${now ? 'Ruby Controls asked Ruby again: the status above is what Ruby reports now.' : readbackFailed}`
+}
+// Every key of the fixed contract, with its exact type: anything else is not shown as a state.
+export function proactiveUsable(s) {
+  if (!s || typeof s !== 'object' || s.ok !== true || !PROACTIVE_STATES.includes(s.state)) return false
+  for (const k of ['setup_required', 'enable_required', 'can_enable', 'can_disable']) if (typeof s[k] !== 'boolean') return false
+  for (const k of ['stop_at', 'expires_at', 'reason']) if (!Object.hasOwn(s, k) || (s[k] !== null && !isStr(s[k]))) return false
+  return true
+}
+// The two acknowledgements, exactly as the contract says, from the state Ruby's review was made on.
+export const proactiveAcks = (op, s) => ({
+  ack_missions: op === 'enable' && (s.setup_required === true || s.enable_required === true),
+  ack_stop: op === 'enable' && s.stop_at !== null
+})
+export function proactiveWhen(iso) {
+  const d = isStr(iso) && iso ? new Date(iso) : null
+  if (!d || Number.isNaN(d.getTime())) return null
+  return d.toLocaleString(undefined, { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
+}
+const proactiveStateOf = (x) => ({ ok: true, ...Object.fromEntries(PROACTIVE_KEYS.map((k) => [k, x[k]])) })
+
+// An approval can still be on file when prep work cannot run.
+function proactivePause(s, m, g) {
+  if (s.reason === 'stop_invalid' || s.reason === 'stop_future') return proactiveReason(s.reason)
+  if (s.reason === 'held' || s.reason === 'missions_held' || (g && g.held)) return 'Ruby is paused.'
+  if ((s.stop_at && s.enable_required) || (g && g.stopped)) return 'Your Stop pauses prep work.'
+  if (s.reason === 'missions_off' || s.enable_required || (g && !m.enabled)) return 'Prep work is off.'
+  const reason = s.reason && s.reason !== 'already_on' ? s.reason : g && g.blocked
+  return reason ? proactiveReason(reason) || 'Ruby cannot run prep work right now.' : null
+}
+
+export function ProactiveCard({ ctx, m = null, stale = null, blocked = false, reload = null, onLock = null, onSetup = null }) {
+  const [st, setSt] = useState(null)          // null: not read yet | { absent } | { s, stale } | { err }
+  const [pending, setPending] = useState(null) // { op, pv, at }
+  const [ticks, setTicks] = useState({})       // the confirm's boxes: all unticked whenever a review opens
+  const [busy, setBusy] = useState(false)
+  const [msg, setMsg] = useState(null)         // { tone, text, code }
+  const [, setTick] = useState(0)
+  const live = useRef(true)
+  const used = useRef(new Set())
+  const flight = useRef(false)
+  const seq = useRef(0)
+  const started = useRef(false)
+  const skip = useRef(false)                   // the Prep work reload right after a commit: this card has just read
+  const boxRef = useFocusOnOpen(pending ? pending.pv.intent : null)
+  useEffect(() => () => { live.current = false }, [])
+  useEffect(() => { if (typeof onLock === 'function') onLock(busy || !!pending) }, [busy, pending])
+
+  // Ruby's state, read only: never a write, on first show or on any later read.
+  const read = async (afterCommit = false) => {
+    const failed = (code) => setSt((cur) => !afterCommit && cur && cur.s ? { ...cur, stale: code } : { err: code })
+    const n = ++seq.current
+    try {
+      const r = await ctx.rest('/proactive/state')
+      if (!live.current || n !== seq.current) return null
+      if (proactiveUsable(r)) { setSt({ s: proactiveStateOf(r) }); return proactiveStateOf(r) }
+      const code = r && r.ok === false && isStr(r.code) && r.code ? r.code : 'proactive_bad_reply'
+      failed(code)
+    } catch (err) {
+      if (!live.current || n !== seq.current) return null
+      const x = parseRestError(err)
+      if (!afterCommit && x.status === 404 && x.ok !== false) { setSt({ absent: true }); return null }   // an older backend: no card
+      const code = isStr(x.code) && x.code ? x.code : 'unreachable'
+      failed(code)
+    }
+    return null
+  }
+  // First show, then every Prep work read (each poll gives a new summary) while the route exists and nothing is open.
+  useEffect(() => {
+    if (skip.current) { skip.current = false; return }
+    if (!started.current) { started.current = true; read(); return }
+    if (st && !st.absent && !pending && !busy && !flight.current) read()
+  }, [m])
+  useEffect(() => {
+    if (stale && pending && !busy) { setMsg({ tone: 'warn', text: 'This was closed because Ruby could not be reached. Nothing was changed.' }); setPending(null) }
+  }, [stale])
+  useEffect(() => {
+    if (!pending || typeof ctx.setTimeout !== 'function') return undefined
+    const left = pending.at + PROACTIVE_INTENT_S * 1000 - Date.now()
+    const stop = ctx.setTimeout(() => { if (live.current) setTick((n) => n + 1) }, Math.max(0, left) + 50)
+    return () => { if (typeof stop === 'function') stop() }
+  }, [pending])
+
+  const s = st && st.s
+  const restriction = [st && st.err, st && st.stale, s && s.reason, msg && msg.code].find(proactiveRestricted)
+  const offersSetup = !!(s && s.setup_required && s.can_enable && !cleanupPending(s) && !st.stale && !stale && !restriction)
+  useEffect(() => { if (onSetup) onSetup(offersSetup) }, [onSetup, offersSetup])
+  if (!st || st.absent) return null
+  const cleanup = s && cleanupPending(s)
+  const expired = !!(pending && Date.now() >= pending.at + PROACTIVE_INTENT_S * 1000)
+  const locked = busy || !!pending || !!stale || !!blocked || !s || !!st.stale
+
+  const review = async (op) => {
+    if (locked || restriction || flight.current) return
+    ++seq.current   // an older read must not replace the state used for this review
+    flight.current = true
+    const at = Date.now()   // the review's age counts from before Ruby was asked
+    setBusy(true); setMsg(null)
+    try {
+      const pv = await ctx.rest('/proactive/intent', { method: 'POST', body: { target_profile: TARGET, op } })
+      if (!live.current) return
+      if (pv && pv.ok === false) { setMsg({ tone: 'bad', code: isStr(pv.code) && pv.code ? pv.code : 'error', text: proactiveErrPlain(pv.code) }); return }
+      if (!proactiveUsable(pv) || !isStr(pv.intent) || !pv.intent || !Array.isArray(pv.effects) || !pv.effects.length || !pv.effects.every(isStr)) {
+        setMsg({ tone: 'bad', text: 'Ruby did not give a complete answer, so this cannot be confirmed. Nothing was changed.' })
+        return
+      }
+      setSt({ s: proactiveStateOf(pv) })   // the review carries Ruby's fresh state: the page shows that one
+      if (proactiveRestricted(pv.reason)) return
+      if (cleanup !== cleanupPending(pv) || (cleanup && op !== 'disable')) {
+        setMsg({ tone: 'warn', text: proactiveErrPlain('stale_state') })
+        return
+      }
+      if (op === 'enable' ? !pv.can_enable : !pv.can_disable) {
+        setMsg({ tone: 'warn', code: pv.reason, text: proactiveErrPlain(pv.reason || `cannot_${op}`) })
+        return
+      }
+      setTicks({})
+      setPending({ op, pv, at })
+    } catch (err) {
+      const code = parseRestError(err).code
+      if (live.current) setMsg({ tone: 'bad', code: isStr(code) && code ? code : 'error', text: proactiveErrPlain(code) })
+    } finally { flight.current = false; if (live.current) setBusy(false) }
+  }
+
+  const need = pending ? proactiveAcks(pending.op, pending.pv) : null
+  const g = missionsUsable(m) ? missionGate(m) : null
+  const onButStopped = g && m.enabled && s && s.enable_required && s.stop_at !== null
+  const boxes = pending && pending.op === 'enable' ? [
+    ['approve', 'I approve personal meeting briefs only, for 7 days, within the limits listed above.'],
+    need.ack_missions ? ['missions', pending.pv.setup_required
+      ? 'Also set up and turn on prep work for personal briefs only, with every other kind of prep work off.'
+      : onButStopped ? 'Also resume prep work with the choices listed above, including any automatic modes.'
+      : 'Also turn prep work on, with its other choices kept exactly as listed above.'] : null,
+    need.ack_stop ? ['stop', `My ${proactiveStop(pending.pv.stop_at)} stays on record. ` + (need.ack_missions
+      ? 'Let prep work (with the choices listed above) and briefs run after it.' : 'Let briefs run after it.')] : null
+  ].filter(Boolean) : []
+  const allTicked = boxes.every(([k]) => ticks[k] === true)
+
+  const confirm = async () => {
+    const p = pending
+    if (!p || busy || stale || blocked || !allTicked || Date.now() >= p.at + PROACTIVE_INTENT_S * 1000) return
+    if (used.current.has(p.pv.intent)) return
+    used.current.add(p.pv.intent)   // one confirmation, one request: never re-sent
+    const acks = proactiveAcks(p.op, p.pv)
+    setBusy(true); setMsg(null)
+    let r = null
+    let code = null
+    try {
+      r = await ctx.rest('/proactive/commit', { method: 'POST', body: { target_profile: TARGET, op: p.op, intent: p.pv.intent, ack_missions: acks.ack_missions, ack_stop: acks.ack_stop } })
+      if (r && r.ok === false) code = isStr(r.code) && r.code ? r.code : 'error'
+      else if (!proactiveUsable(r)) code = 'proactive_bad_reply'
+      else if (proactiveRestricted(r.reason) || cleanupPending(r)) code = r.reason
+    } catch (err) {
+      const c = parseRestError(err).code
+      code = isStr(c) && c ? c : 'error'
+    }
+    if (!live.current) return
+    setPending(null)
+    // Whatever Ruby answered, read its state again and say what it is now: a partial result is never shown as done.
+    const now = await read(true)
+    if (typeof reload === 'function') { skip.current = true; await reload() }
+    if (!live.current) return
+    const reached = (x) => !proactiveRestricted(x.reason) && (p.op === 'enable'
+      ? x.state === 'on' && !x.setup_required && !x.enable_required && !proactivePause(x, null, null)
+      : x.state === 'off' && !cleanupPending(x))
+    if (code) setMsg({ tone: 'bad', code, text: proactiveErrPlain(code, 'commit', p.op === 'enable' ? p.pv : null, now) })
+    else if (!now) setMsg({ tone: 'warn', text: readbackFailed })
+    else if (cleanupPending(now)) setMsg({ tone: 'warn', code: now.reason, text: CLEANUP_NOTICE })
+    else if (!reached(r) || !reached(now)) setMsg({ tone: 'warn', code: now.reason, text: 'Ruby answered, but what it reports now is not what you approved. The status above is what Ruby reports now.' })
+    else setMsg(p.op === 'enable'
+      ? { tone: 'ok', text: `Approved. Personal meeting briefs are on${proactiveWhen(now.expires_at) ? ` until ${proactiveWhen(now.expires_at)}` : ''}.` }
+      : { tone: 'ok', text: cleanup ? 'Local previews deleted. Personal meeting briefs are still off.' : 'Personal meeting briefs are off. Prep work itself was not turned off.' })
+    setBusy(false)
+  }
+
+  const head = e('h2', null, 'Personal meeting briefs')
+  const again = e('button', { type: 'button', 'data-rc': 'proactive-refresh', disabled: busy || !!pending, onClick: async () => { if (await read()) setMsg(null) } }, 'Check again')
+  const card = (...kids) => e('section', { className: 'rc-card', 'aria-label': 'Personal meeting briefs', 'data-rc': 'proactive', 'data-state': s ? s.state : 'unreadable' }, head, ...kids)
+  if (restriction) {
+    const blockedCleanup = restriction === 'cleanup_blocked'
+    const other = msg && msg.code !== restriction && !(blockedCleanup && msg.tone === 'ok')
+    const confirmedOff = s && !st.stale && s.reason === restriction && s.state === 'off'
+    return card(blockedCleanup ? e('p', { 'data-rc': 'proactive-status' }, confirmedOff
+      ? 'Personal meeting briefs are off.' : 'Check again to verify the current status of briefs.') : null,
+      other ? b2Msg(msg, 'proactive-msg') : null,
+      b2Msg({ tone: 'bad', code: restriction, text: proactiveErrPlain(restriction) }, other ? 'proactive-restriction' : 'proactive-msg'),
+      e('div', { className: 'rc-row' }, again))
+  }
+  if (!s) {
+    return card(e('div', { className: 'rc-msg', 'data-tone': 'warn', role: 'alert', 'data-rc': 'proactive-unreadable' },
+      e('span', null, proactiveReason(st.err) || 'Ruby Controls could not read personal meeting briefs from Ruby, so nothing can be changed here.'), b2Code(st.err)),
+    e('div', { className: 'rc-row' }, again), msg ? b2Msg(msg, 'proactive-msg') : null)
+  }
+
+  const until = proactiveWhen(s.expires_at)
+  const pause = proactivePause(s, m, g)
+  const [stText, stTone] = cleanup ? [CLEANUP_NOTICE, 'warn'] : s.state === 'on' && pause
+    ? [`Approved${until ? ` until ${until}` : ''}, but not running: ${pause}`, 'warn'] : PROACTIVE_STATE_TEXT[s.state]
+  const stLine = s.state === 'on' && !pause && until ? `${stText} Until ${until}.` : s.state === 'expired' && until ? `${stText} It ended ${until}.` : stText
+  const cleanupResult = cleanup && msg && (msg.code === 'partial_disable:cleanup_pending' || msg.code === 'cleanup_pending')
+  const status = cleanupResult ? e('div', { 'data-rc': 'proactive-status' }, b2Msg(msg, 'proactive-msg'))
+    : e('div', { className: stTone === 'warn' ? 'rc-msg' : 'rc-muted', 'data-tone': stTone, 'data-rc': 'proactive-status' },
+      e('span', null, stLine), b2Code(s.reason))
+  const staleBox = st.stale ? e('div', { className: 'rc-msg', 'data-tone': 'warn', role: 'alert', 'data-rc': 'proactive-stale' },
+    e('span', null, 'Ruby Controls could not refresh personal meeting briefs. What you see may be out of date; changes are paused until Ruby answers again.'), b2Code(st.stale)) : null
+  const scope = e('div', { 'data-rc': 'proactive-scope' }, e('h3', { className: 'rc-b2-sub' }, 'What you approve'),
+    e('ul', { className: 'rc-list' }, ...PROACTIVE_SCOPE.map((t, i) => e('li', { key: String(i) }, t))))
+  const stopAt = proactiveWhen(s.stop_at)
+  const notes = cleanup ? [] : [
+    s.can_enable && s.setup_required ? e('p', { key: 'setup', className: 'rc-msg', 'data-tone': 'warn', 'data-rc': 'proactive-setup' },
+      'First-time setup: prep work is not set up in this profile yet. Approving also sets it up, for personal briefs only. Every other kind of prep work stays off, and nothing is cleaned up on its own. You must separately agree to set up and turn on prep work in the review.') : null,
+    s.can_enable && !s.setup_required && s.enable_required ? e('div', { key: 'enable', className: 'rc-msg', 'data-tone': 'warn', 'data-rc': 'proactive-missions' },
+      e('p', null, onButStopped
+        ? 'Prep work is on but paused by your Stop. Approving also lets these choices resume, including any automatic modes:'
+        : 'Approving also turns prep work on with these saved choices, including any automatic modes:'),
+      g && !g.notSetUp ? e('ul', { className: 'rc-list', 'data-rc': 'proactive-modes' }, ...MISSION_CAPS.map((k) => e('li', { key: k }, `${MISSION_CAP_TEXT[k][0]}: ${MISSION_MODE_TEXT[m.capabilities[k]]}`)))
+        : e('p', { className: 'rc-muted' }, 'Ruby Controls could not read them here; Ruby\u2019s review lists what changes.')) : null,
+    s.stop_at !== null ? e('p', { key: 'stop', className: 'rc-msg', 'data-tone': 'warn', 'data-rc': 'proactive-stop' },
+      `A Stop${stopAt ? ` from ${stopAt}` : ''} is on record${stopAt ? '' : ', but its time could not be read'}. Ruby never removes a Stop.` +
+      (s.can_enable ? ` With your separate agreement, ${s.enable_required || s.setup_required ? 'prep work (with the choices in the review) and ' : ''}briefs can run after it. A newer Stop pauses them again.` : '')) : null
+  ].filter(Boolean)
+  const cannot = !s.can_enable && s.state !== 'on' ? e('p', { className: 'rc-muted', role: 'note', 'data-rc': 'proactive-cannot' },
+    proactiveReason(s.reason) || 'Ruby cannot turn briefs on right now.') : null
+  const yesLabel = cleanup ? 'Yes, delete remaining previews' : pending && pending.op === 'enable' ? 'Yes, turn them on' : 'Yes, turn them off'
+  const confirmBox = pending ? uiConfirm({ label: 'Check before Ruby changes anything', name: `proactive-${pending.op}`,
+    title: cleanup ? 'Delete any remaining local previews? Briefs will stay off.' : pending.op === 'enable' ? 'Turn on personal meeting briefs for 7 days?' : 'Turn off personal meeting briefs and delete their previews on this computer?',
+    lines: pending.pv.effects, tone: pending.op === 'enable' ? 'warn' : 'bad', danger: pending.op !== 'enable', confirmLabel: yesLabel, cancelLabel: 'Never mind',
+    onConfirm: confirm, onCancel: () => setPending(null), busy, blocked: !!stale || !!blocked || expired || !allTicked, boxRef },
+  ...boxes.map(([k, text]) => e('label', { key: k, className: 'rc-check', 'data-rc': `proactive-ack-${k}` },
+    e('input', { type: 'checkbox', checked: ticks[k] === true, disabled: busy || expired, onChange: (ev) => { const v = ev.target.checked; setTicks((x) => ({ ...x, [k]: v })) } }),
+    e('span', null, text))),
+  expired ? e('p', { className: 'rc-muted', role: 'alert', 'data-rc': 'proactive-expired' }, 'This review is too old to confirm now. Close it and review again.')
+    : e('p', { className: 'rc-muted' }, `Ruby says this is what will happen. Nothing changes until you ${boxes.length ? 'tick every box and ' : ''}press \u201c${yesLabel}\u201d.`)) : null
+  return card(status, staleBox, cleanup ? null : scope, ...notes, cleanup ? null : cannot,
+    e('p', { className: 'rc-muted', 'data-rc': 'proactive-off-note' }, cleanup
+      ? (s.can_disable ? 'Review deletion to try again without turning briefs back on. Prep work settings stay unchanged.' : 'Deletion cannot be retried here right now.')
+      : 'Turning briefs off also asks Ruby to delete their previews on this computer. It does not turn prep work off: prep work has its own switch above.'),
+    pending ? null : e('div', { className: 'rc-row' },
+      !cleanup && (s.can_enable || s.state !== 'on') ? e('button', { type: 'button', 'data-kind': 'primary', 'data-rc': 'proactive-enable', disabled: locked || !s.can_enable, onClick: () => review('enable') },
+        s.state === 'on' ? 'Review a new 7 days\u2026' : 'Review turning them on\u2026') : null,
+      s.can_disable ? e('button', { type: 'button', 'data-rc': 'proactive-disable', disabled: locked, onClick: () => review('disable') }, cleanup ? 'Review deleting remaining previews\u2026' : 'Turn off and delete previews\u2026') : null,
+      st.stale ? again : null),
+    confirmBox,
+    msg && !cleanupResult ? b2Msg(msg, 'proactive-msg') : null)
+}
 
 export function MissionsPanel({ ctx, m, stale = null, reload }) {
   const usable = missionsUsable(m)
   const [draft, setDraft] = useState(usable ? draftOf(m) : null)
   const [pending, setPending] = useState(null)   // { where, op, payload, pv, at, label, done, yes, danger }
   const [busy, setBusy] = useState(false)
+  const [briefsOpen, setBriefsOpen] = useState(false)   // the briefs card has a review open or is waiting for Ruby
+  const [briefsSetup, setBriefsSetup] = useState(false)
   const [msg, setMsg] = useState(null)           // { tone, text, code, where }
   const [, setTick] = useState(0)
   const live = useRef(true)
@@ -4304,27 +4738,30 @@ export function MissionsPanel({ ctx, m, stale = null, reload }) {
     e('span', null, 'Ruby Controls could not refresh prep work from Ruby. What you see may be out of date; changes are paused until Ruby answers again.'), b2Code(stale)) : null
   const wrap = (...kids) => e('div', { className: 'rc', role: 'region', 'aria-label': 'Ruby Prep work' },
     e('div', { className: 'rc-b2-stack' }, staleBox, ...kids))
+  // Personal meeting briefs: its own card and route; while Prep work has a review open, the briefs card waits (and
+  // the other way round), so only one confirm is ever open on the page.
+  const briefs = e(ProactiveCard, { key: 'briefs', ctx, m, stale, blocked: busy || !!pending, reload, onLock: setBriefsOpen, onSetup: setBriefsSetup })
 
   if (!m || m.ok !== true) {
     return wrap(e('section', { className: 'rc-card', 'aria-label': 'Prep work', 'data-rc': 'missions-unavailable' },
       e('h2', null, 'Prep work is not available'),
       e('p', null, missionErrPlain(m && m.code)),
       b2Code(isStr(m && m.code) && m.code ? m.code : 'error'),
-      e('p', { className: 'rc-muted' }, 'Nothing on this page can start, change or approve prep work while this is shown.'),
-      never))
+      e('p', { className: 'rc-muted' }, 'General prep work settings cannot be changed here while this is shown.'),
+      never), briefs)
   }
   if (!usable || !draft) {
     return wrap(e('section', { className: 'rc-card', 'aria-label': 'Prep work', 'data-rc': 'missions-unreadable' },
       e('h2', null, 'Prep work cannot be shown'),
       e('p', null, 'Ruby described prep work in a way this page does not understand, so nothing can be changed here.'),
-      never))
+      never), briefs)
   }
 
   const expired = !!(pending && Date.now() >= pending.at + pending.pv.expires_in_s * 1000)
-  const locked = busy || !!pending || !!stale
+  const locked = busy || !!pending || !!stale || briefsOpen
   // Every change (rule D): Ruby's review first, then an explicit confirm drawn next to the control that asked (where).
   const review = async (where, op, payload, label, done, yes, danger = false) => {
-    if (busy || stale || pending || flight.current) return
+    if (busy || stale || pending || briefsOpen || flight.current) return
     flight.current = true
     setBusy(true); setMsg(null)
     try {
@@ -4383,7 +4820,7 @@ export function MissionsPanel({ ctx, m, stale = null, reload }) {
   const setCap = (k, v) => setDraft((x) => ({ ...x, capabilities: { ...x.capabilities, [k]: v } }))
 
   const [statusText, statusTone, statusCode = null] = g.notSetUp
-    ? ['Prep work is not set up. Nothing runs until you set it up in Ruby\u2019s own local setup.', 'neutral']
+    ? [briefsSetup ? 'Prep work is not set up. For personal meeting briefs only, use the review below.' : 'Prep work is not set up.', 'neutral']
     : g.held ? ['Ruby is paused, so no prep work is done. You can turn prep work off or cancel something here; turning it on waits until Ruby resumes.', 'warn']
     : g.stopped && m.enabled ? ['Prep work is stopped: Ruby has prepared nothing since your Stop. To start it again, turn prep work off and save, then turn it on and save.', 'warn']
     : g.blocked ? ['Prep work is on, but Ruby says it cannot run right now. Nothing is prepared until Ruby\u2019s own check passes again.', 'warn', g.blocked]
@@ -4412,8 +4849,9 @@ export function MissionsPanel({ ctx, m, stale = null, reload }) {
     lockReason ? e('p', { className: 'rc-muted', role: 'note', 'data-rc': 'missions-locked-reason' }, lockReason) : null,
     !g.notSetUp && !g.held && d.enabled && !m.enabled && m.stop === true ? e('p', { className: 'rc-muted', 'data-rc': 'missions-consent-note' }, 'A Stop is on record. Turning prep work on is your fresh consent from now: that Stop no longer pauses prep work.') : null,
     dirty && d.base !== m.revision ? e('p', { className: 'rc-muted', role: 'status' }, 'Ruby\u2019s prep work settings changed while you were editing. Discard your prep work changes to see the current ones, or save them to find out whether yours still apply.') : null,
-    g.notSetUp ? e('div', { className: 'rc-muted', 'data-rc': 'missions-setup-note' }, 'Set prep work up first with Ruby\u2019s own local setup on this computer: the events, sources and limits Ruby may use are chosen there, never on this page.',
-      e('details', { className: 'rc-b2-code' }, e('summary', null, 'Show the command'), e('code', null, 'ruby_mission_setup.py'))) : null,
+    g.notSetUp ? e('div', { className: 'rc-muted', 'data-rc': 'missions-setup-note' },
+      briefsSetup ? 'Other prep work needs Ruby\u2019s local setup to choose events, sources and limits.' : 'Use Ruby\u2019s local setup to choose events, sources and limits for prep work.',
+      briefsSetup ? null : e('details', { className: 'rc-b2-code' }, e('summary', null, 'Show the command'), e('code', null, 'ruby_mission_setup.py'))) : null,
     e('div', { className: 'rc-row' },
       e('button', { type: 'button', 'data-kind': 'primary', 'data-rc': 'prep-save', disabled: locked || !dirty || g.notSetUp || ((g.held || stopPaused) && d.enabled),
         onClick: () => review('settings', 'configure', { revision: d.base, enabled: d.enabled, capabilities: { ...d.capabilities } }, 'Save these prep work settings?', 'Prep work settings saved.', 'Yes, save them') }, 'Save prep work settings\u2026'),
@@ -4465,7 +4903,7 @@ export function MissionsPanel({ ctx, m, stale = null, reload }) {
       : e('p', { className: 'rc-muted', 'data-rc': 'missions-empty' }, g.notSetUp
         ? 'Nothing is set up, so Ruby prepares nothing.'
         : m.enabled
-        ? 'Ruby starts preparing only for an event or deadline you set up in Ruby\u2019s own local setup.'
+        ? 'Ruby prepares packets for events or deadlines you choose in Ruby\u2019s local setup.'
         : 'Prep work is off, so Ruby prepares nothing. Turn it on above to let Ruby get things ready before your deadlines.'))
   const learning = e('section', { className: 'rc-card', 'aria-label': 'Suggestions from Ruby', 'data-rc': 'mission-learning' },
     e('h2', null, 'Suggestions from Ruby'),
@@ -4495,7 +4933,7 @@ export function MissionsPanel({ ctx, m, stale = null, reload }) {
       ? 'A pause is still on record, but it has ended: Ruby says prep work is running.'
       : 'A pause is still on record, but it has ended, so it does not pause prep work.') : null
   const pendingBox = m.revocations_pending === true ? e('div', { className: 'rc-msg', 'data-tone': 'warn', role: 'status', 'data-rc': 'missions-revocations' }, PENDING_TEXT) : null
-  return wrap(expiredHold, pendingBox, msgTop, settings, activity, learning)
+  return wrap(expiredHold, pendingBox, msgTop, settings, briefs, activity, learning)
 }
 
 // ---------- Provider choices (Beta 6): task manager, model, private messages ----------

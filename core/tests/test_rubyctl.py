@@ -46,7 +46,12 @@ cfg.write_text(yaml.safe_dump(doc))
 
 def fake_hermes(home: Path) -> tuple[Path, Path]:
     exe = home / "fake-hermes"
-    exe.write_text(FAKE_HERMES.format(python=str(PY) if PY.exists() else sys.executable))
+    import shlex
+    python = str(PY) if PY.exists() else sys.executable
+    # A shebang cannot quote a Python path containing spaces. Keep the same CLI fixture.
+    script = home / "fake-hermes.py"
+    script.write_text(FAKE_HERMES.format(python=python))
+    exe.write_text(f'#!/bin/sh\nexec {shlex.quote(python)} {shlex.quote(str(script))} "$@"\n')
     exe.chmod(0o755)
     return exe, home / "fake-hermes.log"
 

@@ -34,6 +34,7 @@ from pathlib import Path
 from ruby.missions import budget, configuration as C, engine, policy, research
 
 OK_STATUSES = ("ran", "disabled", "gated", "busy")
+PROACTIVE_LINE = "ruby missions: {n} proactive preparation preview(s) ready; open them with the local mission CLI: proactive show"
 
 
 class PrepareRefused(Exception):
@@ -102,8 +103,12 @@ def make_prepare(data: Path, doc: dict, cfg: policy.Settings, *, clock, fetch_fa
     return prepare
 
 
-def run(data, *, now: datetime, fetch_factory=None, monotonic=None) -> dict:
-    """One fire for workspace ``data``. Content-free summary (the engine's, or disabled / gated / refused)."""
+def run(data, *, now: datetime, fetch_factory=None, monotonic=None, prep_model=None,
+        prep: bool = True) -> dict:
+    """One fire for workspace ``data``. Content-free summary (the engine's, or disabled / gated / refused). Beta 8:
+    with its own recorded consent only, the summary also carries ``proactive`` (:func:`ruby.missions.proactive.step`,
+    content-free counts; ``prep_model`` is a test seam). ``prep=False`` (``run-once``) never
+    runs that step and reports it as skipped. A failing proactive hook never costs the engine summary."""
     mono = monotonic or _time.monotonic
     t0 = mono()
 
@@ -145,8 +150,17 @@ def run(data, *, now: datetime, fetch_factory=None, monotonic=None) -> dict:
     cfg = policy.load_settings(settings)
     gate = C.make_gate(data, pin=pin, clock=clock)
     prepare = make_prepare(Path(data), doc, cfg, clock=clock, fetch_factory=fetch_factory)
-    return engine.run_once(Path(data), settings, C.event_list(doc), now=now, gate=gate, prepare=prepare,
-                           day_zone=zone)
+    summary = engine.run_once(Path(data), settings, C.event_list(doc), now=now, gate=gate, prepare=prepare,
+                              day_zone=zone)
+    try:
+        from ruby.missions import proactive
+        if proactive.wanted(data):            # Beta 8 proactive preparation: only with its own recorded consent
+            summary["proactive"] = proactive.step(Path(data), now=clock().astimezone(zone), gate=gate,
+                                                  model=prep_model, clock=clock, monotonic=mono) \
+                if prep else {"state": "skipped", "code": "run_once"}
+    except Exception as exc:  # noqa: BLE001 — the engine's result is kept; the step reports a content-free refusal
+        summary["proactive"] = {"state": "refused", "code": "internal_" + type(exc).__name__.lower()[:30]}
+    return summary
 
 
 def _home() -> Path | None:
@@ -174,10 +188,21 @@ def main() -> int:
         print(f"ruby missions: not run (internal:{type(exc).__name__})")
         return 1
     status = summary.get("status")
-    ready = len(summary.get("notify") or [])
-    if ready:
-        print(f"ruby missions: {ready} packet(s) ready; open them with the local mission CLI")
+    for line in report_lines(summary):
+        print(line)
     if status in OK_STATUSES:
         return 0
     print(f"ruby missions: not run ({summary.get('reason') or status})")
     return 1
+
+
+def report_lines(summary: dict) -> list:
+    """The job's stdout for one fire: content-free fixed lines only (never a title or preview text)."""
+    lines = []
+    ready = len(summary.get("notify") or [])
+    if ready:
+        lines.append(f"ruby missions: {ready} packet(s) ready; open them with the local mission CLI")
+    prepared = (summary.get("proactive") or {}).get("prepared")
+    if isinstance(prepared, int) and prepared > 0:
+        lines.append(PROACTIVE_LINE.format(n=prepared))
+    return lines

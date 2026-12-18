@@ -73,7 +73,7 @@ from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
 
 PLUGIN = "ruby-controls"
-VERSION = "0.7.0"
+VERSION = "0.8.0"
 TARGET_PROFILE = "ruby"
 CONTRACT_SHA256 = "7dba94251eb79c33b64de85c9c7dba54f56924c51529f4368aee613f52fe17e1"
 CONTRACT_V2_SHA256 = "6e9b545151059e375b4d131c5a5f4a2471de33e4deb633dc30fd58102920378c"
@@ -414,20 +414,25 @@ def _mint(binding: dict) -> str:
 
 def _redeem(nonce, binding: dict) -> str | None:
     """Single use: the nonce is consumed whether or not it matches."""
+    return _take(nonce, binding)[1]
+
+
+def _take(nonce, binding: dict) -> tuple[dict | None, str | None]:
+    """``_redeem`` that also hands back the server-held record of a matching nonce (consumed either way)."""
     if not isinstance(nonce, str) or not (16 <= len(nonce) <= 64):
-        return "intent_invalid"
+        return None, "intent_invalid"
     with _lock:
         got = _intents.pop(nonce, None)
     if got is None:
         tag = nonce[:_WORKER_TAG_LEN]
         if len(nonce) == len(_worker) + 32 and tag != _worker and all(c in "0123456789abcdef" for c in tag):
-            return "unsupported_topology"   # minted by another dashboard process (multi-worker or restarted)
-        return "intent_invalid"
+            return None, "unsupported_topology"   # minted by another dashboard process (multi-worker or restarted)
+        return None, "intent_invalid"
     if got["expires"] <= time.monotonic():
-        return "intent_expired"
+        return None, "intent_expired"
     if any(got.get(k) != v for k, v in binding.items()):
-        return "intent_invalid"
-    return None
+        return None, "intent_invalid"
+    return got, None
 
 
 # ---------- contracts ----------
@@ -1608,6 +1613,256 @@ async def missions_commit(request: Request):
     return out
 
 
+# ---------- Personal briefs (Beta 8): one explicit approval, and the off switch ----------
+# Ruby's consent for personal meeting briefs (its ``proactive`` module) through the SAME pinned mission adapter and
+# snapshot as Missions (``proactive_state`` / ``proactive_review`` / ``proactive_apply``), never Ruby's CLI. Ruby
+# decides everything: what the approval covers, the human effect lines, whether Missions must be set up or turned on
+# first and whether a STOP is on record. This backend only passes an allowlisted, content-free view, binds the
+# explicit review to what was shown and refuses anything else:
+# * ``GET /proactive/state`` reads; ``POST /proactive/intent`` asks Ruby's review (which changes nothing) and returns
+#   its state, effects and a single-use intent. Ruby's review stamp stays in this process; it is never sent to the
+#   browser. Nothing is enabled on render or reload: only ``POST /proactive/commit`` with that intent applies.
+# * The intent is bound to kind ``proactive``, the profile home, the target, the exact op, the caller (``_caller``:
+#   the principal the host's own gate verified) and Ruby's original stamp. Enable also binds STOP / HOLD
+#   fingerprints. The intent lasts ``INTENT_TTL_S`` (120 s) and is consumed by any commit that presents it.
+# * Acknowledgements are the only client flags: ``ack_missions`` must be exactly ``enable and (setup_required or
+#   enable_required)`` and ``ack_stop`` exactly ``enable and stop_at is not None`` as reviewed (both false for
+#   disable). Bodies are exact: no destination, scope, stamp or text is ever taken from a request.
+# * Re-read before apply: enable requires the entire reviewed view; disable requires the same revocation target.
+#   Ruby re-checks the stamp under lock. Commits are serialised here (``proactive_busy``). Read back after apply:
+#   stopped is not revoked, and off with cleanup outstanding is not done (``commit_unverified``).
+# * Enable is refused while a HOLD holds (``missions_held``); disable stays available during a HOLD. STOP and HOLD are
+#   never written here. A Ruby without these ops is ``proactive_unsupported``.
+
+PROACTIVE_STATES = ("off", "on", "expired", "stopped", "invalid")
+PROACTIVE_OPS = ("enable", "disable")
+PROACTIVE_INTENT_BODY = frozenset({"target_profile", "op"})
+PROACTIVE_COMMIT_BODY = frozenset({"target_profile", "op", "intent", "ack_missions", "ack_stop"})
+PROACTIVE_FLAGS = ("setup_required", "enable_required", "can_enable", "can_disable")
+PROACTIVE_EFFECTS_MAX = 24
+PROACTIVE_EFFECT_MAX = 600
+STATUS.update({"proactive_unsupported": 501, "cannot_enable": 409, "cannot_disable": 409, "ack_mismatch": 409,
+               "stale_state": 409, "proactive_busy": 409, "commit_unverified": 503, "caller_unknown": 403})
+_proactive_lock = threading.Lock()
+
+
+def _caller(request) -> str | None:
+    """Bind the review to the host-verified identity, never a rotating ticket or an identity header.
+    Either hosted field rules out direct authentication, even with an older or incomplete IPC peer."""
+    state = getattr(request, "state", None)
+    if (state is None or getattr(state, "token_authenticated", False)
+            or getattr(state, "token_principal", None) is not None):
+        return None
+    session = getattr(state, "session", None)
+    grant = getattr(state, "native_http_principal", None)
+    if hasattr(state, "hosted_http_authenticated") or hasattr(state, "hosted_http_caller_binding"):
+        # Stock hosted admission does not attest to a stable caller. Never infer one from forwarded data.
+        return None
+    elif grant is not None:
+        if (session is not None or not isinstance(grant, dict) or grant.get("purpose") != "native-http"
+                or grant.get("scope") != "profile" or grant.get("capabilities") != {"http:owner"}):
+            return None
+        ident = [grant.get(k) for k in ("instance_id", "profile_id", "subject")]
+        if not all(isinstance(x, str) and x.strip() for x in ident):
+            return None
+        parts = ["native-http", *ident]
+    elif session is not None:
+        user = getattr(session, "user_id", None)
+        authority = [getattr(session, k, None) for k in ("provider", "issuer", "org_id")]
+        if not isinstance(user, str) or not user.strip() or not all(isinstance(x, str) for x in authority):
+            return None
+        parts = ["session", *authority, user]
+    else:
+        # Only directly mounted brief routes, after the mandatory loopback gate. This gate accepts either
+        # credential, so with more than one candidate we cannot tell which the host actually verified.
+        scope = getattr(request, "scope", {})
+        app_state = getattr(scope.get("app"), "state", None)
+        if (app_state is None or getattr(app_state, "auth_required", False)
+                or (scope.get("method"), scope.get("endpoint")) not in (
+                    ("GET", proactive_state), ("POST", proactive_intent), ("POST", proactive_commit))
+                or not scope.get("path", "").startswith(f"/api/plugins/{PLUGIN}/")):
+            return None
+        tokens = request.headers.getlist("x-hermes-session-token")
+        tokens.extend(v[7:] for v in request.headers.getlist("authorization") if v.startswith("Bearer "))
+        if len(tokens) != 1 or not tokens[0]:
+            return None
+        parts = ["loopback", tokens[0]]
+    return hashlib.sha256(json.dumps(parts).encode("utf-8")).hexdigest()
+
+
+def _proactive_call(home: Path, op: str, payload: dict) -> dict:
+    res = _mission_call(home, op, payload)
+    if res.get("ok") is not True and res.get("code") == "unknown_op":   # a Ruby without the personal-brief ops
+        return {"ok": False, "code": "proactive_unsupported"}
+    return res
+
+
+def _proactive_view(res: dict) -> dict:
+    """``{"ok": True, <exactly the contract's state keys>}`` rebuilt from the allowlist, else ``{"ok": False,
+    "code"}``. Every key must be present and well-formed; anything else Ruby sends is dropped."""
+    if res.get("ok") is not True:
+        code = res.get("code")
+        return {"ok": False, "code": code if _code_ok(code) else "mission_denied"}
+    bad = {"ok": False, "code": "mission_bad_reply"}
+    if not isinstance(res.get("state"), str) or res["state"] not in PROACTIVE_STATES:
+        return bad
+    out = {"ok": True, "state": res["state"]}
+    for k in PROACTIVE_FLAGS:
+        if type(res.get(k)) is not bool:
+            return bad
+        out[k] = res[k]
+    for k in ("stop_at", "expires_at"):
+        if k not in res or (res[k] is not None and _aware_ts(res[k]) is None):
+            return bad
+        out[k] = res[k]
+    if "reason" not in res or (res["reason"] is not None and not _code_ok(res["reason"])):
+        return bad
+    out["reason"] = res["reason"]
+    return out
+
+
+def _proactive_effects(fx) -> list | None:
+    if not isinstance(fx, list) or not 1 <= len(fx) <= PROACTIVE_EFFECTS_MAX:
+        return None
+    if not all(isinstance(x, str) and 1 <= len(x) <= PROACTIVE_EFFECT_MAX and x.isprintable() for x in fx):
+        return None
+    return list(fx)
+
+
+def _view_sha(view: dict, op: str) -> str:
+    if op == "disable":
+        # STOP/HOLD and Missions settings can change without replacing the grant. Keep cleanup-only
+        # distinct from revocation. Only Ruby's original stamp can distinguish same-expiry grants.
+        state = view["state"]
+        view = {"target": "grant" if state in ("on", "stopped", "expired") else state,
+                "can_disable": view["can_disable"], "expires_at": view["expires_at"]}
+    return hashlib.sha256(json.dumps(view, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
+
+
+def _proactive_binding(scope: dict, op: str, caller: str) -> dict:
+    return {"kind": "proactive", "home": str(scope["home"]), "target": TARGET_PROFILE, "op": op, "caller": caller}
+
+
+def _proactive_review(scope: dict, op: str, caller: str):
+    home, binding = scope["home"], _proactive_binding(scope, op, caller)
+    if op == "enable":
+        mk = _markers(home)
+        if mk["held"]:
+            return _fail("missions_held")   # enabling is consent; never given while Ruby is held
+        binding["markers"] = mk["fp"]
+    res = _proactive_call(home, "proactive_review", {"action": op})
+    view = _proactive_view(res)
+    if not view["ok"]:
+        return _fail(view["code"])
+    stamp, fx = res.get("stamp"), _proactive_effects(res.get("effects"))
+    if not isinstance(stamp, str) or len(stamp) != 64 or not set(stamp) <= _HEX or fx is None:
+        return _fail("mission_bad_reply")
+    if not view["can_enable" if op == "enable" else "can_disable"]:
+        return _fail(f"cannot_{op}")
+    need = (op == "enable" and (view["setup_required"] or view["enable_required"]),
+            op == "enable" and view["stop_at"] is not None)
+    nonce = _mint({**binding, "stamp": stamp, "view": _view_sha(view, op), "need": need})
+    return {**view, "intent": nonce, "effects": fx}
+
+
+def _proactive_apply(scope: dict, op: str, caller: str, nonce, acks: tuple):
+    spent = {"kind": "proactive"}
+    if not _proactive_lock.acquire(blocking=False):
+        _redeem(nonce, spent)
+        return _fail("proactive_busy")
+    try:
+        home, binding = scope["home"], _proactive_binding(scope, op, caller)
+        if op == "enable":
+            mk = _markers(home)
+            if mk["held"]:   # a HOLD now holds: refused, the intent consumed
+                _redeem(nonce, spent)
+                return _fail("missions_held")
+            binding["markers"] = mk["fp"]   # a STOP / HOLD changed after the review: intent_invalid
+        got, why = _take(nonce, binding)
+        if why or got is None:
+            return _fail(why or "intent_invalid")
+        if acks != got["need"]:
+            return _fail("ack_mismatch")
+        fresh = _proactive_view(_proactive_call(home, "proactive_state", {}))
+        if not fresh["ok"]:
+            return _fail(fresh["code"])
+        if _view_sha(fresh, op) != got["view"]:
+            return _fail("stale_state")
+        res = _proactive_call(home, "proactive_apply", {"action": op, "stamp": got["stamp"],
+                                                        "ack_missions": acks[0], "ack_stop": acks[1]})
+        if res.get("ok") is not True:
+            code = res.get("code")
+            return _fail(code if _code_ok(code) else "mission_denied")
+        if not _proactive_view(res)["ok"]:
+            return _fail("commit_unverified")
+        after = _proactive_view(_proactive_call(home, "proactive_state", {}))
+        if not after["ok"] or after["state"] != ("on" if op == "enable" else "off"):
+            return _fail("commit_unverified")
+        if op == "disable" and after["can_disable"]:
+            return _fail("commit_unverified")
+        return after
+    finally:
+        _proactive_lock.release()
+
+
+@router.get("/proactive/state")
+async def proactive_state(request: Request):
+    scope = _scope()
+    if scope["state"] != "ruby":
+        return _fail(scope["state"])
+    if _caller(request) is None:
+        return _fail("caller_unknown")
+    view = _proactive_view(await run_in_threadpool(_proactive_call, scope["home"], "proactive_state", {}))
+    return view if view["ok"] else _fail(view["code"])
+
+
+@router.post("/proactive/intent")
+async def proactive_intent(request: Request):
+    doc, err = await _body(request)
+    if err:
+        return _fail(err)
+    if set(doc) != PROACTIVE_INTENT_BODY:
+        return _fail("invalid:body")
+    scope, fail = _mission_scoped(doc)
+    if fail:
+        return fail
+    op = doc["op"]
+    if not isinstance(op, str) or op not in PROACTIVE_OPS:
+        return _fail("invalid:op")
+    caller = _caller(request)
+    if caller is None:
+        return _fail("caller_unknown")
+    return await run_in_threadpool(_proactive_review, scope, op, caller)
+
+
+@router.post("/proactive/commit")
+async def proactive_commit(request: Request):
+    doc, err = await _body(request)
+    if err:
+        return _fail(err)
+    nonce = doc.get("intent")
+
+    def refuse(code: str):   # any refused commit consumes the intent it presented
+        _redeem(nonce, {"kind": "proactive"})
+        return _fail(code)
+
+    if set(doc) != PROACTIVE_COMMIT_BODY:
+        return refuse("invalid:body")
+    scope = _scope()
+    bad = _target_ok(scope, doc)
+    if bad:
+        return refuse(bad)
+    op, acks = doc["op"], (doc["ack_missions"], doc["ack_stop"])
+    if not isinstance(op, str) or op not in PROACTIVE_OPS:
+        return refuse("invalid:op")
+    if any(type(a) is not bool for a in acks):
+        return refuse("invalid:ack")
+    caller = _caller(request)
+    if caller is None:
+        return refuse("caller_unknown")
+    return await run_in_threadpool(_proactive_apply, scope, op, caller, nonce, acks)
+
+
 # ---------- Provider choices (Beta 6): task manager, model, private messaging ----------
 # Ruby's ``provider_setup`` service decides; this backend only supplies the host's inventory, binds the explicit
 # review to what was shown and passes back an allowlisted view. The inventory is never taken from a request: it comes
@@ -1657,7 +1912,7 @@ PROVIDER_TRUST = {
     "ruby/missions/__init__.py": "a357ffc544ad410724c9c3879e0f3deb4328a0fc80e9979d96f80a60852ef71f",
     "ruby/missions/permissions.py": "df21f3a1c2839609e2a0b7c3b9ecd9a862b728858ca4fdd0324f47e83d4f8797",
     "ruby/model_binding.py": "a2d141e1db48e6bf363b7e91dfe75719f5753706e95e449b85746434bca12de2",
-    "ruby/paths.py": "bfb596f18049b15cd87015d8f08b9df9ed20ff3509fc654b36620755d86f378c",
+    "ruby/paths.py": "7481ca58c9179a1455bab79de49a4c79336e788759e2fda4190a8348aa54d7d5",
     "ruby/planning_firewall.py": "2aa2726b30ee6db1a4106cbd416a7bbddb52662a605aeb211d0c3bb88d43c3f9",
     "ruby/provider_choices.py": "905d54282535271870297b19b9bdef5aea5853ff0037bf42f525a9a59480057c",
     "ruby/provider_setup.py": "28e50d17d096fcf9553bc0d400398fa31d66a102627d4faaa4990a6c8503f858",
@@ -1975,7 +2230,7 @@ HOST_TRUST = {
     "ruby/hermes_model.py": "011369961fc61fc6661af831130412170af227047d844055cc4ca17294b9367f",
     "ruby/hours.py": "02664403c2f3dcbe91da2d17b4007e11a92849ad31154debf3cf68b2403680fe",
     "ruby/model_binding.py": "a2d141e1db48e6bf363b7e91dfe75719f5753706e95e449b85746434bca12de2",
-    "ruby/paths.py": "bfb596f18049b15cd87015d8f08b9df9ed20ff3509fc654b36620755d86f378c",
+    "ruby/paths.py": "7481ca58c9179a1455bab79de49a4c79336e788759e2fda4190a8348aa54d7d5",
     "ruby/planning_dates.py": "2155c0f9d7dd2ed3d0051621c2e3cd36f55cb4bffc2f71d64a4c4e7113e66e1c",
     "ruby/planning_firewall.py": "2aa2726b30ee6db1a4106cbd416a7bbddb52662a605aeb211d0c3bb88d43c3f9",
     "ruby/provider_choices.py": "905d54282535271870297b19b9bdef5aea5853ff0037bf42f525a9a59480057c",
@@ -2651,7 +2906,7 @@ NOTICES_TRUST: dict[str, str] = {
     "ruby/outage.py": "71fd91e687b70125f1549cd6f6e3760c44f506908a76346f66db59d80a97ec81",
     "ruby/outbound_http.py": "b1952013155d4efcabb6a0befb0c321cd41b4a0c1c8e56990e32840e1debd989",
     "ruby/outcomes.py": "78677ac58cef4708ecca6bd4cb68e0138fbc0a2e5718a5015e42036c4844afda",
-    "ruby/paths.py": "bfb596f18049b15cd87015d8f08b9df9ed20ff3509fc654b36620755d86f378c",
+    "ruby/paths.py": "7481ca58c9179a1455bab79de49a4c79336e788759e2fda4190a8348aa54d7d5",
     "ruby/patterns.py": "912d088038cb550e4a508ff48e74872ef29f3c8f023bf6e6b85a0d3a7b1084fb",
     "ruby/phone.py": "0d6e0f2ceadbe67a7b1521ef19d4ba11d556599a071d54cfb19ae1f253b046fd",
     "ruby/planning_boundary.py": "671a3c5586f8b9e3a4471b743d6c9310fb14e478530e4db3c3d5b47e58077333",

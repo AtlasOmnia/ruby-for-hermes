@@ -1,6 +1,10 @@
 # Changelog
 
-## Unreleased — Beta 7 development
+## Unreleased — Beta 8 development (0.8.0)
+
+- Review, enable or revoke personal meeting briefs in Prep work. Keep STOP and HOLD in place, report incomplete cleanup and reject hosted plugin access without a verifiable caller.
+
+## Beta 7 development
 
 - Add **Setup → Practice watches** and the `/practice` route for strict synthetic shadow profiles. Opt in,
   pause, resume or revoke checks, and correct or forget a fictional watch. These controls don't connect an

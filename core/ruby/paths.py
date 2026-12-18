@@ -39,7 +39,7 @@ INSTALL_LIVE_BY = "install --live"
 DB_NAME = "ruby.db"
 # Everything Ruby owns inside the (shared) profile workspace; uninstall archives exactly these.
 STATE_NAMES = ("context", "ruby.db", "ruby.db-wal", "ruby.db-shm", "metrics", "HOLD", "GPU_LEASE", "config.json", "collectors.json",
-               "scan.json", "router.json", "judge.json", "digest.json", "asks.json", "dream.json",
+               "scan.json", "router.json", "proactive-model.json", "judge.json", "digest.json", "asks.json", "dream.json",
                "mode-history.jsonl", "bench", "ideas", "mission_job", "missions", "mission_authority", "manifest.json",
                "upgrade-backups", "providers.json", "channels", "messages-disconnected", "reminders-disconnected", "todoist-disconnected", "router-switch.json",
                "native-notices.json", "native-notices.lock",

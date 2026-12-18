@@ -21,6 +21,11 @@ is refused (``missions_held``) while Ruby's control gate is held. Accepting a le
 proposal). Results never carry text, titles, paths or tokens, and there is no approve operation here: exact
 preparation approval exists only in the interactive local CLI. Payload keys are exact; nothing in a payload can
 name a path, a module, a command or a permission.
+
+Beta 8 approval screen (:mod:`ruby.missions.proactive_controls`): ``proactive_state`` ``{}``, ``proactive_review``
+``{action}`` and ``proactive_apply`` ``{action, stamp, ack_missions, ack_stop}`` record or withdraw the one fixed
+personal ``meeting_brief`` consent (no web), with explicit separate acknowledgements for Missions setup / enable and
+for resuming after a STOP. No revision is taken: the review's short-lived stamp binds the exact snapshot instead.
 """
 from __future__ import annotations
 
@@ -30,13 +35,16 @@ from pathlib import Path
 
 from ruby.missions import configuration as C, engine, feedback, policy
 
-OPS = ("summary", "configure", "cancel", "undo", "feedback", "decide", "reset")
+OPS = ("summary", "configure", "cancel", "undo", "feedback", "decide", "reset", "proactive_state", "proactive_review",
+       "proactive_apply")
 MAX_LISTED = 100
 _MISSION_ID = re.compile(r"m-[0-9a-f]{24}")
 _PROPOSAL_ID = re.compile(r"p-[0-9a-f]{16}")
 _SHAPES = {"summary": set(), "configure": {"revision", "enabled", "capabilities"}, "cancel": {"revision", "id"},
            "undo": {"revision", "id"}, "feedback": {"revision", "id", "label"},
-           "decide": {"revision", "id", "accept"}, "reset": {"revision"}}
+           "decide": {"revision", "id", "accept"}, "reset": {"revision"},
+           "proactive_state": set(), "proactive_review": {"action"},
+           "proactive_apply": {"action", "stamp", "ack_missions", "ack_stop"}}
 
 
 def _deny(code: str) -> dict:
@@ -92,6 +100,9 @@ def command(data, op, payload, *, now: datetime) -> dict:
         data = C.check_data(data)
         if op == "summary":
             return summary(data, now)
+        if op.startswith("proactive_"):
+            from ruby.missions import proactive_controls
+            return proactive_controls.command(data, op, payload, now=now)
         revision = _revision(payload)
         if revision is None:
             return _deny("bad_revision")

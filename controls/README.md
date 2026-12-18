@@ -1,4 +1,8 @@
-# Ruby Controls (plugin 0.7.0, Ruby for Hermes Beta 7 development)
+# Ruby Controls (plugin 0.8.0, Ruby for Hermes Beta 8 development)
+
+**Personal meeting briefs** are opt-in under **Goals & routines → Prep work**. Review the effects before granting seven days of local previews. Setup or resuming prep work and a recorded STOP require separate acknowledgements. A HOLD blocks enabling, not revocation. Turning briefs off does not clear STOP or HOLD; if cleanup is incomplete, retry it from the same panel.
+
+Use the Ruby profile directly in Hermes with a dashboard session, a verified profile-owner Desktop ticket or the local dashboard session token. Hosted plugin isolation and API-token access do not support this panel. Use a matching Ruby core and Controls build. Approval does not schedule a worker or guarantee any phone or chat delivery.
 
 A Hermes unified plugin: a desktop settings page for the **Ruby** profile and an authenticated backend. The page has
 five places: **Home** (what Ruby is doing now, Pause and Resume, a temporary change), **Schedule** (everyday level,

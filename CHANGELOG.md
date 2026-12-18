@@ -3,7 +3,12 @@
 All notable changes to Ruby for Hermes are listed here. Releases cover both components in this repository; each
 component also keeps its own version.
 
-## Unreleased — Beta 7 development
+## Unreleased — Beta 8 development
+
+- Ruby core and Controls 0.8.0 add [personal meeting briefs](docs/BETA8.md), off by default. Opt in for 7 days and Ruby can prepare up to 3 new local previews a day for personal meetings in the next 72 hours. Ruby doesn’t send a message, change your calendar or approve an action.
+- Review first-time setup, turning on Missions and resuming after a stop before you confirm. The [Missions schedule](docs/MISSIONS.md#running-on-a-schedule) is a separate step. Turning briefs off deletes the previews without turning off Missions.
+
+### Beta 7 features carried forward
 
 - Keep the [morning brief and day plan](docs/morning-plans.md) separate. Routine reminders can wait for the
   brief. A late approval applies only to unchanged blocks that haven't started. Message and calendar titles have

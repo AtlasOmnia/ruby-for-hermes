@@ -19,13 +19,17 @@ Run from a trusted core checkout (``scripts/ruby_mission_setup.py``) against an 
   ruby_mission_setup.py --data-dir ABS learning on|off --revision N
   ruby_mission_setup.py --data-dir ABS proposal accept|reject PROPOSAL --revision N
   ruby_mission_setup.py --data-dir ABS reset --revision N
+  ruby_mission_setup.py --data-dir ABS proactive status | disable
+  ruby_mission_setup.py --data-dir ABS proactive enable [--lanes L,..] [--kinds K,..] [--horizon H] [--calls N]
+                        [--previews N] [--days D]                         (interactive)
+  ruby_mission_setup.py --data-dir ABS proactive show                         (interactive terminal only)
 
 "Interactive" means a local human challenge: stdin and stdout must both be a terminal, the exact change is shown
 with a one-time code, and only typing that code back applies it. ``enable`` names a STOP that is on record (it
 resumes Missions) and binds its exact marker: a STOP that changes before the code is typed refuses the enable.
 ``run-once`` runs one fire now, for offline (local-catalog) setups only, through exactly the scheduled worker's
 gates (enabled, revocation fence, HOLD, STOP, firewall, hours, caps, lease); it prints counts, never text, and
-exports nothing. Approval here is preparation-only (the engine's
+exports nothing. It never runs proactive preparation (with a proactive consent it reports it as skipped). Approval here is preparation-only (the engine's
 exact plan digest); nothing in this CLI sends, writes to a provider or mints a grant. Exit 0 = done, 1 = refused,
 2 = usage.
 """
@@ -295,13 +299,65 @@ def _run_once(data, *, now, stdout) -> dict:
 
     def no_network(_hosts):
         raise Refused("public_sources_enrolled")
-    out = worker.run(data, now=now, fetch_factory=no_network)
+    out = worker.run(data, now=now, fetch_factory=no_network, prep=False)   # never runs proactive preparation
     keep = ("status", "reason", "admitted", "completed", "waiting_approval", "cancelled", "superseded", "expired",
             "failed", "retry", "needs_review", "blocked", "deferred")
     res = {k: out[k] for k in keep if k in out}
     res["ok"] = out.get("status") == "ran"             # disabled / gated / busy / refused: nothing ran (exit 1)
     res["ready"] = len(out.get("notify") or [])
+    if "proactive" in out:                             # only with a proactive consent: {"state": "skipped", ...}
+        res["proactive"] = out["proactive"]
     return _with_pending(data, res)
+
+
+def _proactive(a, data: Path, *, now, stdin, stdout) -> dict:
+    """Beta 8: ``proactive status|enable|disable|show``. ``enable`` shows the exact disclosure (lanes, kinds, the
+    local model, request limits and expiry) and needs the human to type back
+    the one-time code. ``show`` prints the ready local previews (re-checked against the current consent)."""
+    from ruby.missions import proactive as P
+    try:
+        if a.action == "status":
+            return P.status(data, now=now)
+        if a.action == "disable":
+            if P._dir(data) is None:
+                raise Refused("not_set_up")
+            with C.locked(data):
+                return P.disable(data, now=now)
+        if a.action == "show":
+            if not (_isatty(stdin) and _isatty(stdout)):
+                raise Refused("not_interactive")
+            shown = P.previews(data, now=now)
+            for p in shown:
+                stdout.write(_inert(P.render(p)) + "\n\n")
+            return {"ok": True, "previews": len(shown)}
+        doc = _doc(data)
+        if C.control_code(data, now) is not None:
+            raise Refused("missions_held")
+        stop = C.stop_fingerprint(data)
+        prior = P.load(data)
+        lanes = (a.lanes if a.lanes is not None else "personal").split(",")
+        kinds = (a.kinds if a.kinds is not None else "meeting_brief").split(",")
+        from ruby.missions import proactive_local
+        route = proactive_local.configured(data)
+        p = P.payload(lanes=lanes, kinds=kinds, horizon_hours=a.horizon if a.horizon is not None else 72,
+                      calls=a.calls if a.calls is not None else 12,
+                      previews=a.previews if a.previews is not None else 3, model=route,
+                      days=a.days if a.days is not None else 7)
+        lines, digest = P.disclosure(p)
+        challenge(["Enable PROACTIVE preparation (local previews only; nothing is booked, bought, sent or approved).",
+                   *lines, f"Disclosure digest: {digest}"], stdin=stdin, stdout=stdout)
+        with C.locked(data) as d:
+            if C._check_file(d / "proactive-controls-cleanup.json"):
+                raise Refused("cleanup_pending")
+
+            def unchanged(_candidate):
+                if C.stop_fingerprint(data) != stop or P.load(data) != prior or _doc(data) != doc:
+                    raise Refused("state_changed")
+            return P.enable(data, p, digest=digest, now=now, before_write=unchanged)
+    except OSError:
+        raise Refused("storage_error") from None
+    except P.ProactiveError as exc:
+        raise Refused(exc.code) from None
 
 
 # ---------------------------------------------------------------- argument parsing
@@ -345,6 +401,14 @@ def _parser() -> argparse.ArgumentParser:
     p.add_argument("decision", choices=("accept", "reject"))
     p.add_argument("proposal")
     p.add_argument("--revision", type=int, required=True)
+    p = sub.add_parser("proactive")           # Beta 8: separate opt-in proactive preparation (local previews)
+    p.add_argument("action", choices=("status", "enable", "disable", "show"))
+    p.add_argument("--lanes")
+    p.add_argument("--kinds")
+    p.add_argument("--horizon", type=int)
+    p.add_argument("--calls", type=int)
+    p.add_argument("--previews", type=int)
+    p.add_argument("--days", type=int)
     return ap
 
 
@@ -385,6 +449,8 @@ def _dispatch(a, data: Path, *, now, stdin, stdout) -> dict:
         return _approve(data, a.mission, a.revision, now=now, stdin=stdin, stdout=stdout)
     if v == "read":
         return _read(data, a.artifact, now=now, stdout=stdout)
+    if v == "proactive":
+        return _proactive(a, data, now=now, stdin=stdin, stdout=stdout)
     if v == "learning":
         gate = lambda: C.gate_state(data, revision=a.revision, now=now, hours=False) is None  # noqa: E731
         res = C.consume(data, a.revision, lambda doc: feedback.set_learning(

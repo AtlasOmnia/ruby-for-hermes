@@ -1,5 +1,7 @@
 # Missions: prepared work before a deadline
 
+Looking for [automatic personal meeting previews in Beta 8](BETA8.md)? Those need separate permission. This guide covers packets you request yourself.
+
 A mission is a short, bounded piece of preparation that Ruby does on its own before a deadline you told it about:
 a conference plan, a meeting brief, a deadline checklist or an options comparison. Ruby reads only the material
 you approved, builds the packet, checks quoted evidence against the supplied material and leaves it on your device for you to open.
@@ -70,8 +72,8 @@ Ruby refuses with `insufficient_evidence` instead of padding the packet.
   [IO.File]::WriteAllText((Join-Path $WS 'collectors.json'), '{"firewall":{"environment":"synthetic","strict":true,"sources":{}}}', [Text.UTF8Encoding]::new($false))
   ```
 
-- A Ruby workspace. In an installed profile it is `<hermes home>/profiles/ruby/workspace`, and `rubyctl install`
-  has already written the firewall block missions need. For practice, use a throwaway workspace as shown below.
+- A Ruby workspace. In an installed profile it is `<hermes home>/profiles/ruby/workspace`, and you need to configure
+  the firewall separately as described in [Quickstart Part B](QUICKSTART.md). For practice, use a throwaway workspace as shown below.
 - Commands marked *terminal* (`setup`, `enable`, `disclose`, `approve`, `read`, `run-once`) only work in an interactive
   terminal. They print the exact change with a one-time code, and only typing that code back applies it. Piped answers are rejected. A program controlling your terminal can still act as you.
 - Every change takes `--revision N`, the configuration revision you last saw. A stale number is refused
@@ -83,7 +85,7 @@ Ruby refuses with `insufficient_evidence` instead of padding the packet.
 This example prepares for a vendor meeting from an agenda you saved locally. It makes no network request. Replace
 names and dates with your own; keep the shapes.
 
-1. **Create a practice workspace.** A real install has a firewall block already; a practice workspace needs a
+1. **Create a practice workspace.** A practice workspace needs a
    synthetic one:
 
    ```
@@ -334,7 +336,7 @@ again. Ruby's packet records when each page was retrieved and its digest.
 ## Running on a schedule
 
 Scheduling is a separate opt-in from enabling missions. An installed profile registers one optional local job
-(no agent, no model) that wakes every 10 minutes:
+that wakes every 10 minutes. The optional [personal meeting briefs](BETA8.md) can use a local model when this job runs. Choose the command below to check, enable, disable or remove the job:
 
 ```
 "$HERMES_PY" core/rubyctl.py missions status
@@ -424,7 +426,7 @@ show these rules before you confirm.
 | --- | --- | --- |
 | `not_interactive`, `not_confirmed` | A terminal verb without a terminal, or the wrong code | Run it in a terminal and type the shown code |
 | `stale_revision` | Someone or something changed the configuration since you looked | Run `status`, retry with the new revision |
-| `not_set_up`, `firewall_unconfigured`, `firewall_refused` | No setup, or the workspace has no valid firewall block | Run `setup`; in a real install, rerun `rubyctl install` |
+| `not_set_up`, `firewall_unconfigured`, `firewall_refused` | No setup, or the workspace has no valid firewall block | Check `rubyctl.py firewall status` and [provisioning](QUICKSTART.md) before `setup` |
 | `disclosure_required` | Public research without a current disclosure | Run `disclose` |
 | `catalog_kind_mismatch`, `catalog_missing`, `lane_disabled` | The event names the wrong or a missing catalog, or a lane you did not set up | Fix the event or the setup lanes |
 | `gated` (`held`, `stopped`, `outside_hours`, `config_changed`, `environment_changed`) | The gate was closed | Lift the HOLD, `enable` again after a STOP, or wait for your hours |

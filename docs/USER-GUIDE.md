@@ -10,8 +10,8 @@ quiet hours, privacy and delivery rules before sending a message.
 A fresh install is **practice mode** with every scheduled job paused: Ruby prepares messages and stores them instead of
 sending them. Choosing Max does not turn on live messages.
 
-**Beta 7 is in development.** This guide describes the development branch, including the untagged Beta 6 features.
-The latest tagged prerelease is [Beta 5](https://github.com/AtlasOmnia/ruby-for-hermes/releases/tag/v0.1.0-beta.5).
+**Beta 8 is in development.** This guide covers the development branch, including features from Betas 6 and 7.
+For the earlier tagged prerelease, see [Beta 5](https://github.com/AtlasOmnia/ruby-for-hermes/releases/tag/v0.1.0-beta.5).
 Platforms: macOS beta, [Linux and Docker](LINUX.md), and native Windows
 practice preview. See [CHANGELOG.md](../CHANGELOG.md). License: [MIT](../LICENSE).
 
@@ -33,6 +33,10 @@ stores the brief and sends nothing. You can try it without giving Ruby your cale
 - Already use Discord with Hermes? On this branch, you can opt into a generic alert in an eligible home channel. The suggestion stays on the Ruby computer. A reply in Discord can't approve an action.
 
 [Walk through a first day with Ruby](https://github.com/AtlasOmnia/ruby-for-hermes/wiki/A-First-Day-with-Ruby) · [Setup by platform](#where-can-i-run-ruby)
+
+## Beta 8 preview
+
+For recurring help rather than a one-off packet, try [personal meeting briefs](BETA8.md). With your permission, Ruby can prepare local previews for 7 days. The Missions schedule must run separately. You don’t need to turn on messaging.
 
 ## Beta 7 preview
 
@@ -105,7 +109,7 @@ how often Ruby checks in. `rubyctl.py status` reports the optional job and missi
 - Time zone: Ruby's schedule follows the zone saved in Ruby's settings, not the host's time zone. In Beta 5 and on a
   fresh install that is `America/New_York`. On this branch you can choose another zone; see
   [Change Ruby's time zone](#change-rubys-time-zone).
-- This branch includes the [Beta 7 preview](#beta-7-preview) and [Beta 6 features](#beta-6-features-on-this-branch). Beta 5 added Missions.
+- This branch includes the [Beta 8 preview](#beta-8-preview), the [Beta 7 preview](#beta-7-preview) and [Beta 6 features](#beta-6-features-on-this-branch). Beta 5 added Missions.
 - Beta 4 adds [optional Hermes connectors](CONNECTORS.md) and [Linux setup](LINUX.md).
 - Beta 3 adds deadline tracking, owner-approved corrections, checked Todoist changes, demo
   isolation and missed-check reporting. See
@@ -113,7 +117,7 @@ how often Ruby checks in. `rubyctl.py status` reports the optional job and missi
 
 ## Try Ruby on Windows 11
 
-Download the **Source code (zip)** from the Beta 5 release above, or use **Code → Download ZIP** on this branch for the Beta 7 preview. Extract it and open PowerShell in the folder containing `demo` and `core`. With Python 3.14 installed, run:
+Download the **Source code (zip)** from the Beta 5 release above, or use **Code → Download ZIP** on this branch for the Beta 8 preview. Extract it and open PowerShell in the folder containing `demo` and `core`. With Python 3.14 installed, run:
 
 ```powershell
 py -3.14 -m venv .ruby-demo
