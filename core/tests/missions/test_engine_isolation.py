@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import ast
+import inspect
 import os
 import socket
 import sqlite3
@@ -127,14 +128,25 @@ def test_newer_schema_is_refused(tmp_path):
 
 # ---------------------------------------------------------------- confinement
 
-def test_writes_stay_under_data_missions_and_legacy_state_is_untouched(tmp_path):
+def test_writes_stay_under_data_missions_and_legacy_state_is_untouched(tmp_path, monkeypatch):
     data = make_data(tmp_path)
     legacy = {"ruby.db": b"SQLite format 3\x00synthetic legacy", "config.json": b'{"mode": "shadow"}',
               "HOLD": b""}
     for name, content in legacy.items():
         (data / name).write_bytes(content)
-    home = Path(os.environ["HOME"]) if os.environ.get("HOME") else None
-    home_before = all_files(home) if home is not None and home.is_dir() else None
+    # The home canary must not read the real $HOME: a real user home is huge
+    # (snapshotting every byte of it OOM-killed the suite) and busy (background
+    # daemons touching ~/.cache would make any comparison flaky even if it fit
+    # in RAM). Point HOME at a small fake home seeded with legacy-shaped files:
+    # anything that resolves ~ or $HOME lands there and is caught by the
+    # snapshot below, as is any other write outside data/missions via the
+    # tmp_path sweep.
+    home = tmp_path / "home"
+    home.mkdir()
+    for name, content in legacy.items():
+        (home / name).write_bytes(content)
+    monkeypatch.setenv("HOME", str(home))
+    home_before = all_files(home)
     outside_before = {k: v for k, v in all_files(tmp_path).items() if not k.startswith(data.name + "/missions/")}
     s = settings()
     run(data, s, [event(), event("occ-2", kind="meeting", hours=30)])
@@ -146,8 +158,32 @@ def test_writes_stay_under_data_missions_and_legacy_state_is_untouched(tmp_path)
     assert outside_after == outside_before
     for name, content in legacy.items():
         assert (data / name).read_bytes() == content
-    if home_before is not None:
-        assert all_files(home) == home_before
+    assert all_files(home) == home_before
+
+
+def test_confinement_test_never_snapshots_the_real_home(tmp_path, monkeypatch):
+    # Regression pin: the confinement test above used to snapshot every byte under
+    # the real $HOME into a dict — 86 GB peak on a real user home, OOM-killing the
+    # whole suite. It must point HOME at a small fake home instead. The spy returns
+    # {} for the real home so the pre-fix code can be exercised without OOM; the
+    # recorded roots are what this test actually asserts on.
+    real_home = os.environ.get("HOME")
+    if not real_home or not Path(real_home).is_dir():
+        pytest.skip("no HOME set")
+    roots = []
+    real_all_files = all_files
+
+    def spy(base: Path) -> dict:
+        roots.append(Path(base))
+        if Path(base) == Path(real_home):
+            return {}
+        return real_all_files(base)
+
+    monkeypatch.setattr(sys.modules[__name__], "all_files", spy)
+    fn = globals()["test_writes_stay_under_data_missions_and_legacy_state_is_untouched"]
+    kwargs = {"monkeypatch": monkeypatch} if "monkeypatch" in inspect.signature(fn).parameters else {}
+    fn(tmp_path, **kwargs)
+    assert [r for r in roots if r == Path(real_home)] == [], "isolation test snapshotted the real home"
 
 
 def test_runs_with_all_network_primitives_disabled(tmp_path, monkeypatch):
