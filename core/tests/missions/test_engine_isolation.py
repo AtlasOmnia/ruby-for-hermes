@@ -358,23 +358,32 @@ def test_engine_sources_name_no_hands_queue_grant_or_legacy_store():
             assert b not in src, (name, b)
 
 
-def test_permissions_module_imports_stay_bounded():
-    # permissions.py is live during run_once (store.py imports it) but sits outside
-    # OWN, so the import test above never scans it. Its own ceiling: the documented
-    # ctypes/win_io boundary plus nothing that can resolve a home directory. ctypes
-    # is admitted for the win_io calls, so the string bans below are what keep it
-    # from being pointed at home-resolution symbols (libc getpwuid and friends).
-    src = (PKG / "permissions.py").read_text(encoding="utf-8")
-    tree = ast.parse(src)
-    mods = set()
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Import):
-            mods.update(a.name.split(".")[0] for a in node.names)
-        elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
-            mods.add(node.module.split(".")[0])
-    assert mods <= {"__future__", "errno", "os", "stat", "struct", "sys", "ctypes", "msvcrt", "ruby"}, mods
-    for b in ("getpwuid", "expanduser", "Path.home", "__import__", "import_module"):
-        assert b not in src, b
+def test_live_but_unsealed_modules_stay_bounded():
+    # permissions.py and win_io.py are live during run_once (store.py imports
+    # permissions, which imports win_io; artifacts.py imports win_io directly)
+    # but sit outside OWN, so the import test above never scans them. Each gets
+    # its own import ceiling — the documented ctypes/win_io boundary plus nothing
+    # that can resolve a home directory — and string bans, because ctypes is
+    # admitted for the win_io calls and is exactly what could be pointed at
+    # libc getpwuid and friends.
+    ceilings = {
+        PKG / "permissions.py": {"__future__", "errno", "os", "stat", "struct", "sys",
+                                 "ctypes", "msvcrt", "ruby"},
+        PKG.parent / "win_io.py": {"__future__", "errno", "os", "stat", "time",
+                                   "ctypes", "msvcrt", "fcntl"},
+    }
+    for path, ceiling in ceilings.items():
+        src = path.read_text(encoding="utf-8")
+        tree = ast.parse(src)
+        mods = set()
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                mods.update(a.name.split(".")[0] for a in node.names)
+            elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
+                mods.add(node.module.split(".")[0])
+        assert mods <= ceiling, (path.name, mods)
+        for b in ("getpwuid", "expanduser", "Path.home", "__import__", "import_module"):
+            assert b not in src, (path.name, b)
 
 
 def test_ledger_files_contain_only_expected_tables():
