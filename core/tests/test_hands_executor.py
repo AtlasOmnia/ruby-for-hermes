@@ -418,12 +418,35 @@ def test_safety_refuses_ruby_data_directory_or_database(tmp_path):
     executor, _p, _log, _queue, _todoist = modules()
     nested = tmp_path / "ruby" / "workspace"
     result = executor.run_once(now=NOW, data=nested)
-    assert result == {"refused": "not_hands_profile"}
+    assert result == {"tick": "refused", "reason": "not_hands_profile"}
     assert not nested.exists()
     with FakeTodoist() as fake:
         data = configure(tmp_path / "hands-data", fake.base_url)
         (data / ("ruby" + ".db")).write_bytes(b"")
-        assert executor.run_once(now=NOW, data=data) == {"refused": "not_hands_profile"}
+        assert executor.run_once(now=NOW, data=data) == {"tick": "refused", "reason": "not_hands_profile"}
+
+
+def test_main_exits_nonzero_when_tick_reports_failure(tmp_path, monkeypatch):
+    """A cron tick that could not run must exit non-zero, or Hermes records success forever.
+
+    run_once reports refused/failed as return values (it never raises); main() must map them
+    to exit 1. A busy tick (another runner holds the lock) is a normal overlap and stays 0.
+    """
+    executor, *_ = modules()
+    data = tmp_path / "hands"
+    data.mkdir()
+    (data / "hands.json").write_text("{ not json", encoding="utf-8")
+    monkeypatch.setenv("HANDS_DATA", str(data))
+    assert executor.run_once(now=NOW, data=data) == {"tick": "failed", "reason": "config"}
+    assert executor.main() == 1                      # {"tick": "failed"} from ConfigError
+    monkeypatch.setenv("HANDS_DATA", str(tmp_path / "ruby" / "workspace"))
+    assert executor.main() == 1                      # {"tick": "refused"} unsafe data dir
+    monkeypatch.setattr(executor, "run_once", lambda **kw: {"tick": "busy"})
+    assert executor.main() == 0                      # overlapping tick: nothing wrong
+    # A healthy tick that merely processed refused/expired requests reports them as counts
+    # keys; those outcome names must never be read as tick failures.
+    monkeypatch.setattr(executor, "run_once", lambda **kw: {"refused": 2, "failed": 1})
+    assert executor.main() == 0
 
 
 def test_installed_script_processes_queue_silently_in_subprocess(tmp_path):
