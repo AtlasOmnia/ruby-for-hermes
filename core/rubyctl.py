@@ -513,6 +513,13 @@ RUBYCTL_CRON_CALLS = {
 }
 
 
+def compat_warning_lines(agent_dir) -> list[str]:
+    """Soft Hermes-compat warnings (degraded native delivery) as printed lines for
+    status / verify. Warnings only: a working fallback is not a dead assistant."""
+    from ruby import compat
+    return [f"WARNING: {w}" for w in compat.soft_problems(agent_dir)]
+
+
 def hermes_incompatibility(P: dict) -> str | None:
     """``None`` when this Hermes' ``cron.jobs`` offers every function Ruby uses with a call shape Ruby supports
     (signatures are read, nothing is called); else the reason (``"Hermes at <dir>: it lacks …"``), naming what is
@@ -532,6 +539,10 @@ def hermes_incompatibility(P: dict) -> str | None:
         elif not ideas._binds(fn, call) and name not in bad:
             bad.append(name)
     if not missing and not bad:
+        from ruby import compat
+        probs = compat.hard_problems(agent_dir())   # hook renames + version range (ruby/compat.py)
+        if probs:
+            return "Hermes at " + str(agent_dir()) + ": " + " ".join(probs)
         return None
     what = []
     if missing:
@@ -3064,6 +3075,8 @@ def main() -> int:
             print(dayplan_report(data))
             firewall_cmd(data, ["status"], dry=False, as_json=False)
         print(admin_report(P["profile"]))   # a warning only: never changes the exit code
+        for line in compat_warning_lines(agent_dir()):   # degraded native delivery: warning only
+            print(line)
         return rc
     if a.cmd == "hold":
         if not P["profile"].is_dir():
