@@ -164,33 +164,52 @@ def test_writes_stay_under_data_missions_and_legacy_state_is_untouched(tmp_path,
 def test_confinement_test_never_snapshots_the_real_home(tmp_path, monkeypatch):
     # Regression pin: the confinement test above used to snapshot every byte under
     # the real $HOME into a dict — 86 GB peak on a real user home, OOM-killing the
-    # whole suite. It must point HOME at a small fake home instead. The rglob spy
-    # is the pure test-code surface (all_files and any inline snapshot reach it), so
-    # it gets the full check: exact home root or any subdirectory of it (e.g.
-    # ~/.cache). The os.scandir/os.listdir spies catch walk/glob/listdir-shaped
-    # reintroductions, but they are shared with the import machinery, which scans
-    # sys.path entries — repo, venv — that legitimately live under the home; so
-    # those spies flag and empty only the exact home root, which no machinery ever
-    # scans. The liveness assert keeps "spy never reached" from masquerading as
-    # "spy found nothing".
+    # whole suite. It must point HOME at a small fake home instead. The pin re-runs
+    # the confinement test under spies on every enumeration primitive a snapshot can
+    # be built from: Path.rglob/glob/iterdir at the pathlib level (so the pin does
+    # not depend on how this interpreter's pathlib resolves os.scandir — stock and
+    # patched builds bind it differently) plus os.scandir and os.listdir. A root is
+    # an offender when it is the real home or a directory under it — except the pin's
+    # own tmp_path (TMPDIR may live under the home; the fake home lives there on
+    # purpose) and, for the shared primitives, except sys.path entries and their
+    # subtrees, which the import machinery legitimately scans and which may also
+    # live under the home. Comparisons use both abspath and realpath so a symlinked
+    # alias of the home cannot slip through. The spies yield nothing for an offender
+    # root, so the pin can exercise pre-fix code shapes without OOM. The liveness
+    # assert keeps "spy never reached" from masquerading as "spy found nothing".
     real_home = os.environ.get("HOME")
     if not real_home or not Path(real_home).is_dir():
         pytest.skip("no HOME set")
-    real = Path(os.path.abspath(real_home))
-    tmp = Path(os.path.abspath(str(tmp_path)))
+    reals = {Path(os.path.abspath(real_home)), Path(os.path.realpath(real_home))}
+    tmp = os.path.abspath(str(tmp_path))
+    sys_exact = {os.path.abspath(sp) for sp in sys.path if sp}
+    sys_prefixes = tuple(sp + os.sep for sp in sys_exact)
 
     def in_tmp(p: Path) -> bool:
-        # The pin's own tmp_path tree holds the fake home (TMPDIR may live under
-        # the real home); enumerating it is exactly what the fix is supposed to do.
-        return p == tmp or tmp in p.parents
+        s = str(p)
+        return s == tmp or s.startswith(tmp + os.sep)
+
+    def under_syspath(s: str) -> bool:
+        return s in sys_exact or s.startswith(sys_prefixes)
+
+    def homeish(p: Path) -> bool:
+        return any(p == r or r in p.parents for r in reals)
+
+    def machinery_offender(p: Path) -> bool:
+        # The exact home root is never scanned by legitimate machinery; a subtree
+        # of it is only legitimate when it is the pin's tmp tree or a sys.path
+        # entry (repo, venv) that the import system walks.
+        s = str(p)
+        return homeish(p) and not in_tmp(p) and not under_syspath(s)
 
     test_roots, machinery_roots = [], []
     real_rglob, real_scandir, real_listdir = Path.rglob, os.scandir, os.listdir
+    real_glob, real_iterdir = Path.glob, Path.iterdir
 
     class _EmptyScandir:
-        # os.walk/glob.glob use `with os.scandir(...)` — the empty stand-in must
-        # be a context manager, not a bare iterator, or the mutation crashes
-        # inside the test instead of tripping the pin.
+        # os.walk/glob.glob use `with os.scandir(...)` and os.walk calls next()
+        # directly — the empty stand-in must be a context-manager iterator or the
+        # mutation crashes inside the test instead of tripping the pin.
         def __enter__(self):
             return self
 
@@ -206,23 +225,43 @@ def test_confinement_test_never_snapshots_the_real_home(tmp_path, monkeypatch):
     def spy_rglob(self, pattern):
         p = Path(os.path.abspath(str(self)))
         test_roots.append(p)
-        if (p == real or real in p.parents) and not in_tmp(p):
+        if homeish(p) and not in_tmp(p):
             return iter(())
         return real_rglob(self, pattern)
+
+    def spy_glob(self, pattern):
+        p = Path(os.path.abspath(str(self)))
+        if machinery_offender(p):
+            machinery_roots.append(p)
+            return iter(())
+        return real_glob(self, pattern)
+
+    def spy_iterdir(self):
+        p = Path(os.path.abspath(str(self)))
+        if machinery_offender(p):
+            machinery_roots.append(p)
+            return iter(())
+        return real_iterdir(self)
 
     def spy_scandir(path=".", *a, **k):
         if isinstance(path, int):
             return real_scandir(path, *a, **k)
         p = Path(os.path.abspath(str(path)))
-        machinery_roots.append(p)
-        return _EmptyScandir() if p == real else real_scandir(path, *a, **k)
+        if machinery_offender(p):
+            machinery_roots.append(p)
+            return _EmptyScandir()
+        return real_scandir(path, *a, **k)
 
     def spy_listdir(path=".", *a, **k):
         p = Path(os.path.abspath(str(path)))
-        machinery_roots.append(p)
-        return [] if p == real else real_listdir(path, *a, **k)
+        if machinery_offender(p):
+            machinery_roots.append(p)
+            return []
+        return real_listdir(path, *a, **k)
 
     monkeypatch.setattr(Path, "rglob", spy_rglob)
+    monkeypatch.setattr(Path, "glob", spy_glob)
+    monkeypatch.setattr(Path, "iterdir", spy_iterdir)
     monkeypatch.setattr(os, "scandir", spy_scandir)
     monkeypatch.setattr(os, "listdir", spy_listdir)
     fn = globals()["test_writes_stay_under_data_missions_and_legacy_state_is_untouched"]
@@ -230,8 +269,8 @@ def test_confinement_test_never_snapshots_the_real_home(tmp_path, monkeypatch):
         pytest.fail("confinement test must take monkeypatch so HOME redirection is auto-restored")
     fn(tmp_path, monkeypatch=monkeypatch)
     assert test_roots, "rglob spy never reached — pin is vacuous"
-    offenders = [r for r in test_roots if (r == real or real in r.parents) and not in_tmp(r)]
-    offenders += [r for r in machinery_roots if r == real]
+    offenders = [r for r in test_roots if homeish(r) and not in_tmp(r)]
+    offenders += [r for r in machinery_roots if machinery_offender(r)]
     assert offenders == [], "isolation test snapshotted the real home"
 
 
@@ -263,7 +302,7 @@ def test_engine_modules_import_only_stdlib_win_io_and_each_other():
     present = {p.name for p in PKG.glob("*.py")}
     assert OWN <= present
     forbidden_std = {"socket", "ssl", "http", "urllib", "subprocess", "ftplib", "smtplib", "asyncio", "pickle",
-                     "multiprocessing", "ctypes", "pwd", "getpass"}
+                     "multiprocessing", "ctypes", "pwd", "getpass", "importlib"}
     allowed_ruby = {"ruby", "ruby.win_io", "ruby.missions", "ruby.missions.permissions"} | \
         {f"ruby.missions.{n[:-3]}" for n in OWN}             # permissions: ctypes boundary, test_portable_acl
     for name in sorted(OWN):
@@ -290,19 +329,22 @@ def test_engine_sources_name_no_hands_queue_grant_or_legacy_store():
         for b in ("ruby.db", "prep_needs", "HERMES_HOME", "TODOIST_API_TOKEN", "ruby-hands", "queue/"):
             assert not any(b in c for c in consts), (name, b)
         assert "os.environ" not in src and "getenv" not in src, name
-        # Home-resolution vectors beyond $HOME: __import__ reaches pwd/getpass past
-        # the import ban; Path.home()/expanduser() resolve home at collection time,
-        # before any test can redirect HOME. (importlib is NOT banned outright:
-        # configuration.py legitimately loads the fixed ruby.mission_bridge.)
-        for b in ("__import__", "Path.home", "expanduser"):
+        # Home-resolution vectors beyond $HOME: __import__/import_module reach
+        # pwd/getpass past the import ban (importlib is also banned outright —
+        # no sealed module needs it); Path.home()/expanduser() resolve home at
+        # collection time, before any test can redirect HOME.
+        for b in ("__import__", "import_module", "Path.home", "expanduser"):
             assert b not in src, (name, b)
 
 
 def test_permissions_module_imports_stay_bounded():
     # permissions.py is live during run_once (store.py imports it) but sits outside
     # OWN, so the import test above never scans it. Its own ceiling: the documented
-    # ctypes/win_io boundary, nothing that can resolve a home directory.
-    tree = ast.parse((PKG / "permissions.py").read_text(encoding="utf-8"))
+    # ctypes/win_io boundary plus nothing that can resolve a home directory. ctypes
+    # is admitted for the win_io calls, so the string bans below are what keep it
+    # from being pointed at home-resolution symbols (libc getpwuid and friends).
+    src = (PKG / "permissions.py").read_text(encoding="utf-8")
+    tree = ast.parse(src)
     mods = set()
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
@@ -310,6 +352,8 @@ def test_permissions_module_imports_stay_bounded():
         elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
             mods.add(node.module.split(".")[0])
     assert mods <= {"__future__", "errno", "os", "stat", "struct", "sys", "ctypes", "msvcrt", "ruby"}, mods
+    for b in ("getpwuid", "expanduser", "Path.home", "__import__", "import_module"):
+        assert b not in src, b
 
 
 def test_ledger_files_contain_only_expected_tables():
