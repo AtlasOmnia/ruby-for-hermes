@@ -383,7 +383,9 @@ def test_day_driver_question_first_then_the_follow_up_never_asks_again(env, vari
     r.run()
     asked = [e for e in r.day_events() if e["ref"] == T4 and e["ping_kind"] == "end_check"
              and e["outcome"] in ("sent", "unconfirmed")]
-    assert asked and mw.hm(asked[0]["at"]) == "17:30", ("positive control: the Day Driver asked first", asked)
+    # the 13:00 check is cadence-suppressed (busy) and retried until it goes out at 15:00; unanswered, it slips and
+    # the block is re-planned to 17:00-17:30 and asked again — the driver asked first before the 6pm follow-up either way
+    assert asked and mw.hm(asked[0]["at"]) == "15:00", ("positive control: the Day Driver asked first", asked)
     later = [m for m in r.messages() if at(m) > t(17, 30) and TASKS[T4]["title"] in m["text"]
              and m["kind"] != "reply_confirm"]
     assert later == [], [(m["at"][11:16], m["kind"], m["text"][:60]) for m in later]
@@ -436,8 +438,11 @@ def test_no_task_nudge_after_the_follow_up_promised_to_leave_it(env):
     after = [m for m in r.messages() if at(m) > at(rem[0]) and TASKS[T4]["title"] in m["text"]
              and m["kind"] != "reply_confirm"]
     assert after == [], [(m["at"][11:16], m["kind"], m["text"][:60]) for m in after]
-    sup = [e for e in r.day_events() if e["ref"] == T4 and e["ping_kind"] == "start_nudge" and at(e) > at(rem[0])]
-    assert sup and all(e["outcome"] == "suppressed" and e["reason"] == "followup_left" for e in sup), sup
+    handed = [e for e in r.day_events() if e["ref"] == T4 and e["ping_kind"] == "end_check"
+              and e["outcome"] == "suppressed" and e["reason"] == "followup"]
+    assert handed, "positive control: the driver handed this day's question to the follow-up, visibly"
+    late = [e for e in r.day_events() if e["ref"] == T4 and e["kind"] == "ping" and at(e) > at(rem[0])]
+    assert late == [], "after the 'then I'll leave it' promise nothing about the task is asked or attempted"
 
 
 @pytest.mark.parametrize("word", ("dismiss", "done"))
