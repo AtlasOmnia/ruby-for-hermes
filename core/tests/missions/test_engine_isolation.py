@@ -164,29 +164,75 @@ def test_writes_stay_under_data_missions_and_legacy_state_is_untouched(tmp_path,
 def test_confinement_test_never_snapshots_the_real_home(tmp_path, monkeypatch):
     # Regression pin: the confinement test above used to snapshot every byte under
     # the real $HOME into a dict — 86 GB peak on a real user home, OOM-killing the
-    # whole suite. The spy sits on Path.rglob, the enumeration primitive every
-    # snapshot shape uses (the all_files helper or an inline comprehension alike),
-    # records every root it enumerates, and yields nothing for the real home so
-    # pre-fix code can be exercised without OOM. The liveness assert keeps "spy
-    # never reached" from masquerading as "spy found nothing".
+    # whole suite. It must point HOME at a small fake home instead. The rglob spy
+    # is the pure test-code surface (all_files and any inline snapshot reach it), so
+    # it gets the full check: exact home root or any subdirectory of it (e.g.
+    # ~/.cache). The os.scandir/os.listdir spies catch walk/glob/listdir-shaped
+    # reintroductions, but they are shared with the import machinery, which scans
+    # sys.path entries — repo, venv — that legitimately live under the home; so
+    # those spies flag and empty only the exact home root, which no machinery ever
+    # scans. The liveness assert keeps "spy never reached" from masquerading as
+    # "spy found nothing".
     real_home = os.environ.get("HOME")
     if not real_home or not Path(real_home).is_dir():
         pytest.skip("no HOME set")
-    roots = []
-    real_rglob = Path.rglob
+    real = Path(os.path.abspath(real_home))
+    tmp = Path(os.path.abspath(str(tmp_path)))
 
-    def spy(self, pattern):
-        roots.append(Path(self))
-        if Path(self) == Path(real_home):
+    def in_tmp(p: Path) -> bool:
+        # The pin's own tmp_path tree holds the fake home (TMPDIR may live under
+        # the real home); enumerating it is exactly what the fix is supposed to do.
+        return p == tmp or tmp in p.parents
+
+    test_roots, machinery_roots = [], []
+    real_rglob, real_scandir, real_listdir = Path.rglob, os.scandir, os.listdir
+
+    class _EmptyScandir:
+        # os.walk/glob.glob use `with os.scandir(...)` — the empty stand-in must
+        # be a context manager, not a bare iterator, or the mutation crashes
+        # inside the test instead of tripping the pin.
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def __iter__(self):
+            return iter(())
+
+        def __next__(self):
+            raise StopIteration
+
+    def spy_rglob(self, pattern):
+        p = Path(os.path.abspath(str(self)))
+        test_roots.append(p)
+        if (p == real or real in p.parents) and not in_tmp(p):
             return iter(())
         return real_rglob(self, pattern)
 
-    monkeypatch.setattr(Path, "rglob", spy)
+    def spy_scandir(path=".", *a, **k):
+        if isinstance(path, int):
+            return real_scandir(path, *a, **k)
+        p = Path(os.path.abspath(str(path)))
+        machinery_roots.append(p)
+        return _EmptyScandir() if p == real else real_scandir(path, *a, **k)
+
+    def spy_listdir(path=".", *a, **k):
+        p = Path(os.path.abspath(str(path)))
+        machinery_roots.append(p)
+        return [] if p == real else real_listdir(path, *a, **k)
+
+    monkeypatch.setattr(Path, "rglob", spy_rglob)
+    monkeypatch.setattr(os, "scandir", spy_scandir)
+    monkeypatch.setattr(os, "listdir", spy_listdir)
     fn = globals()["test_writes_stay_under_data_missions_and_legacy_state_is_untouched"]
-    kwargs = {"monkeypatch": monkeypatch} if "monkeypatch" in inspect.signature(fn).parameters else {}
-    fn(tmp_path, **kwargs)
-    assert roots, "rglob spy never reached — pin is vacuous"
-    assert [r for r in roots if r == Path(real_home)] == [], "isolation test snapshotted the real home"
+    if "monkeypatch" not in inspect.signature(fn).parameters:
+        pytest.fail("confinement test must take monkeypatch so HOME redirection is auto-restored")
+    fn(tmp_path, monkeypatch=monkeypatch)
+    assert test_roots, "rglob spy never reached — pin is vacuous"
+    offenders = [r for r in test_roots if (r == real or real in r.parents) and not in_tmp(r)]
+    offenders += [r for r in machinery_roots if r == real]
+    assert offenders == [], "isolation test snapshotted the real home"
 
 
 def test_runs_with_all_network_primitives_disabled(tmp_path, monkeypatch):
@@ -244,6 +290,26 @@ def test_engine_sources_name_no_hands_queue_grant_or_legacy_store():
         for b in ("ruby.db", "prep_needs", "HERMES_HOME", "TODOIST_API_TOKEN", "ruby-hands", "queue/"):
             assert not any(b in c for c in consts), (name, b)
         assert "os.environ" not in src and "getenv" not in src, name
+        # Home-resolution vectors beyond $HOME: __import__ reaches pwd/getpass past
+        # the import ban; Path.home()/expanduser() resolve home at collection time,
+        # before any test can redirect HOME. (importlib is NOT banned outright:
+        # configuration.py legitimately loads the fixed ruby.mission_bridge.)
+        for b in ("__import__", "Path.home", "expanduser"):
+            assert b not in src, (name, b)
+
+
+def test_permissions_module_imports_stay_bounded():
+    # permissions.py is live during run_once (store.py imports it) but sits outside
+    # OWN, so the import test above never scans it. Its own ceiling: the documented
+    # ctypes/win_io boundary, nothing that can resolve a home directory.
+    tree = ast.parse((PKG / "permissions.py").read_text(encoding="utf-8"))
+    mods = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            mods.update(a.name.split(".")[0] for a in node.names)
+        elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
+            mods.add(node.module.split(".")[0])
+    assert mods <= {"__future__", "errno", "os", "stat", "struct", "sys", "ctypes", "msvcrt", "ruby"}, mods
 
 
 def test_ledger_files_contain_only_expected_tables():
