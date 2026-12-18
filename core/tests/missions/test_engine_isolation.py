@@ -185,7 +185,16 @@ def test_confinement_test_never_snapshots_the_real_home(tmp_path, monkeypatch):
     reals = {Path(os.path.abspath(real_home)), Path(os.path.realpath(real_home))}
     tmp = os.path.abspath(str(tmp_path))
     sys_exact = {os.path.abspath(sp) for sp in sys.path if sp}
-    sys_prefixes = tuple(sp + os.sep for sp in sys_exact)
+    # sys.path entries at or above the home (e.g. sys.path[0] == cwd when pytest
+    # is invoked from $HOME) must not contribute subtree prefixes: exempting the
+    # home itself or an ancestor would exempt every subtree and disable the
+    # machinery layer. The exact-match exemption stays — the import machinery
+    # legitimately scans a sys.path entry that is the home — but home subtrees
+    # like ~/.cache stay protected even in that non-standard layout.
+    sys_prefixes = tuple(
+        sp + os.sep for sp in sys_exact
+        if Path(sp) not in reals and not any(Path(sp) in r.parents for r in reals)
+    )
 
     def in_tmp(p: Path) -> bool:
         s = str(p)
@@ -217,7 +226,10 @@ def test_confinement_test_never_snapshots_the_real_home(tmp_path, monkeypatch):
         s = os.fsdecode(os.fspath(path))
         return [Path(os.path.abspath(s)), Path(os.path.realpath(s))]
 
-    test_roots, machinery_roots = [], []
+    # Offender judgment happens at enumeration time, inside the spies (the cwd
+    # at that moment resolves relative roots), never deferred to a final
+    # re-check that a chdir-ing test could re-resolve against a different cwd.
+    liveness, offenders = [], []
     real_rglob, real_scandir, real_listdir = Path.rglob, os.scandir, os.listdir
     real_glob, real_iterdir = Path.glob, Path.iterdir
 
@@ -238,20 +250,21 @@ def test_confinement_test_never_snapshots_the_real_home(tmp_path, monkeypatch):
             raise StopIteration
 
     def spy_rglob(self, pattern):
-        test_roots.append(os.fsdecode(os.fspath(self)))
         if rglob_offender(self):
+            offenders.append(os.fsdecode(os.fspath(self)))
             return iter(())
+        liveness.append(os.fsdecode(os.fspath(self)))
         return real_rglob(self, pattern)
 
     def spy_glob(self, pattern):
         if machinery_offender(self):
-            machinery_roots.append(os.fsdecode(os.fspath(self)))
+            offenders.append(os.fsdecode(os.fspath(self)))
             return iter(())
         return real_glob(self, pattern)
 
     def spy_iterdir(self):
         if machinery_offender(self):
-            machinery_roots.append(os.fsdecode(os.fspath(self)))
+            offenders.append(os.fsdecode(os.fspath(self)))
             return iter(())
         return real_iterdir(self)
 
@@ -259,13 +272,13 @@ def test_confinement_test_never_snapshots_the_real_home(tmp_path, monkeypatch):
         if isinstance(path, int):
             return real_scandir(path, *a, **k)
         if machinery_offender(path):
-            machinery_roots.append(os.fsdecode(os.fspath(path)))
+            offenders.append(os.fsdecode(os.fspath(path)))
             return _EmptyScandir()
         return real_scandir(path, *a, **k)
 
     def spy_listdir(path=".", *a, **k):
         if machinery_offender(path):
-            machinery_roots.append(os.fsdecode(os.fspath(path)))
+            offenders.append(os.fsdecode(os.fspath(path)))
             return []
         return real_listdir(path, *a, **k)
 
@@ -278,9 +291,7 @@ def test_confinement_test_never_snapshots_the_real_home(tmp_path, monkeypatch):
     if "monkeypatch" not in inspect.signature(fn).parameters:
         pytest.fail("confinement test must take monkeypatch so HOME redirection is auto-restored")
     fn(tmp_path, monkeypatch=monkeypatch)
-    assert test_roots, "rglob spy never reached — pin is vacuous"
-    offenders = [r for r in test_roots if rglob_offender(r)]
-    offenders += [r for r in machinery_roots if machinery_offender(r)]
+    assert liveness, "rglob spy never reached — pin is vacuous"
     assert offenders == [], "isolation test snapshotted the real home"
 
 
