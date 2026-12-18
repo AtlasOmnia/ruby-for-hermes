@@ -173,10 +173,12 @@ def test_confinement_test_never_snapshots_the_real_home(tmp_path, monkeypatch):
     # own tmp_path (TMPDIR may live under the home; the fake home lives there on
     # purpose) and, for the shared primitives, except sys.path entries and their
     # subtrees, which the import machinery legitimately scans and which may also
-    # live under the home. Comparisons use both abspath and realpath so a symlinked
-    # alias of the home cannot slip through. The spies yield nothing for an offender
-    # root, so the pin can exercise pre-fix code shapes without OOM. The liveness
-    # assert keeps "spy never reached" from masquerading as "spy found nothing".
+    # live under the home. Every enumeration root is checked in both its abspath
+    # and realpath form (and decoded from bytes), so neither a symlinked alias of
+    # the home nor a bytes-typed root can slip through. The spies yield nothing
+    # for an offender root, so the pin can exercise pre-fix code shapes without
+    # OOM. The liveness assert keeps "spy never reached" from masquerading as
+    # "spy found nothing".
     real_home = os.environ.get("HOME")
     if not real_home or not Path(real_home).is_dir():
         pytest.skip("no HOME set")
@@ -195,12 +197,25 @@ def test_confinement_test_never_snapshots_the_real_home(tmp_path, monkeypatch):
     def homeish(p: Path) -> bool:
         return any(p == r or r in p.parents for r in reals)
 
-    def machinery_offender(p: Path) -> bool:
+    def machinery_offender(path) -> bool:
         # The exact home root is never scanned by legitimate machinery; a subtree
         # of it is only legitimate when it is the pin's tmp tree or a sys.path
         # entry (repo, venv) that the import system walks.
-        s = str(p)
-        return homeish(p) and not in_tmp(p) and not under_syspath(s)
+        return any(homeish(p) and not in_tmp(p) and not under_syspath(str(p))
+                   for p in roots(path))
+
+    def rglob_offender(path) -> bool:
+        # rglob is the pure test-code surface, so it gets no sys.path exemption:
+        # a snapshot rooted at a sys.path subtree under the home is still a
+        # real-home snapshot.
+        return any(homeish(p) and not in_tmp(p) for p in roots(path))
+
+    def roots(path) -> list:
+        # Both resolved forms of an enumeration root, decoded from bytes. abspath
+        # alone lets a symlink planted under tmp_path (pointing at the home) hide
+        # behind its own tmp prefix, and str(bytes) would mangle bytes roots.
+        s = os.fsdecode(os.fspath(path))
+        return [Path(os.path.abspath(s)), Path(os.path.realpath(s))]
 
     test_roots, machinery_roots = [], []
     real_rglob, real_scandir, real_listdir = Path.rglob, os.scandir, os.listdir
@@ -223,39 +238,34 @@ def test_confinement_test_never_snapshots_the_real_home(tmp_path, monkeypatch):
             raise StopIteration
 
     def spy_rglob(self, pattern):
-        p = Path(os.path.abspath(str(self)))
-        test_roots.append(p)
-        if homeish(p) and not in_tmp(p):
+        test_roots.append(os.fsdecode(os.fspath(self)))
+        if rglob_offender(self):
             return iter(())
         return real_rglob(self, pattern)
 
     def spy_glob(self, pattern):
-        p = Path(os.path.abspath(str(self)))
-        if machinery_offender(p):
-            machinery_roots.append(p)
+        if machinery_offender(self):
+            machinery_roots.append(os.fsdecode(os.fspath(self)))
             return iter(())
         return real_glob(self, pattern)
 
     def spy_iterdir(self):
-        p = Path(os.path.abspath(str(self)))
-        if machinery_offender(p):
-            machinery_roots.append(p)
+        if machinery_offender(self):
+            machinery_roots.append(os.fsdecode(os.fspath(self)))
             return iter(())
         return real_iterdir(self)
 
     def spy_scandir(path=".", *a, **k):
         if isinstance(path, int):
             return real_scandir(path, *a, **k)
-        p = Path(os.path.abspath(str(path)))
-        if machinery_offender(p):
-            machinery_roots.append(p)
+        if machinery_offender(path):
+            machinery_roots.append(os.fsdecode(os.fspath(path)))
             return _EmptyScandir()
         return real_scandir(path, *a, **k)
 
     def spy_listdir(path=".", *a, **k):
-        p = Path(os.path.abspath(str(path)))
-        if machinery_offender(p):
-            machinery_roots.append(p)
+        if machinery_offender(path):
+            machinery_roots.append(os.fsdecode(os.fspath(path)))
             return []
         return real_listdir(path, *a, **k)
 
@@ -269,7 +279,7 @@ def test_confinement_test_never_snapshots_the_real_home(tmp_path, monkeypatch):
         pytest.fail("confinement test must take monkeypatch so HOME redirection is auto-restored")
     fn(tmp_path, monkeypatch=monkeypatch)
     assert test_roots, "rglob spy never reached — pin is vacuous"
-    offenders = [r for r in test_roots if homeish(r) and not in_tmp(r)]
+    offenders = [r for r in test_roots if rglob_offender(r)]
     offenders += [r for r in machinery_roots if machinery_offender(r)]
     assert offenders == [], "isolation test snapshotted the real home"
 
