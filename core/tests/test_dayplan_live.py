@@ -816,6 +816,30 @@ def test_cadence_suppressed_start_nudge_is_retried(data_dir, queues):
     assert [e["outcome"] for e in nudges] == ["suppressed", "sent"], "the nudge must be retried on a later tick"
 
 
+def test_leave_alone_promise_records_the_nudge_attempt_as_suppressed(data_dir, queues):
+    # journal honesty: when Ruby promised to leave the task alone today (followups.leave_alone), the start-nudge
+    # attempt is recorded suppressed with the promise's reason — and honored once, not retried every tick
+    w = world(meeting=False)
+    doc = {"items": [item("todoist:1", 30), item("todoist:3", 30, earliest="09:10")]}   # nudge window 09:10-09:40
+    w, r, tg = planned(data_dir, w=w, doc=doc)
+    accept(data_dir)
+    from ruby import store
+    conn = _conn(data_dir)
+    conn.execute("INSERT INTO followups (kind, ref, state, due_at, expires_at, agreed_at, reminded_at, updated_at) "
+                 "VALUES ('commitment', 'todoist:3', 'reminded', ?, ?, ?, ?, ?)",
+                 (store.iso(t(9, 0)), store.iso(t(23, 0)), store.iso(t(9, 0)), store.iso(t(9, 5)), store.iso(t(9, 5))))
+    conn.commit()
+    conn.close()
+    run(t(9, 10), w, r, tg)
+    nudges = [e for e in events(data_dir, "ping", ping_kind="start_nudge") if e["ref"] == "todoist:3"]
+    assert [(e["outcome"], e["reason"]) for e in nudges] == [("suppressed", "followup_left")]
+    assert [b for b in blocks(data_dir) if b["ref"] == "todoist:3"][0]["nudged_at"] is not None, \
+        "the promise is honored once — the attempt is marked, not retried"
+    run(t(9, 30), w, r, tg)
+    assert [e for e in events(data_dir, "ping", ping_kind="start_nudge") if e["ref"] == "todoist:3"] == nudges, \
+        "a promised-leave-alone block must not accumulate nudge attempts"
+
+
 # ---- executor v0.1.1: real Google calendar ids ------------------------------------------------------------------------------
 
 def test_92_char_calendar_id_round_trips_through_the_executor_validator(data_dir):
