@@ -164,25 +164,28 @@ def test_writes_stay_under_data_missions_and_legacy_state_is_untouched(tmp_path,
 def test_confinement_test_never_snapshots_the_real_home(tmp_path, monkeypatch):
     # Regression pin: the confinement test above used to snapshot every byte under
     # the real $HOME into a dict — 86 GB peak on a real user home, OOM-killing the
-    # whole suite. It must point HOME at a small fake home instead. The spy returns
-    # {} for the real home so the pre-fix code can be exercised without OOM; the
-    # recorded roots are what this test actually asserts on.
+    # whole suite. The spy sits on Path.rglob, the enumeration primitive every
+    # snapshot shape uses (the all_files helper or an inline comprehension alike),
+    # records every root it enumerates, and yields nothing for the real home so
+    # pre-fix code can be exercised without OOM. The liveness assert keeps "spy
+    # never reached" from masquerading as "spy found nothing".
     real_home = os.environ.get("HOME")
     if not real_home or not Path(real_home).is_dir():
         pytest.skip("no HOME set")
     roots = []
-    real_all_files = all_files
+    real_rglob = Path.rglob
 
-    def spy(base: Path) -> dict:
-        roots.append(Path(base))
-        if Path(base) == Path(real_home):
-            return {}
-        return real_all_files(base)
+    def spy(self, pattern):
+        roots.append(Path(self))
+        if Path(self) == Path(real_home):
+            return iter(())
+        return real_rglob(self, pattern)
 
-    monkeypatch.setattr(sys.modules[__name__], "all_files", spy)
+    monkeypatch.setattr(Path, "rglob", spy)
     fn = globals()["test_writes_stay_under_data_missions_and_legacy_state_is_untouched"]
     kwargs = {"monkeypatch": monkeypatch} if "monkeypatch" in inspect.signature(fn).parameters else {}
     fn(tmp_path, **kwargs)
+    assert roots, "rglob spy never reached — pin is vacuous"
     assert [r for r in roots if r == Path(real_home)] == [], "isolation test snapshotted the real home"
 
 
@@ -214,7 +217,7 @@ def test_engine_modules_import_only_stdlib_win_io_and_each_other():
     present = {p.name for p in PKG.glob("*.py")}
     assert OWN <= present
     forbidden_std = {"socket", "ssl", "http", "urllib", "subprocess", "ftplib", "smtplib", "asyncio", "pickle",
-                     "multiprocessing", "ctypes"}
+                     "multiprocessing", "ctypes", "pwd", "getpass"}
     allowed_ruby = {"ruby", "ruby.win_io", "ruby.missions", "ruby.missions.permissions"} | \
         {f"ruby.missions.{n[:-3]}" for n in OWN}             # permissions: ctypes boundary, test_portable_acl
     for name in sorted(OWN):
