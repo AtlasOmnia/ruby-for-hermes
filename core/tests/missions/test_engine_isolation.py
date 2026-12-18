@@ -359,31 +359,47 @@ def test_engine_sources_name_no_hands_queue_grant_or_legacy_store():
 
 
 def test_live_but_unsealed_modules_stay_bounded():
-    # permissions.py and win_io.py are live during run_once (store.py imports
-    # permissions, which imports win_io; artifacts.py imports win_io directly)
-    # but sit outside OWN, so the import test above never scans them. Each gets
-    # its own import ceiling — the documented ctypes/win_io boundary plus nothing
-    # that can resolve a home directory — and string bans, because ctypes is
-    # admitted for the win_io calls and is exactly what could be pointed at
-    # libc getpwuid and friends.
-    ceilings = {
-        PKG / "permissions.py": {"__future__", "errno", "os", "stat", "struct", "sys",
-                                 "ctypes", "msvcrt", "ruby"},
-        PKG.parent / "win_io.py": {"__future__", "errno", "os", "stat", "time",
-                                   "ctypes", "msvcrt", "fcntl"},
+    # permissions.py, win_io.py and ruby/__init__.py are live during run_once
+    # (store.py imports permissions, which imports win_io; artifacts.py imports
+    # win_io directly; importing any ruby module executes ruby/__init__.py) but
+    # sit outside OWN, so the import test above never scans them. Each gets its
+    # own import ceiling over FULL dotted module names — relative imports are
+    # resolved to their absolute names so a live module cannot pull an unsealed
+    # sibling in invisibly — plus string bans, because ctypes is admitted for
+    # the win_io calls and is exactly what could be pointed at libc getpwuid
+    # and friends.
+    targets = {
+        (PKG / "permissions.py", "ruby.missions.permissions"): {
+            "__future__", "errno", "os", "stat", "struct", "sys",
+            "ctypes", "msvcrt", "ruby.win_io"},
+        (PKG.parent / "win_io.py", "ruby.win_io"): {
+            "__future__", "errno", "os", "stat", "time", "ctypes", "msvcrt", "fcntl"},
+        # ruby/__init__.py is docstring + __version__ only; any import added
+        # there must be a conscious edit to this ceiling.
+        (PKG.parent / "__init__.py", "ruby"): set(),
     }
-    for path, ceiling in ceilings.items():
+    for (path, dotted), ceiling in targets.items():
         src = path.read_text(encoding="utf-8")
         tree = ast.parse(src)
+        pkg = dotted.rsplit(".", 1)[0]
         mods = set()
         for node in ast.walk(tree):
             if isinstance(node, ast.Import):
-                mods.update(a.name.split(".")[0] for a in node.names)
-            elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
-                mods.add(node.module.split(".")[0])
-        assert mods <= ceiling, (path.name, mods)
+                mods.update(a.name for a in node.names)
+            elif isinstance(node, ast.ImportFrom):
+                if node.level == 0:
+                    if node.module:
+                        mods.add(node.module)
+                else:
+                    base = pkg
+                    for _ in range(node.level - 1):
+                        base = base.rsplit(".", 1)[0] if "." in base else ""
+                    parts = ([node.module] if node.module else []) + [a.name for a in node.names]
+                    for p in parts:
+                        mods.add(f"{base}.{p}" if base else p)
+        assert mods <= ceiling, (dotted, mods)
         for b in ("getpwuid", "expanduser", "Path.home", "__import__", "import_module"):
-            assert b not in src, (path.name, b)
+            assert b not in src, (dotted, b)
 
 
 def test_ledger_files_contain_only_expected_tables():
