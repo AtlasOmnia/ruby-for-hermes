@@ -839,7 +839,7 @@ def run_once(*, now=None, data=None, adapter_factory=None, transport=None) -> di
     now = _now_value(now)
     directory = Path(data).expanduser() if data is not None else data_dir()
     if _unsafe_data_dir(directory):
-        return {"refused": "not_hands_profile"}
+        return {"tick": "refused", "reason": "not_hands_profile"}
     root = queue_root(directory)
     queue.ensure(root)
     conn = log.open_log(directory)
@@ -847,7 +847,7 @@ def run_once(*, now=None, data=None, adapter_factory=None, transport=None) -> di
         try:
             config = load_config(directory)
         except ConfigError:
-            return {"failed": 1}
+            return {"tick": "failed", "reason": "config"}
         config["token"] = read_token(directory)
         factory = adapter_factory or (
             lambda cfg: todoist.Adapter(cfg["todoist_base_url"], cfg.get("token"), transport=transport)
@@ -858,7 +858,7 @@ def run_once(*, now=None, data=None, adapter_factory=None, transport=None) -> di
         # answers them from the journal (terminal = stored answer, started = interrupted) without replaying a write.
         with queue.runner_lock(root) as owner:
             if not owner:
-                return {"busy": 1}
+                return {"tick": "busy"}
             if config["missions"].get("enabled"):
                 mission_guard.ensure(root)         # Hands-owned mission areas, only once missions are enabled
             _void_on_stop(conn, directory, root, config, now, counts)
@@ -930,7 +930,12 @@ def _void_on_stop(conn, data: Path, root: Path, config: dict, now, counts: dict)
 def main() -> int:
     """Run one silent cron tick; failures return non-zero without exposing payloads."""
     try:
-        run_once()
+        result = run_once()
     except Exception:
         return 1
-    return 0
+    # run_once reports tick-level problems as {"tick": "refused"/"failed"} return values and
+    # never raises; a cron tick that could not run must exit non-zero or Hermes records
+    # success and no failure notice can ever fire. {"tick": "busy"} is a normal overlap
+    # (another runner holds the lock) and stays a clean exit. The "tick" key can never
+    # collide with the counts dict, whose keys are per-request outcome statuses.
+    return 0 if result.get("tick") in (None, "busy") else 1
