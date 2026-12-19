@@ -319,7 +319,9 @@ def test_driver_suppresses_honestly_when_no_safe_text_passes(data_dir, queues):
     # the WORK record shares the end-check reply vocabulary: no end-check wording can pass for the pointer block
     tg, _ = drive(data_dir, protected_world(work_body="done later skip"))
     work = [e for e in events(data_dir, "ping") if e["ref"] == "todoist:9" and e["ping_kind"] == "end_check"]
-    # 2026-12-04 (an explicit design decision): shared WORK-body words no longer refuse the end check
-    assert work and all(e["outcome"] == "sent" for e in work)
+    # 2026-12-04 (an explicit design decision): shared WORK-body words no longer refuse the end check.
+    # Cadence may delay a check (suppressed rows, retried later) but must never veto it with a refusal.
+    assert work and not [e for e in work if e["outcome"] == "refused"], work
+    assert any(e["outcome"] == "sent" for e in work), work
     for text in tg.texts():
         assert not PRIVATE_TITLE.search(text), text

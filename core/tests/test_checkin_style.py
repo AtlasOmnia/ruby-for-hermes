@@ -445,7 +445,9 @@ def test_real_path_adaptive_hint_first_and_after_an_unanswered_check(data_dir, q
     checks = _checks(data_dir)
     assert [(c["ref"], cs.HINT in c["text"], c["reply"], c["ignored_at"] is not None) for c in checks] == [
         ("todoist:1", True, "done", False), ("todoist:3", False, "done", False),
-        ("todoist:9", False, None, True), ("todoist:9", True, None, True)]
+        ("todoist:9", False, None, True), ("todoist:9", True, None, False)]
+        # cadence delays the first WORK ask to 11:50 (suppressed retries in the journal); its unanswered re-check
+        # goes out at 13:00 and its own no-reply timer expires after the run window — the hint ladder is the pin here
     texts = [c["text"] for c in checks]
     assert texts[0] == f"How did Renew library card go? All done? {cs.HINT}"
     assert texts[2] == "How did WORK — focus time go? All done?"         # soft plan: no "block", pointer only

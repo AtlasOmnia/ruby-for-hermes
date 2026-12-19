@@ -772,6 +772,74 @@ def test_store_v20_live_columns_forward_only(tmp_path):
     assert os.path.exists(tmp_path / "ruby.db")
 
 
+# ---- cadence-suppressed block pings: never mark the block as asked (audit H2) ------------------------------------
+
+def _two_blocks_ending_inside_spacing(data_dir, **cfg):
+    """todoist:1 08:30-09:00, todoist:3 09:10-09:15: the second end check lands inside the 20-min spacing."""
+    w = world(meeting=False)
+    doc = {"items": [item("todoist:1", 30), item("todoist:3", 5, earliest="09:10")]}
+    return planned(data_dir, w=w, doc=doc, **cfg)
+
+
+def test_cadence_suppressed_end_check_stays_pending_and_is_asked_later(data_dir, queues):
+    calq, handq = queues
+    w, r, tg = _two_blocks_ending_inside_spacing(data_dir, start_nudges=False)
+    accept(data_dir)
+    run(t(9, 0), w, r, tg)     # todoist:1 end check: sent
+    run(t(9, 15), w, r, tg)    # todoist:3 end check: suppressed by spacing
+    sup = [e for e in events(data_dir, "ping", ping_kind="end_check") if e["ref"] == "todoist:3"]
+    assert [(e["outcome"], e["reason"]) for e in sup] == [("suppressed", "spacing")]
+    b3 = [b for b in blocks(data_dir) if b["ref"] == "todoist:3"][0]
+    assert b3["checked_at"] is None, "a suppressed question must not mark the block as asked"
+    run(t(9, 40), w, r, tg)    # the no-reply window would have expired on the fake 09:15 ask
+    mv = [d for d in incoming(calq) if d["action_type"] == "calendar.block.move"
+          and d["params"]["blocks"][0]["block_id"] == b3["block_id"]]
+    assert mv == [], "a question that was never sent must never slip as no_reply"
+    assert [b for b in blocks(data_dir) if b["ref"] == "todoist:3"][0]["state"] == "planned"
+    checks = [e for e in events(data_dir, "ping", ping_kind="end_check") if e["ref"] == "todoist:3"]
+    assert [e["outcome"] for e in checks] == ["suppressed", "sent"], "the question must be asked on a later tick"
+
+
+def test_cadence_suppressed_start_nudge_is_retried(data_dir, queues):
+    w = world(meeting=False)
+    doc = {"items": [item("todoist:1", 30), item("todoist:3", 30, earliest="09:10")]}   # nudge window 09:10-09:40
+    w, r, tg = planned(data_dir, w=w, doc=doc)
+    accept(data_dir)
+    run(t(9, 0), w, r, tg)     # todoist:1 end check: sent
+    run(t(9, 10), w, r, tg)    # todoist:3 start nudge: suppressed by spacing
+    nudges = [e for e in events(data_dir, "ping", ping_kind="start_nudge") if e["ref"] == "todoist:3"]
+    assert [e["outcome"] for e in nudges] == ["suppressed"]
+    assert [b for b in blocks(data_dir) if b["ref"] == "todoist:3"][0]["nudged_at"] is None, \
+        "a suppressed nudge must not mark the block as nudged"
+    run(t(9, 30), w, r, tg)    # spacing from the 09:00 ping has passed
+    nudges = [e for e in events(data_dir, "ping", ping_kind="start_nudge") if e["ref"] == "todoist:3"]
+    assert [e["outcome"] for e in nudges] == ["suppressed", "sent"], "the nudge must be retried on a later tick"
+
+
+def test_leave_alone_promise_records_the_nudge_attempt_as_suppressed(data_dir, queues):
+    # journal honesty: when Ruby promised to leave the task alone today (followups.leave_alone), the start-nudge
+    # attempt is recorded suppressed with the promise's reason — and honored once, not retried every tick
+    w = world(meeting=False)
+    doc = {"items": [item("todoist:1", 30), item("todoist:3", 30, earliest="09:10")]}   # nudge window 09:10-09:40
+    w, r, tg = planned(data_dir, w=w, doc=doc)
+    accept(data_dir)
+    from ruby import store
+    conn = _conn(data_dir)
+    conn.execute("INSERT INTO followups (kind, ref, state, due_at, expires_at, agreed_at, reminded_at, updated_at) "
+                 "VALUES ('commitment', 'todoist:3', 'reminded', ?, ?, ?, ?, ?)",
+                 (store.iso(t(9, 0)), store.iso(t(23, 0)), store.iso(t(9, 0)), store.iso(t(9, 5)), store.iso(t(9, 5))))
+    conn.commit()
+    conn.close()
+    run(t(9, 10), w, r, tg)
+    nudges = [e for e in events(data_dir, "ping", ping_kind="start_nudge") if e["ref"] == "todoist:3"]
+    assert [(e["outcome"], e["reason"]) for e in nudges] == [("suppressed", "followup_left")]
+    assert [b for b in blocks(data_dir) if b["ref"] == "todoist:3"][0]["nudged_at"] is not None, \
+        "the promise is honored once — the attempt is marked, not retried"
+    run(t(9, 30), w, r, tg)
+    assert [e for e in events(data_dir, "ping", ping_kind="start_nudge") if e["ref"] == "todoist:3"] == nudges, \
+        "a promised-leave-alone block must not accumulate nudge attempts"
+
+
 # ---- executor v0.1.1: real Google calendar ids ------------------------------------------------------------------------------
 
 def test_92_char_calendar_id_round_trips_through_the_executor_validator(data_dir):
