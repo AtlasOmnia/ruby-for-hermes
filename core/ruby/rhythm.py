@@ -1040,6 +1040,14 @@ def _send_via_relay(conn, out: dict, route, slot: str, text: str, *, work: bool,
     return {**out, "outcome": "refused", "reason": f"send_{verdict}", "state": None, "consumed": 0 if retry else 1}
 
 
+def requeue_mute_notice(conn, slot: str, offered_at: str) -> bool:
+    """A host declined a relayed mute notice before delivery: leave the active mute's notice owed for a later tick."""
+    if slot not in SLOTS:
+        return False
+    return conn.execute("UPDATE rhythm_mutes SET notified_at = NULL WHERE slot = ? AND cleared_at IS NULL "
+                        "AND notified_at IS NOT NULL AND muted_at <= ?", (slot, offered_at)).rowcount > 0
+
+
 def reopen_after_decline(conn, run_pk: int, now: datetime) -> bool:
     """The host declined a relayed rhythm message (known not sent): forget what that run remembered and give its slot
     back, once, so a later tick in the window writes it again. ``False`` when the run is unknown or already retried."""

@@ -58,10 +58,13 @@ def test_fence_truth_table():
     assert not rt([], []).rhythm_fenced                                          # legacy: unchanged
     assert rt(["tasks"], ["tasks"]).rhythm_fenced                                 # no task binding in its snapshot
     assert rt(["model"], []).rhythm_fenced                                        # model saved but not usable
-    assert not rt(["model"], ["model"]).rhythm_fenced
+    assert rt(["model"], ["model"]).rhythm_fenced                                 # model-only: upstream fence preserved
+    assert rt(["messages"], ["messages"]).rhythm_fenced                           # no relay selected
     assert rt(["messages"], ["messages"], notice).rhythm_fenced                   # a notice-only route carries no text
     assert not rt(["messages"], ["messages"], relay_route).rhythm_fenced
     assert rt(["messages"], [], relay_route).rhythm_fenced                        # relay not selected
+    assert rt(["model", "messages"], ["messages"], relay_route).rhythm_fenced     # saved unusable model still fences
+    assert not rt(["model", "messages"], ["model", "messages"], relay_route).rhythm_fenced
     assert rt(["messages"], ["messages"], relay_route).secondary_fenced           # Day Driver / Max stay fenced
 
 
@@ -189,6 +192,45 @@ def test_a_refused_hand_off_leaves_no_orphan_offer_and_retries_at_most_twice(rel
     assert {o["state"] for o in _offers(relay)} == {"expired"}
     runs = q(relay, "SELECT outcome, consumed FROM rhythm_runs ORDER BY id")
     assert [(x["outcome"], x["consumed"]) for x in runs] == [("refused", 0), ("refused", 1)]    # then the slot is spent
+
+
+def test_a_declined_mute_notice_is_owed_again_but_an_uncertain_receipt_is_not_duplicated(relay):
+    """A taken notice declined by the host is known unsent; a lapsed notice may have arrived and is not re-sent."""
+    from datetime import timedelta
+    from ruby import host_relay as hr, store
+    setup(relay)
+    _real_relay(relay)
+    conn = store.open_store(relay)
+    try:
+        conn.execute("INSERT INTO rhythm_mutes(slot, muted_at, detail) VALUES ('midday', ?, "
+                     "'{\"not_useful\": 3, \"last\": 3}')", (store.iso(et(*MON, 7, 0)),))
+    finally:
+        conn.close()
+    run(et(*MON, 10, 0), {}, Routed(), Boom())
+    notices = [o for o in _offers(relay) if o["item_ref"].startswith("rhythm:mute:")]
+    assert len(notices) == 1 and notices[0]["state"] == "unconfirmed"
+    conn = store.open_store(relay)
+    try:
+        assert conn.execute("SELECT notified_at FROM rhythm_mutes WHERE slot = 'midday'").fetchone()[0] is not None
+        [handoff] = hr.take(conn, data=relay, now=et(*MON, 10, 1))
+        out = hr.decline(conn, data=relay, now=et(*MON, 10, 2), ref=handoff["ref"], reason="not_relevant")
+        assert out["state"] == "declined"
+        assert conn.execute("SELECT notified_at FROM rhythm_mutes WHERE slot = 'midday'").fetchone()[0] is None
+    finally:
+        conn.close()
+    run(et(*MON, 10, 5), {}, Routed(), Boom())
+    notices = [o for o in _offers(relay) if o["item_ref"].startswith("rhythm:mute:")]
+    assert [o["state"] for o in notices] == ["expired", "unconfirmed"]
+    conn = store.open_store(relay)
+    try:
+        [handoff] = hr.take(conn, data=relay, now=et(*MON, 10, 6))
+        later = et(*MON, 10, 6) + hr.CONFIRM_TTL + timedelta(minutes=1)
+        assert hr.take(conn, data=relay, now=later) == []
+        assert conn.execute("SELECT notified_at FROM rhythm_mutes WHERE slot = 'midday'").fetchone()[0] is not None
+    finally:
+        conn.close()
+    run(later + timedelta(minutes=1), {}, Routed(), Boom())
+    assert len([o for o in _offers(relay) if o["item_ref"].startswith("rhythm:mute:")]) == 2
 
 
 def test_a_mute_notice_goes_out_on_the_relay_and_is_owed_until_it_does(relay, monkeypatch):

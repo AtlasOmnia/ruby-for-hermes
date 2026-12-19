@@ -189,14 +189,14 @@ class Runtime:
 
     @property
     def rhythm_fenced(self) -> bool:
-        """Rhythm needs a usable model (selected, when one is saved), no saved task source (its snapshot has no task
-        binding) and, when messages is saved, a host-relay route that can carry its text. Day Driver and Max support
-        stay on :attr:`secondary_fenced`: they are Todoist-only and need Telegram/iMessage replies."""
+        """Keep upstream fencing whenever no host relay is selected; a selected host-relay route may carry Rhythm
+        text, unless a task source is saved or a saved model choice is not usable. Day Driver and Max support stay on
+        :attr:`secondary_fenced`: they are Todoist-only and need Telegram/iMessage replies."""
+        if self.relay_route is None:
+            return self.secondary_fenced
         if "tasks" in self.saved:
             return True
         if "model" in self.saved and "model" not in self.selected:
-            return True
-        if "messages" in self.saved and self.relay_route is None:
             return True
         return False
 

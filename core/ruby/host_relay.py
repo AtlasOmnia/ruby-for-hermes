@@ -276,6 +276,9 @@ def _change_state(data, now: datetime, *, conn, drop: bool) -> dict:
         _owned(conn, d)
     lconn = _ledger(d)
     try:
+        # Lock order matches take/confirm: store transaction first, then the relay ledger.
+        if conn is not None:
+            conn.execute("BEGIN IMMEDIATE")
         lconn.execute("BEGIN IMMEDIATE")
         try:
             try:
@@ -289,15 +292,9 @@ def _change_state(data, now: datetime, *, conn, drop: bool) -> dict:
                               (max(doc["generation"], _max_generation(lconn)),))
             lapsed = 0
             if conn is not None:
-                conn.execute("BEGIN IMMEDIATE")
-                try:
-                    lapsed = _lapse_relay(conn, now, "relay:disconnected" if drop else "relay:disabled",
-                                          taken_too=drop)
-                    conn.execute("COMMIT")
-                except Exception:
-                    if conn.in_transaction:
-                        conn.execute("ROLLBACK")
-                    raise
+                lapsed = _lapse_relay(conn, now, "relay:disconnected" if drop else "relay:disabled",
+                                      taken_too=drop)
+                conn.execute("COMMIT")
             if drop:
                 try:
                     (d / STATE_FILE).unlink()
@@ -310,6 +307,10 @@ def _change_state(data, now: datetime, *, conn, drop: bool) -> dict:
             if lconn.in_transaction:
                 lconn.execute("ROLLBACK")
             raise
+    except Exception:
+        if conn is not None and conn.in_transaction:
+            conn.execute("ROLLBACK")
+        raise
     finally:
         lconn.close()
     return {**status(d), "lapsed": lapsed}
@@ -478,7 +479,8 @@ def take(conn, *, data, now: datetime, limit: int = 1) -> list[dict]:
 
 def _taken_row(conn, r, did: int):
     return conn.execute(
-        "SELECT d.id did, d.attempted_at, d.status, d.error, o.id oid, o.tag, o.item_ref, o.shadow, o.state ostate FROM deliveries d "
+        "SELECT d.id did, d.attempted_at, d.status, d.error, o.id oid, o.tag, o.item_ref, o.shadow, o.state ostate, "
+        "o.created_at offer_created_at FROM deliveries d "
         "JOIN offers o ON o.id = d.offer_id WHERE d.id = ? AND d.transport = ? AND d.chat_id = ?",
         (did, r.transport, r.chat_ref)).fetchone()
 
@@ -605,6 +607,16 @@ def decline(conn, *, data, now: datetime, ref: str, reason: str) -> dict:
             except Exception:    # the decline itself must still stand; the slot just stays closed
                 conn.execute("ROLLBACK TO rhythm_reopen")
                 conn.execute("RELEASE rhythm_reopen")
+        notice_slot = _rhythm_mute_slot(row["item_ref"])
+        if notice_slot is not None:   # an explicitly declined notice is known unsent: keep it owed
+            from . import rhythm
+            conn.execute("SAVEPOINT rhythm_notice")
+            try:
+                rhythm.requeue_mute_notice(conn, notice_slot, row["offer_created_at"])
+                conn.execute("RELEASE rhythm_notice")
+            except Exception:    # the decline itself must still stand; the notice just stays closed
+                conn.execute("ROLLBACK TO rhythm_notice")
+                conn.execute("RELEASE rhythm_notice")
         conn.execute("COMMIT")
     except Exception:
         if conn.in_transaction:
@@ -619,6 +631,12 @@ def _rhythm_run(item_ref) -> int | None:
     if len(parts) == 3 and parts[0] == "rhythm" and parts[2].isascii() and parts[2].isdecimal():
         return int(parts[2])
     return None
+
+
+def _rhythm_mute_slot(item_ref) -> str | None:
+    """``rhythm:mute:<slot>`` -> the muted slot for a relayed mute notice, else ``None``."""
+    parts = str(item_ref or "").split(":")
+    return parts[2] if len(parts) == 3 and parts[0] == "rhythm" and parts[1] == "mute" else None
 
 
 def feedback(conn, *, data, now: datetime, reply_to: str, inbound_id: str, text: str, ref: str | None = None) -> dict:

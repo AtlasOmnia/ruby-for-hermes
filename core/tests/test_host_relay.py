@@ -282,6 +282,75 @@ def test_decline_is_known_unsent_and_releases_budget(w):
         hr.decline(w.conn, data=w.data, now=T0, ref=ref, reason="Free text!")
 
 
+@pytest.mark.parametrize("operation", ["take", "confirm"])
+def test_lifecycle_does_not_deadlock_with_concurrent_relay_operations(w, monkeypatch, operation):
+    """disable/disconnect and take/confirm acquire the store and ledger locks in the same order."""
+    import threading
+    import time
+    if operation == "take":
+        handoff(w)
+        extra = {}
+    else:
+        _, ref = taken(w)
+        extra = {"ref": ref, "message_ids": ["111"]}
+    was_read = threading.Event()
+    release_disable = threading.Event()
+    op_started = threading.Event()
+    real_read = hr._read
+
+    def paused_read(data):
+        if threading.current_thread().name == "relay-disable":
+            was_read.set()
+            if not release_disable.wait(5):
+                raise RuntimeError("disable release timed out")
+        return real_read(data)
+
+    monkeypatch.setattr(hr, "_read", paused_read)
+    result = {}
+
+    def do_disable():
+        conn = store.open_store(w.data)
+        conn.execute("PRAGMA busy_timeout = 250")
+        try:
+            result["disable"] = hr.disable(w.data, now=T0 + timedelta(minutes=2), conn=conn)
+        except Exception as exc:  # noqa: BLE001
+            result["disable_error"] = exc
+        finally:
+            conn.close()
+
+    def do_op():
+        conn = store.open_store(w.data)
+        conn.set_trace_callback(
+            lambda sql: op_started.set() if sql.strip().upper().startswith("BEGIN IMMEDIATE") else None)
+        try:
+            if operation == "take":
+                result["op"] = hr.take(conn, data=w.data, now=T0 + timedelta(minutes=2))
+            else:
+                result["op"] = hr.confirm(conn, data=w.data, now=T0 + timedelta(minutes=2), **extra)
+        except Exception as exc:  # noqa: BLE001
+            result["op_error"] = exc
+        finally:
+            conn.close()
+
+    t_disable = threading.Thread(target=do_disable, name="relay-disable")
+    t_op = threading.Thread(target=do_op, name="relay-op")
+    t_disable.start()
+    assert was_read.wait(5), result
+    t_op.start()
+    assert op_started.wait(5), result
+    time.sleep(0.3)
+    release_disable.set()
+    t_disable.join(timeout=8)
+    t_op.join(timeout=8)
+    assert not t_disable.is_alive() and not t_op.is_alive(), "concurrent operations deadlocked"
+    assert "disable_error" not in result and "op_error" not in result, result
+    assert result["disable"]["state"] == "disabled"
+    if operation == "take":
+        assert result["op"] == []
+    else:
+        assert result["op"]["state"] == "confirmed"
+
+
 def test_unreported_take_becomes_unconfirmed_never_a_receipt(w):
     oid, ref = taken(w)
     hr.take(w.conn, data=w.data, now=T0 + hr.CONFIRM_TTL + timedelta(minutes=5))
