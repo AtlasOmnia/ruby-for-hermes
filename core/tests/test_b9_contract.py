@@ -756,7 +756,7 @@ def test_read_gate_reuses_hands_hold_and_stop_and_latches_revocations(tmp_path):
 
 # ---------------------------------------------------------------- cross-module invariants
 
-PROTECTED = {   # Beta 8 anchors; Beta 10.3 updates only rubyctl, Controls API and its manifest.
+PROTECTED = {   # Beta 8 anchors; Beta 10.4 adds the TickTick gate in tick, state paths and matching Controls pins.
     "ruby/hands/__init__.py": "768a98ab973ba6d09bc1b2d57bf19c1ae943261259d67242df05168c9880ea81",
     "ruby/hands/authority.py": "8deba97c3cd0a0116fab35f53120ab44e0de7d78cb66bb957e281610281c6aed",
     "ruby/hands/executor.py": "788d4cd93c5007578991fd58698ce83bb18d739059bb809c98d335333d755cbd",
@@ -772,13 +772,13 @@ PROTECTED = {   # Beta 8 anchors; Beta 10.3 updates only rubyctl, Controls API a
     "jobs/hands.json": "3ece3a527f397c4ba8da739406a7c9cb1f159712f8fc1b7a972b61a23ab1a9d6",
     "ruby/missions/permissions.py": "df21f3a1c2839609e2a0b7c3b9ecd9a862b728858ca4fdd0324f47e83d4f8797",
     "ruby/win_io.py": "8bf300ad51c41cb7ea85ee920a349e285e6fea7ec58363e2c8c14c2c4c47fb2d",
-    "ruby/paths.py": "7481ca58c9179a1455bab79de49a4c79336e788759e2fda4190a8348aa54d7d5",
-    "ruby/tick.py": "9a6b3403fcd8f618826074b8c28315a194fa933697f03f4dd57a7f86e127e82a",
+    "ruby/paths.py": "b787e2ab77025a620472a7b503e42a37e6cc69543399199dfe689a363d37c258",
+    "ruby/tick.py": "4ecad03cdefc193ff12f504af7c9456c192db3edd8a7baeca0781856f2237722",
     "ruby/mission_bridge.py": "03f347762bfb2428adf6b87aca184774bdb4047b6a0bcc4a078dfefefb6624fd",
     "ruby/mission_issuer.py": "2ba5f63434318f61cc45555e9eef9caf23256244fa8aa3ba4a0d0fed3fa201e6",
     "ruby/missions/policy.py": "79b9fe12b29c482de1d47cdcd4aa2ef4e1fdeea45bd8d3c5c617e4ba9832a72f",
-    "../controls/dashboard/mission_trust.json": "db78b7f2ec7833e78f0e45335504b3b0842bbc5b8c2f3cf94d8b9b22c3f6470b",
-    "../controls/dashboard/plugin_api.py": "1121fd456ae8e365b222c6f35c28a2db8e6210f0c5da9e50ad5f4541368588b9",
+    "../controls/dashboard/mission_trust.json": "02739cec486399fef06dae081e2416d82ccdf7dd3b4dd4b79d9e69b676a4714f",
+    "../controls/dashboard/plugin_api.py": "f9ce95ed42759c209a5252b71a500b126b1e6707b2dd6d3e7623d8da158dd126",
     "tests/test_hands_isolation.py": "98dd9bfb0c5d01c05db76582c1be6662314bc8e75ba2ba106c69b31e008ba7f1",
 }
 

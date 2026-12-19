@@ -32,7 +32,7 @@ def workspace():
 
 def status(data):
     _, cfg, held, _ = almanac_setup._read(data)
-    tasks = "tasks" in setup.load(data)
+    tasks = setup.ticktick_present(data) or "tasks" in setup.load(data)
     print("Ruby reader settings only — no account or delivery checks.")
     for key, label in LABELS.items():
         section = cfg.get(key)
@@ -69,7 +69,7 @@ def plan(data, args):
             raise Refused("Choose personal, business or work for the whole account.")
         if key in held or doc.get("firewall", {}).get("environment", "production") != "production":
             raise Refused("This reader is held or the workspace is not for production inputs.")
-        if key == "todoist" and ("tasks" in setup.load(data) or
+        if key == "todoist" and (setup.ticktick_present(data) or "tasks" in setup.load(data) or
                                  (config.enabled(cfg, "reminders") and "reminders" not in held)):
             raise Refused("Another task reader is selected. Review Connections first.")
         section = {"provider": "hermes", "account": alias, "connector_lane": lane, "enabled": True}

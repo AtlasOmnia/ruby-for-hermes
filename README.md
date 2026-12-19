@@ -16,7 +16,7 @@ Ruby hasn't paid the bill. It’s telling you what needs attention. If you want 
 
 **Tried Ruby?** [Leave quick feedback](https://github.com/AtlasOmnia/ruby-for-hermes/issues/new?template=1-quick-feedback.yml). It takes about a minute, every field is optional, and good or bad both help.
 
-**Beta 10.3 source preview — Integrations & Feedback.** [Connect your services](docs/INTEGRATIONS.md) and [rate suggestions](#rating-rubys-suggestions) without a command. Use the source on `main`; the Beta 5 download does not include these changes.
+**Beta 10.4 source preview — TickTick.** [Connect TickTick through Hermes](docs/TICKTICK.md) to read today’s unfinished tasks without exporting a file. [Connect your services](docs/INTEGRATIONS.md) and [rate suggestions](#rating-rubys-suggestions) without a command. Use the source on `main`; the Beta 5 download does not include these changes.
 
 **Earlier previews:** [Try grouped briefings and delivery recovery](#try-follow-through-in-beta-102) or [practise a hotel change](#try-the-beta-9-simulator) with fictional reservations. Use the current source below. The [Beta 5 download](https://github.com/AtlasOmnia/ruby-for-hermes/releases/tag/v0.1.0-beta.5) predates both the simulator and [Beta 8 meeting briefs](docs/BETA8.md).
 
@@ -92,7 +92,7 @@ If Ruby reminds you to return a library book, react to the message or reply “T
 
 ## What can I connect?
 
-[Connection guide](docs/INTEGRATIONS.md): choose a Hermes destination, including WhatsApp or WhatsApp Cloud, and set up Gmail or Todoist. [TickTick](docs/TICKTICK.md) is a manual CSV review, not sync. The optional iPhone skill checks Reminders on demand; it does not add native feedback to iOS push notifications.
+[Connection guide](docs/INTEGRATIONS.md): choose a Hermes destination, including WhatsApp or WhatsApp Cloud, and set up Gmail or Todoist. [TickTick](docs/TICKTICK.md) supports an optional read-only connection or a manual CSV review. The optional iPhone skill checks Reminders on demand; it does not add native feedback to iOS push notifications.
 
 We tested the connection choices in Ruby Controls with fictional data. These tests did not send live messages. See the [connector notes](docs/CONNECTORS.md) for separate read-only checks.
 

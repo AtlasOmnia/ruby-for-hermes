@@ -26,7 +26,8 @@ calendar / bills only) can neither create nor close their ledger items.
 Planning (:func:`sync`): one complete, OK answer upserts its dated open items as ``owner`` / ``task`` ledger items
 (titles only while due within ``planning_dates.TITLE_DAYS``, protected records keep none) and closes, as ``gone``, the
 items whose every live link left this exact source (an owner-told link keeps an item open, as for collectors). A
-failed or partial answer records source health only and changes no item. Nothing here sends, writes to a provider,
+failed or partial answer records source health only and changes no item. A validated window updates only returned
+tasks and never infers absence. Nothing here sends, writes to a provider,
 calls a model or reads the network.
 
 Snapshot wiring (W5): the host builds one :class:`TaskBinding` (:func:`bind`) and passes it as
@@ -113,6 +114,7 @@ class TaskMapping:
     lane_map: tuple = ()
     arguments: tuple = ()
     account_echo: tuple | None = None
+    windowed: bool = False  # validated query window; absence is not evidence of completion
 
     def __post_init__(self):
         fields = (self.item_id, self.title, self.completed)
@@ -126,7 +128,7 @@ class TaskMapping:
                 or not isinstance(done, frozenset) or not isinstance(todo, frozenset) or not done or not todo
                 or not all(_scalar(v) for v in done | todo)
                 or {_typed(v) for v in done} & {_typed(v) for v in todo}
-                or self.lane not in base.LANES
+                or type(self.windowed) is not bool or self.lane not in base.LANES
                 or not _pairs(self.priority_map, lambda v: v in PRIORITIES)
                 or not _pairs(self.lane_map, lambda v: v in base.LANES)
                 or bool(self.priority_map) != (self.priority is not None)
@@ -328,13 +330,17 @@ def coverage(label: str, ok: bool, error: str | None, n: int) -> dict:
 # ---------------------------------------------------------------- planning ledger
 
 
+def _usable(cov) -> bool:
+    return cov.get("ok") is True and (cov.get("complete") is True or cov.get("windowed") is True)
+
+
 def _check(result) -> tuple[str, list, dict]:
     records, cov = (result.records, result.coverage) if isinstance(result, base.Result) else (None, None)
     if not isinstance(cov, dict) or cov.get("task_contract") != CONTRACT or not isinstance(cov.get("source"), str) \
             or not PREFIX_RE.fullmatch(cov["source"]) or not isinstance(records, list):
         raise SourceError("not_a_task_source")
     label = cov["source"]
-    if cov.get("ok") is not True or cov.get("complete") is not True:
+    if not _usable(cov):
         if records:
             raise SourceError("not_a_task_source")
         return label, [], cov
@@ -357,7 +363,7 @@ def sync(conn, result, now) -> dict:
     title_until = (to_local(now).date() + timedelta(days=planning_dates.TITLE_DAYS)).isoformat()
     with planning_dates._sp(conn):
         at = store.iso(now)
-        if cov.get("ok") is not True:
+        if not _usable(cov):
             conn.execute("INSERT INTO planning_dates_sources(source, last_fail_at, last_error) VALUES (?,?,?) "
                          "ON CONFLICT(source) DO UPDATE SET last_fail_at = excluded.last_fail_at, "
                          "last_error = excluded.last_error", (label, at, planning_dates._code(cov.get("error"))))
@@ -381,6 +387,9 @@ def sync(conn, result, now) -> dict:
                 conn.execute("UPDATE planning_dates_items SET title = NULL WHERE id = ? AND NOT EXISTS (SELECT 1 FROM "
                              "planning_dates_links WHERE item_id = ? AND source != ?)", (item_id, item_id, label))
             counts["seen"] += 1
+        if cov.get("complete") is not True or cov.get("windowed") is True:
+            # A validated window supplies positive evidence only. Never mark unseen links gone.
+            return counts
         touched = set()
         for ln in conn.execute("SELECT l.ref, l.item_id FROM planning_dates_links l JOIN planning_dates_items i ON "
                                "i.id = l.item_id WHERE l.source = ? AND l.gone_at IS NULL AND l.last_seen IS NOT NULL "

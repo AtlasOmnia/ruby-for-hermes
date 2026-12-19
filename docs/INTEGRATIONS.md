@@ -26,7 +26,9 @@ This list covers retained suggestions, routine messages, digest entries, plan ch
 
 ## TickTick
 
-[Review a TickTick CSV backup](TICKTICK.md) offline with `python -B -S -m ruby.ticktick /path/to/backup.csv`. Counts only unless you add `--show-tasks`. This is a manual snapshot, not a live connection or scheduled task feed.
+[Connect TickTick through Hermes](TICKTICK.md) for a read-only view of today’s unfinished tasks. Enable it in **Setup → Connections** after signing in.
+
+Alternatively, review a TickTick CSV backup offline with `python -B -S -m ruby.ticktick /path/to/backup.csv`. Counts only unless you add `--show-tasks`. This is a manual snapshot, not a live connection or scheduled task feed.
 
 ## Gmail and Todoist
 

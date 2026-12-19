@@ -358,6 +358,9 @@ def run(now: datetime | None = None, collectors: dict | None = None, scan_router
         icfg = planning_boundary.gate_intake(firewall.policy_of(ccfg) if ccfg is not None else None, icfg)
         try:   # runtime6: the saved choices against this run's fresh host inventory (never a legacy substitute)
             rt = provider_runtime.resolve(data, host, injected_router=judge_router)
+            if provider_setup.ticktick_present(data):
+                from . import ticktick_setup
+                ccfg = ticktick_setup.attach(data, rt, ccfg, now)
         except provider_setup.SetupError:
             return _held(data, rec, "providers_invalid", now)
         # A disconnect may have published a hold after the first settings read but

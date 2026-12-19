@@ -66,7 +66,7 @@ def ok_ref_prefixes(coverage) -> set:
     for c in coverage or []:
         if not isinstance(c, dict) or not c.get("ok"):
             continue
-        if c.get("task_contract") is not None and c.get("complete") is not True:
+        if c.get("task_contract") is not None and (c.get("complete") is not True or c.get("windowed") is True):
             continue    # a provider-neutral task source vouches for its absences only when its answer was complete
         if c.get("source") == "todoist":
             prefix = c.get("ref_prefix", "todoist")
@@ -233,7 +233,10 @@ def build(cfg: dict, now: datetime, *, collectors: dict | None = None, task_bind
             from .task_sources import CONTRACT
             res = results[c["source"]].coverage
             c["task_contract"] = CONTRACT
-            c["complete"] = bool(c["ok"] and res.get("task_contract") == CONTRACT and res.get("complete") is True)
+            if res.get("windowed") is True:
+                c.update(windowed=True, complete=False)
+            else:
+                c["complete"] = bool(c["ok"] and res.get("task_contract") == CONTRACT and res.get("complete") is True)
     freshness = {}
     for s, res in results.items():
         if res.records:

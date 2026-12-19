@@ -1101,3 +1101,57 @@ test('Routines (drive 21): \u201cSet up\u201d and \u201cSet up in chat\u201d but
   const chat = decl('.rc-shell .rc :is(.rc-chat-idea,.rc-b2-idea) button[aria-expanded]{')
   assert.equal(chat, `${primary};font-weight:600`, 'the same colour, border, fill and weight as the primary \u201cSet up\u201d button')
 })
+
+test('TickTick beside the task manager: manual OAuth, explicit lane and consent, disable saved alias', async () => {
+  const off = { enabled: false, configured: false, server: null, lane: null }
+  let state = off
+  const { ctx, el } = await openSetup({ '/providers/state': pstate(view({ legacy: { tasks: ['todoist'], model: null } })),
+    '/ticktick': (body, method) => {
+      if (method === 'POST') state = { configured: true, enabled: body.enabled, server: body.server, lane: body.lane }
+      return state
+    } })
+  const row = item(el, 'tasks').nextElementSibling
+  assert.equal(row.dataset.rc, 'ticktick')
+  assert.match(row.textContent, /TickTick/)
+  await click(row.querySelector('button'))
+  assert.match(row.textContent, /hermes -p ruby mcp login ticktick/)
+  assert.match(row.textContent, /docs\/TICKTICK.md/); assert.match(row.textContent, /tasks:read/)
+  assert.doesNotMatch(row.textContent, /mcp add|tasks:write/)
+  assert.match(row.textContent, /today only/i)
+  assert.match(row.textContent, /no writes/i)
+  const alias = row.querySelector('input[type=text]'), lane = row.querySelector('select')
+  const save = () => row.querySelector('[data-rc=ticktick-save]')
+  assert.equal(alias.value, 'ticktick'); assert.equal(lane.value, ''); assert.ok(save().disabled)
+  await act(async () => { lane.value = 'business'; lane.dispatchEvent(new window.Event('change', { bubbles: true })) })
+  assert.ok(save().disabled)
+  const type = async (v) => act(async () => {
+    Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set.call(alias, v)
+    alias.dispatchEvent(new window.Event('input', { bubbles: true }))
+  })
+  await type('https://example.invalid'); assert.ok(save().disabled)
+  await type('tasks-2'); await click(row.querySelector('input[type=checkbox]'))
+  assert.deepEqual(posts(ctx.calls), []); assert.ok(!save().disabled)
+  await click(save()); await poll(ctx)
+  const on = { configured: true, enabled: true, server: 'tasks-2', lane: 'business' }
+  assert.deepEqual(state, on)
+  assert.match(row.textContent, /tasks-2/)
+  await click(row.querySelector('[data-rc=ticktick-disable]'))
+  assert.deepEqual(posts(ctx.calls), [true, false].map(enabled => post('/ticktick', {
+    target_profile: 'ruby', enabled, server: 'tasks-2', lane: 'business', consent_today_only: enabled, expected: enabled ? off : on })))
+  assert.match(row.textContent, /Off/)
+})
+
+test('TickTick: saved selection with missing config is a warning and can be disabled', async () => {
+  const { el } = await openSetup({ '/providers/state': pstate(view()),
+    '/ticktick': { enabled: true, configured: false, server: 'my-tasks', lane: 'work' } })
+  const row = el.querySelector('[data-rc=ticktick]')
+  assert.match(row.textContent, /Check setup/)
+  assert.ok(!row.querySelector('[data-rc=ticktick-disable]').disabled)
+})
+
+test('TickTick: unknown status is not off and cannot grant access', async () => {
+  const { el, ctx } = await openSetup({ '/providers/state': pstate(view()), '/ticktick': { enabled: 'false', server: 'sensitive text' } })
+  const row = el.querySelector('[data-rc=ticktick]')
+  assert.match(row.textContent, /Unknown/); assert.doesNotMatch(row.textContent, /sensitive text/)
+  assert.equal(row.querySelector('input'), null); assert.deepEqual(posts(ctx.calls), [])
+})

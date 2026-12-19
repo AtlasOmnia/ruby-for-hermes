@@ -85,7 +85,10 @@ def collect(cfg: dict, now: datetime, *, inventory, mapping, read) -> base.Resul
             raise base.CollectorError(exc.code) from None
         except (ValueError, TypeError, OverflowError, RecursionError):
             raise base.CollectorError("bad_result") from None
-        return base.Result(records, task_sources.coverage(label, True, None, len(records)))
+        cov = task_sources.coverage(label, True, None, len(records))
+        if mapping.windowed:
+            cov.update(complete=False, windowed=True)
+        return base.Result(records, cov)
 
     res = base.guarded(label, body)
     if res.coverage.get("ok"):

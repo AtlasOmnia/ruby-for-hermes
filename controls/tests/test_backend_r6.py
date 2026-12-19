@@ -17,7 +17,7 @@ def _r6_ruby() -> bool:
 def test_state_passes_rubys_limits_through(host, ruby_ws, monkeypatch):
     client, auth = host
     st = client.get(f"{BASE}/state", headers=auth).json()
-    assert st["version"] == "0.9.0"
+    assert st["version"] == "0.10.0"
     if st.get("contract") != "ruby-controls/v4":
         assert "limits" not in st["status"]
         return

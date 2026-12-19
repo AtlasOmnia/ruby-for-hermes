@@ -3,6 +3,12 @@
 All notable changes to Ruby for Hermes are listed here. Releases cover both components in this repository; each
 component also keeps its own version.
 
+## Beta 10.4 source preview — TickTick
+
+- Opt into [TickTick](docs/TICKTICK.md) in Ruby Controls. Ruby uses the official MCP server through Hermes for today’s unfinished tasks. No task writes, automatic sign-in or automatic migration from CSV.
+- The CSV review remains offline. Use matching Ruby and feedback plugin 0.20.0 and Controls 0.10.0.
+- Tested with synthetic tasks, not a signed-in TickTick account. This is a source preview, not a new installer.
+
 ## Beta 10.3 source preview — Integrations & Feedback
 
 - [Rate a suggestion](docs/INTEGRATIONS.md#was-a-suggestion-helpful) by supported reaction, short reply, keyboard emoji or the new Controls history. No feedback command. Unknown delivery stays neutral; confirmed silence gives limited positive credit, never approval.

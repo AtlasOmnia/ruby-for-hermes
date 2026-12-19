@@ -68,7 +68,7 @@ def _view(doc, cfg, held, revision, tasks):
 
 def inspect(data, tasks):
     try:
-        return _view(*_read(Path(data)), tasks)
+        return _view(*_read(Path(data)), tasks or ps.ticktick_present(data))
     except (OSError, ValueError, TypeError, AttributeError, OverflowError, RecursionError, permissions.UnsafeStorage):
         return {"availability": "unavailable", "revision": None,
                 "sources": {s: {"enabled": False, "block": "settings_invalid"} for s in SOURCES}}
@@ -85,7 +85,7 @@ def resume_collector(data, source):
             if source not in held or not config.enabled(cfg, source):
                 raise ps.SetupError("nothing_to_change")
             other = "reminders" if source == "todoist" else "todoist"
-            if "tasks" in ps.load(data) or (config.enabled(cfg, other) and other not in held):
+            if ps.ticktick_present(data) or "tasks" in ps.load(data) or (config.enabled(cfg, other) and other not in held):
                 raise ps.SetupError("tasks_conflict")
             (data / (source + "-disconnected")).unlink()
             ps.win_io.sync_dir(data, nofollow=True)
@@ -102,7 +102,7 @@ def change(data, source, enabled, expected):
     with ps._Locked(data):
         try:
             doc, cfg, held, revision = _read(data)
-            view = _view(doc, cfg, held, revision, "tasks" in ps.load(data))
+            view = _view(doc, cfg, held, revision, "tasks" in ps.load(data) or ps.ticktick_present(data))
             row = view["sources"][source]
             if view != expected or row["enabled"] == enabled or (enabled and row["block"]):
                 raise ps.SetupError("stale_intent")

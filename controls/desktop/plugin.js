@@ -5474,9 +5474,92 @@ export function ProvidersPanel({ ctx, p, stale = null, reload }) {
       e('h2', null, 'Connections'),
       e('p', { className: 'rc-muted' }, 'Ruby uses whatever you have connected in Hermes. Pick one for each, or leave any of them empty.'),
       hostBox, cliBox, msgAt(null),
-      e('div', { className: 'rc-c-rows' }, ...PROVIDER_ROLES.map(item),
+      e('div', { className: 'rc-c-rows' }, item(PROVIDER_ROLES[0]),
+        e(TickTickSection, { key: 'ticktick', ctx, refresh: p, locked }), ...PROVIDER_ROLES.slice(1).map(item),
         e(NoticesSection, { key: 'notices', ctx, refresh: p, stale, messages: p.roles.messages }))),
     almanacCard(p.almanac, locked, review, slot))
+}
+
+// Independent of the editable task manager. This row changes only Ruby's read consent.
+const tickLanes = ['personal', 'business', 'work']
+const tickAlias = (v) => typeof v === 'string' && /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(v)
+function tickStatus(v) {
+  if (!v || typeof v.enabled !== 'boolean' || typeof v.configured !== 'boolean' || Object.keys(v).length !== 4) return null
+  if (tickAlias(v.server) && tickLanes.includes(v.lane)) return v
+  return !v.enabled && v.server === null && v.lane === null ? v : null
+}
+
+function TickTickSection({ ctx, refresh, locked }) {
+  const [status, setStatus] = useState(undefined)
+  const [open, setOpen] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [failed, setFailed] = useState(false)
+  const seq = useRef(0)
+  useEffect(() => {
+    if (busy) return
+    const id = ++seq.current
+    async function load() {
+      let view = null
+      try { view = tickStatus(await ctx.rest('/ticktick')) } catch { /* unavailable is not Off */ }
+      if (id === seq.current) setStatus(view)
+    }
+    load()
+    return () => { ++seq.current }
+  }, [ctx, refresh, busy])
+
+  async function save(enabled, server, lane) {
+    if (!status || busy || locked) return
+    ++seq.current
+    setBusy(true); setFailed(false)
+    try {
+      const body = { target_profile: TARGET, enabled, server, lane, consent_today_only: enabled, expected: status }
+      const view = tickStatus(await ctx.rest('/ticktick', { method: 'POST', body }))
+      if (!view || view.enabled !== enabled || (enabled && (view.server !== server || view.lane !== lane))) throw new Error()
+      setStatus(view)
+    } catch {
+      setStatus(null); setFailed(true)
+    } finally {
+      setBusy(false); setOpen(false) // refresh from disk even on a lost reply; never replay consent
+    }
+  }
+  const on = status?.enabled
+  const label = status === undefined ? 'Checking…' : !status ? 'Unknown' : on ? (status.configured ? 'On' : 'Check setup') : 'Off'
+  return e('div', { className: 'rc-c-item', role: 'group', 'aria-label': 'TickTick', 'data-rc': 'ticktick' },
+    cRowHead('TickTick', 'Read today’s unfinished tasks. Disconnect other task readers first.',
+      cPill(label, on ? (status.configured ? 'ok' : 'warn') : status ? 'none' : 'warn', 'ticktick-state'),
+      status && !on ? cChangeButton(open, 'TickTick', 'ticktick-change', () => setOpen(!open)) : null),
+    failed ? e('p', { role: 'alert' }, 'Could not confirm the change. Check the latest status before trying again.') : null,
+    status === null ? e('p', { role: 'status' }, 'TickTick settings are unavailable. Check that Ruby and Controls are up to date.') : null,
+    on ? e('div', { className: 'rc-row' },
+      e('span', null, `${status.server} · ${status.lane} · Today only, no writes. Turning off leaves Hermes sign-in intact.`),
+      e('button', { type: 'button', 'data-rc': 'ticktick-disable', disabled: busy || locked,
+        onClick: () => save(false, status.server, status.lane) }, 'Turn off TickTick')) : null,
+    open && status && !on ? e(TickTickSetup, { key: JSON.stringify([status.server, status.lane, status.configured]),
+      initial: status.server || 'ticktick', save, disabled: busy || locked }) : null)
+}
+
+function TickTickSetup({ initial, save, disabled }) {
+  const [server, setServer] = useState(initial)
+  const [lane, setLane] = useState('')
+  const [consent, setConsent] = useState(false)
+  const valid = tickAlias(server)
+  const ready = !disabled && valid && tickLanes.includes(lane) && consent
+  return e('div', { className: 'rc-c-picker' },
+    e('p', null, 'First follow docs/TICKTICK.md. In the ruby profile, use the official MCP server https://mcp.ticktick.com with OAuth restricted to oauth.scope: tasks:read. Then sign in from a terminal:'),
+    e('p', null, e('code', null, `hermes -p ruby mcp login ${valid ? server : 'ticktick'}`)),
+    e('p', { className: 'rc-muted' }, 'Check the requested permissions before approving. Controls does not sign in, check credentials or change Hermes settings.'),
+    e('label', { className: 'rc-row' }, 'MCP server name',
+      e('input', { type: 'text', value: server, maxLength: 64, disabled, 'aria-invalid': !valid,
+        onChange: ev => { setServer(ev.target.value); setConsent(false) } })),
+    !valid ? e('p', { role: 'alert' }, 'Use a server name, not a URL. Start with a letter or number; use only letters, numbers, underscores and hyphens.') : null,
+    e('label', { className: 'rc-row' }, 'Task lane',
+      e('select', { value: lane, disabled, onChange: ev => { setLane(ev.target.value); setConsent(false) } },
+        e('option', { value: '' }, 'Choose a lane'), ...tickLanes.map(v => e('option', { key: v, value: v }, v)))),
+    e('label', { className: 'rc-row' },
+      e('input', { type: 'checkbox', disabled: disabled || !valid || !lane, checked: consent, onChange: ev => setConsent(ev.target.checked) }),
+      e('span', null, 'Allow Ruby to read TickTick tasks due today only on each check. No writes to TickTick.')),
+    e('div', { className: 'rc-row' }, e('button', { type: 'button', disabled: !ready, 'data-kind': 'primary', 'data-rc': 'ticktick-save',
+      onClick: () => { if (ready) save(true, server, lane) } }, 'Turn on TickTick')))
 }
 
 // native1215: inbox notifications. Instead of Ruby's usual messaging path, Hermes sends one fixed generic alert to

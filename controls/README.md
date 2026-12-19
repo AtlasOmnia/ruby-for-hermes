@@ -1,4 +1,6 @@
-# Ruby Controls (plugin 0.9.0, Ruby for Hermes Beta 10.3 source preview)
+# Ruby Controls (plugin 0.10.0, Ruby for Hermes Beta 10.4 source preview)
+
+**TickTick:** [Connect the official server](../docs/TICKTICK.md) through Hermes, then use **Setup → Connections** to opt in to today’s unfinished tasks. Ruby does not edit them.
 
 **Personal meeting briefs** are opt-in under **Goals & routines → Prep work**. Review the effects before granting seven days of local previews. Setup or resuming prep work and a recorded STOP require separate acknowledgements. A HOLD blocks enabling, not revocation. Turning briefs off does not clear STOP or HOLD; if cleanup is incomplete, retry it from the same panel.
 

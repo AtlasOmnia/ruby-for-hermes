@@ -797,12 +797,12 @@ test('the shell asks nothing new of the backend: only the four reads until somet
   for (const [place, sub] of EVERYWHERE) await nav.openPlace(el, place, sub)
   await poll(ctx)
   // Beta 8: Prep work also reads Ruby's personal meeting briefs state (GET only until something is pressed).
-  const known = ['/state', '/v5/state', '/missions/state', '/providers/state', '/notices', '/practice', '/proactive/state']
+  const known = ['/state', '/v5/state', '/missions/state', '/providers/state', '/notices', '/practice', '/proactive/state', '/ticktick']
   assert.deepEqual([...new Set(ctx.calls.map((c) => `${c.method} ${c.path}`))].filter((x) => !known.map((p) => `GET ${p}`).includes(x)), [])
   assert.match(SRC, /'\/state'/)
   const paths = [...new Set([...SRC.matchAll(/ctx\.rest\((?:'([^']+)'|`([^`]+)`)/g)].map((m) => m[1] || m[2]))].sort()
   assert.deepEqual(paths, ['/${kind}/commit', '/${kind}/preview', '/commit', '/control', '/control/intent', '/goals/show', '/missions/commit', '/missions/intent',
-    '/missions/state', '/notices', '/output-feedback', '/practice', '/preview', '/proactive/commit', '/proactive/intent', '/proactive/state', '/providers/commit', '/providers/intent', '/providers/state', '/state', '/v5/state'])
+    '/missions/state', '/notices', '/output-feedback', '/practice', '/preview', '/proactive/commit', '/proactive/intent', '/proactive/state', '/providers/commit', '/providers/intent', '/providers/state', '/state', '/ticktick', '/v5/state'])
 })
 
 // ---- merge wiring (parent): Home's "For you" list and its links come from what the other places already read ----

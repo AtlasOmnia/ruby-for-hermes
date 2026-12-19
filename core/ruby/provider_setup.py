@@ -48,6 +48,7 @@ from .missions import permissions
 
 SCHEMA = "ruby-providers/v1"
 FILE_NAME = "providers.json"
+TICKTICK_FILE = "ticktick.json"
 TMP_PREFIX = ".providers.json."
 ROLES = ("tasks", "model", "messages")
 CLOUD_DISCLOSURE = "ruby-cloud-disclosure/v2"   # privacy10: names provider and endpoint
@@ -125,16 +126,25 @@ def _check_workspace(data) -> None:
         raise SetupError("no_workspace" if str(exc) == "missing" else "unsafe_storage") from None
 
 
-def native_present(data) -> bool:
-    """``<data>/native-notices.json`` exists in any form (file, link, directory, any mode; never opened or followed).
-    An ``lstat`` that fails other than not-found is ``unsafe_storage``, so callers fail closed."""
+def _present(data, name) -> bool:
     try:
-        (Path(data) / NATIVE_FILE).lstat()
+        (Path(data) / name).lstat()
     except FileNotFoundError:
         return False
     except OSError:
         raise SetupError("unsafe_storage") from None
     return True
+
+
+def native_present(data) -> bool:
+    """``<data>/native-notices.json`` exists in any form (file, link, directory, any mode; never opened or followed).
+    An ``lstat`` that fails other than not-found is ``unsafe_storage``, so callers fail closed."""
+    return _present(data, NATIVE_FILE)
+
+
+def ticktick_present(data) -> bool:
+    """Any entry fences competing task selections, including unreadable settings."""
+    return _present(data, TICKTICK_FILE)
 
 
 def _strict_json(raw: bytes):
@@ -400,6 +410,8 @@ def select(data, inventory, role: str, key: str, *, now: datetime, confirm_cloud
     elif confirm_cloud is not None:
         raise SetupError("confirmation_not_applicable")
     with _Locked(data):
+        if role == "tasks" and ticktick_present(data):
+            raise SetupError("tasks_conflict")
         if role == "messages" and native_present(data):   # native notices (even held) and a private channel never coexist
             raise SetupError("native_notices_present")
         choices = load(data)
@@ -433,16 +445,27 @@ def disconnect(data, role: str) -> dict:
         if choices is None or (role in ("messages", "all") and "messages" in choices):
             _write_bytes(data, "messages-disconnected", b"held\n")
         # Removing a Hermes task choice must not wake dormant Apple/Todoist reads.
-        if choices is None or (role in ("tasks", "all") and "tasks" in choices):
+        ticktick = role in ("tasks", "all") and ticktick_present(data)
+        if choices is None or ticktick or (role in ("tasks", "all") and "tasks" in choices):
             for source in ("reminders", "todoist"):
                 _write_bytes(data, source + "-disconnected", b"held\n")
+        if ticktick:
+            try:
+                permissions.check_file(Path(data) / TICKTICK_FILE)
+                (Path(data) / TICKTICK_FILE).unlink()
+                win_io.sync_dir(Path(data), nofollow=True)
+            except (permissions.UnsafeStorage, OSError):
+                raise SetupError("unsafe_storage") from None
         if choices is None:                             # role == "all" over malformed settings
             _write(data, {})
             return {"result": "disconnected", "removed": [], "reset_invalid": True}
         removed = sorted(choices) if role == "all" else [role] if role in choices else []
+        if removed:
+            _write(data, {r: c for r, c in choices.items() if r not in removed})
+        if ticktick and "tasks" not in removed:
+            removed.append("tasks")
         if not removed:
             return {"result": "unchanged", "removed": []}
-        _write(data, {r: c for r, c in choices.items() if r not in removed})
     return {"result": "disconnected", "removed": removed, "reset_invalid": False}
 
 

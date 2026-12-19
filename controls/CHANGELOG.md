@@ -1,5 +1,9 @@
 # Changelog
 
+## Beta 10.4 source preview (0.10.0)
+
+- Choose the TickTick reader in Connections. Sign-in stays in Hermes; enabling or disabling the reader does not modify tasks.
+
 ## Beta 10.3 source preview (0.9.0)
 
 - Home → Feedback opens retained outputs only on request. Rate an item, revise it or browse older entries. Unverified and protected text stays hidden. Requires the matching Ruby core.
