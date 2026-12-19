@@ -1388,10 +1388,17 @@ def uninstall(home: Path, dry: bool) -> int:
             # archived with the rest of Ruby's state below.
             cj = cron_api(P["profile"])
             plan.check()
+            # retire() deliberately unlinks the packaged entry under its own
+            # lock. Predict this one transition; never adopt a fresh file list.
+            entry = P["profile"] / "scripts" / mission_jobs.ENTRY
+            removes_entry = entry in plan.nodes and mission_jobs.entry_installed(P["profile"])
             res = mission_jobs.retire(P["profile"], cj=cj)
             if not res.get("fenced"):
                 print(f"UNINSTALL INCOMPLETE: mission job not removed ({res['code']}); nothing else was changed")
                 return 1
+            if removes_entry:
+                plan.nodes[entry] = None
+            plan.check()
             if mreg["job_id"] is not None or res.get("changed") or res.get("code") == "job_drift":
                 print(f"mission job {mreg['job_id'] or res.get('job_id') or '-'}: " +
                       ("removed" if res["ok"] else "changed by hand, left in place (review it separately)"))
