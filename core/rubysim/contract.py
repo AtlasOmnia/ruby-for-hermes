@@ -1522,8 +1522,11 @@ class SimDir:
         if size + len(line) > MAX_STORE_BYTES:
             _bad("store_full")
         created = not os.path.lexists(target)
+        flags = os.O_WRONLY | os.O_CREAT
+        if os.name != "nt":
+            flags |= os.O_APPEND
         try:
-            fd = _authority.open_nofollow(target, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
+            fd = _authority.open_nofollow(target, flags, 0o600)
         except OSError as exc:
             _unsafe(exc)
         try:
@@ -1533,6 +1536,9 @@ class SimDir:
                 _unsafe(exc)
             if st.st_size != size:
                 _bad("uncertain")              # someone wrote without the lock, or non-canonical bytes
+            # Windows no-follow handles lack O_APPEND. Seek on the checked descriptor while locked.
+            if os.name == "nt" and os.lseek(fd, 0, os.SEEK_END) != size:
+                _bad("uncertain")
             view = memoryview(line)
             while view:
                 view = view[os.write(fd, view):]

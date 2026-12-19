@@ -16,6 +16,7 @@ import stat
 import subprocess
 import sys
 import textwrap
+from contextlib import contextmanager
 from dataclasses import FrozenInstanceError, replace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -496,20 +497,52 @@ def tree(path):
     return sorted((str(p.relative_to(path)), p.read_bytes() if p.is_file() else None) for p in path.rglob("*"))
 
 
+@contextmanager
+def broaden_read(path):
+    """Grant read access only on this disposable fixture, then restore privacy."""
+    from ruby.missions import permissions
+    directory = path.is_dir()
+    check = permissions.check_dir if directory else permissions.check_file
+    check(path, private=True)
+    if os.name == "nt":
+        tool = Path(os.environ["SYSTEMROOT"]) / "System32" / "icacls.exe"
+        everyone = "*S-1-1-0"
+        try:
+            subprocess.run([tool, path, "/grant", everyone + ":R"], check=True)
+            with pytest.raises(permissions.UnsafeStorage) as exc:
+                check(path, private=True)
+            assert exc.value.code == "unsafe_acl"
+            yield
+        finally:
+            subprocess.run([tool, path, "/remove:g", everyone], check=True)
+            check(path, private=True)
+    else:
+        os.chmod(path, 0o750 if directory else 0o644)
+        try:
+            yield
+        finally:
+            os.chmod(path, 0o700 if directory else 0o600)
+
+
 def test_sim_dir_is_created_private_and_marked(tmp_path):
     c = C()
     sim, path = fresh_dir(tmp_path)
-    assert stat.S_IMODE(path.stat().st_mode) == 0o700
+    from ruby.missions import permissions
+    for directory in (path, path / "control"):
+        permissions.check_dir(directory, private=True)
+        if os.name != "nt":
+            assert stat.S_IMODE(directory.stat().st_mode) == 0o700
     assert (path / c.MARKER).read_bytes() == c.dumps({"schema": c.SCHEMA})
-    assert stat.S_IMODE((path / "control").stat().st_mode) == 0o700
     again = c.SimDir.open(path)
     assert again.path == path
     with sim.locked():
         sim.replace_json("world.json", {"schema": c.SCHEMA})
         assert sim.append_record("ledger.jsonl", {"kind": "consumed", "key": "k1"}) == 1
         assert sim.append_record("ledger.jsonl", {"kind": "consumed", "key": "k2"}) == 2
-    assert stat.S_IMODE((path / "world.json").stat().st_mode) == 0o600
-    assert stat.S_IMODE((path / "ledger.jsonl").stat().st_mode) == 0o600
+    for store in (path / "world.json", path / "ledger.jsonl"):
+        assert permissions.check_file(store, private=True)
+        if os.name != "nt":
+            assert stat.S_IMODE(store.stat().st_mode) == 0o600
     reopened = c.SimDir.open(path)
     assert reopened.read_json("world.json") == {"schema": c.SCHEMA}
     assert [r["key"] for r in reopened.read_records("ledger.jsonl")] == ["k1", "k2"]
@@ -545,6 +578,18 @@ def test_sim_dir_refuses_ruby_or_hands_state_and_writes_nothing(tmp_path, marker
     assert tree(path) == before
 
 
+def test_sim_dir_refuses_symlink(tmp_path):
+    _, path = fresh_dir(tmp_path)
+    link = tmp_path / "link"
+    try:
+        link.symlink_to(path, target_is_directory=True)
+    except OSError as exc:
+        if os.name == "nt" and exc.winerror == 1314:
+            pytest.skip("Windows symlink privilege unavailable")
+        raise
+    assert code_of(C().SimDir.open, link) == "unsafe_dir"
+
+
 def test_sim_dir_refusals(tmp_path, monkeypatch):
     c = C()
     assert code_of(c.SimDir.open, "relative/sim", create=True) == "unsafe_dir"
@@ -555,16 +600,12 @@ def test_sim_dir_refusals(tmp_path, monkeypatch):
     (unmarked / "notes.txt").write_text("x")
     assert code_of(c.SimDir.open, unmarked, create=True) == "unsafe_dir"
     sim, path = fresh_dir(tmp_path)
-    link = tmp_path / "link"
-    link.symlink_to(path)
-    assert code_of(c.SimDir.open, link) == "unsafe_dir"
     assert code_of(c.SimDir.open, str(path) + "/../sim") == "unsafe_dir"
     (path / "unknown.bin").write_text("x")
     assert code_of(c.SimDir.open, path) == "unsafe_dir"
     (path / "unknown.bin").unlink()
-    os.chmod(path, 0o750)
-    assert code_of(c.SimDir.open, path) == "unsafe_dir"
-    os.chmod(path, 0o700)
+    with broaden_read(path):
+        assert code_of(c.SimDir.open, path) == "unsafe_dir"
     (path / c.MARKER).chmod(0o600)
     (path / c.MARKER).write_bytes(b'{"schema":"ruby-sim/v0"}')
     assert code_of(c.SimDir.open, path) == "unsafe_dir"
@@ -589,11 +630,37 @@ def test_sim_dir_store_files_must_be_private(tmp_path):
     sim, path = fresh_dir(tmp_path)
     with sim.locked():
         sim.replace_json("world.json", {"a": 1})
-    os.chmod(path / "world.json", 0o644)
-    assert code_of(sim.read_json, "world.json") == "unsafe_dir"
-    os.chmod(path / "world.json", 0o600)
+    with broaden_read(path / "world.json"):
+        assert code_of(sim.read_json, "world.json") == "unsafe_dir"
+    assert sim.read_json("world.json") == {"a": 1}
     os.link(path / "world.json", tmp_path / "hardlink")
     assert code_of(sim.read_json, "world.json") == "unsafe_dir"
+
+
+def test_append_uses_checked_end_under_lock(tmp_path, monkeypatch):
+    c = C()
+    sim, path = fresh_dir(tmp_path)
+    target = path / "journal.jsonl"
+    opened = []
+    real_open = c._authority.open_nofollow
+
+    def tracked_open(p, flags, mode=0o600):
+        if p == target and flags & os.O_WRONLY:
+            opened.append(flags)
+        return real_open(p, flags, mode)
+
+    monkeypatch.setattr(c._authority, "open_nofollow", tracked_open)
+    with sim.locked():
+        assert sim.append_record(target.name, {"kind": "first"}) == 1
+        assert len(opened) == 1 and bool(opened[0] & os.O_APPEND) == (os.name != "nt")
+        before = target.read_bytes()
+        if os.name == "nt":
+            with monkeypatch.context() as m:
+                m.setattr(os, "lseek", lambda fd, offset, whence: len(before) + 1)
+                assert code_of(sim.append_record, target.name, {"kind": "second"}) == "uncertain"
+            assert target.read_bytes() == before
+        assert sim.append_record(target.name, {"kind": "second"}) == 2
+        assert target.read_bytes() == before + c.dumps({"kind": "second", "seq": 2}) + b"\n"
 
 
 def test_torn_tail_is_uncertain_until_sealed_and_sequence_is_checked(tmp_path):

@@ -799,7 +799,10 @@ def test_bound_world_persists_only_under_the_lock_and_reloads_exactly(tmp_path):
     with sim.locked():
         w = W.SimWorld(seed(), sim=sim)
     assert (path / "world.json").read_bytes() == c.dumps(w.snapshot(), limit=c.MAX_STORE_BYTES)
-    assert stat.S_IMODE((path / "world.json").stat().st_mode) == 0o600
+    from ruby.missions import permissions
+    assert permissions.check_file(path / "world.json", private=True)
+    if os.name != "nt":
+        assert stat.S_IMODE((path / "world.json").stat().st_mode) == 0o600
     assert W.SimWorld.load(c.SimDir.open(path)).digest() == w.digest()
     assert W.SimWorld(seed(), sim=sim).digest() == w.digest()                 # idempotent re-init
     other = seed()
