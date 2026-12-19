@@ -299,7 +299,7 @@ nothing, and `status` says so. The same guard protects `journal.jsonl` through i
 purchase and cancel is refused `sim:uncertain`, so a lost journal can never let a second booking through. `recover`
 rebuilds neither: start a new practice directory.
 
-`status` and `demo` print counts and codes only. The practice data is fictional and uses reserved example domains.
+`status` prints counts and codes only. `demo` also shows fictional details, including task titles, example email addresses and prices. The practice data uses reserved example domains.
 
 ## Rollback
 
