@@ -20,7 +20,7 @@ import json
 import re
 from datetime import datetime, timedelta
 
-from . import learned, scanner, store, verbatim
+from . import learned, scanner, schedule_evidence, store, verbatim
 
 PROMPT_VERSION = "extract-v3"  # v3 (S14): kind energy (what drains / energises the person, in their own words)
 KINDS = ("want", "commitment", "deadline", "preference", "routine", "person_context", "energy")
@@ -56,6 +56,7 @@ SYSTEM = (
     "Each item cites the message_ref it comes from, exactly as given. text is one short neutral sentence "
     "(at most 240 characters) in your own words; do not copy long passages. due is an ISO date (YYYY-MM-DD or "
     "YYYY-MM-DDTHH:MM, resolved against today) or null. Do not invent items; an empty list is the usual answer. "
+    "A start or launch date is not a deadline. Use want and null when no due date is given. "
     "confidence is 0..1. Reply with JSON only.\n"
     "Messages with source cron are scheduled briefings an assistant wrote for the person (renewals, charges, "
     "deadlines it found); treat the obligations they report as the person's, and skip general summaries."
@@ -102,7 +103,18 @@ def parse_items(data: dict, batch: dict) -> tuple[list[dict], int]:
         if msg is None or not text or not _due_ok(raw["due"]):
             rejected += 1
             continue
-        items.append({"kind": raw["kind"], "text": text, "due": raw["due"], "confidence": float(raw["confidence"]),
+        kind, due = raw["kind"], raw["due"]
+        excerpt = msg.get("text") or ""
+        confirmed = schedule_evidence.scan_due(excerpt, due, batch.get("today"))
+        # Preserve the existing raw extractor record for opaque excerpts. Only
+        # positively grounded dates can enter the live view. Strip conflicting
+        # dates outright, including start dates and explicit non-deadlines.
+        if not confirmed and schedule_evidence.date_context(excerpt):
+            due = None
+            if kind == "deadline":
+                kind = "want"
+        items.append({"kind": kind, "text": text, "due": due, "confidence": float(raw["confidence"]),
+                      "confirmed_due": due if confirmed else None,
                       "message_ref": msg["message_ref"], "session_ref": msg["session_ref"],
                       "source_profile": msg["profile"], "lane": msg["lane"], "local_only": bool(msg["local_only"])})
     return items, rejected
@@ -124,8 +136,10 @@ def _commit(conn, profile: str, items: list[dict], high_water: int | None, now: 
             cur = conn.execute(
                 "INSERT OR IGNORE INTO candidates(tick_id, item_ref, lane, source, trigger, status, payload, created_at,"
                 " kind, text, due, source_profile, session_ref, message_ref, confidence, local_only, scan_id) "
-                "VALUES (NULL,?,?,'session_scan',NULL,'open',NULL,?,?,?,?,?,?,?,?,?,?)",
-                (item_ref(it), it["lane"], store.iso(now), it["kind"], it["text"], it["due"], it["source_profile"],
+                "VALUES (NULL,?,?,'session_scan',NULL,'open',?,?,?,?,?,?,?,?,?,?,?)",
+                (item_ref(it), it["lane"],
+                 json.dumps({"confirmed_due": it["confirmed_due"]}) if it.get("confirmed_due") else None,
+                 store.iso(now), it["kind"], it["text"], it["due"], it["source_profile"],
                  it["session_ref"], it["message_ref"], it["confidence"], int(it["local_only"]), scan_id))
             added += cur.rowcount
             if it["kind"] in PROFILE_KINDS and cur.rowcount:
@@ -184,6 +198,7 @@ def run_store(conn, store_cfg: dict, cfg: dict, router, now: datetime, *, remain
             s["router_outcome"] = res.outcome
             s["invalid_outputs"] += res.outcome == "invalid_output"
             break
+        batch = {**batch, "today": now.date()}
         items, rejected = parse_items(res.data, batch)
         s["rejected_items"] += rejected
         sources = [m["text"] for m in batch["messages"]]

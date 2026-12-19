@@ -8,22 +8,23 @@ Detected shapes (``redact`` replaces each with :data:`MARKER` ``[redacted secret
 - PEM private-key blocks (``-----BEGIN … PRIVATE KEY----- … -----END … -----``; unterminated: to the end);
 - provider tokens: Google API keys (``AIza`` + 35), OpenAI/Anthropic ``sk-…``, GitHub ``gh[pousr]_…`` and
   ``github_pat_…``, Slack ``xox?-…``, AWS access key ids (``AKIA``/``ASIA`` + 16), JWTs (``eyJ….eyJ….…``);
-- ``Bearer``/``Basic`` credentials, any scheme case (value ≥ 16 chars that is not a plain lower-, upper- or
-  title-case word, or a shorter ``Basic`` value that base64-decodes to ``user:pass``; the scheme word is kept);
+- ``Bearer``/``Basic`` credentials, any scheme case (Bearer ≥ 16 chars; Basic ≥ 16 except plain lower-, upper- or
+  title-case words, or a shorter ``Basic`` value that base64-decodes to ``user:pass``; the scheme word is kept);
 - ``password=``/``token:``/``api_key=``/``secret=``/``client_secret:``/``aws_secret_access_key=`` … key-value pairs,
   the key bare or quoted as in JSON/JS/Python (``"password": "…"``, ``'api_key': '…'``, escaped ``\\"key\\": \\"…\\"``;
   the key and separator are kept, the value redacted; a ``:`` value must look secret-like — quoted, a digit or symbol,
   or ≥ 12 chars — so prose such as "reset the password: tomorrow" and JSON ``null``/``true`` are left alone);
 - webhook URLs (T4): the path after ``/webhook(s)/`` or ``/hooks/`` (or the whole path on a ``hooks.`` host, e.g.
   Slack ``/services/T…/B…/…``) when a segment looks like a token; the scheme, host and marker segment are kept;
-- signed / credential URL query values (T4): ``sig``, ``signature``, ``X-Amz-Signature``, ``X-Amz-Credential``,
+- signed / credential URL query values (T4): ``sig``, ``signature``, vendor ``-signature`` / ``_signature`` suffixes, ``X-Amz-Signature``, ``X-Amz-Credential``,
   ``X-Goog-Signature``, ``token``, ``access_token``, ``key``, ``policy`` … when the value is ≥ 16 chars, or ≥ 8 with a
   letter and a digit; the parameter name and every other parameter are kept;
 - long high-entropy tokens (≥ 32 chars of ``[A-Za-z0-9_\\-+/=]``) outside URLs: ≥ 2 upper, ≥ 2 lower, ≥ 2 digits and
   Shannon entropy ≥ 3.5 bits/char; or (T4) AWS-style secret keys — ≥ 40 chars, mixed case, a digit or ``/``/``+``,
   entropy ≥ 4.3 and a character-class change at ≥ 40 % of positions; or (T4) single-case letters+digits keys (lower-case, base32)
   with ≥ 2 digits, ≥ 8 letters, entropy ≥ 3.7 and ≥ 4 letter/digit changes. Hex hashes and UUIDs (any case), other
-  URL path segments and Ruby's own refs never qualify.
+  URL path segments (except high-entropy tokens directly after ``/share/``) and Ruby's own refs never qualify.
+  Uppercase letters alone require ≥ 4.2 bits/char at the same 32-character minimum.
 Split / wrapped secrets (S9 repair) are caught too:
 - zero-width and other invisible format characters (``U+200B``–``U+200F``, ``U+2060``–``U+2064``, ``U+FEFF``,
   soft hyphen) are removed before detection (the returned text drops them only when something was redacted);
@@ -72,10 +73,12 @@ _KEYS = (r"(?:aws[_-]?)?secret[_-]?access[_-]?key|(?:aws[_-]?)?session[_-]?token
 # 4 separator, 5 value
 _KV = re.compile(r"(?<![A-Za-z0-9])([\"']?)(" + _KEYS + r")(\\?\1)(\s*[:=]\s*)"
                  r"(\"[^\"\n]*\"|'[^'\n]*'|\\\"[^\"\n]*?\\\"|[^\s,;]+)", re.I)
-_QNAMES = (r"(?:x-amz-|x-goog-)?(?:signature|credential|security-token)|sig|token|access_token|id_token|"
+_QNAMES = (r"[a-z0-9][a-z0-9_.-]*[_-]signature|"
+           r"(?:x-amz-|x-goog-)?(?:signature|credential|security-token)|sig|token|access_token|id_token|"
            r"refresh_token|auth|api[_-]?key|apikey|key|secret|client_secret|password|pwd|code|policy|sas|hmac")
 _QS = re.compile(r"(?<=[?&;])(" + _QNAMES + r")=([^&#\s]+)", re.I)
 _HOST = re.compile(r"https?://([^\s/?#]+)", re.I)
+_SHARE = re.compile(r"(/share/)([A-Za-z0-9_+=\-]{32,})(?=/|$)", re.I)
 _HOOK_SEG = re.compile(r"/(?:api/)?(?:webhooks?|hooks)/", re.I)
 _TRAIL = ".,;:!?)]}'\"`/"
 _HEXISH = re.compile(r"[0-9a-fA-F\-]+")
@@ -102,6 +105,8 @@ def _high_entropy(tok: str) -> bool:
         return True
     if _HEXISH.fullmatch(tok):
         return False  # hex hashes and UUIDs, any case
+    if upper == len(tok) and ent >= 4.2:
+        return True  # high-diversity letters-only base32 shape
     changes = sum(_cls(a) != _cls(b) for a, b in zip(tok, tok[1:]))
     if (len(tok) >= 40 and upper >= 2 and lower >= 2 and digit + tok.count("/") + tok.count("+") >= 1
             and ent >= 4.3 and changes >= 0.4 * (len(tok) - 1)):
@@ -112,6 +117,8 @@ def _high_entropy(tok: str) -> bool:
 
 def _auth_secret(scheme: str, value: str) -> bool:
     if len(value) >= 16:
+        if scheme.lower() == "bearer":
+            return True
         return not (value.isalpha() and (value.islower() or value.isupper() or value.istitle()))
     if scheme.lower() != "basic" or len(value) % 4:
         return False
@@ -162,10 +169,20 @@ def _redact_flat(text: str) -> tuple[str, int]:
     for p in _TOKENS:
         text = sub(p, text)
 
+    def share(m):
+        nonlocal n
+        token = m.group(2)
+        if _HEXISH.fullmatch(token) or not _high_entropy(token):
+            return m.group(0)
+        n += 1
+        return m.group(1) + MARKER
+
     def hook(m):
         nonlocal n
         url = m.group(0)
         host = _HOST.match(url)
+        if not host:
+            return url
         end = min([i for i in (url.find("?"), url.find("#")) if i >= 0] or [len(url)])
         path = url[host.end():end]
         seg = _HOOK_SEG.search(path)
@@ -174,7 +191,7 @@ def _redact_flat(text: str) -> tuple[str, int]:
         elif host.group(1).lower().startswith("hooks."):
             start = 1 if path.startswith("/") else 0
         else:
-            return url
+            return url[:host.end()] + _SHARE.sub(share, path) + url[end:]
         tail = path[start:].rstrip(_TRAIL)
         if not tail or not _hook_secret(host.group(1), tail):
             return url

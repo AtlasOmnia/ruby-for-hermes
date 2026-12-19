@@ -70,7 +70,7 @@ import json
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from . import am_reconcile
+from . import am_reconcile, schedule_evidence
 from . import (acting, actions, caps, changes, commitments, controls, cooldown, findings, handling, judge, learned,
                planning_policy, patterns, prompt, questions, saferender, sender, snapshot, steering, store,
                task_sources, threads, validate, wake)
@@ -156,7 +156,9 @@ def candidate_records(conn, now: datetime, intake_cfg: dict | None = None, *,
                           intake_deadline=bool(r["intake_deadline"]), intake_live=r["intake_live"],
                           counts_toward_precision=bool(r["counts_toward_precision"]),
                           mute_namespace=r["mute_namespace"])
-        recs.append(base.record(r["lane"], source, ref, r["created_at"], kind=r["kind"], text=r["text"], due=r["due"],
+        due = schedule_evidence.candidate_due(r)
+        kind = "want" if source == "session_scan" and r["kind"] == "deadline" and not due else r["kind"]
+        recs.append(base.record(r["lane"], source, ref, r["created_at"], kind=kind, text=r["text"], due=due,
                                 local_only=bool(r["local_only"]), **fields))
     return recs, deferred
 
@@ -471,8 +473,13 @@ def _run(conn, rec: dict, snapper: "_Snap", *, cfg: dict, jcfg: dict, router, no
         return
 
     rec["item_ref"] = j.item_ref
-    item = p.refs[j.item_ref]
-    action = _proposed(conn, rec, j, item, p, cfg=cfg, data=data, now=cur())
+    item = {**p.refs[j.item_ref], "_today": to_local(now).date()}
+    if j.item_ref in p.reconciliation:
+        action = None  # a status check cannot authorize the proposed operation
+        if getattr(j, "proposed_action", None):
+            rec["action_outcome"] = "rejected:status_uncertain"
+    else:
+        action = _proposed(conn, rec, j, item, p, cfg=cfg, data=data, now=cur())
     shadow_mode = cfg["mode"] == "shadow"
     keys = cooldown.topic_keys(item, j.trigger, getattr(j, "related_refs", None))
     followup = cooldown.is_followup(conn, keys, cur(), shadow_mode, tdays or cooldown.DEFAULT_THREAD_DAYS)

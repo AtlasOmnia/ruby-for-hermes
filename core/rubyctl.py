@@ -1276,6 +1276,55 @@ def _ideas_job_ids(cj, data: Path) -> list[str]:
     return [r["job_id"] for r in reg["routines"] if ideas.ownership(r, jobs)[0] == "ok"]
 
 
+class _UninstallDrift(Exception):
+    pass
+
+
+def _uninstall_identity(path: Path):
+    if _is_link(path):
+        raise _UninstallDrift
+    try:
+        info = path.lstat()
+    except FileNotFoundError:
+        return None
+    if stat.S_ISDIR(info.st_mode):
+        return info.st_dev, info.st_ino
+    if not stat.S_ISREG(info.st_mode):
+        raise _UninstallDrift
+    return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns
+
+
+class _UninstallSnapshot:
+    """Only the preflight bytes authorize removals. Later reads are comparisons, never new plans."""
+
+    def __init__(self, P):
+        self.paths = P
+        self.nodes = {p: _uninstall_identity(p) for p in (P["profile"], P["data"], P["manifest"])}
+        self.raw = None
+        self.manifest = None
+        if self.nodes[P["manifest"]] is not None:
+            self.raw = P["manifest"].read_bytes()
+            self.manifest = json.loads(self.raw.decode("utf-8"))
+            if not isinstance(self.manifest, dict):
+                raise _UninstallDrift
+
+    def bind_targets(self):
+        # Only walk already validated relative paths. Keep missing entries missing, too.
+        if self.manifest is not None:
+            for name in self.manifest["files"]:
+                path = self.paths["profile"]
+                for part in Path(name).relative_to(path).parts:
+                    path /= part
+                    if path not in self.nodes:
+                        self.nodes[path] = _uninstall_identity(path)
+
+    def check(self):
+        if (any(_uninstall_identity(path) != expected for path, expected in self.nodes.items())
+                or (self.raw is not None and self.paths["manifest"].read_bytes() != self.raw)
+                or tree_problems(self.paths, self.manifest)):
+            raise _UninstallDrift
+
+
 def uninstall(home: Path, dry: bool) -> int:
     P = paths(home)
     if not _scheduler_safe(P):
@@ -1284,11 +1333,12 @@ def uninstall(home: Path, dry: bool) -> int:
     try:
         # Fail closed before the Ideas lock, a job, the plugin CLI or a file is touched: nothing outside the profile's
         # own scripts / plugin dirs is ever removed, restored or pruned through a manifest entry or a link.
-        unsafe = tree_problems(P, json.loads(P["manifest"].read_text(encoding="utf-8"))
-                               if P["manifest"].exists() else None)
+        plan = _UninstallSnapshot(P)
+        unsafe = tree_problems(P, plan.manifest)
         if unsafe:
             print("REFUSED (nothing was changed):\n  " + "\n  ".join(unsafe))
             return 2
+        plan.bind_targets()
         if ideas.load_registry(P["data"]).get("pending") is not None:
             print("REFUSED: interrupted Ideas operation; reconcile before uninstall")
             return 2
@@ -1301,8 +1351,8 @@ def uninstall(home: Path, dry: bool) -> int:
         if mreg["pending"] is not None:
             print("REFUSED: interrupted mission job registration; run `rubyctl missions recover` before uninstall")
             return 2
-        if dry or not P["manifest"].exists():
-            return _uninstall(P, dry, mission_job=mreg["job_id"])
+        if dry or plan.manifest is None:
+            return _uninstall(P, dry, plan, mission_job=mreg["job_id"])
         # Windows cannot move a file another process holds open: refuse before any job or file is removed.
         busy = busy_state_files([P["data"] / n for n in state_names() if (P["data"] / n).exists()])
         if busy:
@@ -1312,6 +1362,7 @@ def uninstall(home: Path, dry: bool) -> int:
             return 2
         # Beta 5: every outstanding mission approval is revoked at Hands BEFORE anything is removed; the issuer ledger
         # is archived below, so a revocation that never reached Hands could not be retried afterwards.
+        plan.check()
         ok, line = revoke_mission_actions(P)
         print(line)
         if not ok:
@@ -1319,9 +1370,11 @@ def uninstall(home: Path, dry: bool) -> int:
                   "Make Hands' queue reachable (or HOLD Ruby) and retry.")
             return 2
         post: dict = {}
+        plan.check()
         with ideas._locked(P["data"]):        # lock order: Ideas -> native notices -> mission registry -> cron store
             # W2: the native notice job goes first, through ruby.native_jobs (its own job only), so nothing can
             # notify while Ruby's files and state are removed; a refusal leaves everything else in place.
+            plan.check()
             try:
                 _notice_call(P, "uninstall", P["data"])
             except Exception as exc:  # noqa: BLE001 — reported by code only
@@ -1333,23 +1386,31 @@ def uninstall(home: Path, dry: bool) -> int:
             # left in place and reported), and its entry is fenced under the registry lock, so a concurrent or later
             # `missions enable` can never register a job this uninstall would leave behind. The registry is
             # archived with the rest of Ruby's state below.
-            res = mission_jobs.retire(P["profile"], cj=cron_api(P["profile"]))
+            cj = cron_api(P["profile"])
+            plan.check()
+            res = mission_jobs.retire(P["profile"], cj=cj)
             if not res.get("fenced"):
                 print(f"UNINSTALL INCOMPLETE: mission job not removed ({res['code']}); nothing else was changed")
                 return 1
             if mreg["job_id"] is not None or res.get("changed") or res.get("code") == "job_drift":
                 print(f"mission job {mreg['job_id'] or res.get('job_id') or '-'}: " +
                       ("removed" if res["ok"] else "changed by hand, left in place (review it separately)"))
-            rc = _uninstall(P, dry, post)
+            rc = _uninstall(P, dry, plan, post)
         return _finish_deferred(post, ideas.LOCK) if rc == 0 and post.get("ideas_dir") else rc
+    except _UninstallDrift:
+        print("REFUSED: unsafe or changed uninstall manifest or target tree; inspect before retrying")
+        return 2
     except (ideas.IdeasError, OSError, AttributeError, RuntimeError, ValueError):
         print("UNINSTALL INCOMPLETE: cannot verify scheduler or archive; reconcile before retrying")
         return 1
 
 
-def _uninstall(P: dict, dry: bool, post: dict | None = None, mission_job: str | None = None) -> int:
+def _uninstall(P: dict, dry: bool, plan: _UninstallSnapshot, post: dict | None = None,
+               mission_job: str | None = None) -> int:
     from ruby import ideas
-    if not P["manifest"].exists():
+    plan.check()
+    m = plan.manifest
+    if m is None:
         if (P["data"] / ideas.DIRNAME).exists():
             print("REFUSED: unarchived Ideas state without a manifest; reconcile before reinstall")
             return 2
@@ -1365,6 +1426,7 @@ def _uninstall(P: dict, dry: bool, post: dict | None = None, mission_job: str | 
             return 0
         failed = []
         for name in stale:
+            plan.check()
             ok, detail = disable_plugin(P, name)
             print(f"no manifest; plugin {name}: {detail}")
             if not ok:
@@ -1375,7 +1437,6 @@ def _uninstall(P: dict, dry: bool, post: dict | None = None, mission_job: str | 
         print(f"UNINSTALL OK: stale {', '.join(stale)} entr{'ies' if len(stale) > 1 else 'y'} disabled; "
               "nothing else was installed")
         return 0
-    m = json.loads(P["manifest"].read_text(encoding="utf-8"))
     state = [P["data"] / n for n in state_names() if (P["data"] / n).exists()]
     if dry:
         print("DRY RUN\n  remove jobs " + ", ".join(m["jobs"].values())
@@ -1410,11 +1471,13 @@ def _uninstall(P: dict, dry: bool, post: dict | None = None, mission_job: str | 
             # Don't remove via a manifest alias, or strand a foreign job with an outbound failure route.
             if jid in targets or job.get("deliver") != "local" or job.get("failure_deliver") not in (None, "local"):
                 raise ideas.IdeasError("job_drift")
+        plan.check()
         archive.mkdir(mode=0o700, parents=True)
         for jid in targets:
             if jid not in stored:
                 continue  # never let remove_job fall back to a similarly named job
             current = ideas.snapshot(P["profile"])
+            plan.check()
             if ideas._canon(current.get(jid)) != ideas._canon(stored[jid]) or not cj.remove_job(jid):
                 raise ideas.IdeasError("job_drift")
         if set(ideas.snapshot(P["profile"])) != set(stored) - targets:
@@ -1422,9 +1485,11 @@ def _uninstall(P: dict, dry: bool, post: dict | None = None, mission_job: str | 
     # Disable first: the supported CLI resolves the plugin from its files, so they must still exist.
     disabled = {}
     for name in PLUGINS:
+        plan.check()
         disabled[name], detail = disable_plugin(P, name)
         if name == PLUGIN or detail != "already not enabled":
             print(f"plugin {name}: {detail}")
+    plan.check()
     for f, h in m["files"].items():
         p = Path(f)
         if not p.exists():

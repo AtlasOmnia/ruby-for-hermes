@@ -93,7 +93,7 @@ from pathlib import Path
 
 from . import (__version__, actions, changes, gpulease, judge, learn, learned, paths, patterns, rollup, secrets, store,
                validate)
-from . import router as router_mod
+from . import router as router_mod, schedule_evidence
 from .collectors import config as collectors_config
 from .schedule import current_zone, to_local, to_utc
 from . import hours as _h
@@ -737,8 +737,10 @@ def _connect_inputs(conn, night: str, cfg: dict, now: datetime, calendar_fn) -> 
             inp["hidden"].append(rec)
             inp["work_excluded"] += 1
             continue
-        inp["candidates"].append({**rec, "ref": f"C{r['id']}", "key": f"cand:{r['id']}", "kind": r["kind"],
-                                  "due": r["due"]})
+        due = schedule_evidence.candidate_due(r)
+        kind = "want" if r["source"] == "session_scan" and r["kind"] == "deadline" and not due else r["kind"]
+        inp["candidates"].append({**rec, "ref": f"C{r['id']}", "key": f"cand:{r['id']}", "kind": kind,
+                                  "due": due})
     snap = conn.execute("SELECT records FROM tick_snapshots WHERE captured_at <= ? AND captured_at >= ? "
                         "ORDER BY captured_at DESC LIMIT 1",
                         (store.iso(now), store.iso(to_utc(now) - TASK_SNAPSHOT_AGE))).fetchone()
@@ -932,7 +934,8 @@ def stage_connect(conn, night: str, cfg: dict, now: datetime, ctx: dict) -> dict
         accepted.append({
             "item_ref": item_ref, "lane": lane,
             "kind": kind_key(p.get("kind"), None) if p.get("kind") else "connection", "text": text,
-            "due": _check_due(p.get("due")), "confidence": float(p.get("confidence") or 0),
+            "due": None,  # a proposed slot is not a due date
+            "confidence": float(p.get("confidence") or 0),
             "payload": {"refs": keys, "fact_ids": [by_ref[r][1]["id"] for r in refs if by_ref[r][0] == "fact"],
                         "night": night, "proposed_action": stored_action,
                         "pattern_ids": [pp["id"] for pp in inp.get("patterns", []) if set(pp["keys"]) & set(keys)]}})

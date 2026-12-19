@@ -30,16 +30,23 @@ jobs:
           fetch-depth: 0
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.12"
-      # Hermes is NOT pip-installed: its setup.py refuses wheel/sdist builds by design.
-      # The Hermes-facing tests only need its source on PYTHONPATH plus yaml readers.
+          python-version: "3.14"
+      # Hermes' lock targets 3.14. Install locked runtime dependencies, not
+      # Hermes itself (its setup.py blocks wheel builds).
       - name: install test deps
-        run: python -m pip install pytest pyyaml ruamel.yaml
+        run: |
+          python -m pip install uv
+          uv sync --directory hermes-agent --python 3.14 --frozen --no-install-project --no-dev
+          uv pip install --python hermes-agent/.venv/bin/python pytest pyyaml
       - name: Hermes-facing tests
         env:
           RUBY_NO_NETWORK: "1"
+          HERMES_DISABLE_LAZY_INSTALLS: "1"
         run: |
           cd core
-          HERMES_AGENT_DIR="$GITHUB_WORKSPACE/hermes-agent" \
-          PYTHONPATH="$GITHUB_WORKSPACE/hermes-agent" \
-            python -m pytest -q tests/test_compat.py tests/test_channel7.py tests/test_group_admin.py
+          export HERMES_AGENT_DIR="$GITHUB_WORKSPACE/hermes-agent"
+          export PYTHONPATH="$HERMES_AGENT_DIR"
+          source "$HERMES_AGENT_DIR/.venv/bin/activate"
+          python -c 'from gateway.run import GatewayRunner'
+          python -m pytest -q -rs --junitxml=compat.xml tests/test_compat.py tests/test_channel7.py tests/test_group_admin.py
+          python scripts/check_compat_workflow.py compat.xml

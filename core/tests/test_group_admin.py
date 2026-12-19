@@ -133,6 +133,28 @@ def compatible_hermes(monkeypatch):
     above, so ``hermes_incompatibility`` still runs its real signature checks but no Hermes checkout (or PYTHONPATH
     entry) on the test host is imported. The refusal without a host is covered in ``test_windows_compat_admin``."""
     import rubyctl
+    from ruby import compat
+    plugins = types.ModuleType("hermes_cli.plugins")
+    plugins.VALID_HOOKS = {"gateway_platform_event", "pre_gateway_dispatch",
+                           "post_gateway_admission", "pre_llm_call"}
+    manifest = types.ModuleType("hermes_cli.plugins_manifest")
+
+    def requires_hermes_error(meta):
+        # Model 1.0.4, accepting both the loader minimum and the tested range.
+        if meta["requires_hermes"] not in {">=1.0", ">=1.0,<1.1"}:
+            return "unsupported synthetic version requirement"
+        return None
+
+    manifest.requires_hermes_error = requires_hermes_error
+    monkeypatch.setitem(sys.modules, "hermes_cli.plugins", plugins)
+    monkeypatch.setitem(sys.modules, "hermes_cli.plugins_manifest", manifest)
+    for name, attrs in (("cron.scheduler", compat.SCHEDULER_ATTRS),
+                        ("cron.scheduler_delivery", compat.DELIVERY_FUNCS)):
+        module = types.ModuleType(name)
+        for attr in attrs:
+            setattr(module, attr, lambda: pytest.fail("probe only"))
+        monkeypatch.setitem(sys.modules, name, module)
+    monkeypatch.setattr(sys, "path", sys.path.copy())
     cj = synthetic_cron_jobs()
     monkeypatch.setattr(rubyctl, "cron_api", lambda profile: cj)
     return cj

@@ -401,6 +401,8 @@ def render_record(rec: dict, annotation: dict | None, changed: bool) -> str:
     # R6 r3 (review R2 finding 1): a WORK-lane record is serialized without any place field
     # (``validate.model_view``): the model never sees a WORK calendar event's location (nor a WORK leave-by record's)
     payload = {k: v for k, v in validate.model_view(rec).items() if k not in ("fetched_at", "fp", "evidence_sources")}
+    if rec.get("source") == "dream_connect":
+        payload["schedule_status"] = "suggestion only; not booked, accepted or due"
     payload.update(annotation or {"buckets": [], "minutes_until": None})
     ref = html.escape(str(rec.get("ref")), quote=True)
     return f'<record ref="{ref}" changed="{"true" if changed else "false"}">{_escape_json(payload)}</record>'

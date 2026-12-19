@@ -3,4 +3,4 @@ version: 0.1.0
 author: Ruby for Hermes contributors
 license: MIT
 description: "Ruby (opt-in): adds the command `hermes ruby-model tick`, which runs one scheduled Ruby tick with the model the user chose in Ruby, through Hermes' own plugin LLM access (ctx.llm). Hermes manages credentials. Its trust settings under plugins.entries.ruby_model.llm decide which provider and model Ruby may use. It registers no tools, hooks or chat commands and does nothing until the command runs."
-requires_hermes: ">=1.0,<1.1"
+requires_hermes: ">=1.0"

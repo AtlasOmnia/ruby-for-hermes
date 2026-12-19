@@ -20,7 +20,8 @@ from pathlib import Path
 
 # Hermes releases Ruby's live paths were exercised against. Refresh the upper
 # bound only after ``rubyctl.py verify`` passes against a newer Hermes.
-TESTED_HERMES_SPEC = ">=1.0,<1.1"
+MIN_HERMES_SPEC = ">=1.0"  # loader requirement, not a ceiling
+TESTED_HERMES_SPEC = MIN_HERMES_SPEC + ",<1.1"
 
 # Hooks ruby_feedback registers (core/plugins/ruby_feedback/__init__.py);
 # tests/test_channel7.py loads the real plugin and pins this tuple against it.
@@ -63,8 +64,8 @@ def hook_problems(agent_dir: Path | None = None) -> list[str]:
     return []
 
 
-def version_problems(agent_dir: Path | None = None) -> list[str]:
-    """Why this Hermes is outside Ruby's tested range (empty = inside).
+def _version_problems(agent_dir: Path | None, spec: str) -> list[str]:
+    """Why this Hermes is outside the requested range (empty = inside).
 
     Uses Hermes' own gate (``requires_hermes_error``) so rubyctl and the plugin
     loader can never disagree about what the pin means."""
@@ -75,26 +76,33 @@ def version_problems(agent_dir: Path | None = None) -> list[str]:
         return [f"hermes_cli.plugins_manifest cannot be imported ({type(exc).__name__}); "
                 "Ruby cannot check the Hermes version against its tested range."]
     try:
-        err = pm.requires_hermes_error({"requires_hermes": TESTED_HERMES_SPEC})
+        err = pm.requires_hermes_error({"requires_hermes": spec})
     except Exception as exc:  # noqa: BLE001 — a gate that throws is not a pass
         return [f"the Hermes version gate failed ({type(exc).__name__}: {exc}); Ruby cannot vouch for it."]
-    return [] if err is None else [f"Hermes is outside Ruby's tested range ({TESTED_HERMES_SPEC}): {err}. "
-                                   "Nothing was changed. Update Ruby to a version tested against this Hermes."]
+    if err is None:
+        return []
+    if spec == MIN_HERMES_SPEC:
+        return [f"Ruby requires Hermes {spec}: {err}. Nothing was changed. Update Hermes."]
+    return [f"Hermes is outside Ruby's tested range ({spec}): {err}. Compatibility is unverified."]
+
+
+def version_problems(agent_dir: Path | None = None) -> list[str]:
+    """Report tested-range drift separately from the loader's minimum."""
+    return _version_problems(agent_dir, TESTED_HERMES_SPEC)
 
 
 def hard_problems(agent_dir: Path | None = None) -> list[str]:
     """Problems that must block any Ruby write to the Hermes scheduler."""
-    return hook_problems(agent_dir) + version_problems(agent_dir)
+    return hook_problems(agent_dir) + _version_problems(agent_dir, MIN_HERMES_SPEC)
 
 
 def soft_problems(agent_dir: Path | None = None) -> list[str]:
-    """Warnings: native delivery-target discovery degrades to configured delivery."""
-    _prepare(agent_dir)
-    out: list[str] = []
+    """After hard checks pass, warn on untested versions and degraded delivery."""
+    out = version_problems(agent_dir)
     try:
         sch = _import("cron.scheduler")
     except Exception as exc:  # noqa: BLE001
-        return [f"cron.scheduler cannot be imported ({type(exc).__name__}); native delivery targets unavailable."]
+        return out + [f"cron.scheduler cannot be imported ({type(exc).__name__}); native delivery targets unavailable."]
     for attr in SCHEDULER_ATTRS:
         if not callable(getattr(sch, attr, None)):
             out.append(f"cron.scheduler lacks {attr}(); native delivery-target discovery degrades to "

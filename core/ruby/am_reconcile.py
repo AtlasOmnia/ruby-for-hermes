@@ -22,6 +22,8 @@ _SIGNALS = (
      "confirm whether approval is still needed before proceeding"),
     (re.compile(r"\b(?:drafted|a draft|in draft|draft (?:ready|attached|available|saved|exists))\b|\bdraft$"),
      "a draft may already exist; confirm what still needs review"),
+    (re.compile(r"\b(?:published|completed|finished|done|approved|cancelled|canceled|declined|resolved)\b"),
+     "the request may already be settled; confirm whether anything remains"),
     (re.compile(r"\b(?:prepared|ready|created|assembled|written|built|already exists|put together)\b"),
      "a version may already be prepared; confirm what remains before starting over"),
 )
@@ -129,6 +131,22 @@ def reconcile(refs, facts):
             # An earlier request is not a current status report. Do not consult a
             # different lane to settle the question, even if the topic matches.
             result[ref] = (None, frozenset(keys))
+    # Follow durable citations even if the scan was omitted for prompt budget.
+    # Do not read hidden text or treat a missing completion as proof of work left.
+    for ref, (lane, keys) in topics.items():
+        record = refs[ref]
+        if record.get("source") != "dream_connect" or ref in result:
+            continue
+        for parent in record.get("cited_refs") or ():
+            if not isinstance(parent, str) or not parent.startswith("scan:"):
+                continue
+            if parent in topics and topics[parent][0] != lane:
+                continue
+            if parent in result and result[parent][0] is not None:
+                result[ref] = result[parent]
+                break
+            if parent not in topics or parent in result:
+                result[ref] = (None, frozenset(keys), record.get("text"))
     return result
 
 
@@ -140,7 +158,9 @@ def wording(text, ref, matches):
     """
     if ref not in matches:
         return text
-    rank, topic = matches[ref]
+    rank, topic, *suggestion = matches[ref]
+    if (suggestion and text == suggestion[0] and re.fullmatch(r"Consider [^.!?;]{1,270}\.?", text, re.I)):
+        return "If still needed: " + text
     if rank is None:
         # A want establishes intent only. Arbitrary generated prose cannot
         # establish current status, even when it avoids familiar status words.

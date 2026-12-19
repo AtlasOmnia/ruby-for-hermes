@@ -64,7 +64,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from . import secrets, verbatim
+from . import schedule_evidence, secrets, verbatim
 
 RULES = ("secret", "pointer_only_question", "pointer_only_template", "work_location", "employee_name",
          "street_address", "completed_action_claim")
@@ -1245,4 +1245,7 @@ def validate(text: str, *, kind: str, item: dict | None, records: list, home_add
         return Verdict(False, "street_address")
     if CLAIM_RE.search(text):
         return Verdict(False, "completed_action_claim")
+    rule = schedule_evidence.refusal(text, item, records)
+    if rule:
+        return Verdict(False, rule)
     return Verdict(True)

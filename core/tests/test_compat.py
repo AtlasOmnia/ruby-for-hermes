@@ -79,7 +79,7 @@ def test_version_inside_gate_is_clean(monkeypatch):
     assert compat.version_problems() == []
 
 
-def test_version_above_gate_is_a_hard_problem(monkeypatch):
+def test_version_above_gate_is_outside_tested_range(monkeypatch):
     _running(monkeypatch, "1.1.0")
     problems = compat.version_problems()
     assert len(problems) == 1
@@ -92,22 +92,44 @@ def test_version_below_gate_is_a_hard_problem(monkeypatch):
 
 
 def test_missing_version_gate_api_is_a_hard_problem(monkeypatch):
-    pytest.importorskip("hermes_cli.plugins_manifest")   # needs the real module present to shadow it
     monkeypatch.setitem(sys.modules, "hermes_cli.plugins_manifest", None)
     problems = compat.version_problems()
     assert len(problems) == 1 and "plugins_manifest" in problems[0]
 
 
-def test_hard_problems_composes_the_version_probe(monkeypatch):
-    """The composition is what rubyctl blocks on: an out-of-range version must
-    surface through hard_problems even when every hook is present."""
-    _plugins(monkeypatch, set(compat.RUBY_HOOKS))
+def test_older_version_still_blocks_writes(monkeypatch):
+    _plugins(monkeypatch, compat.RUBY_HOOKS)
+    _running(monkeypatch, "0.9.3")
+    assert "0.9.3" in compat.hard_problems()[0]
+
+
+def test_newer_host_warns_but_missing_hook_still_blocks(monkeypatch):
+    import rubyctl
+    _plugins(monkeypatch, compat.RUBY_HOOKS)
     _running(monkeypatch, "1.1.0")
-    problems = compat.hard_problems()
-    assert len(problems) == 1 and compat.TESTED_HERMES_SPEC in problems[0] and "1.1.0" in problems[0]
+    _cron(monkeypatch, None, None)  # even the early scheduler failure must keep the warning
+    assert compat.hard_problems() == []
+    lines = rubyctl.compat_warning_lines(Path("/unused"))
+    assert any(line.startswith("WARNING:") and "1.1.0" in line and
+               compat.TESTED_HERMES_SPEC in line and "Nothing was changed" not in line for line in lines)
+    assert any("cron.scheduler" in line for line in lines)
+    _plugins(monkeypatch, set(compat.RUBY_HOOKS) - {"pre_llm_call"})
+    assert "pre_llm_call" in compat.hard_problems()[0]
+
+
+def test_missing_gate_blocks_even_with_all_hooks(monkeypatch):
+    _plugins(monkeypatch, compat.RUBY_HOOKS)
+    monkeypatch.setitem(sys.modules, "hermes_cli.plugins_manifest", None)
+    assert "plugins_manifest" in compat.hard_problems()[0]
 
 
 # ---------- scheduler private symbols (soft) ----------
+
+@pytest.fixture
+def tested_version(monkeypatch):
+    # Isolate scheduler diagnostics from host availability and version drift.
+    monkeypatch.setattr(compat, "version_problems", lambda agent_dir: [])
+
 
 def _cron(monkeypatch, scheduler_attrs: dict | None, delivery_attrs: dict | None) -> None:
     monkeypatch.setitem(sys.modules, "cron", _fake("cron"))
@@ -117,13 +139,13 @@ def _cron(monkeypatch, scheduler_attrs: dict | None, delivery_attrs: dict | None
                         None if delivery_attrs is None else _fake("cron.scheduler_delivery", **delivery_attrs))
 
 
-def test_scheduler_symbols_present_is_clean(monkeypatch):
+def test_scheduler_symbols_present_is_clean(monkeypatch, tested_version):
     _cron(monkeypatch, {a: (lambda: None) for a in compat.SCHEDULER_ATTRS},
           {f: (lambda: None) for f in compat.DELIVERY_FUNCS})
     assert compat.soft_problems() == []
 
 
-def test_missing_private_scheduler_symbol_is_reported(monkeypatch):
+def test_missing_private_scheduler_symbol_is_reported(monkeypatch, tested_version):
     attrs = {a: (lambda: None) for a in compat.SCHEDULER_ATTRS}
     del attrs["_fire_secret_scope"]
     _cron(monkeypatch, attrs, {f: (lambda: None) for f in compat.DELIVERY_FUNCS})
@@ -131,7 +153,7 @@ def test_missing_private_scheduler_symbol_is_reported(monkeypatch):
     assert len(problems) == 1 and "_fire_secret_scope" in problems[0]
 
 
-def test_unimportable_scheduler_is_reported(monkeypatch):
+def test_unimportable_scheduler_is_reported(monkeypatch, tested_version):
     _cron(monkeypatch, None, None)
     problems = compat.soft_problems()
     assert len(problems) == 1 and "cron.scheduler" in problems[0]
@@ -150,7 +172,7 @@ def test_probe_tuples_match_what_native_targets_borrows():
 
 # ---------- status / verify wiring ----------
 
-def test_soft_warnings_flow_into_status_output(monkeypatch):
+def test_soft_warnings_flow_into_status_output(monkeypatch, tested_version):
     pytest.importorskip("rubyctl")
     import rubyctl
     _cron(monkeypatch, {a: (lambda: None) for a in compat.SCHEDULER_ATTRS}, None)  # delivery unimportable
@@ -186,12 +208,23 @@ MANIFESTS = [CORE / "plugins" / "ruby_feedback" / "plugin.yaml",
              ROOT / "controls" / "plugin.yaml"]
 
 
-def test_every_manifest_pins_the_tested_hermes_range():
+def test_every_manifest_pins_only_the_minimum():
     for path in MANIFESTS:
         meta = yaml.safe_load(path.read_text())
-        assert meta.get("requires_hermes") == compat.TESTED_HERMES_SPEC, f"{path} requires_hermes"
+        assert meta.get("requires_hermes") == compat.MIN_HERMES_SPEC == ">=1.0", f"{path} requires_hermes"
 
 
 def test_ruby_feedback_declares_every_hook_it_registers():
     meta = yaml.safe_load((CORE / "plugins" / "ruby_feedback" / "plugin.yaml").read_text())
     assert set(meta["provides_hooks"]) == set(compat.RUBY_HOOKS)
+
+def test_compat_workflow_requires_gateway_execution(tmp_path):
+    from scripts import check_compat_workflow as check
+    assert check.problems() == []
+    report = tmp_path / "compat.xml"
+    for case in ('<testcase classname="tests.test_compat"/>',
+                 '<testcase classname="tests.test_channel7"><skipped/></testcase>'):
+        report.write_text(f"<testsuites><testsuite>{case}</testsuite></testsuites>")
+        assert check.gateway_problems(report)
+    report.write_text('<testsuites><testsuite><testcase classname="tests.test_channel7"/></testsuite></testsuites>')
+    assert check.gateway_problems(report) == []

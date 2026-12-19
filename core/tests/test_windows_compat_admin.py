@@ -19,7 +19,7 @@ import pytest
 
 from send_helpers import FakeTelegram
 from ruby import sender
-from test_group_admin import TOKEN, _installed, member, synthetic_cron_jobs
+from test_group_admin import TOKEN, _installed, compatible_hermes, member, synthetic_cron_jobs
 
 
 def _is_cron(name: str) -> bool:
@@ -132,9 +132,8 @@ def test_incompatible_synthetic_hermes_refuses_before_the_admin_check(tmp_path, 
     assert f"Hermes at {rubyctl.agent_dir()}: {expected}" in out
 
 
-def test_synthetic_capability_fixture_is_compatible(tmp_path, monkeypatch):
+def test_synthetic_capability_fixture_is_compatible(tmp_path, compatible_hermes):
     """The fixture ``test_group_admin`` uses passes the real pre-check, so its warning tests exercise status / verify
     past it, not a stubbed pre-check."""
     import rubyctl
-    monkeypatch.setattr(rubyctl, "cron_api", lambda profile: synthetic_cron_jobs())
     assert rubyctl.hermes_incompatibility(rubyctl.paths(_installed(tmp_path).resolve())) is None
