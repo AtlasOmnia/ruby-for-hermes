@@ -7,7 +7,7 @@ from session_fixtures import db_for, make_root
 from judge_helpers import collectors, decision, make_router, ready_script, posted_user_text, task
 from test_tick_deliver import setup, q
 from send_helpers import FakeTelegram
-from ruby import tick, store, dream, router, am_reconcile, validate, extract
+from ruby import tick, store, dream, router, am_reconcile, schedule_evidence, extract
 from judge_helpers import cal
 
 FRI = '2026-11-27'
@@ -141,7 +141,7 @@ def test_overlap_requires_two_distinct_busy_events(data_dir):
     a = event('a', 'Launch poster', '19:00', '20:00')
     b = event('b', 'Newsletter feedback', '18:45', '19:30')
     def ok(text, other):
-        return validate.validate(text, kind='offer', item=a, records=[a, other]).ok
+        return schedule_evidence.refusal(text, a, [a, other]) is None
     assert ok(RESERVED, b) and ok(CONFLICT, b)
     assert not ok(RESERVED.replace('7 pm', '9 pm'), b)
     assert not ok(RESERVED.replace('launch poster', 'tennis lesson'), b)
@@ -166,5 +166,5 @@ def test_stored_deadline_removed(world):
 def test_confirmed_task_due(data_dir):
     item = task(8, FRI, title='Newsletter feedback')
     def ok(day):
-        return validate.validate('Newsletter feedback is due '+day+'.', kind='offer', item=item, records=[item]).ok
+        return schedule_evidence.refusal('Newsletter feedback is due '+day+'.', item, [item]) is None
     assert ok('Friday') and not ok('Thursday')

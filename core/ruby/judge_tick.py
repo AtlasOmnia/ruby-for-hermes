@@ -474,6 +474,13 @@ def _run(conn, rec: dict, snapper: "_Snap", *, cfg: dict, jcfg: dict, router, no
 
     rec["item_ref"] = j.item_ref
     item = {**p.refs[j.item_ref], "_today": to_local(now).date()}
+    # Judge statements are about the selected record. Deterministic summaries
+    # (e.g. Max resets) can legitimately describe many unrelated due dates.
+    rule = schedule_evidence.refusal(j.text, item, list(p.refs.values()))
+    if rule:
+        rec["validator_rule"] = rule
+        _finish(rec, "failed", "validator:" + rule, "failed", cur())
+        return
     if j.item_ref in p.reconciliation:
         action = None  # a status check cannot authorize the proposed operation
         if getattr(j, "proposed_action", None):
