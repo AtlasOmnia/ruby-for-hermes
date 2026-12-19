@@ -91,15 +91,22 @@ def is_current(route) -> bool:
     return True
 
 
-def eligibility(conn, offer_id: int) -> str | None:
+def relay_route(route) -> bool:
+    """A host-relay route (``relay_<platform>``): the host carries the offer's own text and feeds the owner's reply
+    back, so a question can be asked and answered there. A plain notice route carries neither."""
+    return isinstance(route, NativeRoute) and route.platform.startswith("relay_")
+
+
+def eligibility(conn, offer_id: int, route=None) -> str | None:
     """Native-only gate before any claim: ``None`` or a fixed refusal code. Only a personal-lane ``offer`` without an
-    attached proposal qualifies: a question needs a reply, a proposal needs authority, and a notice carries neither."""
+    attached proposal qualifies: a proposal needs authority and a notice carries no reply. On a host-relay ``route``
+    a ``question`` also qualifies (the host feeds the reply back)."""
     row = conn.execute("SELECT lane, kind FROM offers WHERE id = ?", (offer_id,)).fetchone()
     if row is None:
         return "native:unknown_offer"
     if row["lane"] != "personal":
         return "native:lane"
-    if row["kind"] != "offer":
+    if row["kind"] != "offer" and not (row["kind"] == "question" and relay_route(route)):
         return "native:kind"
     if conn.execute("SELECT 1 FROM proposals WHERE offer_id = ? LIMIT 1", (offer_id,)).fetchone() is not None:
         return "native:proposal"
@@ -210,7 +217,8 @@ def take_rows(conn, data: Path, now: datetime, route: NativeRoute, *, limit: int
         pinned = r["transport"] == route.transport and r["chat_id"] == route.chat_ref
         if to_utc(now) >= _deadline(r):
             _lapse(conn, r, now, "native:lapsed")
-        elif r["state"] != "unconfirmed" or r["lane"] != "personal" or r["kind"] != "offer" or r["shadow"]:
+        elif (r["state"] != "unconfirmed" or r["lane"] != "personal" or r["shadow"]
+              or r["kind"] != "offer" and not (r["kind"] == "question" and relay_route(route))):
             _lapse(conn, r, now, "native:ineligible")
         elif _stopped_since(data, r["attempted_at"]):
             _lapse(conn, r, now, "native:stopped")

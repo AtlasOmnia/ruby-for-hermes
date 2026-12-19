@@ -19,7 +19,7 @@ Flow (every step re-checks the route and the existing send gates; nothing grants
    enabling the relay is a statement that the host's conversation is the owner's private one.
 2. The tick calls ``sender.deliver_offer(..., channel_binding=route(data))`` unchanged: the route is a
    ``native_offers.NativeRoute`` whose platform is ``relay_<platform>``. Every sender gate runs as for native notices
-   (personal-lane ``offer`` without a proposal only, mode, HOLD, expiry, validator, duplicate, firewall, global budget,
+   (personal-lane ``offer`` without a proposal, or a ``question``, only, mode, HOLD, expiry, validator, duplicate, firewall, global budget,
    Controls quiet hours / DND / busy, claim, service stop, WORK taint); the claim ends ``unconfirmed`` /
    ``native:pending``.
 3. The host runs :func:`take` (``rubyctl relay take``): one ``BEGIN IMMEDIATE`` transaction through
@@ -478,7 +478,7 @@ def take(conn, *, data, now: datetime, limit: int = 1) -> list[dict]:
 
 def _taken_row(conn, r, did: int):
     return conn.execute(
-        "SELECT d.id did, d.attempted_at, d.status, d.error, o.id oid, o.tag, o.shadow, o.state ostate FROM deliveries d "
+        "SELECT d.id did, d.attempted_at, d.status, d.error, o.id oid, o.tag, o.item_ref, o.shadow, o.state ostate FROM deliveries d "
         "JOIN offers o ON o.id = d.offer_id WHERE d.id = ? AND d.transport = ? AND d.chat_id = ?",
         (did, r.transport, r.chat_ref)).fetchone()
 
@@ -595,12 +595,30 @@ def decline(conn, *, data, now: datetime, ref: str, reason: str) -> dict:
         conn.execute("UPDATE offers SET state = 'expired', state_reason = ?, updated_at = ? WHERE id = ? AND "
                      "state = 'unconfirmed'", (why, store.iso(now), row["oid"]))
         caps.release_unsent(conn, surface="offer", ref=row["tag"], now=now)
+        run = _rhythm_run(row["item_ref"])
+        if run is not None:      # a declined Daily Rhythm message is not lost: its slot reopens once (see rhythm)
+            from . import rhythm
+            conn.execute("SAVEPOINT rhythm_reopen")
+            try:
+                rhythm.reopen_after_decline(conn, run, now)
+                conn.execute("RELEASE rhythm_reopen")
+            except Exception:    # the decline itself must still stand; the slot just stays closed
+                conn.execute("ROLLBACK TO rhythm_reopen")
+                conn.execute("RELEASE rhythm_reopen")
         conn.execute("COMMIT")
     except Exception:
         if conn.in_transaction:
             conn.execute("ROLLBACK")
         raise
     return {"ref": ref, "state": "declined", "tag": row["tag"]}
+
+
+def _rhythm_run(item_ref) -> int | None:
+    """``rhythm:<slot>:<run>`` -> the rhythm run's primary key (a relayed Daily Rhythm message), else ``None``."""
+    parts = str(item_ref or "").split(":")
+    if len(parts) == 3 and parts[0] == "rhythm" and parts[2].isascii() and parts[2].isdecimal():
+        return int(parts[2])
+    return None
 
 
 def feedback(conn, *, data, now: datetime, reply_to: str, inbound_id: str, text: str, ref: str | None = None) -> dict:
@@ -637,7 +655,7 @@ def feedback(conn, *, data, now: datetime, reply_to: str, inbound_id: str, text:
                              (r.fingerprint, did)).fetchone():
                 return {"result": "receipt_mismatch"}       # anchored elsewhere: this reply is to another message
             adopt = True
-        row = conn.execute("SELECT d.offer_id, d.attempted_at, o.tag FROM deliveries d JOIN offers o ON o.id = "
+        row = conn.execute("SELECT d.offer_id, d.attempted_at, o.tag, o.kind, o.item_ref FROM deliveries d JOIN offers o ON o.id = "
                            "d.offer_id WHERE d.id = ? AND d.status = 'confirmed' AND d.transport = ? AND d.chat_id = ? "
                            "AND o.shadow = 0", (did, r.transport, r.chat_ref)).fetchone()
         if row is None:
@@ -648,10 +666,23 @@ def feedback(conn, *, data, now: datetime, reply_to: str, inbound_id: str, text:
                          (r.fingerprint, inbound_id)).fetchone():
             return {"result": "replay"}
         kind, label, reaction = channel_feedback.classify(text)
-        if kind == "control":
-            return {"result": "no_authority"}
-        if kind != "label":
+        from . import feedback as _fb, questions
+        asked = (row["kind"] == "question" and conn.execute(
+            "SELECT 1 FROM questions WHERE offer_id = ? AND state = 'asked'", (row["offer_id"],)).fetchone() is not None)
+        handling_state = _fb.HANDLING_WORDS.get(_fb._norm_reply(text)) if kind == "control" else None
+        if asked and kind != "label":
+            action = "answer"          # the reply to an open question IS its answer (an answer fact grants nothing)
+        elif kind == "control" and handling_state is None:
+            return {"result": "no_authority"}          # approve / undo / phone / day-plan words never act here
+        elif handling_state is not None:
+            action = "handling"        # "on it" / "done": a marker that only quiets further nudges
+        elif kind == "label":
+            action = "label"
+        else:
             return {"result": "not_feedback"}
+        if action == "handling" and not row["item_ref"]:
+            return {"result": "not_feedback"}
+        label = {"answer": "answer", "handling": "handling"}.get(action, label)
         try:
             lconn.execute("BEGIN IMMEDIATE")
             if adopt:
@@ -665,7 +696,25 @@ def feedback(conn, *, data, now: datetime, reply_to: str, inbound_id: str, text:
             return {"result": "replay"}
         if adopt:
             conn.execute("UPDATE deliveries SET message_ref = ? WHERE id = ? AND message_ref IS NULL", (reply_to, did))
+        if action == "answer":
+            ans = questions.answer_for_offer(conn, row["offer_id"], text, now)
+            return {"result": "answer" if ans else "not_feedback", "tag": row["tag"], "ref": f"delivery:{did}"}
+        if action == "handling":
+            from . import handling
+            try:
+                handling.mark(conn, row["item_ref"], now=now, state=handling_state, source="reply",
+                              hours_doc=_fb._hours_doc(conn, now))
+            except handling.HandlingError:
+                return {"result": "not_feedback"}
+            return {"result": "handling", "state": handling_state, "tag": row["tag"], "ref": f"delivery:{did}"}
         store.set_feedback(conn, row["offer_id"], label, now, reaction=reaction, source="reply")
+        run = _rhythm_run(row["item_ref"])
+        if run is not None:      # a reply to a relayed Daily Rhythm message labels its run (and feeds the auto-mute)
+            from . import rhythm
+            try:
+                rhythm.on_label(conn, run, label, reaction, now)
+            except Exception:  # noqa: BLE001 — the offer label is recorded either way
+                pass
         return {"result": "label", "label": label, "tag": row["tag"], "ref": f"delivery:{did}"}
     finally:
         lconn.close()

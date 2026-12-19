@@ -180,6 +180,27 @@ class Runtime:
         return bool(self.saved)
 
     @property
+    def relay_route(self):
+        """The selected host-relay route (``relay_<platform>`` native route), or None."""
+        from . import native_offers
+        r = self.channel_route
+        return r if (isinstance(r, native_offers.NativeRoute) and r.platform.startswith("relay_")
+                     and "messages" in self.selected) else None
+
+    @property
+    def rhythm_fenced(self) -> bool:
+        """Rhythm needs a usable model (selected, when one is saved), no saved task source (its snapshot has no task
+        binding) and, when messages is saved, a host-relay route that can carry its text. Day Driver and Max support
+        stay on :attr:`secondary_fenced`: they are Todoist-only and need Telegram/iMessage replies."""
+        if "tasks" in self.saved:
+            return True
+        if "model" in self.saved and "model" not in self.selected:
+            return True
+        if "messages" in self.saved and self.relay_route is None:
+            return True
+        return False
+
+    @property
     def messages_fenced(self) -> bool:
         """A saved ``messages`` choice: no surface other than judged offers may send (they have no route here)."""
         return "messages" in self.saved

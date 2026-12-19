@@ -150,9 +150,24 @@ def test_take_returns_the_text_once(w):
     assert row(w, oid)["error"] == no.TAKEN
 
 
-def test_questions_and_proposals_are_not_eligible(w):
+def test_questions_are_eligible_on_the_relay_but_not_on_a_notice_route(w):
     oid, out = handoff(w, kind="question")
-    assert out == "refused:native:kind" and hr.take(w.conn, data=w.data, now=T0 + timedelta(minutes=1)) == []
+    assert out == "unconfirmed"                      # a relay route can carry the question and feed the reply back
+    plain = no.NativeRoute(platform="discord", fingerprint="sha256-0123456789abcdef0123", current=lambda: True)
+    oid2 = offer(w, kind="question", text="Another one?")
+    assert sender.deliver_offer(w.conn, oid2, data=w.data, now=T0, transport=w.t, revalidate=OK, work_taint=False,
+                                channel_binding=plain) == "refused:native:kind"
+
+
+def test_proposals_stay_ineligible(w):
+    from ruby import acting
+    oid = offer(w)
+    acting.create_proposal(w.conn, kind="offer", action_type="todoist.reschedule", level="practice",
+                           plan=[{"id": "1", "seen": "2026-12-15", "due_date": "2026-12-16"}], origin_lane="personal",
+                           offer_id=oid, now=T0)
+    out = sender.deliver_offer(w.conn, oid, data=w.data, now=T0, transport=w.t, revalidate=OK, work_taint=False,
+                               channel_binding=hr.route(w.data))
+    assert out.startswith("refused:native:")
 
 
 def test_take_rechecks_hold_and_lapses(w):
@@ -501,3 +516,61 @@ def test_a_reply_cannot_anchor_itself(w):
     oid, ref = taken(w)
     hr.confirm(w.conn, data=w.data, now=T0 + timedelta(minutes=2), ref=ref, evidence="host_ack")
     assert fb(w, "👍", reply_to="900", inbound="900", ref=ref)["result"] == "receipt_mismatch"
+
+
+# ---------- questions, answers, handling words ----------
+
+def _asked(w, text="When do you want the library card renewed?", lane="personal"):
+    from ruby import questions
+    oid = offer(w, text=text, kind="question", lane=lane)
+    questions.record_asked(w.conn, offer_id=oid, text=text, item_ref="tasks:1", lane=lane, category="routine",
+                           topic="library", shadow=False, now=T0)
+    assert sender.deliver_offer(w.conn, oid, data=w.data, now=T0, transport=w.t, revalidate=OK, work_taint=False,
+                                channel_binding=hr.route(w.data)) == "unconfirmed"
+    ref = hr.take(w.conn, data=w.data, now=T0 + timedelta(minutes=1))[0]["ref"]
+    hr.confirm(w.conn, data=w.data, now=T0 + timedelta(minutes=2), ref=ref, message_ids=["600"])
+    return oid
+
+
+def _qstate(w, oid):
+    r = w.conn.execute("SELECT state, answer_via FROM questions WHERE offer_id = ?", (oid,)).fetchone()
+    return (r["state"], r["answer_via"])
+
+
+def test_the_owner_reply_to_a_relayed_question_becomes_its_answer_once(w):
+    oid = _asked(w)
+    got = fb(w, "Before Friday please", reply_to="600")
+    assert got["result"] == "answer" and _qstate(w, oid) == ("answered", "relay")
+    fact = w.conn.execute("SELECT fact FROM learned_facts WHERE evidence_ref LIKE '%question:%'").fetchone()
+    assert fact is not None and "Before Friday please" in fact[0]
+    assert fb(w, "Another reply", reply_to="600", inbound="901")["result"] == "not_feedback"   # already answered
+    assert w.conn.execute("SELECT COUNT(*) FROM learned_facts WHERE evidence_ref LIKE '%question:%'").fetchone()[0] == 1
+
+
+def test_an_answer_may_use_a_word_that_is_a_control_word_elsewhere(w):
+    oid = _asked(w)
+    assert fb(w, "yes", reply_to="600")["result"] == "answer" and _qstate(w, oid)[0] == "answered"
+
+
+def test_an_emoji_label_on_a_question_is_feedback_not_an_answer(w):
+    oid = _asked(w)
+    assert fb(w, "👍", reply_to="600")["result"] == "label" and _qstate(w, oid)[0] == "asked"
+
+
+def test_a_work_lane_question_is_never_answered(w):
+    from ruby import questions
+    oid = offer(w, text="Work thing?", kind="question")
+    questions.record_asked(w.conn, offer_id=oid, text="Work thing?", item_ref="tasks:1", lane="work",
+                           category="routine", topic="w", shadow=False, now=T0)
+    assert questions.answer_for_offer(w.conn, oid, "an answer", T0) is None
+
+
+def test_on_it_and_done_set_a_reply_handling_marker_and_nothing_else(w):
+    oid = confirmed(w)
+    got = fb(w, "on it")
+    assert got["result"] == "handling" and got["state"] == "doing"
+    marks = w.conn.execute("SELECT item_ref, state, source FROM handling").fetchall()
+    assert [tuple(m) for m in marks] == [("tasks:1", "doing", "reply")]
+    assert labels(w, oid) == []                                  # never a label, never authority
+    assert fb(w, "approve", inbound="901")["result"] == "no_authority"
+    assert fb(w, "on it", inbound="900")["result"] == "replay"
