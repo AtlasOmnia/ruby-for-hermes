@@ -9,8 +9,8 @@ probes read that surface (nothing is called) so ``rubyctl`` can fail closed
 before any install / upgrade / reschedule write and report in status / verify.
 
 ``hard_problems`` block writes; ``soft_problems`` only warn: the private
-scheduler symbols degrade delivery-target discovery to configured delivery,
-which is a real fallback, not a dead assistant.
+scheduler helpers are optional for installation, but without them native
+target discovery returns no targets. It never substitutes another destination.
 """
 from __future__ import annotations
 
@@ -98,15 +98,20 @@ def hard_problems(agent_dir: Path | None = None) -> list[str]:
 
 def soft_problems(agent_dir: Path | None = None) -> list[str]:
     """After hard checks pass, warn on untested versions and degraded delivery."""
-    out = version_problems(agent_dir)
+    return version_problems(agent_dir) + scheduler_problems(agent_dir)
+
+
+def scheduler_problems(agent_dir: Path | None = None) -> list[str]:
+    """Check native discovery separately from tested-version warnings."""
+    _prepare(agent_dir)
+    out: list[str] = []
     try:
         sch = _import("cron.scheduler")
     except Exception as exc:  # noqa: BLE001
         return out + [f"cron.scheduler cannot be imported ({type(exc).__name__}); native delivery targets unavailable."]
     for attr in SCHEDULER_ATTRS:
         if not callable(getattr(sch, attr, None)):
-            out.append(f"cron.scheduler lacks {attr}(); native delivery-target discovery degrades to "
-                       "configured delivery (not fatal).")
+            out.append(f"cron.scheduler lacks {attr}(); native delivery targets unavailable.")
     try:
         sd = _import("cron.scheduler_delivery")
     except Exception as exc:  # noqa: BLE001
@@ -115,6 +120,5 @@ def soft_problems(agent_dir: Path | None = None) -> list[str]:
         return out
     for fn in DELIVERY_FUNCS:
         if not callable(getattr(sd, fn, None)):
-            out.append(f"cron.scheduler_delivery lacks {fn}(); native delivery-target discovery degrades to "
-                       "configured delivery (not fatal).")
+            out.append(f"cron.scheduler_delivery lacks {fn}(); native delivery targets unavailable.")
     return out

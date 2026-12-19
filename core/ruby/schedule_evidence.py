@@ -13,7 +13,8 @@ _DENIED = re.compile(r"\b(?:no|without|not|never|isn't|isnt|unknown|unconfirmed|
                      r"\bdeadline (?:is )?(?:unknown|unset|not set|tbd)\b")
 _DEADLINE = re.compile(r'\b(?:deadline[s]?|due(?! to\b)|overdue|must (?:be )?.{0,40}\bby)\b')
 _CONFLICT = re.compile(r'\b(?:double[- ]?book(?:ed|ing)|overlaps?|overlapping|conflicts?|clash(?:es)?|'
-                       r'booked twice|two commitments at (?:the )?same time)\b')
+                       r'booked twice|(?:two|2) (?:commitments|meetings|appointments|events) '
+                       r'at (?:the )?same time)\b')
 _RESERVED = re.compile(r'\b(?:reserved|booked|blocked (?:off|out)|locked in|on your calendar|'
                        r'confirmed (?:slot|booking|reservation)|reservation|scheduled for|set aside)\b')
 
@@ -36,31 +37,6 @@ def _when(text, at, today=None):
     return True
 
 
-def date_context(text):
-    text = text.casefold()
-    return bool(_DATE.search(text) or _DEADLINE.search(text) or _DENIED.search(text)
-                or re.search(r"\b(?:start|launch|begin|open)\w*\b|\d+[/.-]\d+", text))
-
-
-def scan_due(message, due, today=None):
-    """Only the cited excerpt can establish a date, not the extracted summary."""
-    text = ' '.join(message.casefold().replace('’', "'").split())
-    if not due or _DENIED.search(text):
-        return False
-    at = datetime.fromisoformat(due)
-    for clause in re.split(r'[.;!?\n]', text):
-        if not re.search(r'\b(?:due|deadline|by|before|no later than)\b', clause):
-            continue
-        if not _DATE.search(clause) or not _when(clause, at, today):
-            continue
-        if 'T' in due and not _CLOCK.search(clause):
-            continue
-        if re.search(r'\b(?:starts?|launches?|begins?|opens?)\s+(?:on )?' + _DATE.pattern, clause):
-            continue
-        return True
-    return False
-
-
 def candidate_due(row):
     # Older scan rows have no proof, and Connect dates are suggestions only.
     if row['source'] == 'dream_connect':
@@ -77,8 +53,10 @@ def candidate_due(row):
 
 def _interval(record):
     if (record.get('source') != 'calendar' or record.get('busy') is not True or record.get('all_day')
-            or record.get('status', 'confirmed') != 'confirmed' or record.get('cancelled')
-            or record.get('tentative') or record.get('confirmed') is False):
+            or not (record.get('status') == 'confirmed' or record.get('confirmed') is True)
+            or ('status' in record and record['status'] != 'confirmed')
+            or ('confirmed' in record and record['confirmed'] is not True)
+            or record.get('cancelled') or record.get('canceled') or record.get('tentative')):
         return None
     try:
         start, end = (datetime.fromisoformat(record[k]) for k in ('start', 'end'))
@@ -89,18 +67,41 @@ def _interval(record):
     return None
 
 
+# After removing times and the conflict wording, only generic scheduling
+# language or the two event titles may describe the pair.
+_GENERIC = re.compile(r"\b(?:you(?:'re)?|your|have|are|is|there|a|an|the|these|those|both|two|2|"
+                      r"and|with|between|for|on|at|from|in|calendar|schedule|scheduling|already|starting|starts?|"
+                      r"there's|you've|got|scheduled|same|this|morning|afternoon|evening|"
+                      r"slots?|events?|meetings?|appointments?|commitments?|times?|bookings?)\b")
+
+
+def _pair_matches(text, first, second):
+    def generic(words):
+        words = _CONFLICT.sub(' ', _CLOCK.sub(' ', _DATE.sub(' ', words)))
+        return not re.search(r'\w', _GENERIC.sub(' ', words))
+
+    if generic(text):
+        return True
+    titles = [(r.get('title') or '').casefold().replace('’', "'").strip() for r in (first, second)]
+    for title in sorted(titles, key=len, reverse=True):
+        if not title:
+            return False
+        text, count = re.subn(r'(?<!\w)' + re.escape(title) + r'(?!\w)', ' ', text, count=1)
+        if not count:
+            return False
+    return generic(text)
+
+
 def _supported(text, item, records, conflict):
     span = _interval(item)
     if not span or not item.get('ref'):
         return False
     start, end = span
-    # Accept generic wording or the actual event titles, not a new purpose
-    # attached to unrelated busy time.
-    purpose = re.search(r'\bfor (?:the )?(.+?)[.!?]*$', text)
-    if purpose and not _DATE.match(purpose[1]) and not _CLOCK.match(purpose[1]):
-        if not item.get('title') or item['title'].casefold() not in purpose[1]:
-            return False
     if not conflict:
+        purpose = re.search(r'\bfor (?:the )?(.+?)[.!?]*$', text)
+        if purpose and not _DATE.match(purpose[1]) and not _CLOCK.match(purpose[1]):
+            if not item.get('title') or item['title'].casefold() not in purpose[1]:
+                return False
         return _when(text, start, item.get('_today'))
     for other in records:
         if not other.get('ref') or other['ref'] == item['ref'] or other.get('lane') != item.get('lane'):
@@ -110,7 +111,7 @@ def _supported(text, item, records, conflict):
         pair = _interval(other)
         if pair and max(start, pair[0]) < min(end, pair[1]):
             overlap = max(start, pair[0]).astimezone(start.tzinfo)
-            if purpose and (not other.get('title') or other['title'].casefold() not in purpose[1]):
+            if not _pair_matches(text, item, other):
                 continue
             if _when(text, overlap, item.get('_today')):
                 return True
@@ -120,7 +121,11 @@ def _supported(text, item, records, conflict):
 def refusal(text, item, records):
     text = ' '.join(text.casefold().replace('’', "'").split())
     conflict = bool(_CONFLICT.search(text))
-    if (conflict or _RESERVED.search(text)) and not _supported(text, item, records, conflict):
+    # Exempt only the non-assertive phrase, not other claims in the message.
+    booking = re.sub(r"\b(?:want to|would you like to|shall we|could we) set aside\b|"
+                     r"\bnothing (?:is|has been) (?:booked|reserved|set aside)\b|"
+                     r"\bnot (?:yet )?(?:booked|reserved|set aside)\b", '', text)
+    if (conflict or _RESERVED.search(booking)) and not _supported(text, item, records, conflict):
         return 'unconfirmed_conflict' if conflict else 'unconfirmed_reservation'
     if _DEADLINE.search(text) and not _DENIED.search(text):
         due = item.get('due') or item.get('next_due')
@@ -130,6 +135,7 @@ def refusal(text, item, records):
             at = datetime.fromisoformat(due)
         except (ValueError, TypeError):
             return 'unconfirmed_deadline'
-        if not _when(text.split('—')[0], at, item.get('_today')):
+        deadline = re.split(r'—\s*(?:want to|would you like to|shall we|could we)\b', text, maxsplit=1)[0]
+        if not _when(deadline, at, item.get('_today')):
             return 'unconfirmed_deadline'
     return None

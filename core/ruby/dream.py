@@ -660,6 +660,30 @@ def _restricted(lane, local_only) -> bool:
     return lane == "work" or bool(local_only)
 
 
+def evening_cutoff(refs, text):
+    """A suggested time limits freshness; it never establishes a commitment."""
+    days = [ref[8:] for ref in refs if isinstance(ref, str) and ref.startswith('evening:')]
+    if not days:
+        return None
+    limit = EVENING[1]
+    for match in re.finditer(r'\b(\d{1,2})(?::([0-5]\d))?\s*([ap]\.?m\.?)?\b', (text or '').lower()):
+        hour, minute, suffix = match.groups()
+        if suffix and 1 <= int(hour) <= 12:
+            h = int(hour) % 12 + (12 if suffix.startswith('p') else 0)
+        elif not suffix and minute and int(hour) < 24:
+            h = int(hour)
+        else:
+            continue
+        clock = dtime(h, int(minute or 0))
+        if EVENING[0] <= clock < limit:
+            limit = clock
+    try:
+        day = min(date.fromisoformat(d) for d in days)
+    except ValueError:
+        return datetime(1970, 1, 1, tzinfo=timezone.utc)
+    return datetime.combine(day, limit, tzinfo=current_zone())
+
+
 def _free_evenings(events: list, start: date, days: int) -> list[str]:
     out = []
     for i in range(days):
@@ -941,16 +965,18 @@ def stage_connect(conn, night: str, cfg: dict, now: datetime, ctx: dict) -> dict
                         "pattern_ids": [pp["id"] for pp in inp.get("patterns", []) if set(pp["keys"]) & set(keys)]}})
 
     _, wend = window_bounds(night, cfg)
-    expires = store.iso(to_utc(now) + timedelta(days=float(k["candidate_ttl_days"])))
+    expires = to_utc(now) + timedelta(days=float(k["candidate_ttl_days"]))
 
     def apply() -> dict:
         stored = 0
         for a in accepted:
+            slot = evening_cutoff(a["payload"]["refs"], a["text"])
+            until = min(expires, to_utc(slot)) if slot else expires
             cur = conn.execute(
                 "INSERT OR IGNORE INTO candidates(item_ref, lane, source, trigger, status, not_before, expires_at, "
                 "payload, created_at, kind, text, due, confidence, local_only) "
                 "VALUES (?,?,?,'dream_connect','open',?,?,?,?,?,?,?,?,0)",
-                (a["item_ref"], a["lane"], SOURCE, store.iso(wend), expires, json.dumps(a["payload"], sort_keys=True),
+                (a["item_ref"], a["lane"], SOURCE, store.iso(wend), store.iso(until), json.dumps(a["payload"], sort_keys=True),
                  store.iso(now), a["kind"], a["text"], a["due"], a["confidence"]))
             stored += cur.rowcount
         return {"stored": stored, "duplicates": len(accepted) - stored}

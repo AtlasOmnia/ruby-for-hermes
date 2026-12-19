@@ -93,7 +93,8 @@ def fire(world,h,ref,text,changed=False):
     return rec['reason'],len(t.posts())
 
 @pytest.mark.parametrize('claim', [RESERVED, CONFLICT, 'Friday at 7 pm is booked.',
-                                   'These slots overlap.', 'You have a scheduling conflict.'])
+                                   'These slots overlap.', 'You have a scheduling conflict.',
+                                   'You have two meetings at the same time Friday.'])
 def test_claim_not_sent(world, claim):
     _, wire, refs, _ = world
     assert fire(world, 9, refs[0], claim)[0].startswith('validator:')
@@ -137,7 +138,7 @@ def test_due(message, expected):
 
 def test_overlap_requires_two_distinct_busy_events(data_dir):
     def event(key, title, start, end):
-        return cal(key, FRI + 'T' + start + ':00-05:00', title=title, end=FRI + 'T' + end + ':00-05:00')
+        return cal(key, FRI + 'T' + start + ':00-05:00', title=title, status='confirmed', end=FRI + 'T' + end + ':00-05:00')
     a = event('a', 'Launch poster', '19:00', '20:00')
     b = event('b', 'Newsletter feedback', '18:45', '19:30')
     def ok(text, other):

@@ -25,7 +25,7 @@ from typing import Callable
 
 from ..schedule import current_zone, to_local, to_utc
 from . import base
-from .calendar import SOURCE, event_ref, is_virtual, window
+from .calendar import SOURCE, _confirmed, event_ref, is_virtual, window
 
 TOOL = "connectors__googlecalendar__EVENTS_LIST"
 PROVIDER = "hermes"
@@ -114,6 +114,10 @@ def _record(e: dict, lane: str, fetched: str) -> dict | None:
         "all_day": all_day, "busy": not all_day and e.get("transparency") != "transparent",
         "location": location, "virtual": is_virtual(location),
     }
+    # An unresolved invitation can hold busy time without confirming a booking.
+    if (_confirmed(e) and e.get("status") == "confirmed"
+            and all(a.get("responseStatus") == "accepted" for a in e.get("attendees") or [] if a.get("self"))):
+        fields["confirmed"] = True
     if lane != "work":
         fields["calendar"] = CALENDAR_LABEL
         fields["recurring"] = bool(e.get("recurringEventId"))

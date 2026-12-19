@@ -40,6 +40,14 @@ def window(now: datetime, horizon_h: float) -> tuple[str, str]:
     return to_local(start).isoformat(timespec="seconds"), to_local(end).isoformat(timespec="seconds")
 
 
+def _confirmed(event: dict) -> bool:
+    """Positive provider evidence only; busy is a separate availability signal."""
+    return ((event.get("status") == "confirmed" or event.get("confirmed") is True)
+            and ("status" not in event or event["status"] == "confirmed")
+            and ("confirmed" not in event or event["confirmed"] is True)
+            and not event.get("cancelled") and not event.get("canceled") and not event.get("tentative"))
+
+
 def _record(e: dict, lane: str, fetched: str) -> dict:
     eid, occ = str(e.get("id") or ""), str(e.get("occurrence") or e.get("start") or "")
     all_day = bool(e.get("allDay"))
@@ -49,6 +57,8 @@ def _record(e: dict, lane: str, fetched: str) -> dict:
         "start": e.get("start"), "end": e.get("end"), "all_day": all_day, "busy": not all_day,
         "location": location, "virtual": is_virtual(location),
     }
+    if _confirmed(e) and e.get("busy", True) is True and e.get("availability") not in ("free", "tentative"):
+        fields["confirmed"] = True
     if all_day:
         # Preserve the Mac's inclusive calendar days independently of occurrence identity.
         for key, field in (("startDate", "start_date"), ("endDate", "end_date")):

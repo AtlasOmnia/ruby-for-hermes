@@ -101,7 +101,8 @@ def test_record_shape_matches_existing_calendar_collector():
     keys = {"lane", "source", "ref", "fetched_at", "event_id", "occurrence", "title", "start", "end", "all_day", "busy",
             "location", "virtual", "calendar", "recurring"}
     for r in ev_.values():
-        assert set(r) == keys and r["source"] == "calendar" and r["lane"] == "personal"
+        assert r["confirmed"] is True  # fixtures explicitly carry provider confirmation
+        assert set(r) == keys | {"confirmed"} and r["source"] == "calendar" and r["lane"] == "personal"
         assert r["ref"] == calendar.event_ref(r["event_id"], r["occurrence"])
         assert r["fetched_at"] == "2026-11-23T14:00:00+00:00" and r["calendar"] == "primary"
     a = ev_["ev-a"]

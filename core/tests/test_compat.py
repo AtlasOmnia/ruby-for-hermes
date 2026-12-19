@@ -218,13 +218,59 @@ def test_ruby_feedback_declares_every_hook_it_registers():
     meta = yaml.safe_load((CORE / "plugins" / "ruby_feedback" / "plugin.yaml").read_text())
     assert set(meta["provides_hooks"]) == set(compat.RUBY_HOOKS)
 
+
+@pytest.mark.parametrize("missing", ["_fire_secret_scope", "resolve_cron_destination"])
+def test_native_discovery_offers_no_fallback(monkeypatch, tested_version, missing):
+    scheduler = dict.fromkeys(compat.SCHEDULER_ATTRS, lambda: None)
+    delivery = dict.fromkeys(compat.DELIVERY_FUNCS, lambda: None)
+    del (scheduler if missing in scheduler else delivery)[missing]
+    _cron(monkeypatch, scheduler, delivery)
+    warning, = compat.soft_problems()
+    assert missing in warning and "native delivery targets unavailable" in warning
+    assert "configured delivery" not in warning
+
+
+def test_host_scheduler_surface():
+    import os
+    if not os.environ.get("HERMES_AGENT_DIR"):
+        pytest.skip("requires a Hermes checkout")
+    assert compat.scheduler_problems(Path(os.environ["HERMES_AGENT_DIR"])) == []
+
+
+@pytest.mark.parametrize("old,new", [
+    ("schedule:", "push:"), ("workflow_dispatch:", "pull_request:"),
+    ("actions/checkout@v4\n        with:", "actions/other@v4\n        with:"),
+    ("path: hermes-agent", "path: wrong"),
+    ("fetch-depth: 0", "fetch-depth: 1\n      - run: 'echo fetch-depth: 0'"),
+    ("ref: ${{ matrix.hermes_ref }}", "ref: main\n          note: ${{ matrix.hermes_ref }}"),
+])
+def test_workflow_rejects_broken_matrix(monkeypatch, tmp_path, old, new):
+    from scripts import check_compat_workflow as check
+    source = check.WORKFLOW.read_text()
+    assert old in source
+    broken = tmp_path / "workflow.yml"
+    broken.write_text(source.replace(old, new))
+    monkeypatch.setattr(check, "WORKFLOW", broken)
+    assert check.problems()
+
+
 def test_compat_workflow_requires_gateway_execution(tmp_path):
     from scripts import check_compat_workflow as check
     assert check.problems() == []
     report = tmp_path / "compat.xml"
-    for case in ('<testcase classname="tests.test_compat"/>',
-                 '<testcase classname="tests.test_channel7"><skipped/></testcase>'):
-        report.write_text(f"<testsuites><testsuite>{case}</testsuite></testsuites>")
-        assert check.gateway_problems(report)
-    report.write_text('<testsuites><testsuite><testcase classname="tests.test_channel7"/></testsuite></testsuites>')
-    assert check.gateway_problems(report) == []
+
+    def problems(cases):
+        report.write_text(f"<testsuites><testsuite>{''.join(cases)}</testsuite></testsuites>")
+        return check.gateway_problems(report)
+
+    assert problems([])
+    assert problems(['<testcase classname="tests.test_channel7" name="test_unrelated"/>'])
+    cases = [f'<testcase classname="tests.test_channel7" name="{name}"/>'
+             for name in check.GATEWAY_CASES]
+    assert len(cases) == 17
+    assert not problems(cases)
+    assert problems(cases[:-1])
+    assert problems(cases + cases[:1])
+    assert problems(cases[:-1] + [cases[-1].replace('name="', 'name="other_')])
+    for tag in ("skipped", "failure", "error"):
+        assert problems(cases[:-1] + [cases[-1].replace('/>', f'><{tag}/></testcase>')])

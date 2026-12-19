@@ -20,7 +20,7 @@ import json
 import re
 from datetime import datetime, timedelta
 
-from . import learned, scanner, schedule_evidence, store, verbatim
+from . import deadline_evidence, learned, scanner, schedule, store, verbatim
 
 PROMPT_VERSION = "extract-v3"  # v3 (S14): kind energy (what drains / energises the person, in their own words)
 KINDS = ("want", "commitment", "deadline", "preference", "routine", "person_context", "energy")
@@ -64,7 +64,7 @@ SYSTEM = (
 
 
 def build_messages(batch: dict, now: datetime) -> list[dict]:
-    payload = {"today": now.date().isoformat(), "prompt_version": PROMPT_VERSION,
+    payload = {"today": schedule.to_local(now).date().isoformat(), "prompt_version": PROMPT_VERSION,
                "messages": [{"ref": m["message_ref"], "session": m["session_ref"], "role": m["role"],
                              "time": m["time"], "source": m["source"], "text": m["text"]} for m in batch["messages"]]}
     return [{"role": "system", "content": SYSTEM},
@@ -105,11 +105,11 @@ def parse_items(data: dict, batch: dict) -> tuple[list[dict], int]:
             continue
         kind, due = raw["kind"], raw["due"]
         excerpt = msg.get("text") or ""
-        confirmed = schedule_evidence.scan_due(excerpt, due, batch.get("today"))
+        confirmed = deadline_evidence.scan_due(excerpt, due, batch.get("today"), item_text=text)
         # Preserve the existing raw extractor record for opaque excerpts. Only
         # positively grounded dates can enter the live view. Strip conflicting
         # dates outright, including start dates and explicit non-deadlines.
-        if not confirmed and schedule_evidence.date_context(excerpt):
+        if not confirmed and deadline_evidence.date_context(excerpt):
             due = None
             if kind == "deadline":
                 kind = "want"
@@ -198,7 +198,7 @@ def run_store(conn, store_cfg: dict, cfg: dict, router, now: datetime, *, remain
             s["router_outcome"] = res.outcome
             s["invalid_outputs"] += res.outcome == "invalid_output"
             break
-        batch = {**batch, "today": now.date()}
+        batch = {**batch, "today": schedule.to_local(now).date()}
         items, rejected = parse_items(res.data, batch)
         s["rejected_items"] += rejected
         sources = [m["text"] for m in batch["messages"]]

@@ -144,6 +144,10 @@ def candidate_records(conn, now: datetime, intake_cfg: dict | None = None, *,
                 fields["pattern_ids"] = [str(x) for x in pids][:8]
             cited = _cited_refs(conn, r["payload"])  # S13.1: the refs it combines = its cooldown topic
             if cited:
+                from .dream import evening_cutoff
+                slot = evening_cutoff(cited, r["text"])
+                if slot and to_utc(slot) <= to_utc(now):
+                    continue  # older rows may have a generic multi-day expiry
                 fields["cited_refs"] = cited
         if source == commitments.SOURCE and r["payload"]:  # S14.4: a check-in cites the item it is about
             cited = _cited_refs(conn, r["payload"])
@@ -210,12 +214,17 @@ def _same_evidence(original, current, keys) -> bool:
 
 def _expires(item: dict, refs: dict, now: datetime) -> datetime:
     t = wake.item_time(item, refs)
-    if t is not None and to_utc(t) > to_utc(now):
-        return t
-    band = band_at(now)
-    if band is None:
-        return now
-    return datetime.combine(to_local(now).date(), band.end, tzinfo=current_zone())
+    if t is None or to_utc(t) <= to_utc(now):
+        band = band_at(now)
+        if band is None:
+            return now
+        t = datetime.combine(to_local(now).date(), band.end, tzinfo=current_zone())
+    if item.get("source") == "dream_connect":
+        from .dream import evening_cutoff
+        slot = evening_cutoff(item.get("cited_refs") or (), item.get("text"))
+        if slot and to_utc(slot) < to_utc(t):
+            return slot
+    return t
 
 
 def questions_left(conn, now: datetime) -> int:

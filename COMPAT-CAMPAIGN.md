@@ -8,8 +8,8 @@ Hermes' own loader. Uninstall remains available on a broken host.
 
 `>=1.0,<1.1` is the tested range, not a loader ceiling. A newer Hermes that
 passes the hard checks can proceed. `status` and `verify` warn about untested
-versions and about missing private scheduler helpers (which cause delivery
-selection to fall back to configured targets). Hermes' own version comparison
+versions and about missing private scheduler helpers. Native discovery then returns
+no targets; Ruby does not substitute a configured destination. Hermes' version comparison
 is permissive for unknown versions; capability checks still apply.
 
 ## Weekly and manual matrix
@@ -22,11 +22,15 @@ pytest. From `core/` in the prepared environment, with `HERMES_AGENT_DIR` and
 `RUBY_NO_NETWORK=1`, run:
 
 ```sh
+python -c 'import sys; from ruby.compat import scheduler_problems; sys.exit("\n".join(scheduler_problems()) or 0)'
 python -m pytest -q -rs --junitxml=compat.xml tests/test_compat.py tests/test_channel7.py tests/test_group_admin.py
 python scripts/check_compat_workflow.py compat.xml
 ```
 
-The checker rejects missing or skipped gateway cases. Without a report it
+The scheduler probe checks the actual checkout without doubles, independently
+of tested-version warnings. The checker requires every expected `test_channel7`
+case exactly once, including both platform variants, with no skips, failures,
+errors or unexpected cases. Without a report it
 checks workflow structure only. A local run without gateway dependencies may
 skip those cases; that is not evidence of gateway compatibility. Advance the
 tested ceiling only after exercising the hosted paths and `rubyctl verify`.
