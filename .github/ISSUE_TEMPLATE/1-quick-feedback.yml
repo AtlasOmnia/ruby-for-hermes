@@ -1,0 +1,46 @@
+name: Quick feedback (1 minute)
+description: Tried Ruby? Tell us what worked and what didn't. Every field is optional.
+title: "Feedback: "
+labels: ["feedback"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for trying Ruby. One sentence is enough, and good or bad both help.
+        Please don't paste real messages, calendar entries, mail, tokens or logs from your own profile.
+  - type: dropdown
+    id: tried
+    attributes:
+      label: What did you try?
+      multiple: true
+      options:
+        - Just read the README
+        - Ran the demo
+        - Ran the simulator
+        - Installed it in practice mode
+        - Running it live
+        - Ruby Controls panel
+    validations:
+      required: false
+  - type: textarea
+    id: worked
+    attributes:
+      label: What worked or what did you like?
+    validations:
+      required: false
+  - type: textarea
+    id: annoyed
+    attributes:
+      label: What confused or annoyed you?
+    validations:
+      required: false
+  - type: dropdown
+    id: keep
+    attributes:
+      label: Would you keep using it?
+      options:
+        - "Yes"
+        - Maybe, if something changed
+        - "No"
+    validations:
+      required: false

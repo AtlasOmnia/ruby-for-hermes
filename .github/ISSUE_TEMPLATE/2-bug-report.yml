@@ -1,0 +1,64 @@
+name: Bug report
+description: Something broke or did the wrong thing.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Use invented data only. Don't paste real messages, calendar entries, mail, contacts, tokens, database files
+        or logs from your own Ruby profile. If a real file is the only way to show it, describe its shape instead.
+        Security problems go through [private reporting](https://github.com/AtlasOmnia/ruby-for-hermes/security/advisories/new).
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. ...
+        2. ...
+    validations:
+      required: false
+  - type: input
+    id: version
+    attributes:
+      label: Ruby version
+      placeholder: e.g. Beta 10.3 / v0.1.0-beta.5 / commit SHA
+    validations:
+      required: false
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Platform
+      options:
+        - macOS
+        - Linux
+        - Docker
+        - Windows 11
+        - Other
+    validations:
+      required: false
+  - type: dropdown
+    id: mode
+    attributes:
+      label: Mode
+      options:
+        - Demo or simulator
+        - Practice mode (shadow)
+        - Live
+        - Not sure
+    validations:
+      required: false
+  - type: textarea
+    id: output
+    attributes:
+      label: Error output (redacted)
+      description: Remove names, addresses, tokens and message text before pasting.
+      render: shell
+    validations:
+      required: false
