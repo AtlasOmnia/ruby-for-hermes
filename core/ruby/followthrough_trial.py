@@ -88,7 +88,9 @@ class Trial:
     def create(cls, root):
         data = Path(root).resolve() / "ruby" / "workspace"
         data.mkdir(mode=0o700, parents=True)
-        (data / "collectors.json").write_text(json.dumps(watch_controls._POLICY))
+        fd = os.open(data / "collectors.json", os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as stream:
+            json.dump(watch_controls._POLICY, stream)
         trial = cls(data)
         trial.configure()
         return trial  # No practice permission until explicit opt-in.

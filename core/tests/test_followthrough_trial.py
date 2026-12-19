@@ -1,5 +1,6 @@
 """Offline trial; each operation reopens the disposable practice store."""
 import json
+import os
 import sqlite3
 
 import pytest
@@ -16,6 +17,17 @@ def trial(tmp_path):
     assert watch_controls.command(t.data, "opt-in")["state"] == "on"
     t.start()
     return t
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX umask")
+def test_trial_creates_private_policy_under_group_umask(tmp_path):
+    previous = os.umask(0o002)
+    try:
+        trial = Trial.create(tmp_path)
+    finally:
+        os.umask(previous)
+    assert (trial.data / 'collectors.json').stat().st_mode & 0o077 == 0
+    assert watch_controls.command(trial.data)['state'] == 'off'
 
 
 def test_idle_tick_does_not_destroy_pending_receipt(trial):
