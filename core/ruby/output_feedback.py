@@ -26,6 +26,7 @@ GROUP BY o.id
 UNION ALL
 SELECT 'r:'||id, created_at, slot, state FROM rhythm_runs
 WHERE mode='live' AND state IN ('confirmed','unconfirmed') AND outcome IN ('sent','unconfirmed')
+  AND NOT EXISTS (SELECT 1 FROM offers o WHERE o.item_ref = 'rhythm:'||rhythm_runs.slot||':'||rhythm_runs.id)
 UNION ALL
 SELECT 'd:'||id, created_at, 'digest', state FROM digest_items WHERE state IN ('confirmed','unconfirmed')
 UNION ALL
@@ -57,6 +58,14 @@ def _index(conn):
 def _rating_key(key):
     # Keep the original rating keyed by send time even after the active row moves on.
     return {'a': 'f', 'z': 'm'}.get(key[0], key[0]) + key[1:]
+
+
+def _rhythm_run(item_ref):
+    """``rhythm:<slot>:<run>`` -> the canonical run pk for a host-relayed Rhythm offer, else None."""
+    parts = str(item_ref or '').split(':')
+    if len(parts) == 3 and parts[0] == 'rhythm' and parts[2].isascii() and parts[2].isdecimal():
+        return int(parts[2])
+    return None
 
 
 def _safe_text(ctx, row, source, pk):
@@ -191,6 +200,11 @@ def _rate(data, key, revision, rating):
                              (_rating_key(key), index[1], rating, ctx.now.isoformat()))
             elif source == 's':
                 store.set_feedback(conn, int(number), rating, ctx.now, source='native_owner')
+                offer = conn.execute('SELECT item_ref FROM offers WHERE id=?', (int(number),)).fetchone()
+                run = _rhythm_run(offer['item_ref']) if offer is not None else None
+                if run is not None:
+                    from . import rhythm
+                    rhythm.on_label(conn, run, rating, None, ctx.now)
             else:
                 from . import rhythm
                 run = int(number)
