@@ -3,7 +3,14 @@
 All notable changes to Ruby for Hermes are listed here. Releases cover both components in this repository; each
 component also keeps its own version.
 
-## Unreleased — Beta 10.2 source preview
+## Beta 10.3 source preview — Integrations & Feedback
+
+- [Rate a suggestion](docs/INTEGRATIONS.md#was-a-suggestion-helpful) by supported reaction, short reply, keyboard emoji or the new Controls history. No feedback command. Unknown delivery stays neutral; confirmed silence gives limited positive credit, never approval.
+- Choose a supported Hermes home destination, including WhatsApp, WhatsApp Cloud and Matrix. Generic notices never include suggestion text. They do not support direct ratings in chat.
+- Preview and confirm existing Gmail and Todoist readers, review a TickTick backup offline, or opt into an on-demand iPhone Reminders skill. No live TickTick sync or native iOS push feedback.
+- Ruby and its feedback plugin are 0.19.0; Controls is 0.9.0. Use matching sources. No automatic live activation.
+
+## Beta 10.2 source preview
 
 - **Beta 10.2:** [Run a fictional delivery trial](README.md#try-follow-through-in-beta-102) with email, chat and calendar records. Retry a lost acknowledgement without duplicating the simulated receipt.
 - **Beta 10.1:** Group due checks into one briefing. Verified schedule changes can bring deadlines forward. Unverified reports cannot change them.

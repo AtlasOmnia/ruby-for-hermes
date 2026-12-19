@@ -44,7 +44,7 @@ Cron ``[ruby] Dream`` fires ``*/30 0-8,22-23 * * *``; code decides what a fire d
   Each stage has a time budget (``stages.<name>.time_s``); the model stage also has a token budget (``tokens``) that
   caps its input size.
 - Stages, in order (counts only are logged; never text):
-  1. ``replay`` — the day's ticks, offers, deliveries, reactions / replies, ignored offers, questions, asks, and
+  1. ``replay`` — the day's ticks, offers, deliveries, reactions / replies, confirmed silence, questions, asks, and
      per-kind usefulness (Laplace-smoothed, trailing ``prepare.usefulness_days``).
   2. ``consolidate`` — inferred learned facts only (``inferred = 1``; the user's answers are never updated or
      deleted): retire facts that hold a secret, are contradicted by an answer on the same topic, or whose connected
@@ -452,27 +452,28 @@ def kind_key(kind: str | None, item_ref: str | None) -> str:
 
 
 def usefulness(conn, lo: str, hi: str) -> dict:
-    """Per-kind useful / not_useful / ignored over offers created in [lo, hi) + a Laplace-smoothed ``score``."""
+    """Laplace-smoothed per-kind score. Silence gets at most a quarter vote per kind
+    across the window, never a feedback label or a pattern event. Keep the legacy
+    ignored counter at zero for readers of existing replay diagnostics.
+    """
     out: dict[str, dict] = {}
     rows = conn.execute(
-        "SELECT o.id, o.item_ref, c.kind, "
-        "(SELECT f.label FROM feedback f WHERE f.offer_id = o.id ORDER BY f.id DESC LIMIT 1) AS flabel, "
-        "(SELECT d.label FROM digest_items d WHERE d.offer_id = o.id) AS dlabel, "
+        f"SELECT o.item_ref, c.kind, {learn.RATING_SQL} AS label, "
         "(EXISTS (SELECT 1 FROM deliveries x WHERE x.offer_id = o.id AND x.status = 'confirmed') OR EXISTS "
         "(SELECT 1 FROM digest_items d2 WHERE d2.offer_id = o.id AND d2.state = 'confirmed')) AS shown "
         "FROM offers o LEFT JOIN candidates c ON c.id = o.candidate_id WHERE o.created_at >= ? AND o.created_at < ?",
         (lo, hi)).fetchall()
     for r in rows:
-        k = out.setdefault(kind_key(r["kind"], r["item_ref"]), {"useful": 0, "not_useful": 0, "ignored": 0})
-        label = r["flabel"] or r["dlabel"]
-        if label == "useful":
-            k["useful"] += 1
-        elif label == "not_useful":
-            k["not_useful"] += 1
+        k = out.setdefault(kind_key(r["kind"], r["item_ref"]),
+                           {"useful": 0, "not_useful": 0, "ignored": 0, "weak_positive": 0})
+        label = r["label"]
+        if label in ("useful", "not_useful"):
+            k[label] += 1
         elif label is None and r["shown"]:
-            k["ignored"] += 1
+            k["weak_positive"] += 1
     for k in out.values():
-        k["score"] = round((k["useful"] + 1) / (k["useful"] + k["not_useful"] + k["ignored"] + 2), 3)
+        positive = k["useful"] + (0.25 if k["weak_positive"] else 0)
+        k["score"] = round((positive + 1) / (positive + k["not_useful"] + 2), 3)
     return out
 
 
@@ -481,9 +482,8 @@ def thumbs_down_by_fact(conn) -> dict[int, int]:
     counted once per offer for every fact the candidate was built from."""
     out: dict[int, int] = {}
     rows = conn.execute(
-        "SELECT o.id, c.payload FROM offers o JOIN candidates c ON c.id = o.candidate_id WHERE c.source = ? AND ("
-        "EXISTS (SELECT 1 FROM feedback f WHERE f.offer_id = o.id AND f.label = 'not_useful') OR "
-        "EXISTS (SELECT 1 FROM digest_items d WHERE d.offer_id = o.id AND d.label = 'not_useful'))", (SOURCE,))
+        "SELECT o.id, c.payload FROM offers o JOIN candidates c ON c.id = o.candidate_id WHERE c.source = ? "
+        f"AND {learn.RATING_SQL} = 'not_useful'", (SOURCE,))
     for r in rows:
         for fid in _json(r["payload"], {}).get("fact_ids", []) or []:
             if isinstance(fid, int):
@@ -521,7 +521,7 @@ def stage_replay(conn, night: str, cfg: dict, now: datetime) -> dict:
         "ticks": sum(ticks.values()), "ticks_by_decision": ticks,
         "offers": offers["n"], "questions_offered": offers["q"], "shadow_offers": offers["s"],
         "deliveries": deliveries, "reactions": reactions, "replies": q["answered"],
-        "ignored": sum(k["ignored"] for k in day_kinds.values()),
+        "ignored": 0, "weak_positive": sum(k["weak_positive"] for k in day_kinds.values()),
         "questions": {"asked": q["asked"], "answered": q["answered"]}, "asks": asks,
         "kinds": usefulness(conn, wlo, hi),
     }

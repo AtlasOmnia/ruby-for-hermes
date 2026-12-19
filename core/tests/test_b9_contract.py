@@ -756,7 +756,7 @@ def test_read_gate_reuses_hands_hold_and_stop_and_latches_revocations(tmp_path):
 
 # ---------------------------------------------------------------- cross-module invariants
 
-PROTECTED = {   # SHA-256 of protected files in public Beta 8 (f917dbd).
+PROTECTED = {   # Beta 8 anchors; Beta 10.3 updates only rubyctl, Controls API and its manifest.
     "ruby/hands/__init__.py": "768a98ab973ba6d09bc1b2d57bf19c1ae943261259d67242df05168c9880ea81",
     "ruby/hands/authority.py": "8deba97c3cd0a0116fab35f53120ab44e0de7d78cb66bb957e281610281c6aed",
     "ruby/hands/executor.py": "788d4cd93c5007578991fd58698ce83bb18d739059bb809c98d335333d755cbd",
@@ -767,7 +767,7 @@ PROTECTED = {   # SHA-256 of protected files in public Beta 8 (f917dbd).
     "ruby/hands/todoist.py": "7f1b07adf6471e47a1582dcee10a12824fd10ab6261feb9602798a5fa3fee103",
     "ruby/hands/winacl.py": "e370327f8426b9a9611801334b8787509329a81216580d2504263bc1f96d266f",
     "handsctl.py": "0cf7ca19af6e0502018e96971ec40e542d431059a45460b1eda18e499e73f57f",
-    "rubyctl.py": "07c68675122fa2618961c1bd33a8d197e0f9fe30b497ae010c6a645acf89aba0",
+    "rubyctl.py": "0dee8311bf8882fd89722a75ecbe4f75cc40c20a16c71003f2085e4b4bfe20ab",
     "scripts/ruby_hands.py": "cab17b1cd1d90398e1ea43171f06cc67759f5dac78f462aafeda0adbaa627abe",
     "jobs/hands.json": "3ece3a527f397c4ba8da739406a7c9cb1f159712f8fc1b7a972b61a23ab1a9d6",
     "ruby/missions/permissions.py": "df21f3a1c2839609e2a0b7c3b9ecd9a862b728858ca4fdd0324f47e83d4f8797",
@@ -777,8 +777,8 @@ PROTECTED = {   # SHA-256 of protected files in public Beta 8 (f917dbd).
     "ruby/mission_bridge.py": "03f347762bfb2428adf6b87aca184774bdb4047b6a0bcc4a078dfefefb6624fd",
     "ruby/mission_issuer.py": "2ba5f63434318f61cc45555e9eef9caf23256244fa8aa3ba4a0d0fed3fa201e6",
     "ruby/missions/policy.py": "79b9fe12b29c482de1d47cdcd4aa2ef4e1fdeea45bd8d3c5c617e4ba9832a72f",
-    "../controls/dashboard/mission_trust.json": "892e7fe6528585f860af2278dbbfb484588ee7e1113784adbee6ca08f891a2c1",
-    "../controls/dashboard/plugin_api.py": "6c917fdd1de779483938ff60cd0a8f375992a6a06d0d54e21c1e478fcd935ff3",
+    "../controls/dashboard/mission_trust.json": "db78b7f2ec7833e78f0e45335504b3b0842bbc5b8c2f3cf94d8b9b22c3f6470b",
+    "../controls/dashboard/plugin_api.py": "1121fd456ae8e365b222c6f35c28a2db8e6210f0c5da9e50ad5f4541368588b9",
     "tests/test_hands_isolation.py": "98dd9bfb0c5d01c05db76582c1be6662314bc8e75ba2ba106c69b31e008ba7f1",
 }
 

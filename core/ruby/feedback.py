@@ -31,6 +31,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import tempfile
 from datetime import datetime
 from pathlib import Path
@@ -200,6 +201,62 @@ def _norm_reply(text) -> str:
     return t.strip(" .!?…")
 
 
+# Whole replies only. Never search prose for sentiment or save the original sentence.
+_SUBJECT = r"(?:(?:this|that|it) (?:was|is) |(?:that's|it's) )?"
+_POSITIVE = re.compile(_SUBJECT + r"(?:very |really |so )?(?:helpful|useful)|(?:this|that|it) (?:helped|helps)(?: me)?")
+_NEGATIVE = re.compile(
+    r"(?:" + _SUBJECT + r"not |(?:this|that|it) (?:wasn't|isn't) )(?:very |really )?(?:helpful|useful)|"
+    r"(?:this|that|it) (?:didn't|doesn't) help(?: me)?|" + _SUBJECT + r"(?:unhelpful|useless)"
+)
+
+
+def reply_rating(text) -> tuple[str, str] | None:
+    """A keyboard emoji or a short explicit assessment, never an action or consent."""
+    if not isinstance(text, str) or len(text) > 200 or len(text.splitlines()) != 1:
+        return None
+    raw = text.strip()
+    emoji = raw.removesuffix("\ufe0f")
+    if len(emoji) == 2 and emoji[0] in "👍👎" and emoji[1] in "🏻🏼🏽🏾🏿":
+        emoji = emoji[0]
+    if emoji in EMOJI_LABELS:
+        return EMOJI_LABELS[emoji], raw
+    words = " ".join(raw.lower().replace("’", "'").split()).rstrip(".!")
+    words = words.removesuffix(", thanks").removesuffix(", thank you")
+    if _POSITIVE.fullmatch(words):
+        return "useful", "useful"
+    if _NEGATIVE.fullmatch(words):
+        return "not_useful", "not_useful"
+    return None
+
+
+def _save_rating(conn, chat_id, message_id, rating, now):
+    # Never pick the newest of multiple matches, or dispatch a keyboard emoji as a
+    # native reaction (which could decline a request). Rhythm ratings retain slot auto-mute.
+    rows = conn.execute(
+        "SELECT 'offer', d.offer_id FROM deliveries d JOIN offers o ON o.id=d.offer_id "
+        "WHERE d.chat_id=?1 AND d.message_ref=?2 AND d.status='confirmed' AND o.shadow=0 "
+        "UNION ALL SELECT 'rhythm', id FROM rhythm_runs WHERE chat_id=?1 AND message_id=?2 "
+        "AND state='confirmed' AND mode='live' "
+        "UNION ALL SELECT 'digest', id FROM digest_items WHERE chat_id=?1 AND message_id=?2 "
+        "AND state='confirmed' LIMIT 2", (str(chat_id), str(message_id))).fetchall()
+    if len(rows) != 1:
+        return None
+    target, key = rows[0]
+    label, reaction = rating
+    if target == "offer":
+        store.set_feedback(conn, key, label, now, reaction=reaction, source="reply")
+        return {"target": target, "offer_id": key, "label": label}
+    from . import rhythm
+    if target == "rhythm":
+        return rhythm.on_label(conn, key, label, reaction, now)
+    linked = conn.execute("SELECT rhythm_run_id FROM digest_items WHERE id=?", (key,)).fetchone()[0]
+    conn.execute("UPDATE digest_items SET label=?, reaction=?, labelled_at=? WHERE id=?",
+                 (label, reaction, store.iso(now), key))
+    if linked is not None:
+        rhythm.on_label(conn, linked, label, reaction, now)
+    return {"target": target, "item_id": key, "label": label}
+
+
 def grant_source(chat_id, sender_id, allowed_users, message_id) -> dict | None:
     """S17: the grant source of an authenticated reply — only when the sender is explicitly on the allowed-user
     list (no wildcard) and the reply's own message id is known. Anything else issues no grant."""
@@ -238,7 +295,9 @@ def _hours_doc(conn, now: datetime):
 def record_text_feedback(conn, *, home_chat_id, chat_id, chat_type, from_bot, reply_to_message_id, text,
                          now: datetime, sender_id=None, allowed_users=None, message_id=None,
                          transport: str | None = None) -> dict | None:
-    """v0.11: a reply of exactly "too much" (or "too many" / "too often") to one of Ruby's live texts labels that
+    """Explicit assessments and keyboard emoji label one confirmed output without action or grant authority.
+
+    v0.11: a reply of exactly "too much" (or "too many" / "too often") to one of Ruby's live texts labels that
     offer ``not_useful`` (``source = reply``, ``reaction = "too much"``) — the fatigue signal the onboarding line
     promises; it counts toward precision and so toward the automatic step-down. Accepted only in Ruby's home chat,
     from a non-bot, from the user (same identity rule as question answers). Anything else returns ``None``.
@@ -255,11 +314,12 @@ def record_text_feedback(conn, *, home_chat_id, chat_id, chat_type, from_bot, re
     with controls.conn_zone_scope(conn, now):
         return _record_text_feedback(conn, home_chat_id=home_chat_id, chat_id=chat_id, chat_type=chat_type,
                                      from_bot=from_bot, reply_to_message_id=reply_to_message_id, text=text, now=now,
-                                     sender_id=sender_id, allowed_users=allowed_users, message_id=message_id)
+                                     sender_id=sender_id, allowed_users=allowed_users, message_id=message_id,
+                                     transport=transport)
 
 
 def _record_text_feedback(conn, *, home_chat_id, chat_id, chat_type, from_bot, reply_to_message_id, text,
-                          now: datetime, sender_id=None, allowed_users=None, message_id=None) -> dict | None:
+                          now: datetime, sender_id=None, allowed_users=None, message_id=None, transport=None) -> dict | None:
     from . import controls
     from .questions import _is_the_user  # one identity rule for every reply Ruby acts on
 
@@ -267,10 +327,19 @@ def _record_text_feedback(conn, *, home_chat_id, chat_id, chat_type, from_bot, r
         return None
     if from_bot or reply_to_message_id is None or not _is_the_user(chat_id, chat_type, sender_id, allowed_users):
         return None
-    source = grant_source(chat_id, sender_id, allowed_users, message_id)
     word = _norm_reply(text)
     if word not in UNDO_WORDS and word not in TOO_MUCH and controls.settings_fail_closed(conn, now):
         return {"target": "settings", "accepted": False, "reason": "settings_invalid"}
+    rating = reply_rating(text)
+    if rating is not None:
+        if not str(reply_to_message_id).strip() or transport not in (None, "telegram", "imessage"):
+            return None
+        if transport == "telegram" and chat_type in ("private", "dm") and str(sender_id) != str(chat_id):
+            return None
+        if transport == "imessage" and (not sender_id or sender_id == "*" or sender_id not in (allowed_users or ())):
+            return None
+        return _save_rating(conn, chat_id, reply_to_message_id, rating, now)
+    source = grant_source(chat_id, sender_id, allowed_users, message_id)
     from . import backlog, followups  # S18 Max: the reset's numbered choice, then replies to Ruby's follow-ups
     out = backlog.on_reply(conn, chat_id=chat_id, message_id=reply_to_message_id, text=text, now=now, source=source)
     if out is not None:

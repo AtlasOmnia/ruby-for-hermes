@@ -924,10 +924,28 @@ def test_replay_counts_and_per_kind_usefulness(data_dir):
     conn.execute("UPDATE offers SET state = 'confirmed' WHERE id = ?", (o2,))
     out = dream.stage_replay(conn, NIGHT, dream.parse_config({}), FIRE)
     assert out["offers"] == 2 and out["deliveries"] == 1 and out["reactions"]["useful"] == 1
-    assert out["ignored"] == 1
+    assert out["ignored"] == 0 and out["weak_positive"] == 1
     assert out["kinds"]["appointment"]["useful"] == 1
-    assert out["kinds"]["calendar"]["ignored"] == 1
+    assert 0.5 < out["kinds"]["calendar"]["score"] < out["kinds"]["appointment"]["score"]
     assert json.dumps(out).find("Dentist") == -1  # counts only, never text
+
+
+def test_digest_silence_needs_confirmation_and_yields_to_explicit_feedback(data_dir):
+    conn = conn_(data_dir)
+    oid = _dream_offer(conn, [123], None, via="digest")
+
+    def score():
+        return next(iter(dream.usefulness(conn, *dream._day(NIGHT)).values()))["score"]
+
+    assert 0.5 < score() < 0.667
+    conn.execute("UPDATE digest_items SET state = 'unconfirmed'")
+    assert score() == 0.5
+    conn.execute("UPDATE digest_items SET state = 'confirmed', label = 'not_useful'")
+    store.set_feedback(conn, oid, "no_reaction", FIRE)
+    assert score() == 0.333 and dream.thumbs_down_by_fact(conn) == {123: 1}
+    store.set_feedback(conn, oid, "tune", FIRE)
+    assert score() == 0.5 and not dream.thumbs_down_by_fact(conn)
+    conn.close()
 
 
 # ---------- rollup + rubyctl ----------

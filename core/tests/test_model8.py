@@ -218,8 +218,10 @@ class World:
     def __init__(self, tmp_path: Path, endpoint: Endpoint):
         self.tmp, self.endpoint = tmp_path, endpoint
         day = datetime.now(ET).date() + timedelta(days=1)     # daytime slots after the choices were saved
-        self.slots = (datetime(day.year, day.month, day.day, 9, 0, tzinfo=ET) + timedelta(days=d, hours=h)
-                      for d in range(2) for h in range(10))
+        # Weekend slots are 90 minutes: 09:00 and 10:00 share a key. Use the common
+        # weekday/weekend lattice, 09:00 through 18:00 ET, across two local days.
+        self.slots = (datetime(day.year, day.month, day.day, 9, 0, tzinfo=ET) + timedelta(days=d, minutes=m)
+                      for d in range(2) for m in range(0, 541, 90))
         self.root = tmp_path / "h" / ".hermes"
         self.profile = self.root / "profiles" / "ruby"
         (self.profile / "workspace").mkdir(parents=True)

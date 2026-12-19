@@ -35,6 +35,16 @@ from pathlib import Path
 _PLATFORM = re.compile(r"[a-z][a-z0-9_]{0,31}")
 _THREAD = re.compile(r"[0-9]{1,32}(?:\.[0-9]{1,32})?")
 _UNSAFE = re.compile(r"[\s,\x00-\x1f\x7f]")
+# Conservative Matrix subset: opaque ID with a DNS server, or a v12 unpadded base64url room hash.
+_DNS_LABEL = r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?"
+_MATRIX_ROOM = re.compile(
+    rf"![A-Za-z0-9_-]+:{_DNS_LABEL}(?:\.{_DNS_LABEL})*|![A-Za-z0-9_-]{{42}}[AEIMQUYcgkosw048]"
+)
+# The bridge also parses newsletters and status broadcasts as explicit IDs.
+# Restrict notices to a phone, linked identity or group; Cloud uses phone numbers only.
+_WA_PHONE = re.compile(r"\+?[1-9][0-9]{6,14}")
+_WA_CHAT = re.compile(r"[1-9][0-9]{6,14}@s\.whatsapp\.net|[1-9][0-9]{5,19}@lid|"
+                      r"[1-9][0-9]{5,19}(?:-[0-9]{1,20})?@g\.us")
 _MAX_ID = 256
 _PROBE_JOB = "ruby-native-discovery"   # a synthetic job dict for the resolver: no origin, no deliver, never saved
 
@@ -110,6 +120,15 @@ def _token(sd, targets, registry, name: str, *, notices=False):
     if thread is not None and not (isinstance(thread, str) and _THREAD.fullmatch(thread)):
         return None
     if notices and (thread is not None or chat.startswith(("@", "#")) or chat in {"origin", "local", "all"}):
+        return None
+    if notices and name in ("whatsapp", "whatsapp_cloud") and not _WA_PHONE.fullmatch(chat):
+        if name != "whatsapp" or not _WA_CHAT.fullmatch(chat):
+            return None
+    # Official Mobile push ignores the chat ID and fans out to every paired device.
+    if notices and name == "push":
+        return None
+    # Hermes also considers bare numbers and arbitrary !-prefixed strings explicit.
+    if notices and name == "matrix" and (len(chat) > 255 or not _MATRIX_ROOM.fullmatch(chat)):
         return None
     ref = chat if thread is None else f"{chat}:{thread}"
     if _explicit(targets, registry.get(name), name, ref) != (chat, thread):

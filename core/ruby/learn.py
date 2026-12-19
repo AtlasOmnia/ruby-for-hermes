@@ -7,8 +7,8 @@ key), so learning the same day twice never double counts.
 
 Inputs (counts only are logged; never text):
 
-- **Outcomes** — the day's offers: 👍 -> ``useful``, 👎 / "too much" -> ``not_useful``, shown without a reaction ->
-  ``ignored`` (🤔 "tune" is skipped). Offers that used patterns (``offer_patterns``) feed those patterns; a useful offer
+- **Outcomes** — the day's offers: 👍 -> ``useful``, 👎 / "too much" -> ``not_useful``, silence and 🤔 "tune" are skipped.
+  Offers that used patterns (``offer_patterns``) feed those patterns; a useful offer
   that used none proposes a one-signal pattern derived from its record's *generic* features (tick snapshot).
 - **Missed needs (live)** — things the user then did himself that matched open signals Ruby had:
   ``rescheduled``: >= ``bulk_min`` tasks of one list moved later between two snapshots of the day, none of which Ruby
@@ -33,7 +33,12 @@ from pathlib import Path
 from . import patterns, store, validate
 from .schedule import to_utc
 
-LABEL_OF = {"useful": "useful", "not_useful": "not_useful", "no_reaction": "ignored"}
+# A sweep or cleared reaction is absence of a rating, never a veto of another source.
+# Upserts keep their original id, so use the rating time before the id tie-breaker.
+RATING_SQL = """coalesce(
+    (SELECT f.label FROM feedback f WHERE f.offer_id = o.id AND f.label != 'no_reaction'
+     ORDER BY f.recorded_at DESC, f.id DESC LIMIT 1),
+    (SELECT d.label FROM digest_items d WHERE d.offer_id = o.id AND d.label != 'no_reaction'))"""
 
 
 def _json(text, default):
@@ -69,22 +74,34 @@ def _latest_record(conn, ref, before: str):
 
 # ---------- outcomes ----------
 
-def outcomes(conn, lo: str, hi: str) -> tuple[list, list]:
-    """-> (evidence [(pid, label, key)], proposals [(pattern, label, key)]) for offers created in [lo, hi)."""
+def outcomes(conn, lo: str, hi: str, *, withdrawals=None) -> tuple[list, list]:
+    """Explicit evidence and proposals for today's offers and older ones rated today."""
     evidence, proposals = [], []
     rows = conn.execute(
-        "SELECT o.id, o.item_ref, o.tick_id, o.created_at, o.lane, "
-        "(SELECT f.label FROM feedback f WHERE f.offer_id = o.id ORDER BY f.recorded_at DESC, f.id DESC LIMIT 1) "
-        "AS flabel, (SELECT d.label FROM digest_items d WHERE d.offer_id = o.id) AS dlabel, "
-        "EXISTS (SELECT 1 FROM deliveries x WHERE x.offer_id = o.id AND x.status = 'confirmed') AS shown "
-        "FROM offers o WHERE o.created_at >= ? AND o.created_at < ? ORDER BY o.id", (lo, hi)).fetchall()
+        f"""SELECT o.id, o.item_ref, o.tick_id, o.created_at, {RATING_SQL} AS label
+            FROM offers o WHERE o.created_at < :hi AND (o.created_at >= :lo OR o.id IN (
+                SELECT offer_id FROM feedback WHERE recorded_at >= :lo AND recorded_at < :hi
+                UNION SELECT offer_id FROM digest_items WHERE labelled_at >= :lo AND labelled_at < :hi
+            )) ORDER BY o.id""", {"lo": lo, "hi": hi}).fetchall()
+    # A useful offer can have derived a pattern without an offer_patterns link.
+    # Include that existing event on corrections, even after its snapshot expires.
+    prior = {}
+    keys = {f"offer:{r['id']}" for r in rows}
+    if keys:
+        for pid, key, old in conn.execute("SELECT pattern_id, evidence_key, label FROM pattern_events "
+                                          "WHERE evidence_key LIKE 'offer:%'"):
+            if key in keys:
+                prior.setdefault(key, {})[pid] = old
     for r in rows:
-        raw = r["flabel"] or r["dlabel"]
-        label = LABEL_OF.get(raw) if raw else ("ignored" if r["shown"] else None)
-        if label is None:
-            continue
         key = f"offer:{r['id']}"
-        pids = [x[0] for x in conn.execute("SELECT pattern_id FROM offer_patterns WHERE offer_id = ?", (r["id"],))]
+        label = r["label"]
+        previous = prior.get(key, {})
+        if withdrawals is not None:
+            withdrawals.extend((pid, key, old) for pid, old in previous.items() if old != label)
+        if label not in ("useful", "not_useful"):
+            continue
+        pids = list(previous) or [x[0] for x in conn.execute(
+            "SELECT pattern_id FROM offer_patterns WHERE offer_id = ?", (r["id"],))]
         if pids:
             evidence += [(pid, label, key) for pid in pids]
         elif label == "useful":
@@ -283,7 +300,8 @@ def collect(conn, night: str, cfg: dict, now: datetime, ctx: dict, lo: str, hi: 
     first run's counts (``ctx["prev_counts"]``) are kept with the ``model`` part replaced."""
     model_only = bool(ctx.get("model_only"))
     k = cfg["learn"]
-    evidence, proposals = outcomes(conn, lo, hi)
+    withdrawals = []
+    evidence, proposals = outcomes(conn, lo, hi, withdrawals=withdrawals)
     resched = mine_reschedules(conn, lo, hi, int(k["bulk_min"]))
     jcfg = ctx.get("jcfg") or {}
     deferred = mine_deferrals(conn, lo, hi, int(jcfg.get("deferral_min", 3)))
@@ -366,6 +384,18 @@ def collect(conn, night: str, cfg: dict, now: datetime, ctx: dict, lo: str, hi: 
                 if src in by:
                     by[src] += 1
 
+        # Replace, rather than accumulate, a corrected offer's keyed evidence.
+        for pid, key, old in ([] if model_only else withdrawals):
+            if old not in ("useful", "not_useful", "ignored"):
+                continue
+            removed = conn.execute("DELETE FROM pattern_events WHERE pattern_id = ? AND evidence_key = ? AND label = ?",
+                                   (pid, key, old))
+            if removed.rowcount:
+                conn.execute(f"UPDATE patterns SET {old} = max(0, {old} - 1) WHERE id = ?", (pid,))
+                if old == "useful":
+                    conn.execute("UPDATE patterns SET status = 'candidate' WHERE id = ? AND status = 'active' "
+                                 "AND useful + missed < ?", (pid, patterns.MIN_POSITIVE))
+                patterns._recompute(conn, pid, now)
         for pid, label, key in ([] if model_only else evidence):
             if patterns.add_evidence(conn, pid, label, key, now):
                 ev[label] += 1

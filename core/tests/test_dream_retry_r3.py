@@ -45,7 +45,7 @@ def test_f2_learn_model_offline_is_retried_an_hour_later_model_part_only_no_dupl
     row = conn.execute("SELECT status, reason FROM dream_stages WHERE night = ? AND stage = 'learn'", (NIGHT,)).fetchone()
     assert (row["status"], row["reason"]) == ("done", "model:offline")       # database work committed, model pending
     _, c1 = _learn_counts(conn)
-    assert c1["evidence"] == {"useful": 1, "not_useful": 0, "ignored": 1, "missed": 0}
+    assert c1["evidence"] == {"useful": 1, "not_useful": 0, "ignored": 0, "missed": 0}
     assert c1["model"]["skipped"] == "offline" and c1["retry"]["attempts"] == 1
     g1, ev1 = dict(patterns.get(conn, good)), _events(conn)
     assert dream.plan(FIRE + timedelta(minutes=10), data_dir)["retry_pending"] == ["learn", "connect"]

@@ -137,7 +137,7 @@ def main() -> int:
         return 2
 
     data = work / "profiles" / "ruby" / "workspace"
-    data.mkdir(parents=True)
+    data.mkdir(mode=0o700, parents=True)
     os.environ["RUBY_DATA"] = str(data)          # Ruby's documented data-dir override; nothing else is consulted
     for var in ("RUBY_MODE", "RUBY_NOW", "RUBY_GPU_LEASE", "HERMES_HOME"):
         os.environ.pop(var, None)
@@ -147,12 +147,16 @@ def main() -> int:
     from ruby import digest, paths, rhythm, router, store, tick
     from ruby.collectors import base
 
-    (data / "collectors.json").write_text(json.dumps(
+    def private_config(name, text):
+        with os.fdopen(os.open(data / name, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as stream:
+            stream.write(text)
+
+    private_config("collectors.json", json.dumps(
         {"schema": "ruby-collectors/v1", "timeouts_s": {"default": 2},
          **{k: {} for k in ("calendar", "travel", "todoist", "reminders", "weather", "bills", "mail")}}))
     # base_url stays at the loopback default; the scripted transport answers instead of a server.
-    (data / "router.json").write_text(json.dumps({"schema": "ruby-router/v1", "model": MODEL}))
-    (data / "judge.json").write_text(json.dumps({"max_silence_h": 12}))
+    private_config("router.json", json.dumps({"schema": "ruby-router/v1", "model": MODEL}))
+    private_config("judge.json", json.dumps({"max_silence_h": 12}))
 
     setup_at = datetime(2026, 11, 22, 12, 0, tzinfo=ET)
     paths.install_config(data, now=setup_at)                     # what a fresh `rubyctl.py install` writes

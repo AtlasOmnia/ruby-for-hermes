@@ -1,6 +1,11 @@
 # Changelog
 
-## Unreleased — Beta 8 development (0.8.0)
+## Beta 10.3 source preview (0.9.0)
+
+- Home → Feedback opens retained outputs only on request. Rate an item, revise it or browse older entries. Unverified and protected text stays hidden. Requires the matching Ruby core.
+- Phone and desktop ratings share existing learning rules for daily briefs. Historical check-ins retain ratings when rescheduled.
+
+## Beta 8 development (0.8.0)
 
 - Review, enable or revoke personal meeting briefs in Prep work. Keep STOP and HOLD in place, report incomplete cleanup and reject hosted plugin access without a verifiable caller.
 

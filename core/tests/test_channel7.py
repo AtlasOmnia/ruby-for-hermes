@@ -190,7 +190,7 @@ def load_plugin(w, monkeypatch, *, package=None, with_members=True, gateway_send
     spec.loader.exec_module(mod)
     manager = H.plugins.get_plugin_manager()
     manager._discovered = True                       # no on-disk plugins in the synthetic home
-    manifest = H.PluginManifest(name="ruby_feedback", version="0.18.3", source="user",
+    manifest = H.PluginManifest(name="ruby_feedback", version="0.19.0", source="user",
                                 path=str(REPO / "plugins" / "ruby_feedback"))
     mod.register(H.PluginContext(manifest, manager))
     gateway_sends = []
@@ -536,3 +536,17 @@ def test_foreign_delivery_is_exact_per_transport(world):
     assert feedback.foreign_delivery(world.conn, "c", "m", "imessage") is False
     assert feedback.foreign_delivery(world.conn, "c", "m", "telegram") is True      # telegram never binds imessage
     assert feedback.foreign_delivery(world.conn, "c", "other") is False
+
+
+def test_output_reply_admitted_once_without_agent(world, monkeypatch):
+    save_choice(world, "discord")
+    oid, anchor = deliver_channel(world, "discord")
+    load_plugin(world, monkeypatch)
+    r = runner()
+    ev = dm_event("discord", text="This was helpful!", reply_to=anchor, mid="rate-1")
+    assert inbound(r, ev, monkeypatch) is None
+    assert labels(world, oid) == [("useful", "useful", "reply")]
+    r._handle_message_with_agent.assert_not_awaited()
+    ev = dm_event("discord", text="Not useful", reply_to=anchor, mid="rate-1")
+    inbound(r, ev, monkeypatch)
+    assert labels(world, oid) == [("useful", "useful", "reply")]

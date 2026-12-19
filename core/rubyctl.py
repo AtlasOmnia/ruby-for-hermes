@@ -28,7 +28,8 @@ Run with Hermes' own Python so the supported cron store API (file-locked, same a
   ~/.hermes/hermes-agent/venv/bin/python rubyctl.py patterns list [--all] [--json] | export <file> [--all] | import <file>
                  | retire <id> | learn-gym <outcomes.jsonl>   (S13 learned need-patterns) [--data-dir DIR]
                  | reaudit [--apply] [--json]   (S13.1: remove false recurring-completion misses; dry run by default)
-  ~/.hermes/hermes-agent/venv/bin/python rubyctl.py notices status|review | select PLATFORM --confirm CODE
+  ~/.hermes/hermes-agent/venv/bin/python rubyctl.py notices status|review | feedback TAG helpful|not-helpful
+                 | select PLATFORM --confirm CODE
                  | disconnect --revision REV | api   (W2 native notices for the ruby profile; api: one JSON request on
                  stdin, one status or {"error": code} line on stdout)
   ~/.hermes/hermes-agent/venv/bin/python rubyctl.py goals list|show|create|update|progress|note|milestone-add|milestone-done
@@ -2770,12 +2771,30 @@ def _notice_review(data: Path) -> int:
     print("Suggestions behind your notices (shown here only; reading changes nothing):")
     for line in lines:
         print(f"  {line}")
+    print("Use the tag without brackets: rubyctl notices feedback TAG helpful|not-helpful (local only)")
+    return 0
+
+
+def _notice_feedback(P: dict, tag: str, choice: str) -> int:
+    from ruby import notice_feedback, paths as ruby_paths
+    try:
+        data = P["data"]
+        if data.resolve() != data or ruby_paths.db_path(data).resolve() != ruby_paths.db_path(data):
+            raise ValueError("redirected_store")
+        route = _notice_call(P, "route", data)
+        sink = io.StringIO()
+        with contextlib.redirect_stdout(sink), contextlib.redirect_stderr(sink):
+            notice_feedback.record(data, tag, choice, route=route, clock=lambda: datetime.now(timezone.utc))
+    except (Exception, SystemExit):  # Never echo private text, target information or exception messages.
+        print("REFUSED: check notices status and review; feedback requires a current, open notice without a hold")
+        return 1
+    print(f"Local feedback saved: {tag} {choice}")
     return 0
 
 
 def notices_main(argv: list[str]) -> int:
-    """``notices status | select PLATFORM --confirm CODE | disconnect --revision REV | review | api`` over the ruby
-    profile of ``--hermes-home`` (never ``--data-dir``), through ``ruby.native_jobs``. Status writes nothing; no
+    """Native notice management, local review and owner feedback for the ruby profile of ``--hermes-home``
+    (never ``--data-dir``), through ``ruby.native_jobs``. Status writes nothing; no
     credential or deliver target is read or printed here."""
     if argv[:1] == ["api"]:
         rest = argv[1:]
@@ -2791,13 +2810,17 @@ def notices_main(argv: list[str]) -> int:
         return notices_api(Path(home_s).expanduser().absolute())
     from ruby import native_offers
     ap = argparse.ArgumentParser(prog="rubyctl.py notices", allow_abbrev=False)
-    ap.add_argument("verb", choices=["status", "select", "disconnect", "review", "api"])
-    ap.add_argument("platform", nargs="?", help="select: the platform key shown by `notices status`")
+    ap.add_argument("verb", choices=["status", "select", "disconnect", "review", "feedback", "api"])
+    ap.add_argument("platform", nargs="?", metavar="PLATFORM_OR_TAG", help="select: platform; feedback: review tag")
+    ap.add_argument("label", nargs="?", choices=("helpful", "not-helpful"))
     ap.add_argument("--confirm", help="select: the code shown for that platform by `notices status`")
     ap.add_argument("--revision", help="disconnect: the revision shown by `notices status`")
     ap.add_argument("--hermes-home", default=str(default_hermes_home()))
     a = ap.parse_args(argv)
-    if (a.verb == "select") != (a.platform is not None and a.confirm is not None) \
+    if a.verb == "feedback":
+        if not a.platform or not a.label or a.confirm is not None or a.revision is not None:
+            ap.error("usage: notices feedback TAG helpful|not-helpful")
+    elif a.label is not None or (a.verb == "select") != (a.platform is not None and a.confirm is not None) \
             or (a.verb != "select" and (a.platform is not None or a.confirm is not None)) \
             or (a.verb == "disconnect") != (a.revision is not None):
         ap.error({"select": "usage: notices select PLATFORM --confirm CODE",
@@ -2813,6 +2836,8 @@ def notices_main(argv: list[str]) -> int:
         return 2
     if a.verb == "review":
         return _notice_review(P["data"])
+    if a.verb == "feedback":
+        return _notice_feedback(P, a.platform, a.label)
     try:
         if a.verb == "select":
             _notice_call(P, "select", P["data"], a.platform, a.confirm)

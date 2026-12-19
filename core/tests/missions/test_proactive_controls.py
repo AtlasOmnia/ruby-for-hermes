@@ -74,7 +74,11 @@ def _tree(path: Path) -> dict:
             if n in ("ruby.db-wal", "ruby.db-shm"):
                 continue
             p = os.path.join(root, n)
-            out[os.path.relpath(p, path)] = hashlib.sha256(Path(p).read_bytes()).hexdigest()
+            # Windows forbids a second read of byte zero while the configuration lock is held.
+            # A regular zero-byte lock has exactly the empty hash; still compare every entry.
+            empty_lock = (os.name == "nt" and n == "config.lock" and not os.path.islink(p)
+                          and os.path.isfile(p) and os.stat(p).st_size == 0)
+            out[os.path.relpath(p, path)] = hashlib.sha256(b"" if empty_lock else Path(p).read_bytes()).hexdigest()
     return out
 
 
@@ -394,7 +398,7 @@ def test_expired_consent_is_never_renewed_without_an_explicit_apply(tmp_path):
     assert out["state"] == "on" and out["expires_at"] == (NOW + timedelta(days=7)).isoformat(timespec="seconds")
 
 
-@pytest.mark.parametrize("raw", [b"{", b"[" * 200000 + b"]" * 200000, b'{"schema": "x"}'])
+@pytest.mark.parametrize("raw", [b"{", pytest.param(b"[" * 200000 + b"]" * 200000, id="deep-400k"), b'{"schema": "x"}'])
 def test_invalid_consent_file_can_only_be_turned_off(tmp_path, raw):
     data = PW.make_world(tmp_path, now=NOW, records=[MEET])
     f = _runtime(data) / P.FILE

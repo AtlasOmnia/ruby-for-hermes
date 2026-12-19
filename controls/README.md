@@ -1,4 +1,4 @@
-# Ruby Controls (plugin 0.8.0, Ruby for Hermes Beta 8 development)
+# Ruby Controls (plugin 0.9.0, Ruby for Hermes Beta 10.3 source preview)
 
 **Personal meeting briefs** are opt-in under **Goals & routines → Prep work**. Review the effects before granting seven days of local previews. Setup or resuming prep work and a recorded STOP require separate acknowledgements. A HOLD blocks enabling, not revocation. Turning briefs off does not clear STOP or HOLD; if cleanup is incomplete, retry it from the same panel.
 
@@ -66,6 +66,10 @@ How a change is saved depends on what it is. Ruby's backend, rules and limits ar
 Revision numbers, digests, job names and codes are kept off the main screens. Where they help, they are under a
 closed "Technical details".
 
+## Feedback
+
+On **Home**, open **Feedback → Review outputs** to browse stored Ruby messages and rate them **Useful** or **Not useful**. See [coverage and privacy](../docs/INTEGRATIONS.md#was-a-suggestion-helpful). Output history is requested only on opening, changing pages or saving a rating. The authenticated Ruby profile can display eligible personal text; unverified or protected content stays hidden. Ruby writes the selected rating in its own database, including a separate `output_ratings` table for records without an existing rating field. No third-party account is changed.
+
 ## Privacy
 
 | Label | Ruby Controls |
@@ -73,8 +77,8 @@ closed "Technical details".
 | Data collected by the plugin authors | None |
 | Tracking, analytics, telemetry | None |
 | Network access | None. The page talks only to its own authenticated host routes; the backend opens no listener and makes no outbound request. |
-| Data shown | Ruby's own local status: saved settings, levels, counts, fixed codes and times, goal titles and notes, the steering text, routine titles and latest routine results. Shown on this Mac only. |
-| Data written | Nothing by the plugin itself. Ruby's own entry writes `workspace/controls/settings.json`, goal records, `workspace/PROACTIVE_PREFERENCES.md` or its routine list only after Ruby has checked the change in a preview and you press the button that applies it: **Save**, a one-press addition, or the confirm next to the control (see [The page](#the-page)). |
+| Data shown | Ruby's own local status: saved settings, levels, counts, fixed codes and times, goal titles and notes, the steering text, routine titles, latest routine results and explicitly opened output history. Visible to the authenticated client. |
+| Data written | Ruby stores ratings when you press a rating button. For other changes, Ruby's own entry writes `workspace/controls/settings.json`, goal records, `workspace/PROACTIVE_PREFERENCES.md` or its routine list only after Ruby has checked the change in a preview and you press the button that applies it: **Save**, a one-press addition, or the confirm next to the control (see [The page](#the-page)). |
 | Protected work | Text that repeats a protected work record is refused (`work_content`); work details are never echoed back. |
 | Secrets | Steering or routine text that looks like a credential is refused (`steering_secret`, `ideas_secret`); a routine result that looks like one is withheld. |
 | Model access | None. No model-facing tool, hook or command can read or change these settings. |

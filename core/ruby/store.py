@@ -1739,9 +1739,21 @@ def set_feedback(conn: sqlite3.Connection, offer_id: int, label: str, now: datet
     """The current label for an offer from one source; a changed reaction replaces it (spec §7a)."""
     if label not in FEEDBACK_LABELS:
         raise ValueError(f"unknown feedback label {label!r}")
-    conn.execute("INSERT INTO feedback(offer_id, label, reaction, source, recorded_at) VALUES (?,?,?,?,?) "
-                 "ON CONFLICT(offer_id, source) DO UPDATE SET label = excluded.label, reaction = excluded.reaction, "
-                 "recorded_at = excluded.recorded_at", (offer_id, label, reaction, source, iso(now)))
+    # Keep stable feedback IDs (outcome evidence points to them). A corrected
+    # source can have a smaller ID than another rating in the same UTC second.
+    # Allocate the fractional tie-breaker in the same SQLite write statement,
+    # preserving second-level comparisons with existing UTC window boundaries.
+    second = iso(now)[:19]
+    conn.execute("""
+        INSERT INTO feedback(offer_id, label, reaction, source, recorded_at)
+        SELECT :oid, :label, :reaction, :source, :sec || printf('.%09d+00:00',
+               max(:ns, coalesce(max(CASE WHEN substr(recorded_at,20,1)='.'
+                 THEN CAST(substr(recorded_at,21,9) AS INTEGER) ELSE 0 END)+1,0)))
+        FROM feedback WHERE offer_id=:oid AND substr(recorded_at,1,19)=:sec
+        ON CONFLICT(offer_id, source) DO UPDATE SET label = excluded.label, reaction = excluded.reaction,
+            recorded_at = excluded.recorded_at
+        """, dict(oid=offer_id, label=label, reaction=reaction, source=source,
+                  sec=second, ns=now.microsecond * 1000))
 
 
 def add_feedback(conn: sqlite3.Connection, offer_id: int, label: str, now: datetime,

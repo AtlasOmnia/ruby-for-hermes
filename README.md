@@ -14,7 +14,9 @@ Ruby hasn't paid the bill. It’s telling you what needs attention. If you want 
 
 **Start here:** [Try the demo](#try-ruby-without-connecting-anything) · [Choose connections](#what-can-i-connect) · [Install Ruby](docs/QUICKSTART.md) · [Browse the wiki](https://github.com/AtlasOmnia/ruby-for-hermes/wiki)
 
-**Beta 10.2 source preview:** [Try grouped briefings and delivery recovery](#try-follow-through-in-beta-102) or [practise a hotel change](#try-the-beta-9-simulator) with fictional reservations. Use the current source below. The [Beta 5 download](https://github.com/AtlasOmnia/ruby-for-hermes/releases/tag/v0.1.0-beta.5) predates both the simulator and [Beta 8 meeting briefs](docs/BETA8.md).
+**Beta 10.3 source preview — Integrations & Feedback.** [Connect your services](docs/INTEGRATIONS.md) and [rate suggestions](#rating-rubys-suggestions) without a command. Use the source on `main`; the Beta 5 download does not include these changes.
+
+**Earlier previews:** [Try grouped briefings and delivery recovery](#try-follow-through-in-beta-102) or [practise a hotel change](#try-the-beta-9-simulator) with fictional reservations. Use the current source below. The [Beta 5 download](https://github.com/AtlasOmnia/ruby-for-hermes/releases/tag/v0.1.0-beta.5) predates both the simulator and [Beta 8 meeting briefs](docs/BETA8.md).
 
 ## Try Ruby without connecting anything
 
@@ -80,7 +82,15 @@ From the extracted source folder on **Mac or Linux** with Python 3.11 or newer:
 
 The command creates a private folder in your home directory and prints its location. Delete just that folder when you’re finished. To make your own decisions, follow the [step-by-step guide](core/docs/design/beta9-simulation.md) to preview a task, approve it, or stop the simulation. The Windows briefing demo above is separate; the simulator needs Unix account information.
 
+## Rating Ruby’s suggestions
+
+If Ruby reminds you to return a library book, react to the message or reply “That was helpful” on a supported channel. If the channel only sends a generic alert, open **Ruby Controls → Home → Feedback → Review outputs**. Choose **Useful** or **Not useful** beside the item. You can change your rating later. [How feedback works](docs/INTEGRATIONS.md#was-a-suggestion-helpful).
+
+![Feedback in Ruby Controls with fictional suggestions](docs/images/feedback-preview.png)
+
 ## What can I connect?
+
+[Connection guide](docs/INTEGRATIONS.md): choose a Hermes destination, including WhatsApp or WhatsApp Cloud, and set up Gmail or Todoist. [TickTick](docs/TICKTICK.md) is a manual CSV review, not sync. The optional iPhone skill checks Reminders on demand; it does not add native feedback to iOS push notifications.
 
 We tested the connection choices in Ruby Controls with fictional data. These tests did not send live messages. See the [connector notes](docs/CONNECTORS.md) for separate read-only checks.
 
@@ -130,7 +140,7 @@ Suppose your garden club meets tomorrow to choose a planting date. Here’s an e
 >
 > Bring the volunteer list. Before you pick a planting date, check which Saturdays people can help.
 
-Ruby hasn’t contacted the volunteers or put a date on your calendar. **Meeting briefs are off by default.** In Ruby Controls 0.8.0 you can give Ruby permission for **7 days** to look up to **72 hours** ahead at personal meetings and prepare up to **3 new previews per day**. Work meetings are excluded.
+Ruby hasn’t contacted the volunteers or put a date on your calendar. **Meeting briefs are off by default.** In Ruby Controls 0.8.0 or later you can give Ruby permission for **7 days** to look up to **72 hours** ahead at personal meetings and prepare up to **3 new previews per day**. Work meetings are excluded.
 
 You’ll need a [separately configured local model](docs/BETA8.md#configure-the-local-model) and Ruby Missions turned on and its [separate schedule](docs/MISSIONS.md#running-on-a-schedule) running during your active hours. Approving briefs doesn’t start the schedule. Turning briefs off deletes the local previews but leaves Missions alone. [How to set up and stop meeting briefs](docs/BETA8.md)
 

@@ -231,22 +231,66 @@ def _write_bytes(data, name: str, body: bytes) -> None:
 
 
 class _Locked:
-    """Exclusive advisory lock on the workspace directory for one read-modify-write (POSIX; Windows relies on the
-    atomic replace alone)."""
+    """One cooperating settings writer per workspace, through final verification.
+
+    Windows uses exclusive creation of a global kernel object, not mutex ownership:
+    even re-entry from the same thread refuses. The last handle disappearing (also
+    on crash) releases the name. No workspace file is created on preview/refusal.
+    """
+
+    def _windows_lock(self):
+        import ctypes
+        from ctypes import wintypes
+        st = self.data.stat()
+        if not st.st_ino:
+            raise SetupError("unsafe_storage")
+        name = f"Global\\RubySettingsV1-{st.st_dev:x}-{st.st_ino:x}"
+        kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+        create = kernel.CreateMutexW
+        create.argtypes = [wintypes.LPVOID, wintypes.BOOL, wintypes.LPCWSTR]
+        create.restype = wintypes.HANDLE
+        close = kernel.CloseHandle
+        close.argtypes = [wintypes.HANDLE]
+        close.restype = wintypes.BOOL
+        ctypes.set_last_error(0)
+        handle = create(None, False, name)
+        error = ctypes.get_last_error()
+        if not handle:
+            raise SetupError("unsafe_storage")
+        try:
+            if error == 183:  # ERROR_ALREADY_EXISTS: another process is still writing
+                raise SetupError("busy")
+            _check_workspace(self.data)
+            if not os.path.samestat(st, self.data.stat()):
+                raise SetupError("unsafe_storage")
+            self._release = lambda: close(handle)
+        except BaseException:
+            close(handle)
+            raise
 
     def __init__(self, data):
-        self.data, self.fd = Path(data), None
+        self.data, self.fd, self._release = Path(data), None, None
 
     def __enter__(self):
         _check_workspace(self.data)
         if os.name == "posix":
             import fcntl
             self.fd = os.open(self.data, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | getattr(os, "O_CLOEXEC", 0))
-            fcntl.flock(self.fd, fcntl.LOCK_EX)
-            _check_workspace(self.data)
+            try:
+                fcntl.flock(self.fd, fcntl.LOCK_EX)
+                _check_workspace(self.data)
+            except BaseException:
+                os.close(self.fd)
+                raise
+        elif os.name == "nt":
+            self._windows_lock()
+        else:
+            raise SetupError("unsafe_storage")
         return self
 
     def __exit__(self, *exc):
+        if self._release is not None:
+            self._release()
         if self.fd is not None:
             os.close(self.fd)
 

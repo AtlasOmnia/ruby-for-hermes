@@ -405,3 +405,15 @@ def test_mixed_channel_source_is_malformed():
     from ruby.hands import authority
     assert not authority.check_source({"chat_id": CHAT, "message_id": "imsg:A1B2C3D4", "user_id": USER})
     assert authority.check_source({"chat_id": CHAT, "message_id": "901", "user_id": USER})
+
+
+def test_output_reply_is_not_consent(world, monkeypatch):
+    write_binding(world.home, world.fake)
+    conn, oid, pid = _sent_ask(world)
+    hook = _hook(world, monkeypatch)
+    for i, text in enumerate(("👍", "That was not helpful.")):
+        result = hook.call(_ev(text, reply_to="G-ASK", mid=f"A1B2C3D4-000{i}"), T0 + timedelta(minutes=2))
+        assert result == {"action": "skip", "reason": "ruby_feedback"}
+        row = conn.execute("SELECT label, source FROM feedback WHERE offer_id=?", (oid,)).fetchone()
+        assert tuple(row) == (("useful", "not_useful")[i], "reply")
+    assert not grants(world.root)

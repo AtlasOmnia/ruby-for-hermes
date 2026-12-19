@@ -73,7 +73,7 @@ from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
 
 PLUGIN = "ruby-controls"
-VERSION = "0.8.0"
+VERSION = "0.9.0"
 TARGET_PROFILE = "ruby"
 CONTRACT_SHA256 = "7dba94251eb79c33b64de85c9c7dba54f56924c51529f4368aee613f52fe17e1"
 CONTRACT_V2_SHA256 = "6e9b545151059e375b4d131c5a5f4a2471de33e4deb633dc30fd58102920378c"
@@ -1901,7 +1901,7 @@ PROVIDER_ENDPOINT_MAX = 300
 # Ruby's provider_setup service and its whole static import closure (model_binding for the model permission check).
 # Regenerate after any change to one of these files in Ruby core: sha256 of each file, exactly as committed (LF).
 PROVIDER_TRUST = {
-    "ruby/__init__.py": "f6a33f22f2c4da301841fdc2e311ebaf630ec26677046a2bf0fb44f3b1f7d980",
+    "ruby/__init__.py": "ed2732d3a055bf37a9285883691d3de2cb535cef1c9efbec724f3b8c861694ad",
     "ruby/almanac_setup.py": "47f39d049d7f9a856f40545627a66f7701f9665d3acf4e14680e2e1930631a8e",
     "ruby/collectors/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
     "ruby/collectors/almanac.py": "95b1191399f86fc3cdd3a3eab4480ea24b3bf5183986eb53e97cbe2a4ffe9308",
@@ -1915,9 +1915,9 @@ PROVIDER_TRUST = {
     "ruby/paths.py": "7481ca58c9179a1455bab79de49a4c79336e788759e2fda4190a8348aa54d7d5",
     "ruby/planning_firewall.py": "2aa2726b30ee6db1a4106cbd416a7bbddb52662a605aeb211d0c3bb88d43c3f9",
     "ruby/provider_choices.py": "905d54282535271870297b19b9bdef5aea5853ff0037bf42f525a9a59480057c",
-    "ruby/provider_setup.py": "28e50d17d096fcf9553bc0d400398fa31d66a102627d4faaa4990a6c8503f858",
+    "ruby/provider_setup.py": "2215c4d71e212efcfce145d4c8823d8e9a7cec5044493a0e7838021f2d7b3af1",
     "ruby/schedule.py": "61e12056c7e9ebc7bce33b4e15fb61b44ada8f5a7a312305348921bfa1680467",
-    "ruby/store.py": "b86a19f1374041b237794056091287dad0cdcca1a57b5dca43255111272a7990",
+    "ruby/store.py": "e1e4d0d545888afd4c6c6bd71b604b26a07767049cb9265ea2646d14bc5f51f9",
     "ruby/win_io.py": "8bf300ad51c41cb7ea85ee920a349e285e6fea7ec58363e2c8c14c2c4c47fb2d"
 }
 STATUS.update({"needs_providers": 501, "provider_unavailable": 503, "provider_bad_reply": 503,
@@ -2222,7 +2222,7 @@ HOST_ENTRY = "ruby/hermes_host.py"
 # The module-level import closure of ``ruby.hermes_host`` at the reviewed core (sha256 of each file, LF). Regenerate
 # with every Ruby core change to one of these files, together with ``PROVIDER_TRUST``.
 HOST_TRUST = {
-    "ruby/__init__.py": "f6a33f22f2c4da301841fdc2e311ebaf630ec26677046a2bf0fb44f3b1f7d980",
+    "ruby/__init__.py": "ed2732d3a055bf37a9285883691d3de2cb535cef1c9efbec724f3b8c861694ad",
     "ruby/collectors/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
     "ruby/collectors/base.py": "2a97df52ca3e16e6f9d4edeffe06f0ec7b2d6132cd2b8ce48abc6688cce3b6c2",
     "ruby/collectors/config.py": "49abe028befb89db12957c047a6c6f448953050c39255155ac97bbc08918fa26",
@@ -2236,7 +2236,7 @@ HOST_TRUST = {
     "ruby/provider_choices.py": "905d54282535271870297b19b9bdef5aea5853ff0037bf42f525a9a59480057c",
     "ruby/schedule.py": "61e12056c7e9ebc7bce33b4e15fb61b44ada8f5a7a312305348921bfa1680467",
     "ruby/secrets.py": "b4e97530339effb84b022fd865a8846b4e3e6ac941309df256b7445022f39f48",
-    "ruby/store.py": "b86a19f1374041b237794056091287dad0cdcca1a57b5dca43255111272a7990",
+    "ruby/store.py": "e1e4d0d545888afd4c6c6bd71b604b26a07767049cb9265ea2646d14bc5f51f9",
     "ruby/task_sources.py": "6be4782f0132b7c12e433c933f24ec7e104eaee16176ad67ad236fe274ad5ea1",
     "ruby/validate.py": "919d10e98020b10c32d4a7dbc6b6da5a97e3023dc1ed89d61ffd08c08aa0f774",
     "ruby/verbatim.py": "939655dd4f849b51647a97cf22a8bf3c52936b6ace04c6746df9caf510f089d6",
@@ -2815,7 +2815,7 @@ _NOTICE_OPAQUE = re.compile(r"[A-Za-z0-9_-]{16,128}")    # Ruby's opaque code / 
 NOTICES_TRUST: dict[str, str] = {
     "ruby/am_dates.py": "48fc7c9d66f87e35709e06d38a2e04bf8923ae748ceb64720741df13989f4865",
     "ruby/am_reconcile.py": "340605f25d8c7c1d62c37f98e60a191a67909287f8b024da57a97624d9090ca7",
-    "ruby/__init__.py": "f6a33f22f2c4da301841fdc2e311ebaf630ec26677046a2bf0fb44f3b1f7d980",
+    "ruby/__init__.py": "ed2732d3a055bf37a9285883691d3de2cb535cef1c9efbec724f3b8c861694ad",
     "ruby/acting.py": "5481486a2b4560df30a19b97a9890e5e012239d92b7906a4ee24a4d73f3d0e8b",
     "ruby/actions.py": "4916310c84cad1c62d49f6b2f07580b8a5626f3051600058e834ad3237e5e2c4",
     "ruby/asks.py": "c9a5a31950d0b56e11c096d8195571b5bf4b2f6dfb8ed6aa2ed11aceb34b36e9",
@@ -2857,10 +2857,10 @@ NOTICES_TRUST: dict[str, str] = {
     "ruby/dayplan/replies.py": "b265d361f77c455c8737202df757e135c90783093bb1792731dbb2f909bf0f40",
     "ruby/dayplan/schema.py": "22c100387e1c00ec904b1f3f16eae9b708b0314fdcc46a8b759b7c1867b3223b",
     "ruby/digest.py": "cbc056292532f44bd32760c39ea7f8d2ea81db101c278f9916be6d73fb2780ce",
-    "ruby/dream.py": "9877f6a923eb3eeac9dc3d0aba85744c9a51348c25ccccab162756ce1548ada1",
+    "ruby/dream.py": "b9a0a3cb18ef711464ac428c2541ca05bb5c82332f94998d949f5259dfdabf45",
     "ruby/extract.py": "b5855f4eb3ea72b99beebeaeaa5b7eca09180fefba490fe40297e08ae72eb7ca",
     "ruby/findings.py": "87c3c144722a70835eb6ca80063a5795095f58402645e0012676339958e3ba5e",
-    "ruby/followups.py": "2983a6e744ddbf1b2ea0a1a2722f0ae4a2d0b29bab53fbb48732bde35969b661",
+    "ruby/followups.py": "eecd41e1e7c5f416db6c57c185b01a149d77f9055f2bd02e24cf2a057281f80f",
     "ruby/goals.py": "9ba07b32da62ee20c10976f42c2a87450a1663f63c478bcc1c12f5828a0bd534",
     "ruby/google_brief.py": "149eb58a51c9958162bb82d13b1964ec7d9b0e0efde8c1937428c48bac5325ff",
     "ruby/gpulease.py": "7eac6023c5b2fca63902324227e0302ad4e20f2e5d46fd788bd7a015f70ff1eb",
@@ -2885,7 +2885,7 @@ NOTICES_TRUST: dict[str, str] = {
     "ruby/issuer.py": "e9ad80133db60ce9055f8453d4dbba80ba349ba8a9f1c09cb1908e17fee9128c",
     "ruby/judge.py": "ea569327b524751785a19dc5ab515118a2f0cfc6e1397bbbe153ba6aea525688",
     "ruby/judge_tick.py": "548434b02711b4bec5119ea0805625f695df08bb56e3cade4be71d29f8b606b4",
-    "ruby/learn.py": "cf9b056db09e48e085e367f9a75aaf8d6f1e12963d2edf1ce06c731210611bc1",
+    "ruby/learn.py": "5a400be87f0dfeb489a8777575eb36cd669d1d4abab63f204598ee5a793167de",
     "ruby/learned.py": "7415db3bb60306f1dc4574ba50f1182629e05566b13c6b4e83f426213d899ff2",
     "ruby/local_chat.py": "c57f2dceaa4c3a0bac351462dc026aa1ae67e75a124b54dd2dc6884f8907d607",
     "ruby/local_transport.py": "66874b0f6d4c42e0212a7359d556be963d26d81826010c5623bbaa624dc99bd9",
@@ -2902,7 +2902,7 @@ NOTICES_TRUST: dict[str, str] = {
     "ruby/model_binding.py": "a2d141e1db48e6bf363b7e91dfe75719f5753706e95e449b85746434bca12de2",
     "ruby/native_jobs.py": "6199ccd3192421379f8589b6530e6d3c5b4551f7440264c2e16df9437cb6d4e2",
     "ruby/native_offers.py": "55c903c82f893ffadc7fdadf9b8e185bafd88e387c59c1b73d259dc0064a9ef7",
-    "ruby/native_targets.py": "534c67d49f63a2db97c9e11fdda3c8424057a13e280542fdd625e2bb9c6075e3",
+    "ruby/native_targets.py": "307c47a3de347fbae73fe0a8cc3e724732844d2bdd574a5fdeaf9e7e393f6b02",
     "ruby/outage.py": "71fd91e687b70125f1549cd6f6e3760c44f506908a76346f66db59d80a97ec81",
     "ruby/outbound_http.py": "b1952013155d4efcabb6a0befb0c321cd41b4a0c1c8e56990e32840e1debd989",
     "ruby/outcomes.py": "78677ac58cef4708ecca6bd4cb68e0138fbc0a2e5718a5015e42036c4844afda",
@@ -2921,7 +2921,7 @@ NOTICES_TRUST: dict[str, str] = {
     "ruby/prompt.py": "8e41dc745e5f5e1aea7c3fcd9739268b7b734f1aca68f27424b18e32e433e7ff",
     "ruby/provider_choices.py": "905d54282535271870297b19b9bdef5aea5853ff0037bf42f525a9a59480057c",
     "ruby/provider_runtime.py": "0a37d9072864fcfb124c1cd90e622a7e9f325438e0fe78fe83cd12d4be6f1619",
-    "ruby/provider_setup.py": "28e50d17d096fcf9553bc0d400398fa31d66a102627d4faaa4990a6c8503f858",
+    "ruby/provider_setup.py": "2215c4d71e212efcfce145d4c8823d8e9a7cec5044493a0e7838021f2d7b3af1",
     "ruby/questions.py": "44c697ee721d7d43775e0bf5dca0f24ad032116b1ac2d4c69bec2c1a002df016",
     "ruby/reschedule.py": "2e6d9b144690f58d4ced1b80d9004317a1ab3887dc3869d76f62b6b2aa58e386",
     "ruby/rhythm.py": "da8e9b2bc11c723ece55dc64306dc3ad7e882e3fa0abdff45f0637b1646e1d47",
@@ -2939,7 +2939,7 @@ NOTICES_TRUST: dict[str, str] = {
     "ruby/sqlite_observer.py": "ea6b6538ce5cd3101e62f58e4f3f80d19e6edd62923d04265565711e31873635",
     "ruby/stable_read.py": "ecd0470d102b12c08d6a8c976921e4826093a277f72ddf55af9a886b3a2f22be",
     "ruby/steering.py": "a9a0b482e24f818ceb4b0d9538dd455d90e595370cfd9cac7c9a13762550b337",
-    "ruby/store.py": "b86a19f1374041b237794056091287dad0cdcca1a57b5dca43255111272a7990",
+    "ruby/store.py": "e1e4d0d545888afd4c6c6bd71b604b26a07767049cb9265ea2646d14bc5f51f9",
     "ruby/support_budget.py": "8d4931b0c66d64f42293e195dfe009561d3e9f8285fc7b17c8e430863ac0fb68",
     "ruby/task_sources.py": "6be4782f0132b7c12e433c933f24ec7e104eaee16176ad67ad236fe274ad5ea1",
     "ruby/threads.py": "795eae536f55034ec22930af79f99c4223503b21a8e237406361a8274d2192ce",
@@ -3199,9 +3199,109 @@ async def notices_change(request: Request):
     return res["status"] if res["ok"] else _fail(res["code"])
 
 
+# Output history is only loaded on an explicit visit. One short-lived, single-use
+# row reference per displayed item. No output text kept in the dashboard worker.
+_OUTPUT_ENTRY = "ruby/output_feedback.py"
+_OUTPUT_PIN = "04c65019e8fcac9189038287caa491779822f3de129373d410447f29ae9e1bdc"
+_OUTPUT_DRIVER = """
+import json, os, sys
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).parent))
+from ruby.output_feedback import command
+print(json.dumps(command(Path(os.environ['HERMES_HOME']) / 'workspace', **json.load(sys.stdin))))
+"""
+_output_rows = {}
+
+
+def _output_call(home, req):
+    files, bad = _provider_files(home, {**NOTICES_TRUST, _OUTPUT_ENTRY: _OUTPUT_PIN}, optional=_OUTPUT_ENTRY)
+    env = _child_env(home)
+    if bad or not files or env is None:
+        return None
+    snap = _mission_snapshot(home, {**files, "outputs.py": _OUTPUT_DRIVER.encode()}, prefix="rc-outputs-")
+    if snap is None:
+        return None
+    try:
+        result = subprocess.run([_child_python(), "-I", "-B", str(snap / "outputs.py")], input=json.dumps(req),
+                                capture_output=True, env=env, timeout=10, cwd=str(home), **_child_options())
+        if result.returncode or len(result.stdout) > 2100000:
+            return None
+        return json.loads(result.stdout)
+    except (OSError, ValueError, RecursionError, subprocess.SubprocessError):
+        return None
+    finally:
+        shutil.rmtree(snap, ignore_errors=True)
+
+
+def _output_key(value):
+    return isinstance(value, str) and re.fullmatch(r"[srdpfmbaz]:[1-9][0-9]{0,18}", value) is not None
+
+
+def _output_page(home, doc):
+    if (not isinstance(doc, dict) or set(doc) != {"items", "next"} or not isinstance(doc["items"], list)
+            or len(doc["items"]) > 20 or not _output_cursor(doc["next"])):
+        return False
+    for item in doc["items"]:
+        if (not isinstance(item, dict) or set(item) != {"at","kind","state","text","key","revision","rating"}
+                or not _output_key(item["key"]) or not _watch_ref(item["revision"])
+                or item["state"] not in ("confirmed", "unconfirmed")
+                or item["kind"] not in ("suggestion", "digest", "brief", "midday", "wrap", "checkin", "followup", "reminder", "reset")
+                or item["rating"] not in (None, "useful", "not_useful")
+                or not isinstance(item["at"], str) or not re.fullmatch(r"[0-9T:+.-]{19,35}", item["at"])
+                or item["text"] is not None and (not isinstance(item["text"], str) or len(item["text"]) > 8000)):
+            return False
+    with _lock:
+        now = time.monotonic()
+        for token in list(_output_rows):
+            if _output_rows[token][0] <= now:
+                del _output_rows[token]
+        for item in doc["items"]:
+            while len(_output_rows) >= 512:
+                del _output_rows[next(iter(_output_rows))]
+            token = secrets.token_hex(32)
+            _output_rows[token] = (now+INTENT_TTL_S, _worker, home, item["key"], item["revision"])
+            item["revision"] = token
+    return True
+
+
+def _output_cursor(value):
+    return value is None or isinstance(value, str) and re.fullmatch(r"[0-9T:+.-]{19,35}\|[srdpfmbaz]:[1-9][0-9]{0,18}", value)
+
+
+@router.post("/output-feedback")
+async def output_feedback(request: Request):
+    doc, err = await _body(request)
+    if err:
+        return _fail(err)
+    scope = _scope()
+    bad = _target_ok(scope, doc)
+    if bad:
+        return _fail(bad)
+    home = scope["home"]
+    req = dict(doc)
+    del req["target_profile"]
+    if req.get("op") == "list" and set(req) == {"op","before"} and _output_cursor(req["before"]):
+        page = await run_in_threadpool(_output_call, home, req)
+        if _output_page(home, page):
+            return JSONResponse(page, headers={"Cache-Control":"no-store"})
+        return _fail("feedback_unavailable")
+    if (set(req) != {"op","key","revision","rating"} or req["op"] != "rate" or not _output_key(req["key"])
+            or req["rating"] not in ("useful","not_useful") or not _watch_ref(req["revision"])):
+        return _fail("invalid:payload")
+    with _lock:
+        saved = _output_rows.pop(req["revision"], None)
+    if not saved or saved[0] <= time.monotonic() or saved[1:4] != (_worker, home, req["key"]):
+        return _fail("intent_invalid")
+    req["revision"] = saved[4]
+    result = await run_in_threadpool(_output_call, home, req)
+    if result != {"saved": True}:
+        return _fail("feedback_unavailable")
+    return {"saved": True}
+
+
 # Practice has its own complete stdlib-only closure. No agent imports, provider pins or mission trust fallback.
 WATCH_TRUST = {
-    "ruby/__init__.py": "f6a33f22f2c4da301841fdc2e311ebaf630ec26677046a2bf0fb44f3b1f7d980",
+    "ruby/__init__.py": "ed2732d3a055bf37a9285883691d3de2cb535cef1c9efbec724f3b8c861694ad",
     "ruby/responsibilities.py": "78768d4fdb7b3bce0061acc59084de0b214ca4afbaa87318205b0b5d264eebe9",
     "ruby/watch_health.py": "bf5d814b54af86f4c49ba782f974bf5590c4fb8d3554c85030279ab4ff35d71d",
     "ruby/watch_controls.py": "bb9ef2a5b94a5569364c42dcaded96042f1fb1b62ca7f7fc369ffe910c0c3bbf",

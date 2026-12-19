@@ -16,7 +16,7 @@ only when every one of these holds against the :class:`~ruby.channel_adapter.Bin
   :data:`~ruby.channel_adapter.FEEDBACK_WINDOW`; the inbound message id has not been consumed (replay) and is not one
   of Ruby's own anchors (echo).
 
-Vocabulary: a single 👍 ❤ 🔥 💯 👎 💩 🤔 (``ruby.feedback.EMOJI_LABELS``) or "too much" / "too many" / "too often"
+Vocabulary: a keyboard emoji or explicit assessment (``ruby.feedback.reply_rating``), or "too much" / "too many" / "too often"
 (``ruby.feedback.TOO_MUCH`` -> ``not_useful``). Consent, apply, undo, handling, day-plan and phone-control words
 are refused as ``no_authority``: this channel never approves, applies, undoes, mutes, pauses or marks anything.
 Other text is ``not_feedback`` (not consumed). The label is written with ``store.set_feedback(source="reply")`` only
@@ -68,9 +68,9 @@ def classify(text) -> tuple[str, str | None, str | None]:
         return "control", None, None
     if norm in feedback.TOO_MUCH:
         return "label", "not_useful", "too much"
-    label = feedback.EMOJI_LABELS.get(feedback._norm(raw))
-    if label is not None:
-        return "label", label, raw[:16]
+    rating = feedback.reply_rating(text)
+    if rating is not None:
+        return "label", rating[0], rating[1]
     return "not_feedback", None, None
 
 

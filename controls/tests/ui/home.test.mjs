@@ -661,11 +661,11 @@ test('For you: the forYou prop contract (tag, tone, text, action); the card is h
   assert.deepEqual(pressed, ['health', 'packet'])
 })
 
-test('Home order: hero, Right now, Today, then For you beside How it\u2019s going; nothing of Schedule, Style or Setup', async () => {
+test('Home order: hero, Feedback, Right now, Today, then For you beside How it\u2019s going; nothing of Schedule, Style or Setup', async () => {
   const forYou = [{ key: 'ok', tone: 'ok', tag: 'All good', text: 'Everything is connected and working.' }]
   const { el } = await mount(makeCtx({ '/state': state4(fx4('status-v4-acceptance')) }), { forYou })
   assert.deepEqual([...el.querySelectorAll('[data-rc=settings] section[aria-label]')].map((s) => s.getAttribute('aria-label')),
-    ['Ruby right now', 'Right now', 'Today', 'For you', 'How it\u2019s going'])
+    ['Ruby right now', 'Feedback', 'Right now', 'Today', 'For you', 'How it\u2019s going'])
   const grid = q(el, '[data-rc=for-you]').parentNode
   assert.ok(grid.classList.contains('rc-grid'))
   assert.equal(q(grid, 'section[aria-label="How it\u2019s going"]').parentNode, grid)

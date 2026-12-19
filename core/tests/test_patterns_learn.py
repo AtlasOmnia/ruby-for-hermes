@@ -161,9 +161,9 @@ def test_learn_strengthens_weakens_from_feedback_and_is_idempotent(data_dir):
     assert out["outcome"] == "done", out
     conn = store.open_store(data_dir)
     status, counts = _learn_counts(conn)
-    assert status == "done" and counts["evidence"] == {"useful": 1, "not_useful": 1, "ignored": 1, "missed": 0}
+    assert status == "done" and counts["evidence"] == {"useful": 1, "not_useful": 1, "ignored": 0, "missed": 0}
     g, b = patterns.get(conn, good), patterns.get(conn, bad)
-    assert (g["useful"], b["not_useful"], b["ignored"]) == (1, 1, 1)
+    assert (g["useful"], b["not_useful"], b["ignored"]) == (1, 1, 0)
     # the same day learned again (forced re-run of the stage) never double counts
     conn.execute("DELETE FROM dream_stages WHERE stage = 'learn'")
     conn.execute("UPDATE dream_runs SET status = 'running'")
@@ -171,6 +171,60 @@ def test_learn_strengthens_weakens_from_feedback_and_is_idempotent(data_dir):
     _run_dream(data_dir, {"patterns": []})
     conn = store.open_store(data_dir)
     assert patterns.get(conn, good)["useful"] == 1 and patterns.get(conn, bad)["not_useful"] == 1
+    conn.close()
+
+
+def test_confirmed_silence_is_weak_bounded_and_never_pattern_evidence(data_dir):
+    conn = store.open_store(data_dir)
+    pid = patterns.propose(conn, overdue_pattern(), origin="live", now=DAY)
+    for i in range(12):
+        _offer(conn, f"todoist:private-{i}", DAY, pids=[pid], label="no_reaction" if i else None)
+    oid = _offer(conn, "calendar:private", DAY, pids=[pid], shown=False, label="no_reaction")
+    conn.execute("INSERT INTO deliveries(offer_id, transport, status, attempted_at) VALUES (?,?,?,?)",
+                 (oid, "native:test", "unconfirmed", store.iso(DAY)))
+    cfg = dream.parse_config({})
+    replay = dream.stage_replay(conn, NIGHT, cfg, FIRE)
+    assert replay["kinds"]["calendar"]["score"] == 0.5
+    weak = replay["kinds"]["todoist"]
+    assert 0.5 < weak["score"] < 0.667 and weak["useful"] == weak["ignored"] == 0
+    assert replay["weak_positive"] == weak["weak_positive"] == 12
+    assert "private" not in json.dumps(replay)
+    stage = dream.stage_learn(conn, NIGHT, cfg, FIRE, {"data": data_dir, "router": object()})
+    stage["apply"]()
+    assert not conn.execute("SELECT 1 FROM pattern_events").fetchone()
+    assert patterns.get(conn, pid)["status"] == "candidate"
+    store.set_feedback(conn, oid, "not_useful", FIRE, source="native_owner")
+    assert dream.usefulness(conn, *dream._day(NIGHT))["calendar"]["score"] == 0.333
+    conn.close()
+
+
+def test_late_explicit_feedback_replaces_silence_and_corrects_prior_day(data_dir):
+    conn = store.open_store(data_dir)
+    pid = patterns.propose(conn, overdue_pattern(), origin="live", now=DAY)
+    oid = _offer(conn, "todoist:1", DAY, pids=[pid], label="no_reaction")
+    cfg = dream.parse_config({})
+
+    def apply(day):
+        dream.stage_learn(conn, day, cfg, FIRE, {"data": data_dir})["apply"]()
+
+    apply(NIGHT)
+    store.set_feedback(conn, oid, "not_useful", DAY + timedelta(days=1), source="chat")
+    apply("2026-11-27")
+    assert patterns.get(conn, pid)["not_useful"] == 1
+    store.set_feedback(conn, oid, "tune", DAY + timedelta(days=1, hours=1), source="reply")
+    store.set_feedback(conn, oid, "useful", DAY + timedelta(days=2), source="chat")
+    store.set_feedback(conn, oid, "no_reaction", DAY + timedelta(days=2, hours=1))
+    apply("2026-11-28")
+    apply("2026-11-28")
+    p = patterns.get(conn, pid)
+    assert (p["useful"], p["not_useful"], p["ignored"]) == (1, 0, 0)
+    k = dream.usefulness(conn, *dream._day(NIGHT))["todoist"]
+    assert k["score"] == 0.667 and k["weak_positive"] == 0
+    store.set_feedback(conn, oid, "tune", DAY + timedelta(days=3), source="chat")
+    apply("2026-11-29")
+    assert not conn.execute("SELECT 1 FROM pattern_events").fetchone()
+    assert patterns.get(conn, pid)["useful"] == 0
+    assert dream.usefulness(conn, *dream._day(NIGHT))["todoist"]["score"] == 0.5
     conn.close()
 
 

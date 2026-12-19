@@ -255,6 +255,15 @@ def known_busy(conn, now: datetime) -> list:
 
 
 def _update(conn, fid: int, now: datetime, **fields) -> None:
+    if fields.get("rescheduled") == 1 and fields.get("sent_at", False) is None:
+        # A reschedule reuses the live row once. Keep only the original times and
+        # receipt flags for Controls; never keep the old routing IDs or body.
+        conn.execute("CREATE TABLE IF NOT EXISTS prior_checkins("
+                     "followup_id INTEGER PRIMARY KEY, sent_at TEXT, reminded_at TEXT, "
+                     "sent_ok INTEGER NOT NULL, reminded_ok INTEGER NOT NULL)")
+        conn.execute("INSERT OR IGNORE INTO prior_checkins SELECT id, sent_at, reminded_at, "
+                     "message_id IS NOT NULL, reminder_message_id IS NOT NULL FROM followups "
+                     "WHERE id=? AND sent_at IS NOT NULL", (fid,))
     fields["updated_at"] = store.iso(now)
     conn.execute(f"UPDATE followups SET {', '.join(f'{k} = ?' for k in fields)} WHERE id = ?",
                  (*fields.values(), fid))

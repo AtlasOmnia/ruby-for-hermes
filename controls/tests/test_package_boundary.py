@@ -47,7 +47,7 @@ def test_shipped_python_imports_only_documented_public_hermes_modules():
                                          ("POST", "/control/intent"), ("POST", "/control"),
                                          ("POST", "/ideas/preview"), ("POST", "/ideas/commit"),
                                          ("GET", "/missions/state"), ("POST", "/missions/intent"),
-                                         ("POST", "/missions/commit")])
+                                         ("POST", "/missions/commit"), ("POST", "/output-feedback")])
 @pytest.mark.parametrize("headers", [{}, {"X-Hermes-Session-Token": "forged"}, {"Authorization": "Bearer forged"}])
 def test_host_gate_refuses_every_route_without_valid_session(host, ruby_ws, method, path, headers):
     client, _ = host

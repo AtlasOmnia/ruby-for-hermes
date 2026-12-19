@@ -271,7 +271,8 @@ def test_scheduled_tick_reads_saved_kanban_choice_through_hermes_cron(tmp_path):
     assert saved == "selected"
 
     # The scheduled entry: Hermes' cron runner spawns the installed ruby_tick.py; nothing here passes a host.
-    run = _json(_py(tmp_path, profile, f"JOB = {job!r}\n" + textwrap.dedent(RUN_JOB), path=[AGENT]))
+    run = _json(_py(tmp_path, profile, f"JOB = {job!r}\n" + textwrap.dedent(RUN_JOB), path=[AGENT],
+                    RUBY_NOW="2026-12-15T10:00:00-05:00"))
     assert run == {"ok": True, "final": "[SILENT]", "err": None}
     first = _last_tick(ws)
     srcs = first["coverage"]["sources"]
@@ -283,7 +284,8 @@ def test_scheduled_tick_reads_saved_kanban_choice_through_hermes_cron(tmp_path):
 
     # Revoked in Hermes: the Kanban toolset is turned off; the next scheduled tick refuses, nothing substitutes.
     _toolsets(profile, False)
-    run = _json(_py(tmp_path, profile, f"JOB = {job!r}\n" + textwrap.dedent(RUN_JOB), path=[AGENT]))
+    run = _json(_py(tmp_path, profile, f"JOB = {job!r}\n" + textwrap.dedent(RUN_JOB), path=[AGENT],
+                    RUBY_NOW="2026-12-15T10:30:00-05:00"))
     assert run["ok"] is True and run["final"] == "[SILENT]"
     second = _last_tick(ws)
     assert second["rows"] == first["rows"] + 1
@@ -298,7 +300,8 @@ def test_scheduled_tick_reads_saved_kanban_choice_through_hermes_cron(tmp_path):
         from ruby import provider_setup
         print(json.dumps(provider_setup.disconnect(Path(os.environ["HERMES_HOME"]) / "workspace", "all") is not None))
     """, path=[scripts])) is True
-    run = _json(_py(tmp_path, profile, f"JOB = {job!r}\n" + textwrap.dedent(RUN_JOB), path=[AGENT]))
+    run = _json(_py(tmp_path, profile, f"JOB = {job!r}\n" + textwrap.dedent(RUN_JOB), path=[AGENT],
+                    RUBY_NOW="2026-12-15T11:00:00-05:00"))
     assert run["ok"] is True
     third = _last_tick(ws)
     assert third["rows"] == second["rows"] + 1 and not third["reason"].startswith("provider:")

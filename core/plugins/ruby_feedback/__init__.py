@@ -5,7 +5,7 @@ Three supported extension points, nothing else (no tools, no commands, no platfo
 - ``gateway_platform_event`` (observer; the gateway has already authorized the actor): a Telegram ``reaction``
   on one of Ruby's messages becomes a feedback label (spec §7a). The callback always returns ``None``: a reaction
   never starts a model turn and never produces a reply.
-- ``pre_gateway_dispatch`` (S6, observer only — always returns ``None``, never skips or rewrites): a Telegram reply
+- ``pre_gateway_dispatch`` (S6): explicit ratings of a confirmed output skip the model turn. Otherwise, a Telegram reply
   to the message that carried one of Ruby's open questions is stored as the user's answer (spec §11) before any model
   turn, so recording it needs no turn and no cloud. This hook runs before gateway auth, so the code accepts only a
   reply in Ruby's own home chat (``TELEGRAM_HOME_CHANNEL`` in the profile ``.env``, else the ``config.yaml`` telegram
@@ -294,7 +294,7 @@ def _reply_home(source) -> Path | None:
 
 def pre_gateway_dispatch(event=None, **_kwargs):
     """Record replies to Ruby's questions (observer). S17: a phone control command or a bound ``go`` reply from the
-    authorized user is handled here by code and then skipped (no model turn); everything else returns None."""
+    authorized user, or an exact output rating, is handled by code and skipped (no model turn)."""
     try:
         source = getattr(event, "source", None)
         if source is None or getattr(event, "internal", False):
@@ -354,10 +354,13 @@ def pre_gateway_dispatch(event=None, **_kwargs):
                       reply_to_message_id=reply_to, text=text, now=now,
                       sender_id=str(uid) if uid is not None else None, allowed_users=ident["allowed_users"])
             out = None
-            if questions.record_reply(conn, **kw) is None:
+            rating = feedback.reply_rating(text)
+            if rating is not None or questions.record_reply(conn, **kw) is None:
                 # v0.11 "too much"; S10 "undo"; S16c Day Driver words; S17 "go" / "do it" (grants)
                 out = feedback.record_text_feedback(conn, message_id=str(mid) if mid is not None else None,
                                                     transport="telegram", **kw)
+            if rating is not None and isinstance(out, dict) and out.get("label"):
+                return {"action": "skip", "reason": "ruby_feedback"}
             if isinstance(out, dict) and out.get("confirm"):
                 phone.confirm(conn, home, out["confirm"], now, TRANSPORT)
                 return {"action": "skip", "reason": "ruby_consent"}
@@ -426,10 +429,13 @@ def _imsg_dispatch(home: Path, event, source):
             kw = dict(home_chat_id=cfg.chat_guid, chat_id=str(chat), chat_type="dm", from_bot=False,
                       reply_to_message_id=str(reply_to), text=text, now=now, sender_id=str(uid),
                       allowed_users={cfg.allowed_sender})
-            if questions.record_reply(conn, **kw) is not None:
+            rating = feedback.reply_rating(text)
+            if rating is None and questions.record_reply(conn, **kw) is not None:
                 return None
             out = feedback.record_text_feedback(conn, message_id=str(mid) if mid is not None else None,
                                                 transport="imessage", **kw)
+            if rating is not None and isinstance(out, dict) and out.get("label"):
+                return {"action": "skip", "reason": "ruby_feedback"}
             if isinstance(out, dict) and out.get("confirm"):
                 phone.confirm(conn, home, out["confirm"], now, TRANSPORT)
                 return {"action": "skip", "reason": "ruby_consent"}

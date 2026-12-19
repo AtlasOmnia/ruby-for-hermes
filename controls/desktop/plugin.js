@@ -2617,7 +2617,7 @@ export function V4Board({ ctx, desc, st, reload, place = 'home', wide = true, fo
     `At most ${desc.hard_ceiling.weekday} texts a weekday, ${desc.hard_ceiling.weekend} a weekend day, ${desc.hard_ceiling.per_hour} an hour, at least ${desc.hard_ceiling.min_gap_min} min apart. Stop, Hold and Pause always win. Nothing is sent outside Ruby\u2019s hours. Controls never change what Ruby may read or do.`)
   const permsCard = fold('Permissions', 'Permissions and sources (read-only)', (st.permissions && st.permissions.note) || 'Not reported.')
 
-  const own = place === 'home' ? [hero, msgBox, ...upgradeNotes, rightNowCard, todayCard,
+  const own = place === 'home' ? [hero, msgBox, ...upgradeNotes, stale ? null : e(OutputFeedback, { key: `feedback-${outputEpoch()}`, ctx }), rightNowCard, todayCard,
     forYouCard || accCard ? e('div', { className: 'rc-grid' }, forYouCard, accCard) : null]
     : place === 'schedule' ? [intro('When and how much', 'Set it once. Ruby follows it every day until you change it.'), ...upgradeNotes, levelCard, hoursCard, timesCard]
       : place === 'style' ? [intro('How Ruby talks to you', 'This changes Ruby\u2019s wording. It never changes how often Ruby texts.'), ...upgradeNotes, toneCard, checkinCard, followCard]
@@ -5533,6 +5533,86 @@ const noticeErrText = (code) => {
 const NOTICE_CLI_BASE = 'HERMES_HOME=~/.hermes/profiles/ruby PYTHONPATH=~/.hermes/hermes-agent ~/.hermes/hermes-agent/venv/bin/python rubyctl.py notices'
 export const NOTICE_CLI = { status: `${NOTICE_CLI_BASE} status`, select: `${NOTICE_CLI_BASE} select <platform> --confirm <code>`,
   disconnect: `${NOTICE_CLI_BASE} disconnect --revision <revision>`, review: `${NOTICE_CLI_BASE} review` }
+
+const OUTPUT_KINDS = { suggestion: 'Suggestion', brief: 'Morning brief', midday: 'Midday check-in', wrap: 'Daily wrap-up', digest: 'Digest',
+  checkin: 'Plan check-in', followup: 'Follow-up', reminder: 'Reminder', reset: 'Reset' }
+function validOutputs(page) {
+  if (!exactKeys(page, ['items', 'next']) || !Array.isArray(page.items) || page.items.length > 20 ||
+      !(page.next === null || (isStr(page.next) && page.next.length))) return false
+  const seen = new Set()
+  for (const row of page.items) {
+    if (!exactKeys(row, ['key', 'revision', 'kind', 'at', 'text', 'state', 'rating']) ||
+        !isStr(row.key) || !/^[srdpfmbaz]:[0-9]+$/.test(row.key) || seen.has(row.key) ||
+        !isStr(row.revision) || !/^[a-f0-9]{64}$/.test(row.revision) ||
+        !isStr(row.kind) || !Object.hasOwn(OUTPUT_KINDS, row.kind) ||
+        !isStr(row.at) || !Number.isFinite(Date.parse(row.at)) || !(row.text === null || isStr(row.text)) ||
+        !['confirmed', 'unconfirmed'].includes(row.state) || ![null, 'useful', 'not_useful'].includes(row.rating)) return false
+    seen.add(row.key)
+  }
+  return true
+}
+
+// Private rows live only in this Home card. No effect or shell poll loads them.
+const outputEpoch = () => typeof gatewayActivationEpoch === 'function' ? gatewayActivationEpoch() : 0
+function OutputFeedback({ ctx }) {
+  const [view, setView] = useState(null)
+  const flight = useRef(null)
+  React.useLayoutEffect(() => () => { flight.current = null }, [ctx])
+  function hide() { flight.current = null; setView(null) }
+  async function request(before, row, rating) {
+    if (flight.current || host.state.profile.get() !== TARGET) return
+    const ticket = {}
+    flight.current = ticket
+    const epoch = outputEpoch()
+    if (row && view.epoch !== epoch) { hide(); return }
+    const current = () => flight.current === ticket && host.state.profile.get() === TARGET && outputEpoch() === epoch
+    const post = body => ctx.rest('/output-feedback', { method: 'POST', body: { target_profile: TARGET, ...body } })
+    setView({ busy: true, message: row ? 'Saving rating…' : 'Loading outputs…' })
+    let saved = false
+    try {
+      if (row) {
+        const answer = await post({ op: 'rate', key: row.key, revision: row.revision, rating })
+        if (!current()) return
+        if (!exactKeys(answer, ['saved']) || answer.saved !== true) throw new Error('unconfirmed')
+        saved = true
+      }
+      const page = await post({ op: 'list', before })
+      if (!current()) return
+      if (!validOutputs(page) || (before && page.next === before)) throw new Error('invalid page')
+      setView({ page, before, epoch, message: saved ? 'Rating saved.' : '' })
+    } catch {
+      if (current()) setView({ error: true, message: saved ? 'Rating saved, but the list could not refresh.'
+        : row ? 'Ruby could not confirm your rating. Reload to check the latest version.' : 'Ruby could not load outputs.' })
+    } finally {
+      if (flight.current === ticket) {
+        if (!current()) setView(null)
+        flight.current = null
+      }
+    }
+  }
+  const page = view && view.page
+  return e('section', { className: 'rc-card', 'aria-label': 'Feedback' },
+    e('div', { className: 'rc-hrow' }, e('h2', null, 'Feedback'),
+      e('button', { type: 'button', 'aria-expanded': !!view, onClick: view ? hide : () => request(null) }, view ? 'Hide outputs' : 'Review outputs')),
+    !view ? e('p', { className: 'rc-muted' }, 'See and rate Ruby’s suggestions, check-ins and digests. Opening this list may show private text.') : null,
+    view && view.message ? e('p', { role: view.error ? 'alert' : 'status' }, view.message) : null,
+    view && view.error ? e('button', { type: 'button', onClick: () => request(null) }, 'Reload outputs') : null,
+    page && !page.items.length ? e('p', null, 'No outputs to review here.') : null,
+    page ? page.items.map(row => {
+      const label = `${OUTPUT_KINDS[row.kind]} · ${new Date(row.at).toLocaleString()}`
+      const choice = (value, text) => e('button', { type: 'button', 'aria-pressed': row.rating === value,
+        disabled: row.rating === value, onClick: () => request(view.before, row, value) }, text)
+      return e('article', { key: row.key, 'aria-label': label, className: 'rc-b2-item' },
+        e('strong', null, label),
+        row.state === 'unconfirmed' ? e('p', { className: 'rc-muted' }, 'Delivery unconfirmed') : null,
+        e('p', { dir: 'auto', style: { whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' } }, row.text ?? 'Text unavailable or private'),
+        e('div', { className: 'rc-row' }, choice('useful', 'Useful'), choice('not_useful', 'Not useful'),
+          row.rating ? e('span', { className: 'rc-muted' }, row.rating === 'useful' ? 'Rated useful' : 'Rated not useful') : null))
+    }) : null,
+    page ? e('div', { className: 'rc-row' },
+      view.before ? e('button', { type: 'button', onClick: () => request(null) }, 'Latest outputs') : null,
+      page.next ? e('button', { type: 'button', onClick: () => request(page.next) }, 'Older outputs') : null) : null)
+}
 
 const exactKeys = (o, keys) => !!o && typeof o === 'object' && !Array.isArray(o) && Object.keys(o).length === keys.length && keys.every((k) => Object.hasOwn(o, k))
 // The exact native status dict, or null: an extra key, a duplicate platform or an unknown state is not guessed at.

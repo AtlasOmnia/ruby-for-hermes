@@ -284,7 +284,7 @@ test('Home: status chips, Right now, Pause, Just for now and How it\u2019s going
   assert.match(q(page, '.rc-v4 > [data-rc=hero]').dataset.state, /^(on|held|off)$/)
   assert.ok(q(page, '[data-rc=hero-title]').textContent.length > 0)
   assert.equal(q(page, '[data-rc=hero] [data-rc=pause]').textContent, 'Pause Ruby')
-  assert.deepEqual(cards(el), ['Ruby right now', 'Right now', 'Today', 'For you', 'How it\u2019s going'])
+  assert.deepEqual(cards(el), ['Ruby right now', 'Feedback', 'Right now', 'Today', 'For you', 'How it\u2019s going'])
   assert.ok(before(q(page, '[data-rc=pause]'), q(page, 'section[data-rc=right-now]')))
   for (const gone of ['How closely', 'When is Ruby on', 'Day by hour', 'Follow-through style', 'Limits that never change', 'Permissions']) none(q(el, `section[aria-label="${gone}"]`), gone)
   none(q(el, 'details.rc-adv'), 'no Advanced disclosure')
@@ -722,6 +722,76 @@ test('style sheet: five tabs and the sub-bar never wrap, the kit uses host theme
   for (const m of kit.matchAll(/var\(--([\w-]+)/g)) assert.match(m[1], /^(ui-|rc-|ink$)/, `known variable --${m[1]}`)
 })
 
+const feedbackPath = '/output-feedback'
+const output = { kind: 'suggestion', key: 's:1', revision: 'a'.repeat(64), at: '2026-12-07T10:05:00-05:00',
+  text: '<img src=x> synthetic note', state: 'confirmed', rating: null }
+const firstPage = { items: [output, { ...output, kind: 'digest', key: 'd:2', text: null, state: 'unconfirmed' }], next: 'older' }
+const listBody = { target_profile: 'ruby', op: 'list', before: null }
+
+test('Feedback on Home: explicit reads only, plain text, hidden content, paging and revision-bound ratings', async () => {
+  let rating = null
+  const { el, ctx } = await mount({ ...ALL(), [feedbackPath]: (b) => {
+    if (b.op === 'rate') { rating = b.rating; return { saved: true } }
+    return !b.before ? firstPage : { items: ['brief', 'midday', 'wrap'].map((kind, i) => ({ ...output, kind, key: `r:${i + 3}`, text: kind, rating })), next: null }
+  } })
+  const card = q(el, 'section[aria-label="Feedback"]')
+  assert.ok(card && !card.closest('details, [hidden]'), 'Feedback visible on Home')
+  const calls = () => ctx.calls.filter(c => c.path === feedbackPath).map(c => { assert.equal(c.method, 'POST'); return c.body })
+  await poll(ctx); assert.deepEqual(calls(), [])
+  await click(byText(card, 'Review outputs'))
+  assert.ok(card.textContent.includes(output.text)); none(q(card, 'img'))
+  assert.match(card.textContent, /Text unavailable or private/); assert.match(card.textContent, /Delivery unconfirmed/)
+  await poll(ctx); assert.deepEqual(calls(), [listBody])
+  await click(byText(card, 'Older outputs'))
+  assert.equal(card.querySelectorAll('article').length, 3)
+  const row = () => card.querySelectorAll('article')[1]
+  await click(byText(row(), 'Useful'))
+  const older = { ...listBody, before: 'older' }
+  const rate = { target_profile: 'ruby', op: 'rate', key: 'r:4', revision: output.revision, rating: 'useful' }
+  assert.deepEqual(calls(), [listBody, older, rate, older])
+  assert.equal(byText(row(), 'Useful').getAttribute('aria-pressed'), 'true')
+  await click(byText(row(), 'Not useful'))
+  assert.deepEqual(calls().slice(4), [{ ...rate, rating: 'not_useful' }, older])
+  await click(byText(card, 'Latest outputs')); assert.ok(card.textContent.includes(output.text))
+  await click(byText(card, 'Hide outputs')); assert.ok(!el.textContent.includes(output.text))
+  await poll(ctx); assert.equal(calls().length, 7)
+})
+
+test('Feedback discards malformed pages and stale saves without echoing errors or retrying', async () => {
+  let page = { ...firstPage, items: [{ ...output, revision: 'bad' }] }
+  const { el, ctx } = await mount({ ...ALL(), [feedbackPath]: b => b.op === 'list' ? page : new Error('409: private failure') })
+  await click(byText(el, 'Review outputs'))
+  assert.ok(!el.textContent.includes(output.text)); none(byText(el, 'Useful'))
+  page = firstPage
+  await click(byText(el, 'Reload outputs')); await click(byText(el, 'Useful'))
+  assert.doesNotMatch(el.textContent, /synthetic note|private failure/); none(byText(el, 'Useful'))
+  assert.match(el.textContent, /could not confirm/i)
+  await poll(ctx); assert.equal(posts(ctx, feedbackPath).length, 3)
+})
+
+test('Feedback never reopens from late data or refreshes after leaving during a save', async () => {
+  let finish
+  const pending = () => new Promise(resolve => { finish = resolve })
+  const script = { ...ALL(), [feedbackPath]: pending }
+  const { el, ctx } = await mount(script)
+  await click(byText(el, 'Review outputs')); await click(byText(el, 'Hide outputs'))
+  await act(async () => finish(firstPage)); assert.ok(!el.textContent.includes(output.text))
+  script[feedbackPath] = b => b.op === 'list' ? firstPage : pending()
+  await click(byText(el, 'Review outputs')); await click(byText(el, 'Useful'))
+  await nav.openPlace(el, 'schedule'); await act(async () => finish({ saved: true }))
+  await nav.openPlace(el, 'home'); assert.ok(!el.textContent.includes(output.text))
+  assert.equal(posts(ctx, feedbackPath).length, 3)
+  await act(async () => sdk.host.state.profile.set('other')); none(byText(el, 'Review outputs'))
+})
+
+test('Feedback drops a displayed row on gateway change before a rating can be sent', async () => {
+  const { el, ctx } = await mount({ ...ALL(), [feedbackPath]: firstPage })
+  await click(byText(el, 'Review outputs'))
+  sdk.__bumpEpoch()
+  await click(byText(el, 'Useful'))
+  assert.ok(!el.textContent.includes(output.text)); assert.equal(posts(ctx, feedbackPath).length, 1)
+})
+
 test('the shell asks nothing new of the backend: only the four reads until something is pressed', async () => {
   const { ctx, el } = await mount(ALL())
   for (const [place, sub] of EVERYWHERE) await nav.openPlace(el, place, sub)
@@ -732,7 +802,7 @@ test('the shell asks nothing new of the backend: only the four reads until somet
   assert.match(SRC, /'\/state'/)
   const paths = [...new Set([...SRC.matchAll(/ctx\.rest\((?:'([^']+)'|`([^`]+)`)/g)].map((m) => m[1] || m[2]))].sort()
   assert.deepEqual(paths, ['/${kind}/commit', '/${kind}/preview', '/commit', '/control', '/control/intent', '/goals/show', '/missions/commit', '/missions/intent',
-    '/missions/state', '/notices', '/practice', '/preview', '/proactive/commit', '/proactive/intent', '/proactive/state', '/providers/commit', '/providers/intent', '/providers/state', '/state', '/v5/state'])
+    '/missions/state', '/notices', '/output-feedback', '/practice', '/preview', '/proactive/commit', '/proactive/intent', '/proactive/state', '/providers/commit', '/providers/intent', '/providers/state', '/state', '/v5/state'])
 })
 
 // ---- merge wiring (parent): Home's "For you" list and its links come from what the other places already read ----

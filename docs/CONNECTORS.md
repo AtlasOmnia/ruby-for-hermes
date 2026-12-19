@@ -1,5 +1,7 @@
 # Hosted readers (experimental)
 
+See [Connect your own services](INTEGRATIONS.md) to preview, confirm or disable a Gmail or Todoist reader without manually editing JSON. For restricted Google accounts use the foreground option below instead.
+
 ## Google: private foreground check
 
 For Google accounts with a no-training requirement, **omit mail and calendar from the scheduled configuration**.
