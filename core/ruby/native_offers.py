@@ -190,12 +190,20 @@ def take_notice(conn, *, data, now: datetime, route) -> str:
 
 
 def _take(conn, data: Path, now: datetime, route: NativeRoute) -> str:
+    return NOTICE if take_rows(conn, data, now, route) else ""
+
+
+def take_rows(conn, data: Path, now: datetime, route: NativeRoute, *, limit: int | None = None) -> list:
+    """The consume step shared by :func:`take_notice` and host-mediated relays (``ruby.host_relay``): inside the
+    caller's ``BEGIN IMMEDIATE`` transaction, lapse every pending handoff that can no longer go out and mark the live
+    ones pinned to exactly ``route`` :data:`TAKEN` (at most ``limit``, oldest first; the rest stay pending). Returns the
+    taken rows (``did``, ``oid``, ``tag`` ...)."""
     rows = conn.execute(
         "SELECT d.id did, d.transport, d.chat_id, d.attempted_at, o.id oid, o.tag, o.lane, o.kind, o.shadow, "
-        "o.state, o.expires_at FROM deliveries d JOIN offers o ON o.id = d.offer_id WHERE d.status = 'unconfirmed' "
+        "o.state, o.expires_at, o.text FROM deliveries d JOIN offers o ON o.id = d.offer_id WHERE d.status = 'unconfirmed' "
         "AND d.error = ? AND d.transport LIKE 'native:%' ORDER BY d.id", (PENDING,)).fetchall()
     if not rows:
-        return ""
+        return []
     current = is_current(route)
     live = []
     for r in rows:
@@ -213,21 +221,22 @@ def _take(conn, data: Path, now: datetime, route: NativeRoute) -> str:
         elif pinned:
             live.append(r)
     if not live:
-        return ""
+        return []
     why = _gate(conn, data, now, route)
     if why is not None:
         for r in live:
             _lapse(conn, r, now, f"native:{why}")
-        return ""
+        return []
     if not is_current(route):        # the selection again, right before the consume
         for r in live:
             _lapse(conn, r, now, "native:not_current")
-        return ""
-    taken = 0
-    for r in live:
-        taken += conn.execute("UPDATE deliveries SET error = ? WHERE id = ? AND status = 'unconfirmed' AND error = ?",
-                              (TAKEN, r["did"], PENDING)).rowcount
-    return NOTICE if taken else ""
+        return []
+    taken = []
+    for r in live[:limit] if limit is not None else live:
+        if conn.execute("UPDATE deliveries SET error = ? WHERE id = ? AND status = 'unconfirmed' AND error = ?",
+                        (TAKEN, r["did"], PENDING)).rowcount:
+            taken.append(r)
+    return taken
 
 
 def review(conn, *, data, now: datetime) -> list[str]:

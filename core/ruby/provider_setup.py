@@ -127,6 +127,8 @@ def _check_workspace(data) -> None:
 
 
 def _present(data, name) -> bool:
+    """``<data>/<name>`` exists in any form (file, link, directory, any mode; never opened or followed).
+    An ``lstat`` that fails other than not-found is ``unsafe_storage``, so callers fail closed."""
     try:
         (Path(data) / name).lstat()
     except FileNotFoundError:
@@ -136,10 +138,21 @@ def _present(data, name) -> bool:
     return True
 
 
-def native_present(data) -> bool:
-    """``<data>/native-notices.json`` exists in any form (file, link, directory, any mode; never opened or followed).
-    An ``lstat`` that fails other than not-found is ``unsafe_storage``, so callers fail closed."""
+def native_file_present(data) -> bool:
+    """``<data>/native-notices.json`` exists in any form (file, link, directory, any mode; never opened or followed)."""
     return _present(data, NATIVE_FILE)
+
+
+def native_present(data) -> bool:
+    """A native handoff route owns the ``messages`` role: native notices (:func:`native_file_present`) or a host relay
+    (``ruby.host_relay``, ``host-relay.json``) exists in any form."""
+    if native_file_present(data):
+        return True
+    from . import host_relay
+    try:
+        return host_relay.present(data)
+    except host_relay.RelayError:
+        raise SetupError("unsafe_storage") from None
 
 
 def ticktick_present(data) -> bool:

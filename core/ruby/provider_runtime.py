@@ -274,6 +274,18 @@ def _native(data: Path, rt: Runtime) -> None:
     if "messages" in provider_setup.load(data):
         rt.refused["messages"] = "native_conflict"
         return
+    from . import host_relay
+    if host_relay.present(data):          # a host relay (``ruby.host_relay``) carries the text through the parent
+        if provider_setup.native_file_present(data):
+            rt.refused["messages"] = "native_conflict"
+            return
+        route = host_relay.route(data)
+        if route is None:
+            rt.refused["messages"] = "relay_held"
+        else:
+            rt.selected["messages"] = host_relay.PLATFORM_PREFIX.rstrip("_")
+            rt.channel_route = route
+        return
     try:
         from . import native_jobs
     except ImportError:

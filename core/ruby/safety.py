@@ -9,7 +9,9 @@ a human go-live decision now run in code, all the time:
                       refusal is prevention, not an incident);
   ``hold_violation``  a HOLD appeared after a send was claimed but before the HTTP call (nothing is sent);
   ``hands_violation`` S10: a never-list or WORK-lane action was requested or answered as such (``ruby.acting``; every
-                      action type is also reset to ``practice``).
+                      action type is also reset to ``practice``);
+  ``relay_late``      a host relay reported delivering a handoff after its ``deliver_by`` (``ruby.host_relay``): the
+                      send-time gates (quiet hours, expiry) were checked at the take, not at the late delivery.
   HOLD is written if absent; R6 r3: it replaces a user's own (phone / Controls) pause or stop so it outlives that
   pause; an operator's / CLI HOLD file is never overwritten; the mode switch goes through
   :func:`paths.set_mode` (``mode_set_by: auto-stop:<condition>``, mode-history line); one ``safety_events`` row.
@@ -36,7 +38,8 @@ from .schedule import local_day_bounds
 
 log = logging.getLogger("ruby.safety")
 
-STOP_CONDITIONS = ("lane_violation", "wrong_recipient", "duplicate_send", "hold_violation", "hands_violation")
+STOP_CONDITIONS = ("lane_violation", "wrong_recipient", "duplicate_send", "hold_violation", "hands_violation",
+                   "relay_late")
 MIN_LABELS = 15
 STEP_DOWN_BELOW = 50.0
 WINDOW = 30

@@ -1318,6 +1318,22 @@ def uninstall(home: Path, dry: bool) -> int:
                       "files and state were left in place")
                 return 1
             print("native notices: notice job removed through ruby.native_jobs.uninstall")
+            # Host relay: disconnected before anything is archived, so no handoff can be taken meanwhile;
+            # pending ones lapse and taken ones become relay:unconfirmed in the store that is archived below.
+            os.environ["RUBY_DATA"] = str(P["data"])
+            from ruby import host_relay, store
+            if host_relay.present(P["data"]):
+                rconn = store.open_existing(P["data"])
+                try:
+                    host_relay.disconnect(P["data"], now=datetime.now(timezone.utc), conn=rconn)
+                except Exception as exc:  # noqa: BLE001 — reported by code only
+                    print(f"UNINSTALL INCOMPLETE: host relay not disconnected ({_notice_error(exc)}); Ruby's jobs, "
+                          "files and state were left in place")
+                    return 1
+                finally:
+                    if rconn is not None:
+                        rconn.close()
+                print("host relay: disconnected")
             # The mission job goes first, through its own lifecycle (owned and unchanged only; a hand-edited one is
             # left in place and reported), and its entry is fenced under the registry lock, so a concurrent or later
             # `missions enable` can never register a job this uninstall would leave behind. The registry is
@@ -2920,6 +2936,101 @@ def practice_main(argv: list[str]) -> int:
     return 2 if "error" in result else 0
 
 
+# ---------------------------------------------------------------- host relay (``rubyctl relay``)
+
+RELAY_TEXT_MAX = 400
+
+
+def relay_main(argv: list[str]) -> int:
+    """``relay status | enable --host H --platform P --target-digest SHA256 [--confirm CODE] | disable | disconnect |
+    take [--limit N] | confirm --ref delivery:N (--message-id ID [...] | --evidence host_ack) [--delivered-at ISO] |
+    decline --ref delivery:N --reason CODE | feedback
+    --reply-to ID --inbound-id ID [--ref delivery:N] (reply text on stdin) | history [--days N]`` for the ruby profile of ``--hermes-home`` (``ruby.host_relay``). One JSON object
+    on stdout; refusals are ``{"error": code}`` (exit 1). ``take`` is the only output that carries offer text."""
+    ap = argparse.ArgumentParser(prog="rubyctl.py relay", allow_abbrev=False)
+    ap.add_argument("verb", choices=["status", "enable", "disable", "disconnect", "take", "confirm", "decline",
+                                     "feedback", "history"])
+    ap.add_argument("--confirm")
+    ap.add_argument("--delivered-at")
+    ap.add_argument("--hermes-home", default=str(default_hermes_home()))
+    ap.add_argument("--host")
+    ap.add_argument("--platform")
+    ap.add_argument("--target-digest")
+    ap.add_argument("--ref")
+    ap.add_argument("--message-id", action="append", default=[])
+    ap.add_argument("--evidence", default="message_id", choices=["message_id", "host_ack"])
+    ap.add_argument("--limit", type=int, default=1)
+    ap.add_argument("--reason")
+    ap.add_argument("--reply-to")
+    ap.add_argument("--inbound-id")
+    ap.add_argument("--days", type=int, default=7)
+    a = ap.parse_args(argv)
+
+    def out(doc, rc: int = 0) -> int:
+        print(json.dumps(doc, sort_keys=True, ensure_ascii=True))
+        return rc
+    home = Path(a.hermes_home).expanduser().absolute()
+    if _redirected_home(home):
+        return out({"error": "redirected_home"}, 2)
+    P = paths(home.resolve())
+    if not P["profile"].is_dir() or not P["data"].is_dir():
+        return out({"error": "not_installed"}, 1)
+    os.environ["RUBY_DATA"] = str(P["data"])
+    from ruby import host_relay, store
+    now = datetime.now(timezone.utc)
+    if os.environ.get("RUBY_NOW"):               # the same pinned clock convention as ``rubyctl context``
+        try:
+            now = datetime.fromisoformat(os.environ["RUBY_NOW"])
+        except ValueError:
+            return out({"error": "bad_clock"}, 2)
+        if now.tzinfo is None:
+            return out({"error": "bad_clock"}, 2)
+        now = now.astimezone(timezone.utc)
+    try:
+        if a.verb == "status":
+            return out(host_relay.status(P["data"]))
+        if a.verb == "enable":
+            return out(host_relay.enable(P["data"], host=a.host, platform=a.platform, target_sha256=a.target_digest,
+                                         now=now, confirm=a.confirm))
+        if a.verb in ("disable", "disconnect"):
+            conn = store.open_existing(P["data"])
+            try:
+                fn = host_relay.disable if a.verb == "disable" else host_relay.disconnect
+                return out(fn(P["data"], now=now, conn=conn))
+            finally:
+                if conn is not None:
+                    conn.close()
+        conn = store.open_existing(P["data"])
+        if conn is None:
+            return out({"error": "store_unavailable"}, 1)
+        try:
+            if a.verb == "take":
+                return out({"handoffs": host_relay.take(conn, data=P["data"], now=now, limit=a.limit)})
+            if a.verb == "confirm":
+                when = None
+                if a.delivered_at:
+                    try:
+                        when = datetime.fromisoformat(a.delivered_at)
+                    except ValueError:
+                        return out({"error": "invalid_delivered_at"}, 1)
+                    if when.tzinfo is None:
+                        return out({"error": "invalid_delivered_at"}, 1)
+                return out(host_relay.confirm(conn, data=P["data"], now=now, ref=a.ref, message_ids=a.message_id,
+                                              evidence=a.evidence, delivered_at=when))
+            if a.verb == "decline":
+                return out(host_relay.decline(conn, data=P["data"], now=now, ref=a.ref, reason=a.reason))
+            if a.verb == "feedback":
+                raw = sys.stdin.buffer.read(RELAY_TEXT_MAX * 4 + 1)
+                text = raw.decode("utf-8", "replace") if len(raw) <= RELAY_TEXT_MAX * 4 else ""
+                return out(host_relay.feedback(conn, data=P["data"], now=now, reply_to=a.reply_to,
+                                               inbound_id=a.inbound_id, text=text, ref=a.ref))
+            return out({"history": host_relay.history(conn, data=P["data"], now=now, days=a.days)})
+        finally:
+            conn.close()
+    except Exception as exc:  # noqa: BLE001 — a code only, never the module's text
+        return out({"error": _notice_error(exc)}, 1)
+
+
 def main() -> int:
     _safe_console()
     if sys.argv[1:2] == ["practice"]:
@@ -2928,6 +3039,8 @@ def main() -> int:
         return goals_cmd(sys.argv[2:])
     if sys.argv[1:2] == ["notices"]:   # W2 native notices: its own option set, the ruby profile only
         return notices_main(sys.argv[2:])
+    if sys.argv[1:2] == ["relay"]:     # host relay (ruby.host_relay): its own option set, the ruby profile only
+        return relay_main(sys.argv[2:])
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("cmd", choices=["install", "upgrade", "reschedule", "uninstall", "status", "verify", "hold", "unhold", "facts",
                                         "bench", "mode", "digest", "bench-export", "questions", "asks", "intake", "context",
