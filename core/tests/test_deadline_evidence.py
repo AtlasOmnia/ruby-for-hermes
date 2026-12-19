@@ -12,6 +12,7 @@ FRI = '2026-11-27'
 
 
 @pytest.mark.parametrize('message, expected', [
+    ('Newsletter due Friday. Feedback after two editions.', None),
     ('Feedback due Friday. No deadline for artwork.', FRI),
     ('The newsletter is due to launch Friday. Feedback after two editions.', None),
     ('Artwork due Friday. Send newsletter feedback after two editions.', None),

@@ -638,6 +638,10 @@ def _run(conn, rec: dict, snapper: "_Snap", *, cfg: dict, jcfg: dict, router, no
                 elif (not _same_evidence(p.refs, current, cited) or
                       any(refreshed.reconciliation.get(ref) != p.reconciliation.get(ref) for ref in cited)):
                     reason = "stale_evidence"
+                elif j.item_ref not in refreshed.refs or schedule_evidence.refusal(
+                        j.text, {**refreshed.refs[j.item_ref], "_today": to_local(at).date()},
+                        list(refreshed.refs.values())):
+                    reason = "stale_evidence"
                 elif data is not None and _busy_gate(conn, Path(data), records, at):
                     reason = "controls_busy"
                 else:
@@ -687,6 +691,9 @@ def _run(conn, rec: dict, snapper: "_Snap", *, cfg: dict, jcfg: dict, router, no
         return
 
     def revalidate(text: str):  # spec §6/§7: the lane validator again, immediately before the send claim
+        rule = schedule_evidence.refusal(text, item, records)
+        if rule:
+            return validate.Verdict(False, rule)
         return validate.validate(text, kind=j.decision, item=item, records=vrecords,
                                  home_addresses=jcfg["home_address"], employee_names=jcfg["employee_names"],
                                  lane_label=label)

@@ -27,7 +27,17 @@ def date_context(text):
 
 
 def _subject(text):
-    return set(re.findall(r'[^\W\d_]+', schedule._DATE.sub(' ', text))) - _FILLER
+    terms = re.findall(r'[^\W\d_]+', schedule._DATE.sub(' ', text))
+    words = set(terms) - _FILLER
+    # "Newsletter feedback" and "feedback on the newsletter" have the
+    # same head, whereas "newsletter" alone names a different deliverable.
+    head = None
+    for term in terms:
+        if head and term in ('on', 'for', 'of', 'about'):
+            break
+        if term in words:
+            head = term
+    return words, head
 
 
 def scan_due(message, due, today=None, *, item_text):
@@ -43,7 +53,7 @@ def scan_due(message, due, today=None, *, item_text):
 
     # Resolve written dates before splitting on punctuation inside e.g. Nov. 27, 2026.
     text = _NAMED.sub(iso, message.casefold().replace('’', "'"))
-    target = _subject(_NAMED.sub(iso, item_text.casefold()))
+    target, target_head = _subject(_NAMED.sub(iso, item_text.casefold()))
     for part in _BREAK.split(text):
         clause = ' '.join(part.split())
         marker = _MARKER.search(clause)
@@ -62,7 +72,7 @@ def scan_due(message, due, today=None, *, item_text):
         rest = clause[marker.end():].strip()
         if rest.startswith('for '):
             subject = schedule._DATE.split(rest, 1)[0]
-        words = _subject(subject)
-        if words and target and (words <= target or target <= words):
+        words, head = _subject(subject)
+        if head and head == target_head and (words <= target or target <= words):
             return True
     return False

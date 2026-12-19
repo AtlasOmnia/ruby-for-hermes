@@ -670,6 +670,10 @@ def evening_cutoff(refs, text):
         hour, minute, suffix = match.groups()
         if suffix and 1 <= int(hour) <= 12:
             h = int(hour) % 12 + (12 if suffix.startswith('p') else 0)
+        elif not suffix and 1 <= int(hour) <= 11 and (minute or re.search(
+                r'\bat\s*$', text[:match.start()], re.I)):
+            # The citation is specifically an evening, not a free-standing clock.
+            h = int(hour) + 12
         elif not suffix and minute and int(hour) < 24:
             h = int(hour)
         else:
