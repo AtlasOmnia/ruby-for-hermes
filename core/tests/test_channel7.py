@@ -257,7 +257,7 @@ def inbound(r, ev, monkeypatch, at=T1):
 
 # ---------- registered hooks ----------
 
-def test_plugin_registers_real_hermes_hooks_and_needs_one_manifest_line(world, monkeypatch):
+def test_plugin_registers_real_hermes_hooks_and_manifest_declares_them(world, monkeypatch):
     p = load_plugin(world, monkeypatch)
     mine = {n for n, cbs in p.manager._hooks.items() if any(getattr(cb, "__module__", "") == p.mod.__name__
                                                                for cb in cbs)}
@@ -267,8 +267,8 @@ def test_plugin_registers_real_hermes_hooks_and_needs_one_manifest_line(world, m
     for line in (REPO / "plugins" / "ruby_feedback" / "plugin.yaml").read_text().splitlines():
         if line.startswith("  - "):
             declared.add(line[4:].strip())
-    # parent-owned manifest: exactly one ``provides_hooks`` line is missing (``hermes plugins validate`` reports it)
-    assert mine - declared == {"post_gateway_admission"} and declared <= mine
+    # the manifest must declare exactly the hooks the code registers (``hermes plugins validate`` reports drift)
+    assert mine == declared
 
 
 # ---------- the bridge through the real gateway pipeline ----------
