@@ -146,6 +146,10 @@ def test_writes_stay_under_data_missions_and_legacy_state_is_untouched(tmp_path,
     for name, content in legacy.items():
         (home / name).write_bytes(content)
     monkeypatch.setenv("HOME", str(home))
+    # Windows expanduser resolves USERPROFILE rather than HOME.
+    monkeypatch.setenv("USERPROFILE", str(home))
+    profile_home = os.getenv("USERPROFILE")
+    assert profile_home == str(home) and Path.home() == home
     home_before = all_files(home)
     outside_before = {k: v for k, v in all_files(tmp_path).items() if not k.startswith(data.name + "/missions/")}
     s = settings()
