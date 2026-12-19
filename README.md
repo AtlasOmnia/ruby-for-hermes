@@ -14,6 +14,8 @@ Ruby hasn't paid the bill. It’s telling you what needs attention. If you want 
 
 **Start here:** [Try the demo](#try-ruby-without-connecting-anything) · [Choose connections](#what-can-i-connect) · [Install Ruby](docs/QUICKSTART.md) · [Browse the wiki](https://github.com/AtlasOmnia/ruby-for-hermes/wiki)
 
+**Tried Ruby?** [Leave quick feedback](https://github.com/AtlasOmnia/ruby-for-hermes/issues/new?template=1-quick-feedback.yml). It takes about a minute, every field is optional, and good or bad both help.
+
 **Beta 10.3 source preview — Integrations & Feedback.** [Connect your services](docs/INTEGRATIONS.md) and [rate suggestions](#rating-rubys-suggestions) without a command. Use the source on `main`; the Beta 5 download does not include these changes.
 
 **Earlier previews:** [Try grouped briefings and delivery recovery](#try-follow-through-in-beta-102) or [practise a hotel change](#try-the-beta-9-simulator) with fictional reservations. Use the current source below. The [Beta 5 download](https://github.com/AtlasOmnia/ruby-for-hermes/releases/tag/v0.1.0-beta.5) predates both the simulator and [Beta 8 meeting briefs](docs/BETA8.md).
