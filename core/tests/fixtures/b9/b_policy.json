@@ -1,0 +1,13 @@
+{
+  "profile": "sim-owner",
+  "route": "sim-memory",
+  "owner": {"profile": "sim-owner", "channel": "cli", "user_id": "owner-1"},
+  "levels": {"task.reschedule": "routine", "calendar.hold": "routine", "meeting.materials": "ask"},
+  "routine": [
+    {"action": "task.reschedule", "targets": ["task-7", "task-8"], "max_per_day": 2,
+     "expires_at": "2027-03-20T00:00:00Z", "revision": 1},
+    {"action": "calendar.hold", "targets": ["h-1"], "max_per_day": 1,
+     "expires_at": "2027-03-10T00:00:00Z", "revision": 1}
+  ],
+  "revision": 3
+}

@@ -1,0 +1,161 @@
+{
+ "calendar": {
+  "h-old": {
+   "end": "2027-03-10T10:00:00Z",
+   "start": "2027-03-10T09:00:00Z",
+   "state": "hold",
+   "title": "Placeholder block"
+  }
+ },
+ "documents": {
+  "doc-1": {
+   "folder": "inbox",
+   "state": "inbox"
+  },
+  "doc-2": {
+   "folder": "inbox",
+   "state": "inbox"
+  },
+  "doc-3": {
+   "folder": "Receipts",
+   "state": "filed"
+  }
+ },
+ "drafts": {
+  "d-old": {
+   "body": "Hi Sam,\nAn earlier fictional draft.",
+   "state": "draft",
+   "subject": "Earlier draft",
+   "to": [
+    "sam@example.com"
+   ]
+  }
+ },
+ "faults": {
+  "apply_fail": [],
+  "lookup_unavailable": [],
+  "response_lost": []
+ },
+ "folders": [
+  "Receipts",
+  "Travel"
+ ],
+ "materials": {},
+ "offers": {
+  "O-kit": {
+   "amount_cents": 2499,
+   "cancel_deadline": null,
+   "cancel_end": "exclusive",
+   "currency": "USD",
+   "item": {
+    "item_ref": "travel-kit",
+    "quantity": 1
+   },
+   "kind": "purchase",
+   "penalty_cents": 0,
+   "quoted_at": "2027-03-09T14:55:00Z",
+   "recovery": [
+    "Look up the order by reference in the simulated shop."
+   ],
+   "refundable": false,
+   "schema": "ruby-sim/v1",
+   "taxes_included": false,
+   "terms_id": "O-kit-q1",
+   "valid_until": "2027-03-09T17:00:00Z",
+   "vendor": "example-test-shop"
+  },
+  "O-stay": {
+   "amount_cents": 86100,
+   "cancel_deadline": "2027-03-12T23:00:00Z",
+   "cancel_end": "exclusive",
+   "currency": "USD",
+   "item": {
+    "check_in": "2027-03-14",
+    "check_out": "2027-03-17",
+    "occupancy": {
+     "adults": 2,
+     "children": 0,
+     "rooms": 1
+    },
+    "property_ref": "harborview-test-inn",
+    "room": "two_queen"
+   },
+   "kind": "reservation",
+   "penalty_cents": 0,
+   "quoted_at": "2027-03-09T14:55:00Z",
+   "recovery": [
+    "Look up the booking by reference in the simulated vendor.",
+    "If it is absent, keep the original stay and tell the owner."
+   ],
+   "refundable": true,
+   "schema": "ruby-sim/v1",
+   "taxes_included": true,
+   "terms_id": "O-stay-q1",
+   "valid_until": "2027-03-09T17:00:00Z",
+   "vendor": "harborview-test-inn"
+  }
+ },
+ "orders": {},
+ "reservations": {
+  "H1": {
+   "cancel_terms": {
+    "amount_cents": 104700,
+    "cancel_deadline": "2027-03-12T23:00:00Z",
+    "cancel_end": "exclusive",
+    "currency": "USD",
+    "item": {
+     "check_in": "2027-03-14",
+     "check_out": "2027-03-17",
+     "occupancy": {
+      "adults": 2,
+      "children": 0,
+      "rooms": 1
+     },
+     "property_ref": "seaside-test-lodge",
+     "room": "two_queen"
+    },
+    "kind": "reservation",
+    "penalty_cents": 0,
+    "quoted_at": "2027-03-09T14:55:00Z",
+    "recovery": [
+     "Cancel only after the replacement is confirmed."
+    ],
+    "refundable": true,
+    "schema": "ruby-sim/v1",
+    "taxes_included": true,
+    "terms_id": "H1-cancel",
+    "valid_until": "2027-03-09T17:00:00Z",
+    "vendor": "seaside-test-lodge"
+   },
+   "itinerary_ref": "stay-1",
+   "offer_ref": "O-h1",
+   "state": "confirmed",
+   "terms_digest": "1111111111111111111111111111111111111111111111111111111111111111"
+  }
+ },
+ "returns": {
+  "r-1": {
+   "observed_at": "2027-03-08T12:00:00Z",
+   "status": "initiated"
+  }
+ },
+ "schema": "ruby-sim/v1",
+ "shipments": {
+  "s-1": {
+   "observed_at": "2027-03-08T12:00:00Z",
+   "status": "ordered"
+  }
+ },
+ "tasks": {
+  "task-7": {
+   "due_date": "2027-03-12",
+   "state": "open",
+   "title": "Pack the test kit"
+  },
+  "task-8": {
+   "due_date": null,
+   "state": "open",
+   "title": "Return the library book"
+  }
+ }
+}

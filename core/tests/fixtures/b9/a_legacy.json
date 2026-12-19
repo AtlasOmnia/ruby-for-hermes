@@ -1,0 +1,786 @@
+{
+ "cases": [
+  {
+   "expect": {
+    "code": "ok",
+    "status": "executed"
+   },
+   "name": "ok_reschedule",
+   "request": {
+    "action_type": "todoist.reschedule",
+    "created_at": "2026-01-02T14:55:00+00:00",
+    "evidence_sources": [
+     "todoist"
+    ],
+    "expires_at": "2026-01-02T20:55:00+00:00",
+    "level": "ask",
+    "origin_lane": "personal",
+    "params": {
+     "tasks": [
+      {
+       "due_date": "2026-01-09",
+       "id": "task-001",
+       "seen": "c8cddf8700620a19"
+      }
+     ]
+    },
+    "request_id": "a9legacy-0001",
+    "taint": "none",
+    "v": 2,
+    "why_ref": "proposal:1"
+   }
+  },
+  {
+   "expect": {
+    "code": "ok",
+    "status": "executed"
+   },
+   "name": "ok_recurring_reschedule",
+   "request": {
+    "action_type": "todoist.reschedule",
+    "created_at": "2026-01-02T14:55:00+00:00",
+    "evidence_sources": [
+     "todoist"
+    ],
+    "expires_at": "2026-01-02T20:55:00+00:00",
+    "level": "ask",
+    "origin_lane": "personal",
+    "params": {
+     "tasks": [
+      {
+       "due_date": "2026-01-11",
+       "id": "task-003",
+       "seen": "d46e79a2ca160881"
+      }
+     ]
+    },
+    "request_id": "a9legacy-0002",
+    "taint": "none",
+    "v": 2,
+    "why_ref": "proposal:1"
+   }
+  },
+  {
+   "expect": {
+    "code": "ok",
+    "status": "executed"
+   },
+   "name": "ok_set_priority",
+   "request": {
+    "action_type": "todoist.set_priority",
+    "created_at": "2026-01-02T14:55:00+00:00",
+    "evidence_sources": [
+     "todoist"
+    ],
+    "expires_at": "2026-01-02T20:55:00+00:00",
+    "level": "ask",
+    "origin_lane": "personal",
+    "params": {
+     "tasks": [
+      {
+       "id": "task-004",
+       "priority": 3,
+       "seen": "27b14b5473396af8"
+      }
+     ]
+    },
+    "request_id": "a9legacy-0003",
+    "taint": "none",
+    "v": 2,
+    "why_ref": "proposal:1"
+   }
+  },
+  {
+   "expect": {
+    "code": "drift",
+    "status": "refused"
+   },
+   "name": "drift",
+   "request": {
+    "action_type": "todoist.reschedule",
+    "created_at": "2026-01-02T14:55:00+00:00",
+    "evidence_sources": [
+     "todoist"
+    ],
+    "expires_at": "2026-01-02T20:55:00+00:00",
+    "level": "ask",
+    "origin_lane": "personal",
+    "params": {
+     "tasks": [
+      {
+       "due_date": "2026-01-08",
+       "id": "task-002",
+       "seen": "0123456789abcdef"
+      }
+     ]
+    },
+    "request_id": "a9legacy-0004",
+    "taint": "none",
+    "v": 2,
+    "why_ref": "proposal:1"
+   }
+  },
+  {
+   "expect": {
+    "code": "past_deadline",
+    "status": "refused"
+   },
+   "name": "past_deadline",
+   "request": {
+    "action_type": "todoist.reschedule",
+    "created_at": "2026-01-02T14:55:00+00:00",
+    "evidence_sources": [
+     "todoist"
+    ],
+    "expires_at": "2026-01-02T20:55:00+00:00",
+    "level": "ask",
+    "origin_lane": "personal",
+    "params": {
+     "tasks": [
+      {
+       "due_date": "2026-01-25",
+       "id": "task-002",
+       "seen": "fe1d0c0732dd6e6a"
+      }
+     ]
+    },
+    "request_id": "a9legacy-0005",
+    "taint": "none",
+    "v": 2,
+    "why_ref": "proposal:1"
+   }
+  },
+  {
+   "expect": {
+    "code": "http_404",
+    "status": "failed"
+   },
+   "name": "missing_task",
+   "request": {
+    "action_type": "todoist.reschedule",
+    "created_at": "2026-01-02T14:55:00+00:00",
+    "evidence_sources": [
+     "todoist"
+    ],
+    "expires_at": "2026-01-02T20:55:00+00:00",
+    "level": "ask",
+    "origin_lane": "personal",
+    "params": {
+     "tasks": [
+      {
+       "due_date": "2026-01-08",
+       "id": "task-404",
+       "seen": "0123456789abcdef"
+      }
+     ]
+    },
+    "request_id": "a9legacy-0006",
+    "taint": "none",
+    "v": 2,
+    "why_ref": "proposal:1"
+   }
+  },
+  {
+   "expect": {
+    "code": "expired",
+    "status": "rejected"
+   },
+   "name": "expired",
+   "request": {
+    "action_type": "todoist.reschedule",
+    "created_at": "2026-01-01T09:00:00+00:00",
+    "evidence_sources": [
+     "todoist"
+    ],
+    "expires_at": "2026-01-02T09:00:00+00:00",
+    "level": "ask",
+    "origin_lane": "personal",
+    "params": {
+     "tasks": [
+      {
+       "due_date": "2026-01-08",
+       "id": "task-002",
+       "seen": "fe1d0c0732dd6e6a"
+      }
+     ]
+    },
+    "request_id": "a9legacy-0007",
+    "taint": "none",
+    "v": 2,
+    "why_ref": "proposal:1"
+   }
+  },
+  {
+   "expect": {
+    "code": "never:work_lane",
+    "status": "rejected"
+   },
+   "name": "work_lane",
+   "request": {
+    "action_type": "todoist.reschedule",
+    "created_at": "2026-01-02T14:55:00+00:00",
+    "evidence_sources": [
+     "todoist"
+    ],
+    "expires_at": "2026-01-02T20:55:00+00:00",
+    "level": "ask",
+    "origin_lane": "work",
+    "params": {
+     "tasks": [
+      {
+       "due_date": "2026-01-08",
+       "id": "task-002",
+       "seen": "fe1d0c0732dd6e6a"
+      }
+     ]
+    },
+    "request_id": "a9legacy-0008",
+    "taint": "none",
+    "v": 2,
+    "why_ref": "proposal:1"
+   }
+  },
+  {
+   "expect": {
+    "code": "ok",
+    "status": "executed"
+   },
+   "name": "replay_same_id",
+   "request": {
+    "action_type": "todoist.reschedule",
+    "created_at": "2026-01-02T14:55:00+00:00",
+    "evidence_sources": [
+     "todoist"
+    ],
+    "expires_at": "2026-01-02T20:55:00+00:00",
+    "level": "ask",
+    "origin_lane": "personal",
+    "params": {
+     "tasks": [
+      {
+       "due_date": "2026-01-09",
+       "id": "task-001",
+       "seen": "c8cddf8700620a19"
+      }
+     ]
+    },
+    "request_id": "a9legacy-0001",
+    "taint": "none",
+    "v": 2,
+    "why_ref": "proposal:1"
+   }
+  },
+  {
+   "expect": {
+    "code": "mission:disabled",
+    "status": "refused"
+   },
+   "name": "mission_v3_disabled",
+   "request": {
+    "action_type": "todoist.reschedule",
+    "created_at": "2026-01-02T14:55:00+00:00",
+    "evidence_sources": [
+     "todoist"
+    ],
+    "expires_at": "2026-01-02T15:55:00+00:00",
+    "level": "ask",
+    "origin_lane": "personal",
+    "params": {
+     "tasks": [
+      {
+       "due_date": "2026-01-08",
+       "id": "task-002",
+       "seen": "fe1d0c0732dd6e6a"
+      }
+     ]
+    },
+    "request_id": "msn_00000000000000000000000000000001",
+    "taint": "none",
+    "v": 3,
+    "why_ref": "mission:b1"
+   }
+  },
+  {
+   "expect": {
+    "code": "schema:level",
+    "status": "rejected"
+   },
+   "name": "undo_unknown_token",
+   "request": {
+    "action_type": "hands.undo",
+    "created_at": "2026-01-02T14:55:00+00:00",
+    "evidence_sources": [
+     "user"
+    ],
+    "expires_at": "2026-01-02T15:55:00+00:00",
+    "level": "ask",
+    "origin_lane": "personal",
+    "params": {
+     "undo_token": "xxxxxxxxxxxxxxxxxxxxxxxx"
+    },
+    "request_id": "a9legacy-0009",
+    "taint": "none",
+    "v": 2,
+    "why_ref": "proposal:1"
+   }
+  },
+  {
+   "expect": {
+    "code": "not_allowlisted",
+    "status": "rejected"
+   },
+   "name": "beta9_calendar.hold",
+   "request": {
+    "action_type": "calendar.hold",
+    "created_at": "2026-01-02T14:55:00+00:00",
+    "evidence_sources": [
+     "user"
+    ],
+    "expires_at": "2026-01-02T15:55:00+00:00",
+    "level": "ask",
+    "origin_lane": "personal",
+    "params": {
+     "tasks": [
+      {
+       "due_date": "2026-01-08",
+       "id": "task-002",
+       "seen": "fe1d0c0732dd6e6a"
+      }
+     ]
+    },
+    "request_id": "a9b9act-0000",
+    "taint": "none",
+    "v": 2,
+    "why_ref": "proposal:1"
+   }
+  },
+  {
+   "expect": {
+    "code": "not_allowlisted",
+    "status": "rejected"
+   },
+   "name": "beta9_calendar.release",
+   "request": {
+    "action_type": "calendar.release",
+    "created_at": "2026-01-02T14:55:00+00:00",
+    "evidence_sources": [
+     "user"
+    ],
+    "expires_at": "2026-01-02T15:55:00+00:00",
+    "level": "ask",
+    "origin_lane": "personal",
+    "params": {
+     "tasks": [
+      {
+       "due_date": "2026-01-08",
+       "id": "task-002",
+       "seen": "fe1d0c0732dd6e6a"
+      }
+     ]
+    },
+    "request_id": "a9b9act-0001",
+    "taint": "none",
+    "v": 2,
+    "why_ref": "proposal:1"
+   }
+  },
+  {
+   "expect": {
+    "code": "not_allowlisted",
+    "status": "rejected"
+   },
+   "name": "beta9_delivery.track",
+   "request": {
+    "action_type": "delivery.track",
+    "created_at": "2026-01-02T14:55:00+00:00",
+    "evidence_sources": [
+     "user"
+    ],
+    "expires_at": "2026-01-02T15:55:00+00:00",
+    "level": "ask",
+    "origin_lane": "personal",
+    "params": {
+     "tasks": [
+      {
+       "due_date": "2026-01-08",
+       "id": "task-002",
+       "seen": "fe1d0c0732dd6e6a"
+      }
+     ]
+    },
+    "request_id": "a9b9act-0002",
+    "taint": "none",
+    "v": 2,
+    "why_ref": "proposal:1"
+   }
+  },
+  {
+   "expect": {
+    "code": "not_allowlisted",
+    "status": "rejected"
+   },
+   "name": "beta9_document.organize",
+   "request": {
+    "action_type": "document.organize",
+    "created_at": "2026-01-02T14:55:00+00:00",
+    "evidence_sources": [
+     "user"
+    ],
+    "expires_at": "2026-01-02T15:55:00+00:00",
+    "level": "ask",
+    "origin_lane": "personal",
+    "params": {
+     "tasks": [
+      {
+       "due_date": "2026-01-08",
+       "id": "task-002",
+       "seen": "fe1d0c0732dd6e6a"
+      }
+     ]
+    },
+    "request_id": "a9b9act-0003",
+    "taint": "none",
+    "v": 2,
+    "why_ref": "proposal:1"
+   }
+  },
+  {
+   "expect": {
+    "code": "never:email_send",
+    "status": "rejected"
+   },
+   "name": "beta9_email.draft",
+   "request": {
+    "action_type": "email.draft",
+    "created_at": "2026-01-02T14:55:00+00:00",
+    "evidence_sources": [
+     "user"
+    ],
+    "expires_at": "2026-01-02T15:55:00+00:00",
+    "level": "ask",
+    "origin_lane": "personal",
+    "params": {
+     "tasks": [
+      {
+       "due_date": "2026-01-08",
+       "id": "task-002",
+       "seen": "fe1d0c0732dd6e6a"
+      }
+     ]
+    },
+    "request_id": "a9b9act-0004",
+    "taint": "none",
+    "v": 2,
+    "why_ref": "proposal:1"
+   }
+  },
+  {
+   "expect": {
+    "code": "not_allowlisted",
+    "status": "rejected"
+   },
+   "name": "beta9_meeting.materials",
+   "request": {
+    "action_type": "meeting.materials",
+    "created_at": "2026-01-02T14:55:00+00:00",
+    "evidence_sources": [
+     "user"
+    ],
+    "expires_at": "2026-01-02T15:55:00+00:00",
+    "level": "ask",
+    "origin_lane": "personal",
+    "params": {
+     "tasks": [
+      {
+       "due_date": "2026-01-08",
+       "id": "task-002",
+       "seen": "fe1d0c0732dd6e6a"
+      }
+     ]
+    },
+    "request_id": "a9b9act-0005",
+    "taint": "none",
+    "v": 2,
+    "why_ref": "proposal:1"
+   }
+  },
+  {
+   "expect": {
+    "code": "never:purchase",
+    "status": "rejected"
+   },
+   "name": "beta9_purchase.cancel",
+   "request": {
+    "action_type": "purchase.cancel",
+    "created_at": "2026-01-02T14:55:00+00:00",
+    "evidence_sources": [
+     "user"
+    ],
+    "expires_at": "2026-01-02T15:55:00+00:00",
+    "level": "ask",
+    "origin_lane": "personal",
+    "params": {
+     "tasks": [
+      {
+       "due_date": "2026-01-08",
+       "id": "task-002",
+       "seen": "fe1d0c0732dd6e6a"
+      }
+     ]
+    },
+    "request_id": "a9b9act-0006",
+    "taint": "none",
+    "v": 2,
+    "why_ref": "proposal:1"
+   }
+  },
+  {
+   "expect": {
+    "code": "never:purchase",
+    "status": "rejected"
+   },
+   "name": "beta9_purchase.place",
+   "request": {
+    "action_type": "purchase.place",
+    "created_at": "2026-01-02T14:55:00+00:00",
+    "evidence_sources": [
+     "user"
+    ],
+    "expires_at": "2026-01-02T15:55:00+00:00",
+    "level": "ask",
+    "origin_lane": "personal",
+    "params": {
+     "tasks": [
+      {
+       "due_date": "2026-01-08",
+       "id": "task-002",
+       "seen": "fe1d0c0732dd6e6a"
+      }
+     ]
+    },
+    "request_id": "a9b9act-0007",
+    "taint": "none",
+    "v": 2,
+    "why_ref": "proposal:1"
+   }
+  },
+  {
+   "expect": {
+    "code": "never:booking",
+    "status": "rejected"
+   },
+   "name": "beta9_reservation.book",
+   "request": {
+    "action_type": "reservation.book",
+    "created_at": "2026-01-02T14:55:00+00:00",
+    "evidence_sources": [
+     "user"
+    ],
+    "expires_at": "2026-01-02T15:55:00+00:00",
+    "level": "ask",
+    "origin_lane": "personal",
+    "params": {
+     "tasks": [
+      {
+       "due_date": "2026-01-08",
+       "id": "task-002",
+       "seen": "fe1d0c0732dd6e6a"
+      }
+     ]
+    },
+    "request_id": "a9b9act-0008",
+    "taint": "none",
+    "v": 2,
+    "why_ref": "proposal:1"
+   }
+  },
+  {
+   "expect": {
+    "code": "never:booking",
+    "status": "rejected"
+   },
+   "name": "beta9_reservation.cancel",
+   "request": {
+    "action_type": "reservation.cancel",
+    "created_at": "2026-01-02T14:55:00+00:00",
+    "evidence_sources": [
+     "user"
+    ],
+    "expires_at": "2026-01-02T15:55:00+00:00",
+    "level": "ask",
+    "origin_lane": "personal",
+    "params": {
+     "tasks": [
+      {
+       "due_date": "2026-01-08",
+       "id": "task-002",
+       "seen": "fe1d0c0732dd6e6a"
+      }
+     ]
+    },
+    "request_id": "a9b9act-0009",
+    "taint": "none",
+    "v": 2,
+    "why_ref": "proposal:1"
+   }
+  },
+  {
+   "expect": {
+    "code": "not_allowlisted",
+    "status": "rejected"
+   },
+   "name": "beta9_return.track",
+   "request": {
+    "action_type": "return.track",
+    "created_at": "2026-01-02T14:55:00+00:00",
+    "evidence_sources": [
+     "user"
+    ],
+    "expires_at": "2026-01-02T15:55:00+00:00",
+    "level": "ask",
+    "origin_lane": "personal",
+    "params": {
+     "tasks": [
+      {
+       "due_date": "2026-01-08",
+       "id": "task-002",
+       "seen": "fe1d0c0732dd6e6a"
+      }
+     ]
+    },
+    "request_id": "a9b9act-0010",
+    "taint": "none",
+    "v": 2,
+    "why_ref": "proposal:1"
+   }
+  },
+  {
+   "expect": {
+    "code": "not_allowlisted",
+    "status": "rejected"
+   },
+   "name": "beta9_task.create",
+   "request": {
+    "action_type": "task.create",
+    "created_at": "2026-01-02T14:55:00+00:00",
+    "evidence_sources": [
+     "user"
+    ],
+    "expires_at": "2026-01-02T15:55:00+00:00",
+    "level": "ask",
+    "origin_lane": "personal",
+    "params": {
+     "tasks": [
+      {
+       "due_date": "2026-01-08",
+       "id": "task-002",
+       "seen": "fe1d0c0732dd6e6a"
+      }
+     ]
+    },
+    "request_id": "a9b9act-0011",
+    "taint": "none",
+    "v": 2,
+    "why_ref": "proposal:1"
+   }
+  },
+  {
+   "expect": {
+    "code": "not_allowlisted",
+    "status": "rejected"
+   },
+   "name": "beta9_task.reschedule",
+   "request": {
+    "action_type": "task.reschedule",
+    "created_at": "2026-01-02T14:55:00+00:00",
+    "evidence_sources": [
+     "user"
+    ],
+    "expires_at": "2026-01-02T15:55:00+00:00",
+    "level": "ask",
+    "origin_lane": "personal",
+    "params": {
+     "tasks": [
+      {
+       "due_date": "2026-01-08",
+       "id": "task-002",
+       "seen": "fe1d0c0732dd6e6a"
+      }
+     ]
+    },
+    "request_id": "a9b9act-0012",
+    "taint": "none",
+    "v": 2,
+    "why_ref": "proposal:1"
+   }
+  }
+ ],
+ "fixture": "a_legacy",
+ "note": "Fictional tasks and requests; legacy Hands replay.",
+ "now": "2026-01-02T15:00:00+00:00",
+ "schema": "ruby-sim/v1",
+ "tasks": {
+  "task-001": {
+   "checked": false,
+   "content": "Pack the fictional test kit",
+   "deadline": null,
+   "description": "",
+   "due": {
+    "date": "2026-01-05",
+    "datetime": null,
+    "is_recurring": false,
+    "string": "Jan 5",
+    "timezone": null
+   },
+   "id": "task-001",
+   "priority": 1,
+   "updated_at": "2026-01-01T09:00:00Z"
+  },
+  "task-002": {
+   "checked": false,
+   "content": "Return the sample library book",
+   "deadline": {
+    "date": "2026-01-20",
+    "lang": "en",
+    "string": "Jan 20"
+   },
+   "description": "",
+   "due": {
+    "date": "2026-01-06",
+    "datetime": null,
+    "is_recurring": false,
+    "string": "Jan 6",
+    "timezone": null
+   },
+   "id": "task-002",
+   "priority": 2,
+   "updated_at": "2026-01-01T09:05:00Z"
+  },
+  "task-003": {
+   "checked": false,
+   "content": "Water the demo plants",
+   "deadline": null,
+   "description": "",
+   "due": {
+    "date": "2026-01-04",
+    "datetime": null,
+    "is_recurring": true,
+    "string": "every sunday",
+    "timezone": null
+   },
+   "id": "task-003",
+   "priority": 1,
+   "updated_at": "2026-01-01T09:10:00Z"
+  },
+  "task-004": {
+   "checked": false,
+   "content": "Archive the practice notes",
+   "deadline": null,
+   "description": "",
+   "due": null,
+   "id": "task-004",
+   "priority": 1,
+   "updated_at": "2026-01-01T09:15:00Z"
+  }
+ }
+}

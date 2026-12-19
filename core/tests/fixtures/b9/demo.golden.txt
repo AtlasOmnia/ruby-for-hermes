@@ -1,0 +1,103 @@
+Ruby Beta 9 practice demo: simulation only, fictional data, fixed clock.
+Clock: 2026-12-16T15:00:00Z. Profile: sim-owner. Route: sim-memory. Nothing leaves this process.
+
+== 1. Preview, grant and run a task (level ask) [2026-12-16T15:00:00Z]
+  | Simulated task.create: create task task-pack
+  | title: (none) -> Pack for the Lisbon trip
+  | due date: (none) -> 2027-01-13
+  | state: absent -> open
+  | Needs: your approval for this exact change.
+  | Simulation only: nothing was sent, booked, bought or changed outside this simulation.
+  grant: you consent to exactly this preview (single use, until 2026-12-16T15:30:00Z)
+  run: simulated ok (task.create, ref task-pack)
+  run again with the same approval: refused sim:stale (task.create); nothing was called
+
+== 2. Hold, resume and refuse [2026-12-16T15:01:00Z]
+  grant: you consent to exactly this preview (single use, until 2026-12-16T15:31:00Z)
+  hold: on (every run is refused while held)
+  run while held: refused sim:held (calendar.hold); nothing was called
+  resume: hold cleared
+  run after resume: simulated ok (calendar.hold, ref hold-flight)
+  | Simulated email.draft: save email draft draft-late (not sent)
+  | to 1: (none) -> front-desk@harbor-lane.example
+  | subject: (none) -> Late arrival
+  | body: (none) -> 41 characters, 3 line(s)
+  | state: absent -> draft, never sent
+  | Needs: your approval for this exact change.
+  | Simulation only: nothing was sent, booked, bought or changed outside this simulation.
+  grant: you consent to exactly this preview (single use, until 2026-12-16T15:31:00Z)
+  refuse: you change your mind; the proposal is latched refused, nothing is drafted
+  run after refuse (the earlier grant no longer counts): refused sim:revoked (email.draft); nothing was called
+
+== 3. An uncertain purchase and read-only recovery [2026-12-16T15:02:00Z]
+  | Simulated purchase.place: order for order-adapter with offer offer-adapter
+  | item: (none) -> travel-adapter, quantity 1 (gadget-test-shop)
+  | order: (none) -> od-40ab95b4e0b22bf1741f placed
+  | Terms: gadget-test-shop USD 24.00, taxes included
+  | Cancellation: non-refundable; penalty USD 24.00
+  | Quote checked 2026-12-16T14:58:00Z; valid until 2026-12-17T14:00:00Z
+  | Recovery 1: Look up the order by its reference in the simulated vendor.
+  | Recovery 2: If it is missing, nothing was bought; do not order again until checked.
+  | Needs: a fresh approval for these exact terms (valid 10 minutes).
+  | Simulation only: nothing was sent, booked, bought or changed outside this simulation.
+  grant: you consent to exactly this preview (single use, until 2026-12-16T15:32:00Z)
+  run: unknown sim:uncertain (purchase.place): may have happened; recover, never re-submit
+  grant: you consent to exactly this preview (single use, until 2026-12-16T15:32:00Z)
+  try again before recovery: refused sim:uncertain (purchase.place); nothing was called
+  the simulated vendor answers lookups again
+  recover: simulated ok (purchase.place, ref od-40ab95b4e0b22bf1741f)
+  recover looked the order up read-only; it never re-submitted the purchase
+
+== 4. The $186 hotel replacement (restricted: fresh approval each, exact terms) [2026-12-16T15:03:00Z]
+  | Simulated reservation.book: booking for trip-lisbon-jan with offer offer-h2
+  | stay: (none) -> harbor-lane-test-hotel 2027-01-14 to 2027-01-17 (harbor-lane-test-hotel)
+  | room: (none) -> one_king, 2 adults, 0 children, 1 room
+  | booking: (none) -> bk-9ec63ddebb2831ec1de9 confirmed
+  | Terms: harbor-lane-test-hotel USD 861.00, taxes included
+  | Cancellation: free cancellation until 2027-01-13T23:00:00Z (exclusive); penalty after that USD 287.00
+  | Quote checked 2026-12-16T14:55:00Z; valid until 2026-12-17T14:00:00Z
+  | Recovery 1: Look up the new booking by its reference in the simulated vendor.
+  | Recovery 2: If it is missing, keep the original booking; nothing is cancelled.
+  | Needs: a fresh approval for these exact terms (valid 10 minutes).
+  | Simulation only: nothing was sent, booked, bought or changed outside this simulation.
+  grant: you consent to exactly this preview (single use, until 2026-12-16T15:33:00Z)
+  cancel the original before the replacement is confirmed: refused sim:replacement_unconfirmed (reservation.cancel); nothing was called
+  grant: you consent to exactly this preview (single use, until 2026-12-16T15:34:00Z)
+  book the replacement: simulated ok (reservation.book, ref bk-9ec63ddebb2831ec1de9)
+  | Simulated reservation.cancel: cancel booking bk-h1-seed on trip-lisbon-jan, keeping bk-9ec63ddebb2831ec1de9
+  | stay: harbor-lane-test-hotel 2027-01-14 to 2027-01-17 (harbor-lane-test-hotel) -> cancelled
+  | room: one_king, 2 adults, 0 children, 1 room -> cancelled
+  | booking: bk-h1-seed confirmed -> bk-h1-seed cancelled
+  | Terms: harbor-lane-test-hotel USD 1,047.00, taxes included
+  | Cancellation: free cancellation until 2027-01-12T23:00:00Z (exclusive); penalty after that USD 0.00
+  | Quote checked 2026-12-16T15:02:00Z; valid until 2026-12-17T14:00:00Z
+  | Recovery 1: Cancel the original only after the replacement is confirmed.
+  | Recovery 2: If the cancellation is not confirmed, keep the original and look it up again.
+  | Needs: a fresh approval for these exact terms (valid 10 minutes).
+  | Simulation only: nothing was sent, booked, bought or changed outside this simulation.
+  cancel using the booking's approval: refused sim:approval_scope (reservation.cancel); nothing was called
+  grant: you consent to exactly this preview (single use, until 2026-12-16T15:35:00Z)
+  cancel with an approval 11 minutes old: refused sim:needs_fresh_approval (reservation.cancel); nothing was called
+  grant: you consent to exactly this preview (single use, until 2026-12-16T15:46:00Z)
+  cancel with a fresh approval: simulated ok (reservation.cancel, ref bk-h1-seed)
+  saving: USD 186.00 (simulated; the original was cancelled only after the replacement was confirmed)
+
+== 5. Revoke and STOP [2026-12-16T15:17:00Z]
+  grant: you consent to exactly this preview (single use, until 2026-12-16T15:47:00Z)
+  revoke action:task.reschedule: deny-only latch, permanent
+  run after revoke: refused sim:revoked (task.reschedule); nothing was called
+  stop: STOP epoch set; everything proposed or approved at or before it stays refused
+  observe-only run of an earlier proposal: refused sim:stopped (delivery.track); nothing was called
+  observe-only run proposed after STOP: simulated ok (delivery.track, ref ship-boots)
+
+== 6. Status (counts and codes only) [2026-12-16T15:19:00Z]
+  tasks: open 2
+  documents: inbox 2
+  calendar: hold 1
+  shipments: out_for_delivery 1
+  reservations: cancelled 1, confirmed 1
+  orders: placed 1
+  offers: 2
+
+Rollback: delete core/rubysim/ and the sim dir; Ruby and Hands state are never touched.
+Simulation only: nothing was sent, booked, bought or changed outside this simulation.

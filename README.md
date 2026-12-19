@@ -14,7 +14,7 @@ Ruby hasn't paid the bill. It’s telling you what needs attention. If you want 
 
 **Start here:** [Try the demo](#try-ruby-without-connecting-anything) · [Choose connections](#what-can-i-connect) · [Install Ruby](docs/QUICKSTART.md) · [Browse the wiki](https://github.com/AtlasOmnia/ruby-for-hermes/wiki)
 
-This page describes the **Beta 8 development preview**. [Personal meeting briefs](docs/BETA8.md), the new layout and the newer connection choices aren’t in the [Beta 5 download](https://github.com/AtlasOmnia/ruby-for-hermes/releases/tag/v0.1.0-beta.5).
+**Beta 10.2 source preview:** [Try grouped briefings and delivery recovery](#try-follow-through-in-beta-102) or [practise a hotel change](#try-the-beta-9-simulator) with fictional reservations. Use the current source below. The [Beta 5 download](https://github.com/AtlasOmnia/ruby-for-hermes/releases/tag/v0.1.0-beta.5) predates both the simulator and [Beta 8 meeting briefs](docs/BETA8.md).
 
 ## Try Ruby without connecting anything
 
@@ -39,6 +39,46 @@ py -3.14 -m venv .ruby-demo
 Installing time-zone data needs internet access. The test runs offline. Look for `SMOKE OK`.
 
 **Ready to set it up?** Follow the guide for [macOS](docs/QUICKSTART.md), [Linux or Docker](docs/LINUX.md), or [Windows 11](docs/WINDOWS.md). Windows is a practice preview, not a verified live messaging setup. Installing the [Controls panel](controls/README.md#install--rollback) alone doesn’t run Ruby.
+
+## Try follow-through in Beta 10.2
+
+A vendor moves a deadline forward. Ruby flags the change, puts the most urgent task first and leaves a snoozed task out of the briefing. In a second example, a fictional calendar confirms an orchard visit. A chat message claiming the key was handed over is only a report, not proof.
+
+From the extracted current source on **macOS or Linux**, with Python 3.11 or newer:
+
+```sh
+(
+  cd core || exit 1
+  python3 -B -m examples.followthrough_scope_demo &&
+  python3 -B -m examples.followthrough_trial_demo
+)
+```
+
+Look for the changed deadline at tick 7, a deadline alert at tick 8 and one grouped briefing at tick 10. Ticks are simulated time. The second demo starts with consent off, opts into a temporary practice workspace and retries after a lost acknowledgement. The receipt ID should stay the same and the count should be one. The demo revokes practice consent and discards the workspace on exit.
+
+These are **experimental source examples**, not background features of installed Ruby. The commands above need no model or connected account. They use invented records and a simulated recipient. They do not read your inbox, change your calendar, send a message or confirm real-world delivery.
+
+## Try the Beta 9 simulator
+
+Imagine you’ve booked a hotel for **$1,047** and find the same stay for **$861**. Would you cancel the first booking before you knew the second was confirmed?
+
+The walkthrough shows the price and cancellation terms for each booking. Ruby refuses to cancel the original until the replacement is confirmed. Booking and cancellation each need **separate approval**. The simulated saving is **$186**. You’ll also see how Ruby checks an order after a lost reply instead of placing it twice.
+
+**Nothing is booked, bought or sent.** The walkthrough supplies its own answers and uses fictional data. It runs from source, separately from Ruby Controls and your installed profile. You don’t need a model, an account or a connection to a booking site.
+
+From the extracted source folder on **Mac or Linux** with Python 3.11 or newer:
+
+```sh
+(
+  cd core || exit 1
+  SIM=$(mktemp -d "$HOME/ruby-practice.XXXXXX") || exit 1
+  printf 'Practice folder: %s\n' "$SIM"
+  python3 -B -m rubysim --sim-dir "$SIM" init &&
+  python3 -B -m rubysim --sim-dir "$SIM" demo
+)
+```
+
+The command creates a private folder in your home directory and prints its location. Delete just that folder when you’re finished. To make your own decisions, follow the [step-by-step guide](core/docs/design/beta9-simulation.md) to preview a task, approve it, or stop the simulation. The Windows briefing demo above is separate; the simulator needs Unix account information.
 
 ## What can I connect?
 

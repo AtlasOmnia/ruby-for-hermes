@@ -1,0 +1,74 @@
+{
+ "schema": "ruby.b9.recommendation/1",
+ "origin": "synthetic",
+ "identity": "sidecar/stay-2027-03-14",
+ "revision": 2,
+ "lane": "personal",
+ "observed_at": "2027-03-09T14:50:00Z",
+ "decision_deadline": "2027-03-10T23:00:00Z",
+ "baseline": {
+  "property_ref": "harborview-test-inn",
+  "property_name": "Harborview Test Inn",
+  "city": "Testville",
+  "check_in": "2027-03-14",
+  "check_out": "2027-03-17",
+  "occupancy": {
+   "adults": 2,
+   "children": 0,
+   "rooms": 1
+  },
+  "room": "two_queen",
+  "cancellation": {
+   "refundable": true,
+   "free_until": "2027-03-10T23:00:00Z",
+   "end": "exclusive"
+  },
+  "total": {
+   "amount_minor": 104700,
+   "currency": "USD",
+   "taxes_included": true
+  }
+ },
+ "candidate": {
+  "property_ref": "harborview-test-inn",
+  "property_name": "Harborview Test Inn",
+  "city": "Testville",
+  "check_in": "2027-03-14",
+  "check_out": "2027-03-17",
+  "occupancy": {
+   "adults": 2,
+   "children": 0,
+   "rooms": 1
+  },
+  "room": "two_queen",
+  "cancellation": {
+   "refundable": true,
+   "free_until": "2027-03-12T23:00:00Z",
+   "end": "exclusive"
+  },
+  "total": {
+   "amount_minor": 86100,
+   "currency": "USD",
+   "taxes_included": true
+  }
+ },
+ "savings_minor": 18600,
+ "evidence": [
+  {
+   "host_digest": "7b0eccbd8234071095279c90de789045764b9a63f7032f17cf82bde7acd5b22c",
+   "sha256": "17fdf68097300d536a81d3b5d0dad5b48832b8c36cd6ffc995bf12dab48757c0",
+   "retrieved_at": "2027-03-09T14:48:00Z"
+  },
+  {
+   "host_digest": "b46a1e7746d8e46e97d788f5a094ce744ea76c7517f3b2013c91fcbfd040002b",
+   "sha256": "1a0e78cca2ba1678beb0d1f2f97321f62a2ca6a940e5bee769151dda5974a494",
+   "retrieved_at": "2027-03-09T14:49:00Z"
+  }
+ ],
+ "upstream": {
+  "b7_reason": "preview",
+  "b8_verdict": "recommend",
+  "offer_digest": "bcd05c68958b9686225378f914bf80a3fb926d172a6b086d4a17ab5be1046dbd"
+ },
+ "terms_digest": "591ed3f097698c03355cf52a962e8c7f15c04fa513ef5ebb781d172148c949f0"
+}

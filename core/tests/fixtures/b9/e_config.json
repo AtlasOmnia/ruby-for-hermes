@@ -1,0 +1,17 @@
+{
+  "schema": "ruby-sim/v1",
+  "policy": {
+    "profile": "sim-owner",
+    "route": "sim-memory",
+    "owner": {"profile": "sim-owner", "channel": "cli", "user_id": "owner-1"},
+    "levels": {},
+    "routine": [],
+    "revision": 1
+  },
+  "ui": {
+    "proposal_ttl_minutes": 60,
+    "approval_ttl_minutes": 30,
+    "default_lane": "personal",
+    "json_output": false
+  }
+}

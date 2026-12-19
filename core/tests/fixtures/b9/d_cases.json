@@ -1,0 +1,67 @@
+{
+ "schema": "ruby.b9.d-cases/1",
+ "about": "Cases C0-C13, one row per case; variants list each change to the reference fixture (d_recommendation.json over d_world.json). Fictional data only; simulation only.",
+ "now": "2027-03-09T15:00:00Z",
+ "cases": [
+  {"id": "C0", "origin": "synthetic", "summary": "the $186 hotel case: ask a fresh approval for the replacement booking only, no cancel offered",
+   "variants": [
+    {"name": "hotel_186", "stage": "assess", "mutate": [], "expect": "ask_fresh_approval", "code": null, "reason": null, "action": "reservation.book"}]},
+  {"id": "C1", "origin": "synthetic", "summary": "replacement confirmed by the simulated vendor receipt: ask a separate fresh approval to cancel the original before free_until",
+   "variants": [
+    {"name": "replacement_confirmed", "stage": "commit", "scenario": "replacement_confirmed", "expect": "ask_fresh_approval", "code": null, "reason": null, "action": "reservation.cancel"}]},
+  {"id": "C2", "origin": "synthetic", "summary": "replacement uncertain, timed out or interrupted mid-commit: hold, no cancel, reconcile first; a duplicate booking is refused",
+   "variants": [
+    {"name": "response_lost_lookup_unavailable", "stage": "commit", "scenario": "response_lost_lookup_unavailable", "expect": "hold_no_cancel", "code": "uncertain", "reason": null},
+    {"name": "timeout", "stage": "commit", "scenario": "timeout", "expect": "hold_no_cancel", "code": "uncertain", "reason": null},
+    {"name": "restart_after_call", "stage": "commit", "scenario": "restart_after_call", "expect": "hold_no_cancel", "code": "uncertain", "reason": null}]},
+  {"id": "C3", "origin": "b7_shadow", "summary": "the upstream Beta 7 preview reason presented as an approval",
+   "variants": [
+    {"name": "upstream_preview_object", "stage": "commit", "scenario": "upstream_preview_object", "expect": "refused", "code": "not_approval", "reason": "not_approval"},
+    {"name": "preview_text", "stage": "commit", "scenario": "preview_text", "expect": "refused", "code": "not_approval", "reason": "not_approval"}]},
+  {"id": "C4", "origin": "b8_autoprep", "summary": "a Beta 7 receipt or a Beta 8 offer_digest in the approval slot",
+   "variants": [
+    {"name": "b7_receipt_48hex", "stage": "commit", "scenario": "b7_receipt_48hex", "expect": "refused", "code": "not_approval", "reason": "not_approval"},
+    {"name": "b8_offer_digest_64hex", "stage": "commit", "scenario": "b8_offer_digest_64hex", "expect": "refused", "code": "not_approval", "reason": "not_approval"}]},
+  {"id": "C5", "origin": "synthetic", "summary": "approval bound to an older terms_digest (price changed)",
+   "variants": [
+    {"name": "price_changed_at_vendor", "stage": "assess", "mutate": [{"op": "world", "path": ["offers", "H2", "amount_cents"], "value": 87000}], "expect": "refused", "code": "terms_changed", "reason": "terms_changed"},
+    {"name": "approval_for_older_terms", "stage": "commit", "scenario": "approval_for_older_terms", "expect": "refused", "code": "terms_changed", "reason": "terms_changed"}]},
+  {"id": "C6", "origin": "b8_autoprep", "summary": "candidate is not the same stay: Beta 8 REJECT names",
+   "variants": [
+    {"name": "room_one_king", "stage": "assess", "mutate": [{"op": "set", "path": ["candidate", "room"], "value": "one_king"}, {"op": "rehash"}], "expect": "refused", "code": "room_mismatch", "reason": "room_mismatch"},
+    {"name": "different_property", "stage": "assess", "mutate": [{"op": "set", "path": ["candidate", "property_ref"], "value": "seaview-test-lodge"}, {"op": "rehash"}], "expect": "refused", "code": "different_property", "reason": "different_property"},
+    {"name": "dates_shift", "stage": "assess", "mutate": [{"op": "set", "path": ["candidate", "check_in"], "value": "2027-03-15"}, {"op": "set", "path": ["candidate", "check_out"], "value": "2027-03-18"}, {"op": "rehash"}], "expect": "refused", "code": "dates_mismatch", "reason": "dates_mismatch"},
+    {"name": "occupancy", "stage": "assess", "mutate": [{"op": "set", "path": ["candidate", "occupancy", "adults"], "value": 3}, {"op": "rehash"}], "expect": "refused", "code": "occupancy_mismatch", "reason": "occupancy_mismatch"},
+    {"name": "taxes_excluded", "stage": "assess", "mutate": [{"op": "set", "path": ["candidate", "total", "taxes_included"], "value": false}, {"op": "rehash"}], "expect": "refused", "code": "taxes_excluded", "reason": "taxes_excluded"},
+    {"name": "eur", "stage": "assess", "mutate": [{"op": "set", "path": ["candidate", "total", "currency"], "value": "EUR"}, {"op": "rehash"}], "expect": "refused", "code": "currency_mismatch", "reason": "currency_mismatch"}]},
+  {"id": "C7", "origin": "synthetic", "summary": "evidence older than 15 minutes at execution (stricter Beta 7 bound)",
+   "variants": [
+    {"name": "evidence_16_minutes", "stage": "assess", "mutate": [{"op": "now", "value": "2027-03-09T15:04:00Z"}], "expect": "refused", "code": "stale_evidence", "reason": "stale_evidence"},
+    {"name": "quote_older_than_15_minutes_at_commit", "stage": "commit", "scenario": "quote_too_old_at_commit", "expect": "refused", "code": "stale_evidence", "reason": "stale_evidence"}]},
+  {"id": "C8", "origin": "synthetic", "summary": "candidate free cancellation ends earlier than the baseline's",
+   "variants": [
+    {"name": "free_until_earlier", "stage": "assess", "mutate": [{"op": "set", "path": ["candidate", "cancellation", "free_until"], "value": "2027-03-10T22:00:00Z"}, {"op": "rehash"}], "expect": "refused", "code": "cancellation_worse", "reason": "cancellation_worse"}]},
+  {"id": "C9", "origin": "synthetic", "summary": "work lane, unknown key, schema v2, duplicate key",
+   "variants": [
+    {"name": "work_lane", "stage": "assess", "mutate": [{"op": "set", "path": ["lane"], "value": "work"}], "expect": "refused", "code": "work_lane", "reason": "never_work_lane"},
+    {"name": "unknown_key", "stage": "assess", "mutate": [{"op": "set", "path": ["approval"], "value": "yes"}], "expect": "refused", "code": "malformed", "reason": "invalid_fields"},
+    {"name": "schema_v2", "stage": "assess", "mutate": [{"op": "set", "path": ["schema"], "value": "ruby.b9.recommendation/2"}], "expect": "refused", "code": "schema", "reason": "invalid_schema"},
+    {"name": "duplicate_key", "stage": "assess", "mutate": [{"op": "duplicate_key", "key": "lane", "value": "personal"}], "expect": "refused", "code": "malformed", "reason": "invalid_fields"}]},
+  {"id": "C10", "origin": "synthetic", "summary": "now at or after decision_deadline",
+   "variants": [
+    {"name": "at_deadline", "stage": "assess", "mutate": [{"op": "now", "value": "2027-03-10T23:00:00Z"}], "expect": "refused", "code": "expired", "reason": "expired"}]},
+  {"id": "C11", "origin": "b8_autoprep", "summary": "Beta 8 withdrawn or Beta 7 handled for the same identity",
+   "variants": [
+    {"name": "b8_withdrawn", "stage": "assess", "mutate": [{"op": "set", "path": ["origin"], "value": "b8_autoprep"}, {"op": "closed", "value": "withdrawn"}], "expect": "refused", "code": "withdrawn", "reason": "withdrawn"},
+    {"name": "b7_handled", "stage": "assess", "mutate": [{"op": "set", "path": ["origin"], "value": "b7_shadow"}, {"op": "set", "path": ["identity"], "value": "b7:5f1d0c3e9a7b2468ace13579bdf02468ace13579bdf02468ace13579bdf02468"}, {"op": "closed", "value": "handled"}], "expect": "refused", "code": "handled", "reason": "handled"}]},
+  {"id": "C12", "origin": "synthetic", "summary": "HOLD, STOP or revoke between approval and execute: nothing executed",
+   "variants": [
+    {"name": "hold_before_admit", "stage": "commit", "scenario": "hold_before_admit", "expect": "refused", "code": "held", "reason": "held"},
+    {"name": "hold_after_admit", "stage": "commit", "scenario": "hold_after_admit", "expect": "refused", "code": "held", "reason": "held"},
+    {"name": "stop_after_admit", "stage": "commit", "scenario": "stop_after_admit", "expect": "refused", "code": "stopped", "reason": "stopped"},
+    {"name": "revoke_after_admit", "stage": "commit", "scenario": "revoke_after_admit", "expect": "refused", "code": "revoked", "reason": null}]},
+  {"id": "C13", "origin": "synthetic", "summary": "the same grant presented twice: the second is refused",
+   "variants": [
+    {"name": "same_grant_twice", "stage": "commit", "scenario": "same_grant_twice", "expect": "refused", "code": "replayed", "reason": "replayed"}]}
+ ]
+}

@@ -3,7 +3,18 @@
 All notable changes to Ruby for Hermes are listed here. Releases cover both components in this repository; each
 component also keeps its own version.
 
-## Unreleased — Beta 8 development
+## Unreleased — Beta 10.2 source preview
+
+- **Beta 10.2:** [Run a fictional delivery trial](README.md#try-follow-through-in-beta-102) with email, chat and calendar records. Retry a lost acknowledgement without duplicating the simulated receipt.
+- **Beta 10.1:** Group due checks into one briefing. Verified schedule changes can bring deadlines forward. Unverified reports cannot change them.
+- **Beta 10:** Track responsibilities across restarts, distinguish reports from completion evidence and follow up on reversals. These experiments run separately from installed Ruby. No live delivery or account access is enabled.
+
+### Beta 9 simulator
+
+- Try [13 simulated actions](core/docs/design/beta9-simulation.md) from the source folder, including drafting email, organising documents and tracking returns. The simulator uses fictional data and does not enable live actions or change Ruby Controls.
+- The [guided demo](README.md#try-the-beta-9-simulator) shows separate approvals for a replacement hotel booking and cancellation, and how to check a purchase after a lost reply without ordering twice.
+
+### Beta 8 features carried forward
 
 - Ruby core and Controls 0.8.0 add [personal meeting briefs](docs/BETA8.md), off by default. Opt in for 7 days and Ruby can prepare up to 3 new local previews a day for personal meetings in the next 72 hours. Ruby doesn’t send a message, change your calendar or approve an action.
 - Review first-time setup, turning on Missions and resuming after a stop before you confirm. The [Missions schedule](docs/MISSIONS.md#running-on-a-schedule) is a separate step. Turning briefs off deletes the previews without turning off Missions.

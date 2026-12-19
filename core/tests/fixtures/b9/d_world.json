@@ -1,0 +1,112 @@
+{
+ "schema": "ruby-sim/v1",
+ "tasks": {},
+ "drafts": {},
+ "documents": {},
+ "folders": [],
+ "calendar": {},
+ "materials": {},
+ "shipments": {},
+ "returns": {},
+ "offers": {
+  "H2": {
+   "schema": "ruby-sim/v1",
+   "terms_id": "H2-q1",
+   "kind": "reservation",
+   "vendor": "harborview-test-inn",
+   "item": {
+    "property_ref": "harborview-test-inn",
+    "check_in": "2027-03-14",
+    "check_out": "2027-03-17",
+    "room": "two_queen",
+    "occupancy": {
+     "adults": 2,
+     "children": 0,
+     "rooms": 1
+    }
+   },
+   "amount_cents": 86100,
+   "currency": "USD",
+   "taxes_included": true,
+   "refundable": true,
+   "cancel_deadline": "2027-03-12T23:00:00Z",
+   "cancel_end": "exclusive",
+   "penalty_cents": 0,
+   "recovery": [
+    "If the result is unknown, run recover: it looks the booking up by its bk- reference and never books again.",
+    "If recovery finds no booking, the original stay is still yours and nothing else changed.",
+    "Cancel the original only after this booking shows confirmed, with its own fresh approval."
+   ],
+   "quoted_at": "2027-03-09T14:55:00Z",
+   "valid_until": "2027-03-09T17:00:00Z"
+  },
+  "P1": {
+   "schema": "ruby-sim/v1",
+   "terms_id": "P1-q1",
+   "kind": "purchase",
+   "vendor": "lamp-test-shop",
+   "item": {
+    "item_ref": "lamp-7",
+    "quantity": 1
+   },
+   "amount_cents": 4999,
+   "currency": "USD",
+   "taxes_included": true,
+   "refundable": true,
+   "cancel_deadline": "2027-03-20T23:00:00Z",
+   "cancel_end": "exclusive",
+   "penalty_cents": 0,
+   "recovery": [
+    "If the result is unknown, run recover: it looks the order up by its od- reference.",
+    "If recovery finds no order, nothing was bought."
+   ],
+   "quoted_at": "2027-03-09T14:55:00Z",
+   "valid_until": "2027-03-09T17:00:00Z"
+  }
+ },
+ "reservations": {
+  "H1": {
+   "itinerary_ref": "stay-1",
+   "offer_ref": "H1-rate",
+   "terms_digest": "3d1dba65c51bb4bdd39439fac31f235414985dccfc80fe43f2d045a4b585566c",
+   "state": "confirmed",
+   "cancel_terms": {
+    "schema": "ruby-sim/v1",
+    "terms_id": "H1-cancel",
+    "kind": "reservation",
+    "vendor": "harborview-test-inn",
+    "item": {
+     "property_ref": "harborview-test-inn",
+     "check_in": "2027-03-14",
+     "check_out": "2027-03-17",
+     "room": "two_queen",
+     "occupancy": {
+      "adults": 2,
+      "children": 0,
+      "rooms": 1
+     }
+    },
+    "amount_cents": 104700,
+    "currency": "USD",
+    "taxes_included": true,
+    "refundable": true,
+    "cancel_deadline": "2027-03-10T23:00:00Z",
+    "cancel_end": "exclusive",
+    "penalty_cents": 0,
+    "recovery": [
+     "Free cancellation ends at the exclusive deadline shown; after it the penalty applies.",
+     "If the cancel result is unknown, run recover first: it never cancels twice.",
+     "The replacement booking stays confirmed whatever happens to this cancellation."
+    ],
+    "quoted_at": "2027-03-09T14:55:00Z",
+    "valid_until": "2027-03-09T17:00:00Z"
+   }
+  }
+ },
+ "orders": {},
+ "faults": {
+  "apply_fail": [],
+  "response_lost": [],
+  "lookup_unavailable": []
+ }
+}
