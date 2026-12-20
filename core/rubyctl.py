@@ -3297,15 +3297,19 @@ def main() -> int:
             print(f"REFUSED: profile {PROFILE!r} does not exist at {P['profile']}")
             return 2
         P["data"].mkdir(parents=True, exist_ok=True)
-        from ruby import host_relay
-        since = host_relay.hold_since(P["data"], datetime.now().astimezone())
-        P["hold"].write_text(since.isoformat(timespec="seconds"))
+        from ruby import hold_lock, host_relay, phone
+        with hold_lock.writing(P["data"]):
+            since = host_relay.hold_since(P["data"], datetime.now().astimezone())
+            phone._atomic_write(P["hold"], since.isoformat(timespec="seconds"))
         print(f"HOLD on: {P['hold']}")
         return 0
     if a.cmd == "unhold":
-        from ruby import host_relay
-        host_relay.remember_hold(P["data"])
-        P["hold"].unlink(missing_ok=True)
+        from ruby import hold_lock, phone
+        if P["data"].is_dir():
+            with hold_lock.locked(P["data"]):
+                if os.path.lexists(P["hold"]) and not phone._remove_hold(P["data"], None):
+                    print("REFUSED: HOLD changed")
+                    return 2
         print("HOLD off")
         return 0
     return 1

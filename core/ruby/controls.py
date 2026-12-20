@@ -48,7 +48,7 @@ from . import checkin_style as CS
 from . import hours as H
 from . import intensity as I
 from . import support_budget as sb
-from . import win_io
+from . import hold_lock, win_io
 from .schedule import BANDS, TZ, TZ_NAME, band_at, slot_at, to_local, to_utc
 
 SCHEMA = "ruby-controls/v1"
@@ -1126,10 +1126,11 @@ def control(data: Path, action: str, *, now: datetime, hours: int | None = None)
     else:
         expires = (now + timedelta(hours=1) if action == "pause_1h" else now + timedelta(hours=hours)
                    if action == "pause" else stop_today_end(data, now))
-        ok = write_ui_hold(data, command=action, now=now, expires_at=expires)
-        outcome = "hold_set" if ok else "hold_kept"
-        if action == "stop_today":
-            stop_id = phone.write_stop(data, command="stop_today", now=now, source=source, by="ui")
+        with hold_lock.locked(data):
+            ok = write_ui_hold(data, command=action, now=now, expires_at=expires)
+            outcome = "hold_set" if ok else "hold_kept"
+            if action == "stop_today":
+                stop_id = phone.write_stop(data, command="stop_today", now=now, source=source, by="ui")
     conn = store.open_existing(data)
     try:
         if conn is not None:
@@ -1168,20 +1169,21 @@ def _kept_stop(prev, now: datetime) -> dict | None:
 def write_ui_hold(data: Path, *, command: str, now: datetime, expires_at: datetime | None) -> bool:
     from . import phone
     from .hands import authority
-    prev = phone.read_hold(data)
-    if prev == "other":
-        return False
-    doc = {"v": 1, "by": "ui", "command": command, "set_at": now.isoformat(timespec="seconds"),
-           "expires_at": expires_at.isoformat(timespec="seconds") if expires_at else None,
-           "source": {"chat_id": "ui", "message_id": "0", "user_id": "ui"}}
-    keep = _kept_stop(prev, now) if command in UI_PAUSES else None
-    if keep is not None:          # R6: the pause records the stronger stop it replaced (the dream keeps holding; when
-        doc["keeps"] = keep       # the pause runs out, the tick puts that stop back: phone.expire_hold)
-    if command in UI_PAUSES and isinstance(prev, dict) and prev.get("by") == "ui" and prev.get("command") in UI_PAUSES \
-            and not authority.phone_hold_expired(prev, now):
-        doc["since"] = prev.get("since") or prev.get("set_at")   # R6 r2: a pause over a pause keeps the first start
-    phone._write_user_hold(data, doc, now)
-    return True
+    with hold_lock.writing(data):
+        prev = phone.read_hold(data)
+        if prev == "other":
+            return False
+        doc = {"v": 1, "by": "ui", "command": command, "set_at": now.isoformat(timespec="seconds"),
+               "expires_at": expires_at.isoformat(timespec="seconds") if expires_at else None,
+               "source": {"chat_id": "ui", "message_id": "0", "user_id": "ui"}}
+        keep = _kept_stop(prev, now) if command in UI_PAUSES else None
+        if keep is not None:          # R6: the pause records the stronger stop it replaced (the dream keeps holding; when
+            doc["keeps"] = keep       # the pause runs out, the tick puts that stop back: phone.expire_hold)
+        if command in UI_PAUSES and isinstance(prev, dict) and prev.get("by") == "ui" and prev.get("command") in UI_PAUSES \
+                and not authority.phone_hold_expired(prev, now):
+            doc["since"] = prev.get("since") or prev.get("set_at")   # R6 r2: a pause over a pause keeps the first start
+        phone._write_user_hold(data, doc, now)
+        return True
 
 
 def lift_user_hold(data: Path, *, now: datetime | None = None) -> str:

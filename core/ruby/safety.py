@@ -29,11 +29,10 @@ from __future__ import annotations
 import json
 import logging
 import os
-import secrets
 from datetime import datetime
 from pathlib import Path
 
-from . import paths, store
+from . import hold_lock, paths, store
 from .schedule import local_day_bounds
 
 log = logging.getLogger("ruby.safety")
@@ -59,15 +58,14 @@ def stop(conn, data: Path, condition: str, now: datetime, ref=None) -> dict:
         raise ValueError(f"unknown stop condition {condition!r}")
     data = Path(data)
     hold = paths.hold_path(data)
-    if not hold.exists():
-        data.mkdir(parents=True, exist_ok=True)
-        hold.write_text(f"auto-stop:{condition} {store.iso(now)}\n")
-    elif _user_hold(hold):
-        # R6 r3 (review R2 finding 4): a user's own pause / stop (phone or Controls) is on: the safety stop
-        # takes its place, so it does not end when that pause runs out or the user replies resume (an auto-stop needs
-        # ``rubyctl unhold``). An operator / CLI / earlier auto-stop HOLD is never overwritten.
-        from . import host_relay
-        _replace(hold, f"auto-stop:{condition} {store.iso(host_relay.hold_since(data, now))}\n")
+    data.mkdir(parents=True, exist_ok=True)
+    with hold_lock.writing(data):
+        if not os.path.lexists(hold) or _user_hold(hold):
+            # R6 r3 (review R2 finding 4): a user's own pause / stop (phone or Controls) is on: the safety stop
+            # takes its place, so it does not end when that pause runs out or the user replies resume (an auto-stop needs
+            # ``rubyctl unhold``). An operator / CLI / earlier auto-stop HOLD is never overwritten.
+            from . import host_relay, phone
+            phone._atomic_write(hold, f"auto-stop:{condition} {store.iso(host_relay.hold_since(data, now))}\n")
     try:
         paths.set_mode(data, "shadow", by=f"auto-stop:{condition}", now=now)
     except Exception as exc:  # noqa: BLE001 — HOLD is already on; record and continue
@@ -88,16 +86,6 @@ def _user_hold(hold: Path) -> bool:
     except (OSError, ValueError, UnicodeDecodeError):
         return False
     return isinstance(doc, dict) and doc.get("v") == 1 and doc.get("by") in ("phone", "ui")
-
-
-def _replace(path: Path, text: str) -> None:
-    tmp = path.parent / f".{path.name}.{secrets.token_hex(4)}.tmp"
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-    with os.fdopen(fd, "w", encoding="utf-8") as fh:
-        fh.write(text)
-        fh.flush()
-        os.fsync(fh.fileno())
-    os.replace(tmp, path)
 
 
 def _since(cfg: dict) -> str | None:

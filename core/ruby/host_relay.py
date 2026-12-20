@@ -63,7 +63,7 @@ import sqlite3
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from . import native_offers, paths, store
+from . import hold_lock, native_offers, paths, store
 from .schedule import to_utc
 
 SCHEMA = "ruby-host-relay/v1"
@@ -612,17 +612,19 @@ def confirm(conn, *, data, now: datetime, ref: str, message_ids: list[str] | tup
                 raise RelayError("unknown_ref")
             if row["status"] != "unconfirmed" or row["error"] != native_offers.TAKEN:
                 raise RelayError("not_taken")
-            lconn.execute("BEGIN IMMEDIATE")
-            t = _require_window(conn, lconn, did, now)
-            if row["shadow"]:
-                raise RelayError("shadow")
-            if row["ostate"] != "unconfirmed":
-                raise RelayError("offer_closed")         # withdrawn / expired meanwhile: nothing to learn from
-            taken_at = to_utc(datetime.fromisoformat(t["taken_at"]))
-            deliver_by = to_utc(datetime.fromisoformat(t["deliver_by"]))
-            if when < taken_at - CLOCK_SKEW:
-                raise RelayError("invalid_delivered_at")
-            held = _held_at(d, lconn, when)
+            # Same order as a lift: stabilize the live file before the journal snapshot.
+            with hold_lock.locked(d):
+                lconn.execute("BEGIN IMMEDIATE")
+                t = _require_window(conn, lconn, did, now)
+                if row["shadow"]:
+                    raise RelayError("shadow")
+                if row["ostate"] != "unconfirmed":
+                    raise RelayError("offer_closed")         # withdrawn / expired meanwhile: nothing to learn from
+                taken_at = to_utc(datetime.fromisoformat(t["taken_at"]))
+                deliver_by = to_utc(datetime.fromisoformat(t["deliver_by"]))
+                if when < taken_at - CLOCK_SKEW:
+                    raise RelayError("invalid_delivered_at")
+                held = _held_at(d, lconn, when)
             mark = CONFIRMED
             if held:
                 mark, stop = CONFIRMED_HELD, "hold_violation"

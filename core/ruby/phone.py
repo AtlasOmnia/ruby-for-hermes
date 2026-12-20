@@ -24,7 +24,7 @@ import secrets
 from datetime import datetime, time, timedelta
 from pathlib import Path
 
-from . import caps, paths, store
+from . import caps, hold_lock, paths, store, win_io
 from .hands import authority
 from .schedule import current_zone, to_local
 from . import hours as _h
@@ -72,11 +72,15 @@ def next_0400(now: datetime) -> datetime:
 def _atomic_write(path: Path, text: str) -> None:
     tmp = path.parent / f".{path.name}.{secrets.token_hex(4)}.tmp"
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-    with os.fdopen(fd, "w", encoding="utf-8") as fh:
-        fh.write(text)
-        fh.flush()
-        os.fsync(fh.fileno())
-    os.replace(tmp, path)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(text)
+            fh.flush()
+            os.fsync(fh.fileno())
+        win_io.replace(tmp, path)
+    except BaseException:
+        tmp.unlink(missing_ok=True)
+        raise
 
 
 def read_hold(data: Path):
@@ -100,12 +104,13 @@ def _write_user_hold(data: Path, doc: dict, now: datetime) -> None:
 def write_phone_hold(data: Path, *, command: str, now: datetime, expires_at: datetime | None, source: dict) -> bool:
     """Write (or replace) a phone HOLD. Never touches a non-phone HOLD; returns False then."""
     data = Path(data)
-    if read_hold(data) == "other":
-        return False
-    doc = {"v": 1, "by": "phone", "command": command, "set_at": now.isoformat(timespec="seconds"),
-           "expires_at": expires_at.isoformat(timespec="seconds") if expires_at else None, "source": source}
-    _write_user_hold(data, doc, now)
-    return True
+    with hold_lock.writing(data):
+        if read_hold(data) == "other":
+            return False
+        doc = {"v": 1, "by": "phone", "command": command, "set_at": now.isoformat(timespec="seconds"),
+               "expires_at": expires_at.isoformat(timespec="seconds") if expires_at else None, "source": source}
+        _write_user_hold(data, doc, now)
+        return True
 
 
 def write_stop(data: Path, *, command: str, now: datetime, source: dict, by: str = "phone") -> str:
@@ -114,7 +119,8 @@ def write_stop(data: Path, *, command: str, now: datetime, source: dict, by: str
     stop_id = "s" + secrets.token_hex(8)
     doc = {"v": 1, "stop_id": stop_id, "at": now.isoformat(timespec="seconds"), "by": by, "command": command,
            "source": source}
-    _atomic_write(Path(data) / authority.STOP, json.dumps(doc, sort_keys=True))
+    with hold_lock.writing(data):
+        _atomic_write(Path(data) / authority.STOP, json.dumps(doc, sort_keys=True))
     return stop_id
 
 
@@ -134,20 +140,33 @@ def before_stop(data: Path, at) -> bool:
 
 def lift_phone_hold(data: Path, *, now: datetime | None = None) -> str:
     """``lifted`` | ``none`` | ``refused`` (a non-phone HOLD is never lifted from the phone)."""
-    h = read_hold(data)
-    if h is None:
+    if not Path(data).is_dir():
         return "none"
-    if h == "other":
-        return "refused"
+    with hold_lock.locked(data):
+        h = read_hold(data)
+        if h is None:
+            return "none"
+        if h == "other":
+            return "refused"
+        return "lifted" if _remove_hold(data, now, h) else "refused"
+
+
+def _remove_hold(data, now, expected=None) -> bool:
+    """Caller holds the lock. Only CLI unhold may remove an arbitrary document."""
     from . import host_relay
-    host_relay.remember_hold(data, now)
-    if read_hold(data) != h:
-        return "refused"
-    try:
-        os.unlink(paths.hold_path(Path(data)))
-    except FileNotFoundError:
-        pass
-    return "lifted"
+    with hold_lock.locked(data) as owner:
+        revision = owner.revision
+        host_relay.remember_hold(data, now)
+        # Same-thread callbacks during journalling can publish another HOLD,
+        # even one with identical bytes. Do not unlink that successor.
+        with owner.publish():
+            if owner.revision != revision + 1 or (expected is not None and read_hold(data) != expected):
+                return False
+            try:
+                os.unlink(paths.hold_path(Path(data)))
+            except FileNotFoundError:
+                return False
+            return True
 
 
 def kept_hold(h, now: datetime) -> dict | None:
@@ -172,22 +191,15 @@ def expire_hold(data: Path, now: datetime) -> bool:
     h = read_hold(data)
     if not isinstance(h, dict) or not authority.phone_hold_expired(h, now):
         return False
-    path = paths.hold_path(Path(data))
-    if authority.read_json(path) != h:        # changed under us: leave it
-        return False
-    back = kept_hold(h, now)
-    if back is not None:
-        _write_user_hold(data, back, now)
-        return True
-    from . import host_relay
-    host_relay.remember_hold(data, now)
-    if authority.read_json(path) != h:
-        return False
-    try:
-        os.unlink(path)
-    except FileNotFoundError:
-        return False
-    return True
+    with hold_lock.locked(data) as owner:
+        if read_hold(data) != h:  # preflight alone never authorizes a lift or restoration
+            return False
+        back = kept_hold(h, now)
+        if back is not None:
+            with owner.publish():
+                _write_user_hold(data, back, now)
+            return True
+        return _remove_hold(data, now, h)
 
 
 def void_pending(conn, data: Path, now: datetime) -> int:
@@ -250,8 +262,9 @@ def handle(profile_home: Path, conn, *, ident: dict, chat_id, user_id, from_bot,
     stop_id = expires = None
     if name in ("stop", "stop_today"):
         expires = next_0400(now) if name == "stop_today" else None
-        set_ok = write_phone_hold(data, command=name, now=now, expires_at=expires, source=source)
-        stop_id = write_stop(data, command=name, now=now, source=source)
+        with hold_lock.locked(data):
+            set_ok = write_phone_hold(data, command=name, now=now, expires_at=expires, source=source)
+            stop_id = write_stop(data, command=name, now=now, source=source)
         void_pending(conn, data, now)
         outcome, text_out = ("hold_set" if set_ok else "hold_kept"), CONFIRM[name]
     elif name == "pause":
