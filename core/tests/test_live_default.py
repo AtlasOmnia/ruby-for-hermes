@@ -111,8 +111,16 @@ def tasks(n):
     return [task(i, "2026-11-24", title=f"Return item number {i}") for i in range(1, n + 1)]
 
 
-def offer_for(i):
-    return decision("offer", f"todoist:{i}", f"Item number {i} is due tomorrow.")
+def offer_for(i, *, when="tomorrow"):
+    return decision("offer", f"todoist:{i}", f"Item number {i} is due {when}.")
+
+
+def test_day_two_rejects_yesterdays_relative_deadline_before_delivery(live):
+    # The same Nov 24 task backed "tomorrow" on install day, not on Nov 24.
+    t = FakeTelegram()
+    rec = run(et(2026, 11, 24, 9, 0), {"todoist": tasks(4)}, ready_script(offer_for(4)), t)
+    assert (rec["reason"], rec["outcome"]) == ("validator:unconfirmed_deadline", "failed")
+    assert not t.calls
 
 
 def test_first_day_guard_allows_two_live_texts_and_onboarding_counts(live):
@@ -127,7 +135,7 @@ def test_first_day_guard_allows_two_live_texts_and_onboarding_counts(live):
     assert first == "[H1] Item number 1 is due tomorrow.\n\n" + sender.ONBOARDING
     assert second == "[H2] Item number 2 is due tomorrow."
     # the day after install: the normal week-1 ramp (weekday 4) applies again
-    r4 = run(et(2026, 11, 24, 9, 0), {"todoist": tasks(4)}, ready_script(offer_for(4)), t)
+    r4 = run(et(2026, 11, 24, 9, 0), {"todoist": tasks(4)}, ready_script(offer_for(4, when="today")), t)
     assert r4["reason"] == "sent" and len(t.calls) == 3
 
 
@@ -140,6 +148,8 @@ def test_week1_cap_and_overnight_zero_still_hold_after_first_day(live):
                            now=day2 - timedelta(minutes=30), band="weekday")
     conn.close()
     rec = run(day2, {"todoist": tasks(1)}, ready_script(offer_for(1)), Boom())
+    assert (rec["reason"], rec["outcome"]) == ("validator:unconfirmed_deadline", "failed")
+    rec = run(day2, {"todoist": tasks(1)}, ready_script(offer_for(1, when="today")), Boom())
     assert (rec["reason"], rec["outcome"]) == ("cap_reached", "dropped")
 
 
