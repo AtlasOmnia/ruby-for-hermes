@@ -17,10 +17,18 @@ from test_host_relay import T0, row, taken, w  # noqa: F401
 @pytest.fixture
 def data_dir(tmp_path, monkeypatch):
     data = tmp_path / "profiles" / "ruby" / "workspace"
-    data.mkdir(parents=True)
+    from ruby.missions import permissions
+    data.parent.mkdir(parents=True)
+    assert permissions.make_private_dir(data)
     monkeypatch.setenv("RUBY_DATA", str(data))
     monkeypatch.delenv("HERMES_HOME", raising=False)
     return data
+
+
+@pytest.fixture
+def relay_data(data_dir):
+    # The CLI, phone and relay must all operate on the same private workspace.
+    return data_dir
 
 
 def at(n):
