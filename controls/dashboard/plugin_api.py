@@ -2821,7 +2821,7 @@ _NOTICE_OPAQUE = re.compile(r"[A-Za-z0-9_-]{16,128}")    # Ruby's opaque code / 
 # Regenerate with every Ruby core change to one of these files.
 NOTICES_TRUST: dict[str, str] = {
     "ruby/deadline_evidence.py": "f2b88201b0a6c85b1559aec7bb1fef6d16fed3af8c7cfb0186f6a7832e784ce4",
-    "ruby/schedule_evidence.py": "5591b4ba43bb3ed45b6e0fb09287c85cbbdc36127c7344f9d982972d8b55e1c6",
+    "ruby/schedule_evidence.py": "b10ecaea7b4262b43efbed5ae52babf45f1b264a4bd31d5c644ef8f29b5ba8b6",
     "ruby/am_dates.py": "48fc7c9d66f87e35709e06d38a2e04bf8923ae748ceb64720741df13989f4865",
     "ruby/am_reconcile.py": "d7d8dfae5ac83f9a746fc6e91bafc71a213fc11532413aa38265d80ea726d26a",
     "ruby/__init__.py": "4b9c39e4dd907e719c8bb8cc07f12191eac815dc6766fa397fd4cfb3b73ae01c",
@@ -3401,7 +3401,7 @@ async def practice_change(request: Request):
 # Pin ruby/ticktick_setup.py and its complete Ruby import closure. Empty means unavailable.
 TICKTICK_TRUST = {
     "ruby/deadline_evidence.py": "f2b88201b0a6c85b1559aec7bb1fef6d16fed3af8c7cfb0186f6a7832e784ce4",
-    "ruby/schedule_evidence.py": "5591b4ba43bb3ed45b6e0fb09287c85cbbdc36127c7344f9d982972d8b55e1c6",
+    "ruby/schedule_evidence.py": "b10ecaea7b4262b43efbed5ae52babf45f1b264a4bd31d5c644ef8f29b5ba8b6",
     "ruby/__init__.py": "4b9c39e4dd907e719c8bb8cc07f12191eac815dc6766fa397fd4cfb3b73ae01c",
     "ruby/acting.py": "5481486a2b4560df30a19b97a9890e5e012239d92b7906a4ee24a4d73f3d0e8b",
     "ruby/actions.py": "4916310c84cad1c62d49f6b2f07580b8a5626f3051600058e834ad3237e5e2c4",
