@@ -143,17 +143,27 @@ def _no_duplicates(pairs):
 
 
 def _read(data: Path) -> dict | None:
-    """The state, ``None`` when absent; :class:`RelayError` ``invalid`` for a link, a non-file, a wide mode or bad JSON."""
+    """The state, ``None`` when absent; :class:`RelayError` ``invalid`` for a link, a non-file, unsafe permissions or bad JSON."""
     p = Path(data) / STATE_FILE
     try:
         st = p.lstat()
     except FileNotFoundError:
         return None
+    except OSError:
+        raise RelayError("invalid") from None
     import stat as _stat
     if not _stat.S_ISREG(st.st_mode) or st.st_size > MAX_BYTES or (os.name == "posix" and st.st_mode & 0o077):
         raise RelayError("invalid")
     try:
-        doc = json.loads(p.read_bytes(), parse_constant=lambda _c: (_ for _ in ()).throw(ValueError()),
+        if os.name == "nt":
+            from .missions import permissions
+            permissions.check_dir(p.parent)
+            raw = permissions.read_private_file(p, limit=MAX_BYTES)
+            if raw is None:  # disappeared after lstat
+                raise RelayError("invalid")
+        else:
+            raw = p.read_bytes()
+        doc = json.loads(raw, parse_constant=lambda _c: (_ for _ in ()).throw(ValueError()),
                          object_pairs_hook=_no_duplicates)
     except Exception:  # noqa: BLE001
         raise RelayError("invalid") from None
@@ -165,13 +175,33 @@ def _read(data: Path) -> dict | None:
 def _write(data: Path, doc: dict) -> None:
     p = Path(data) / STATE_FILE
     tmp = p.with_name(f".{STATE_FILE}.{secrets.token_hex(6)}.tmp")
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    if os.name == "nt":
+        _private_windows_dir(p.parent)
+    fd = os.open(tmp, os.O_RDWR | os.O_CREAT | os.O_EXCL, 0o600)
     try:
-        os.write(fd, json.dumps(doc, sort_keys=True, ensure_ascii=True).encode())
-        os.fsync(fd)
-    finally:
-        os.close(fd)
-    os.replace(tmp, p)
+        with os.fdopen(fd, "wb") as stream:
+            if os.name == "nt":
+                from .missions import permissions
+                try:
+                    permissions.check_fd(fd)  # verify inheritance before writing any bytes
+                except (permissions.UnsafeStorage, OSError):
+                    raise RelayError("unsafe_storage") from None
+            stream.write(json.dumps(doc, sort_keys=True, ensure_ascii=True).encode())
+            stream.flush()
+            os.fsync(fd)
+        os.replace(tmp, p)
+    except Exception:
+        tmp.unlink(missing_ok=True)
+        raise
+
+
+def _private_windows_dir(directory: Path) -> None:
+    # State, ledger and SQLite journals inherit this DACL. Never tighten an existing workspace.
+    from .missions import permissions
+    try:
+        permissions.check_dir(directory)
+    except (permissions.UnsafeStorage, OSError):
+        raise RelayError("unsafe_storage") from None
 
 
 def _check_data(data) -> Path:
@@ -385,6 +415,8 @@ def _route_for(data: Path):
 def _ledger(data: Path) -> sqlite3.Connection:
     import stat as _stat
     p = Path(data) / LEDGER_FILE
+    if os.name == "nt":
+        _private_windows_dir(p.parent)
     try:
         fd = os.open(p, os.O_CREAT | os.O_EXCL | os.O_WRONLY | getattr(os, "O_NOFOLLOW", 0), 0o600)
         os.close(fd)
@@ -393,6 +425,15 @@ def _ledger(data: Path) -> sqlite3.Connection:
     st = p.lstat()
     if not _stat.S_ISREG(st.st_mode) or (os.name == "posix" and st.st_mode & 0o077):
         raise RelayError("unsafe_storage")
+    if os.name == "nt":
+        from .missions import permissions
+        try:
+            if not permissions.check_file(p):
+                raise RelayError("unsafe_storage")
+            for suffix in ("-journal", "-wal", "-shm"):
+                permissions.check_file(p.with_name(p.name + suffix))  # absent is fine
+        except (permissions.UnsafeStorage, OSError):
+            raise RelayError("unsafe_storage") from None
     conn = sqlite3.connect(str(p), isolation_level=None, timeout=5)
     conn.row_factory = sqlite3.Row
     conn.executescript("""

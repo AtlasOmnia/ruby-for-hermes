@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 
 from ruby import host_relay as hr, output_feedback, paths, sender, store
+from ruby.missions import permissions
 from ruby.validate import Verdict
 
 T0 = datetime(2026, 12, 15, 2, 0, tzinfo=timezone.utc)
@@ -17,8 +18,8 @@ TEXT = "Morning brief: return the fictional library book today."
 @pytest.fixture
 def ruby_ws(tmp_path, monkeypatch):
     data = tmp_path / "profiles" / "ruby" / "workspace"
-    data.mkdir(parents=True)
-    data.chmod(0o700)
+    data.parent.mkdir(parents=True)
+    assert permissions.make_private_dir(data)
     monkeypatch.setenv("RUBY_DATA", str(data))
     return data
 

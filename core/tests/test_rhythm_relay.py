@@ -32,7 +32,8 @@ def _offline(monkeypatch):
 
 
 @pytest.fixture
-def relay(data_dir, monkeypatch):
+def relay(relay_data, monkeypatch):
+    data_dir = relay_data
     import ruby
     mod = types.ModuleType("ruby.native_jobs")
     mod.route = lambda data: no.NativeRoute(platform="relay_discord", fingerprint=FP, current=lambda: True)

@@ -19,6 +19,7 @@ import pytest
 from conftest import REPO, et
 from send_helpers import Boom
 from ruby import host_relay as hr, native_offers as no, paths, provider_runtime, provider_setup, sender, store
+from ruby.missions import permissions
 from ruby.validate import Verdict
 
 T0 = et(2026, 12, 15, 10, 0)
@@ -44,7 +45,8 @@ def enable(data, **kw):
 
 
 @pytest.fixture
-def w(data_dir, monkeypatch):
+def w(relay_data, monkeypatch):
+    data_dir = relay_data
     paths.set_mode(data_dir, "pilot", by="t", now=T0 - timedelta(days=3))
     conn = store.open_store(data_dir)
     monkeypatch.setattr(sender, "load_credentials", lambda *a, **k: pytest.fail("credentials read"))
@@ -79,7 +81,11 @@ def budget(w):
 def test_status_never_shows_the_target_and_state_is_owner_only(w):
     st = hr.status(w.data)
     assert st == {"state": "active", "host": "parent", "platform": "discord", "generation": 1}
-    assert (os.stat(w.data / hr.STATE_FILE).st_mode & 0o777) == 0o600
+    permissions.check_dir(w.data)
+    for name in (hr.STATE_FILE, hr.LEDGER_FILE):
+        assert permissions.check_file(w.data / name)
+        if os.name == "posix":
+            assert (os.stat(w.data / name).st_mode & 0o777) == 0o600
     assert DIGEST not in json.dumps(st)
 
 
@@ -125,9 +131,50 @@ def test_disabled_or_invalid_relay_holds_and_never_falls_back(w):
     assert hr.status(w.data)["state"] == "invalid" and hr.route(w.data) is None
 
 
+def _allow_other_read(path):
+    """Broaden only a disposable relay fixture, and prove the native check detects it."""
+    check = permissions.check_dir if path.is_dir() else permissions.check_file
+    check(path)
+    if os.name == "nt":
+        tool = Path(os.environ["SYSTEMROOT"]) / "System32" / "icacls.exe"
+        subprocess.run([tool, path, "/grant", "*S-1-1-0:R"], check=True)
+    else:
+        path.chmod(0o644)
+    with pytest.raises(permissions.UnsafeStorage) as exc:
+        check(path)
+    assert exc.value.code == ("unsafe_acl" if os.name == "nt" else "unsafe_permissions")
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows inherited DACLs")
+def test_wide_workspace_cannot_create_relay_files(relay_data):
+    _allow_other_read(relay_data)
+    with pytest.raises(hr.RelayError, match="unsafe_storage"):
+        enable(relay_data, host="parent", platform="discord", target_sha256=DIGEST, now=T0)
+    assert not list(relay_data.iterdir())
+    with pytest.raises(permissions.UnsafeStorage):
+        permissions.check_dir(relay_data)
+
+
 def test_wide_mode_state_file_is_invalid(w):
-    os.chmod(w.data / hr.STATE_FILE, 0o644)
+    route = hr.route(w.data)
+    path = w.data / hr.STATE_FILE
+    _allow_other_read(path)
     assert hr.route(w.data) is None and hr.status(w.data)["state"] == "invalid"
+    assert not route.current()
+    assert provider_runtime.resolve(w.data, None).refused["messages"] == "relay_held"
+    with pytest.raises(permissions.UnsafeStorage):  # no repair on read
+        permissions.check_file(path)
+
+
+def test_wide_ledger_is_refused_without_repair(w):
+    path = w.data / hr.LEDGER_FILE
+    before = path.read_bytes()
+    _allow_other_read(path)
+    with pytest.raises(hr.RelayError, match="unsafe_storage"):
+        hr.disable(w.data, now=T0)
+    assert path.read_bytes() == before
+    with pytest.raises(permissions.UnsafeStorage):
+        permissions.check_file(path)
 
 
 # ---------- handoff + take ----------
@@ -445,7 +492,8 @@ def rubyctl(home: Path, *args, stdin=b""):
 def test_rubyctl_relay_round_trip(tmp_path, monkeypatch):
     home = tmp_path / "hermes"
     data = home / "profiles" / "ruby" / "workspace"
-    data.mkdir(parents=True)
+    data.parent.mkdir(parents=True)
+    assert permissions.make_private_dir(data)
     monkeypatch.setenv("RUBY_DATA", str(data))
     paths.set_mode(data, "pilot", by="t", now=T0 - timedelta(days=3))
     store.open_store(data).close()
@@ -539,7 +587,8 @@ def test_generation_never_goes_back_even_over_an_invalid_or_deleted_file(w):
     oid, _ = handoff(w)
     old_fp = hr.route(w.data).fingerprint
     enable(w.data, host="parent", platform="discord", target_sha256="b" * 64, now=T0)
-    os.chmod(w.data / hr.STATE_FILE, 0o644)                     # invalid now
+    _allow_other_read(w.data / hr.STATE_FILE)
+    assert hr.status(w.data)["state"] == "invalid"
     st = enable(w.data, host="parent", platform="discord", target_sha256=DIGEST, now=T0 + timedelta(minutes=1))
     assert st["generation"] == 3 and hr.route(w.data).fingerprint != old_fp
     assert hr.take(w.conn, data=w.data, generation=3, now=T0 + timedelta(minutes=2)) == []
