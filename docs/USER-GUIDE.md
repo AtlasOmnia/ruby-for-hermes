@@ -15,6 +15,27 @@ For the earlier tagged prerelease, see [Beta 5](https://github.com/AtlasOmnia/ru
 Platforms: macOS beta, [Linux and Docker](LINUX.md), and native Windows
 practice preview. See [CHANGELOG.md](../CHANGELOG.md). License: [MIT](../LICENSE).
 
+## Beta 10.5 community updates
+
+Keep Ruby and its feedback plugin at 0.20.1 together with Controls 0.10.1. You don’t need a relay to use these updates.
+
+### After a Hermes update
+
+- **Compatibility (#7).** Check `rubyctl status` or `rubyctl verify`. A newer, untested Hermes version can trigger a warning. If required hooks are missing, Ruby blocks installation, upgrades or rescheduling. Resolve the mismatch before retrying.
+- **Hands (#6).** If approved changes stop moving, check the Hermes job log. A failed or refused run exits with status 1. Check the Hands configuration and data directory before retrying. A refusal for one request is not a failure of the whole run.
+- **For contributors (#9).** Keep mission tests in a synthetic home. Use invented records, never a copy of your real profile.
+
+### If a reminder looks wrong
+
+- **Day Driver (#8).** A suppressed start nudge or end check can return on a later check. Ruby should not treat an unsent question as one you ignored.
+- **Dates and conflicts (#10).** “Could we meet Friday?” is a proposal, not a booking. Ruby checks which obligation a date belongs to, filters expired evening slots and rechecks conflicts when records refresh. These are English-language heuristics. Check the original invitation or task before acting; don’t assume a correction in chat updates other suggestions.
+
+### Sharing reports and changing settings
+
+- **Privacy (#1).** Ruby masks more bearer tokens, signatures and share links, but redaction can miss secrets. Replace real values with fictional examples before sharing a report.
+- **Controls and uninstall (#2).** Shorten oversized submissions. Back up your settings before uninstalling. If the file list changes, stop and investigate rather than forcing removal. Validation is not a rollback guarantee.
+- **Host relay (#11).** Leave it off while the separate safety review is in progress. The [opt-in relay](HOST-RELAY.md) gives a trusted host responsibility for private delivery and returning receipts and replies. It replaces the saved private channel or native notices rather than running alongside them. If already configured, `rubyctl relay disable` pauses handoffs but reserves the route. Use `rubyctl relay disconnect` before choosing another route.
+
 ## What does Ruby actually say?
 
 Here's the morning brief from the [offline demo](../demo/README.md):

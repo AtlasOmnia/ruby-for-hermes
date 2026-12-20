@@ -73,7 +73,7 @@ from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
 
 PLUGIN = "ruby-controls"
-VERSION = "0.10.0"
+VERSION = "0.10.1"
 TARGET_PROFILE = "ruby"
 CONTRACT_SHA256 = "7dba94251eb79c33b64de85c9c7dba54f56924c51529f4368aee613f52fe17e1"
 CONTRACT_V2_SHA256 = "6e9b545151059e375b4d131c5a5f4a2471de33e4deb633dc30fd58102920378c"

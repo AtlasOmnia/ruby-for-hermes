@@ -3,6 +3,16 @@
 All notable changes to Ruby for Hermes are listed here. Releases cover both components in this repository; each
 component also keeps its own version.
 
+## Beta 10.5 source preview — community updates
+
+Use Ruby and the feedback plugin 0.20.1 with Controls 0.10.1. See the [update guide](docs/USER-GUIDE.md#beta-105-community-updates).
+
+- #1: Redact more bearer tokens, signed URL parameters and private share links.
+- #2: Check incoming Controls request chunks before adding them to the buffer. Uninstall uses the validated file list; it does not guarantee rollback.
+- #10: Check that a date belongs to the cited obligation, distinguish proposed times from confirmed conflicts and recheck refreshed evidence before delivery. These English-language checks can miss context.
+- Thanks to **@Thaeland**: Hands reports failed or refused runs through its exit status (#6), Ruby checks Hermes compatibility (#7), Day Driver keeps suppressed prompts pending (#8), and mission tests use a synthetic home (#9).
+- Thanks to **@phoebsie** for the opt-in [host relay](docs/HOST-RELAY.md) for private delivery, replies and Rhythm feedback (#11). Off by default; separate safety review is still in progress.
+
 ## Beta 10.4 source preview — TickTick
 
 - Opt into [TickTick](docs/TICKTICK.md) in Ruby Controls. Ruby uses the official MCP server through Hermes for today’s unfinished tasks. No task writes, automatic sign-in or automatic migration from CSV.

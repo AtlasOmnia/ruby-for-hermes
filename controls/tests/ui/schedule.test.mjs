@@ -81,15 +81,15 @@ function atClock(ms) { Date.now = () => ms }
 test.beforeEach(() => { sdk.host.state.profile.set('ruby'); document.body.innerHTML = ''; atClock(T_0730) })
 test.afterEach(() => { Date.now = realNow })
 
-test('v3 contract shipped byte-identical, pinned in the backend and in the package list; version 0.10.0 (v4 adds, keeps v3)', () => {
+test('v3 contract shipped byte-identical, pinned in the backend and in the package list; version 0.10.1 (v4 adds, keeps v3)', () => {
   const v3 = readFileSync(new URL('contract/controls-contract-v3.md', ROOT))
   assert.equal(createHash('sha256').update(v3).digest('hex'), DESC3.contract_sha256)
   const api = readFileSync(new URL('dashboard/plugin_api.py', ROOT), 'utf8')
   assert.match(api, new RegExp(`CONTRACT_V3_SHA256 = "${DESC3.contract_sha256}"`))
-  assert.match(api, /VERSION = "0\.10\.0"/)
+  assert.match(api, /VERSION = "0\.10\.1"/)
   assert.ok(readFileSync(new URL('scripts/package_files.txt', ROOT), 'utf8').split('\n').includes('contract/controls-contract-v3.md'))
-  assert.equal(read(new URL('dashboard/manifest.json', ROOT)).version, '0.10.0')
-  assert.match(readFileSync(new URL('plugin.yaml', ROOT), 'utf8'), /^version: 0\.10\.0$/m)
+  assert.equal(read(new URL('dashboard/manifest.json', ROOT)).version, '0.10.1')
+  assert.match(readFileSync(new URL('plugin.yaml', ROOT), 'utf8'), /^version: 0\.10\.1$/m)
 })
 
 test('v2 Ruby: no Max support hours card (the old runtime cannot carry daily hours)', async () => {

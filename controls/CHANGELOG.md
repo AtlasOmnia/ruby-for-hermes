@@ -1,5 +1,9 @@
 # Changelog
 
+## Beta 10.5 source preview (0.10.1)
+
+- Controls checks the 16,384-byte request limit before buffering each chunk (#2). If a submission is too large, shorten it before retrying. Use with Ruby and feedback plugin 0.20.1.
+
 ## Beta 10.4 source preview (0.10.0)
 
 - Choose the TickTick reader in Connections. Sign-in stays in Hermes; enabling or disabling the reader does not modify tasks.

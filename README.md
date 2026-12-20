@@ -16,7 +16,13 @@ Ruby hasn't paid the bill. It’s telling you what needs attention. If you want 
 
 **Tried Ruby?** [Leave quick feedback](https://github.com/AtlasOmnia/ruby-for-hermes/issues/new?template=1-quick-feedback.yml). It takes about a minute, every field is optional, and good or bad both help.
 
-**Beta 10.4 source preview — TickTick.** [Connect TickTick through Hermes](docs/TICKTICK.md) to read today’s unfinished tasks without exporting a file. [Connect your services](docs/INTEGRATIONS.md) and [rate suggestions](#rating-rubys-suggestions) without a command. Use the source on `main`; the Beta 5 download does not include these changes.
+**Beta 10.5 source preview — community updates.** [What to check after updating](docs/USER-GUIDE.md#beta-105-community-updates): Hermes compatibility warnings, missed Day Driver prompts, scheduling suggestions and Hands failures. Use Ruby and feedback plugin 0.20.1 with Controls 0.10.1.
+
+The [host relay](docs/HOST-RELAY.md) lets a trusted assistant deliver Ruby messages in an existing private chat. It’s opt-in and off by default. **Leave it off while the separate safety review is in progress.**
+
+Thanks to [@Thaeland](https://github.com/Thaeland) for PRs #6–9 and [@phoebsie](https://github.com/phoebsie) for PR #11.
+
+**TickTick (since Beta 10.4).** [Connect TickTick through Hermes](docs/TICKTICK.md) to read today’s unfinished tasks without exporting a file. [Connect your services](docs/INTEGRATIONS.md) and [rate suggestions](#rating-rubys-suggestions) without a command. Use the source on `main`; the Beta 5 download does not include these changes.
 
 **Earlier previews:** [Try grouped briefings and delivery recovery](#try-follow-through-in-beta-102) or [practise a hotel change](#try-the-beta-9-simulator) with fictional reservations. Use the current source below. The [Beta 5 download](https://github.com/AtlasOmnia/ruby-for-hermes/releases/tag/v0.1.0-beta.5) predates both the simulator and [Beta 8 meeting briefs](docs/BETA8.md).
 
