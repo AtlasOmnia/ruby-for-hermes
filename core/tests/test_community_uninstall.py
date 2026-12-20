@@ -11,6 +11,9 @@ from ruby import ideas, mission_jobs
 @pytest.fixture
 def world(tmp_path, monkeypatch):
     p = ctl.paths(tmp_path)
+    # The CLI sets process-wide paths; restore the caller's environment on teardown.
+    monkeypatch.setenv("HERMES_HOME", str(tmp_path))
+    monkeypatch.setenv("RUBY_DATA", str(p["data"]))
     p["data"].mkdir(parents=True)
     p["scripts"].mkdir()
     target = p["scripts"] / "legacy.py"
