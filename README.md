@@ -92,7 +92,7 @@ If Ruby reminds you to return a library book, react to the message or reply “T
 
 ## What can I connect?
 
-[Connection guide](docs/INTEGRATIONS.md): choose a Hermes destination, including WhatsApp or WhatsApp Cloud, and set up Gmail or Todoist. [TickTick](docs/TICKTICK.md) supports an optional read-only connection or a manual CSV review. The optional iPhone skill checks Reminders on demand; it does not add native feedback to iOS push notifications.
+[Connection guide](docs/INTEGRATIONS.md): choose a Hermes destination, including WhatsApp or WhatsApp Cloud, and set up Gmail or Todoist. For a parent assistant that carries Ruby’s text in its own private conversation, see the opt-in [host-mediated relay](docs/HOST-RELAY.md). [TickTick](docs/TICKTICK.md) supports an optional read-only connection or a manual CSV review. The optional iPhone skill checks Reminders on demand; it does not add native feedback to iOS push notifications.
 
 We tested the connection choices in Ruby Controls with fictional data. These tests did not send live messages. See the [connector notes](docs/CONNECTORS.md) for separate read-only checks.
 

@@ -239,7 +239,7 @@ def test_lane_violation_at_the_send_gate_holds_and_drops_to_shadow(pilot):
     assert out == "refused:validator" and t.calls == []
     assert_stopped(pilot, "lane_violation")
     assert set(safety.STOP_CONDITIONS) == {"lane_violation", "wrong_recipient", "duplicate_send", "hold_violation",
-                                           "hands_violation"}  # S10 adds hands_violation
+                                           "hands_violation", "relay_late"}  # S10 hands_violation; host relay
 
 
 def test_overlength_is_not_a_stop_condition(pilot):

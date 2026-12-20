@@ -63,6 +63,8 @@ def _cause(rec: dict) -> str | None:
     decision, reason = rec.get("decision"), str(rec.get("reason") or "")
     if decision == "skipped_offline":
         return "unreachable"
+    if reason.startswith("router:error:refused:"):   # a Hermes policy refusal (scope, privacy, budget): not an outage
+        return None
     if decision == "failed" and reason.startswith("router:"):
         head = reason.split(":")[1] if reason.count(":") >= 1 else ""
         return _FAIL_OUTCOMES.get(head, "error")

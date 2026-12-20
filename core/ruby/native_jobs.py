@@ -602,7 +602,12 @@ def _check_request(platform, code) -> None:
 
 
 def _no_private_channel(data: Path) -> None:
-    from . import provider_setup
+    from . import host_relay, provider_setup
+    try:
+        if host_relay.present(data):
+            raise NativeError("host_relay_present")
+    except host_relay.RelayError:
+        raise NativeError("provider_settings_invalid") from None
     try:
         if "messages" in provider_setup.load(data):
             raise NativeError("private_channel_selected")

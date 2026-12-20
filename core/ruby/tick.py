@@ -160,7 +160,8 @@ def _elapsed(clock, t_start: float):
 
 
 def _rhythm_step(conn, rec: dict, *, data: Path, cfg: dict, rcfg: dict, ccfg: dict, jcfg: dict, router, now: datetime,
-                 collectors, intake_cfg, transport, holder: str, ttl: int, clock=None, pending_offer=False) -> None:
+                 collectors, intake_cfg, transport, holder: str, ttl: int, clock=None, pending_offer=False,
+                 route=None) -> None:
     """Renew the tick lease for rhythm, optionally while a routine offer awaits a live brief."""
     try:
         rttl = int(LEASE_TTL_S + float(rcfg["deadline_s"])
@@ -168,7 +169,8 @@ def _rhythm_step(conn, rec: dict, *, data: Path, cfg: dict, rcfg: dict, ccfg: di
         store.acquire_lease(conn, LEASE_NAME, holder, max(ttl, rttl), now)
         rhythm.maybe_run(conn, rec, data=data, cfg=cfg, rcfg=rcfg, ccfg=ccfg, jcfg=jcfg, router=router, now=now,
                          collectors=collectors, intake_cfg=intake_cfg, transport=transport,
-                         held=lambda: paths.hold_path(data).exists(), clock=clock, pending_offer=pending_offer)
+                         held=lambda: paths.hold_path(data).exists(), clock=clock, pending_offer=pending_offer,
+                         route=route)
     except Exception:  # noqa: BLE001
         pass
 
@@ -454,7 +456,7 @@ def _run_loaded(now, data, rec, cfg, ccfg, dcfg, icfg, rcfg, dpcfg, jcfg, judge_
                     store.record_tick(conn, rec)
                     return rec
             secondary = not rt.secondary_fenced
-            rhythm_enabled = secondary and slot is not None and not dnd and jcfg is not None and rcfg["mode"] != "off"
+            rhythm_enabled = (not rt.rhythm_fenced) and slot is not None and not dnd and jcfg is not None and rcfg["mode"] != "off"
             rhythm_attempted = False
 
             def run_rhythm(at, *, pending_offer=False):
@@ -462,7 +464,7 @@ def _run_loaded(now, data, rec, cfg, ccfg, dcfg, icfg, rcfg, dpcfg, jcfg, judge_
                 rhythm_attempted = True  # failed slots may retry on a later tick, never twice here
                 _rhythm_step(conn, rec, data=data, cfg=cfg, rcfg=rcfg, ccfg=ccfg, jcfg=jcfg, router=judge_router,
                              now=at, collectors=collectors, intake_cfg=icfg, transport=transport, holder=holder,
-                             ttl=ttl, clock=clock, pending_offer=pending_offer)
+                             ttl=ttl, clock=clock, pending_offer=pending_offer, route=rt.relay_route)
 
             def try_brief():
                 at = now + _elapsed(clock, t_start)

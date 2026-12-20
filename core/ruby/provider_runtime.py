@@ -180,6 +180,27 @@ class Runtime:
         return bool(self.saved)
 
     @property
+    def relay_route(self):
+        """The selected host-relay route (``relay_<platform>`` native route), or None."""
+        from . import native_offers
+        r = self.channel_route
+        return r if (isinstance(r, native_offers.NativeRoute) and r.platform.startswith("relay_")
+                     and "messages" in self.selected) else None
+
+    @property
+    def rhythm_fenced(self) -> bool:
+        """Keep upstream fencing whenever no host relay is selected; a selected host-relay route may carry Rhythm
+        text, unless a task source is saved or a saved model choice is not usable. Day Driver and Max support stay on
+        :attr:`secondary_fenced`: they are Todoist-only and need Telegram/iMessage replies."""
+        if self.relay_route is None:
+            return self.secondary_fenced
+        if "tasks" in self.saved:
+            return True
+        if "model" in self.saved and "model" not in self.selected:
+            return True
+        return False
+
+    @property
     def messages_fenced(self) -> bool:
         """A saved ``messages`` choice: no surface other than judged offers may send (they have no route here)."""
         return "messages" in self.saved
@@ -273,6 +294,18 @@ def _native(data: Path, rt: Runtime) -> None:
     else a content-free refusal (the role holds). A saved private channel beside it is a conflict: neither runs."""
     if "messages" in provider_setup.load(data):
         rt.refused["messages"] = "native_conflict"
+        return
+    from . import host_relay
+    if host_relay.present(data):          # a host relay (``ruby.host_relay``) carries the text through the parent
+        if provider_setup.native_file_present(data):
+            rt.refused["messages"] = "native_conflict"
+            return
+        route = host_relay.route(data)
+        if route is None:
+            rt.refused["messages"] = "relay_held"
+        else:
+            rt.selected["messages"] = host_relay.PLATFORM_PREFIX.rstrip("_")
+            rt.channel_route = route
         return
     try:
         from . import native_jobs

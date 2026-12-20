@@ -43,6 +43,7 @@ STATE_NAMES = ("context", "ruby.db", "ruby.db-wal", "ruby.db-shm", "metrics", "H
                "mode-history.jsonl", "bench", "ideas", "mission_job", "missions", "mission_authority", "manifest.json",
                "upgrade-backups", "providers.json", "channels", "messages-disconnected", "reminders-disconnected", "todoist-disconnected", "router-switch.json",
                "native-notices.json", "native-notices.lock", "ticktick.json",
+               "host-relay.json", "host-relay.sqlite3", "host-relay.sqlite3-journal",
                "hermes-model-consent.json", "hermes-model-consent.json.lock", "hermes-model-consent.json.tmp",
                "hermes-model-ledger.json", "hermes-model-ledger.json.lock", "hermes-model-ledger.json.tmp")
 # Files earlier versions wrote that current code no longer reads; uninstall still archives them when present

@@ -197,6 +197,21 @@ def record_reply(conn: sqlite3.Connection, *, home_chat_id, chat_id, chat_type, 
     if c is not None:
         return c
     row, via = _find(conn, str(chat_id), str(reply_to_message_id))
+    return _answer(conn, row, via, reply, now)
+
+
+def answer_for_offer(conn: sqlite3.Connection, offer_id: int, text, now: datetime, via: str = "relay") -> dict | None:
+    """The host relay's path: the user's reply to the delivered question ``offer_id`` (the host already bound it to
+    that exact delivery and refused replays) -> the same answer fact as a Telegram reply. Same rules: only an open
+    (``asked``) question in a non-WORK lane, inside its window, once, ``ANSWER_MAX_CHARS``."""
+    reply = _clean(text)
+    if not reply or reply.startswith("/"):
+        return None
+    row = conn.execute("SELECT * FROM questions WHERE offer_id = ? ORDER BY id DESC LIMIT 1", (offer_id,)).fetchone()
+    return _answer(conn, row, via, reply, now)
+
+
+def _answer(conn, row, via, reply: str, now: datetime) -> dict | None:
     if row is None or row["state"] != "asked" or row["lane"] == "work":
         return None
     if to_utc(datetime.fromisoformat(row["expires_at"])) <= to_utc(now):

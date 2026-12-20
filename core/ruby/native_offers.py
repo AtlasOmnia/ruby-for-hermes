@@ -91,15 +91,22 @@ def is_current(route) -> bool:
     return True
 
 
-def eligibility(conn, offer_id: int) -> str | None:
+def relay_route(route) -> bool:
+    """A host-relay route (``relay_<platform>``): the host carries the offer's own text and feeds the owner's reply
+    back, so a question can be asked and answered there. A plain notice route carries neither."""
+    return isinstance(route, NativeRoute) and route.platform.startswith("relay_")
+
+
+def eligibility(conn, offer_id: int, route=None) -> str | None:
     """Native-only gate before any claim: ``None`` or a fixed refusal code. Only a personal-lane ``offer`` without an
-    attached proposal qualifies: a question needs a reply, a proposal needs authority, and a notice carries neither."""
+    attached proposal qualifies: a proposal needs authority and a notice carries no reply. On a host-relay ``route``
+    a ``question`` also qualifies (the host feeds the reply back)."""
     row = conn.execute("SELECT lane, kind FROM offers WHERE id = ?", (offer_id,)).fetchone()
     if row is None:
         return "native:unknown_offer"
     if row["lane"] != "personal":
         return "native:lane"
-    if row["kind"] != "offer":
+    if row["kind"] != "offer" and not (row["kind"] == "question" and relay_route(route)):
         return "native:kind"
     if conn.execute("SELECT 1 FROM proposals WHERE offer_id = ? LIMIT 1", (offer_id,)).fetchone() is not None:
         return "native:proposal"
@@ -190,19 +197,28 @@ def take_notice(conn, *, data, now: datetime, route) -> str:
 
 
 def _take(conn, data: Path, now: datetime, route: NativeRoute) -> str:
+    return NOTICE if take_rows(conn, data, now, route) else ""
+
+
+def take_rows(conn, data: Path, now: datetime, route: NativeRoute, *, limit: int | None = None) -> list:
+    """The consume step shared by :func:`take_notice` and host-mediated relays (``ruby.host_relay``): inside the
+    caller's ``BEGIN IMMEDIATE`` transaction, lapse every pending handoff that can no longer go out and mark the live
+    ones pinned to exactly ``route`` :data:`TAKEN` (at most ``limit``, oldest first; the rest stay pending). Returns the
+    taken rows (``did``, ``oid``, ``tag`` ...)."""
     rows = conn.execute(
         "SELECT d.id did, d.transport, d.chat_id, d.attempted_at, o.id oid, o.tag, o.lane, o.kind, o.shadow, "
-        "o.state, o.expires_at FROM deliveries d JOIN offers o ON o.id = d.offer_id WHERE d.status = 'unconfirmed' "
+        "o.state, o.expires_at, o.text FROM deliveries d JOIN offers o ON o.id = d.offer_id WHERE d.status = 'unconfirmed' "
         "AND d.error = ? AND d.transport LIKE 'native:%' ORDER BY d.id", (PENDING,)).fetchall()
     if not rows:
-        return ""
+        return []
     current = is_current(route)
     live = []
     for r in rows:
         pinned = r["transport"] == route.transport and r["chat_id"] == route.chat_ref
         if to_utc(now) >= _deadline(r):
             _lapse(conn, r, now, "native:lapsed")
-        elif r["state"] != "unconfirmed" or r["lane"] != "personal" or r["kind"] != "offer" or r["shadow"]:
+        elif (r["state"] != "unconfirmed" or r["lane"] != "personal" or r["shadow"]
+              or r["kind"] != "offer" and not (r["kind"] == "question" and relay_route(route))):
             _lapse(conn, r, now, "native:ineligible")
         elif _stopped_since(data, r["attempted_at"]):
             _lapse(conn, r, now, "native:stopped")
@@ -213,21 +229,22 @@ def _take(conn, data: Path, now: datetime, route: NativeRoute) -> str:
         elif pinned:
             live.append(r)
     if not live:
-        return ""
+        return []
     why = _gate(conn, data, now, route)
     if why is not None:
         for r in live:
             _lapse(conn, r, now, f"native:{why}")
-        return ""
+        return []
     if not is_current(route):        # the selection again, right before the consume
         for r in live:
             _lapse(conn, r, now, "native:not_current")
-        return ""
-    taken = 0
-    for r in live:
-        taken += conn.execute("UPDATE deliveries SET error = ? WHERE id = ? AND status = 'unconfirmed' AND error = ?",
-                              (TAKEN, r["did"], PENDING)).rowcount
-    return NOTICE if taken else ""
+        return []
+    taken = []
+    for r in live[:limit] if limit is not None else live:
+        if conn.execute("UPDATE deliveries SET error = ? WHERE id = ? AND status = 'unconfirmed' AND error = ?",
+                        (TAKEN, r["did"], PENDING)).rowcount:
+            taken.append(r)
+    return taken
 
 
 def review(conn, *, data, now: datetime) -> list[str]:

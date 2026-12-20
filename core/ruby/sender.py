@@ -453,7 +453,7 @@ def _expire(conn, oid: int, now: datetime, reason: str) -> None:
 
 def deliver_offer(conn, offer_id: int, *, data: Path, now: datetime, transport, revalidate,
                   creds: Credentials | None = None, report=None, timeout: float = DEFAULT_TIMEOUT_S,
-                  work_taint: bool | None = None, channel_binding=None) -> str:
+                  work_taint: bool | None = None, channel_binding=None, claim_kind: str = "offer") -> str:
     """Send one prepared live offer. Returns ``confirmed`` | ``unconfirmed`` | ``refused:<why>``.
 
     ``revalidate(text) -> validate.Verdict`` is required: the lane validator runs again right before the claim.
@@ -503,7 +503,7 @@ def deliver_offer(conn, offer_id: int, *, data: Path, now: datetime, transport, 
         _expire(conn, offer_id, now, "expired_before_send")
         return "refused:expired"
     if native is not None:
-        why = native_offers.eligibility(conn, offer_id)
+        why = native_offers.eligibility(conn, offer_id, native)
         if why is not None:              # a notice carries no reply and no authority: never eligible later either
             _expire(conn, offer_id, now, why)
             report(tag, why)
@@ -545,7 +545,7 @@ def deliver_offer(conn, offer_id: int, *, data: Path, now: datetime, transport, 
             report(tag, "no_credentials")
             return "refused:no_credentials"
     from . import caps
-    why = caps.global_claim(conn, now, surface="offer", kind="offer", ref=tag)   # S17: one budget, every surface
+    why = caps.global_claim(conn, now, surface="offer", kind=claim_kind, ref=tag)   # S17: one budget, every surface
     if why is not None:
         _expire(conn, offer_id, now, why)
         return "refused:global_cap"

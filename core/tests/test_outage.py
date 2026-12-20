@@ -85,6 +85,9 @@ def ledger(conn):
     (rec("interval_not_due", "slot_already_ran"), None), (rec("held", "HOLD"), None),
     (rec("failed", "intake:ValueError"), None), (rec("failed", "error:KeyError"), None),
     (rec("ran_noop", "snapshot"), None),
+    # a Hermes policy refusal (consent scope, privacy, spent budget) is not an outage of the model
+    (rec("failed", "router:error:refused:privacy_excluded"), None),
+    (rec("failed", "router:error:refused:budget_exhausted"), None),
 ])
 def test_classify_counts_only_model_failures(r, want):
     assert outage.classify(r) == want

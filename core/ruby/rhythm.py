@@ -308,7 +308,7 @@ def mute_notice(slot: str, detail: dict) -> str:
             f"To turn it back on: rubyctl rhythm unmute {slot}")
 
 
-def _notify_mutes(conn, data, now: datetime, mode: str, transport, held) -> int:
+def _notify_mutes(conn, data, now: datetime, mode: str, transport, held, route=None) -> int:
     """Tell the owner once per mute (claim ``notified_at`` first: at most once). Live: one Telegram text; shadow:
     recorded only (``rubyctl rhythm status`` shows it)."""
     n = 0
@@ -321,6 +321,20 @@ def _notify_mutes(conn, data, now: datetime, mode: str, transport, held) -> int:
             continue
         text = mute_notice(r["slot"], _json(r["detail"], {}))
         if not validate.validate(text, kind="offer", item={"lane": "personal"}, records=[]).ok:
+            continue
+        if route is not None:      # host relay: the notice is one ordinary offer the host carries once
+            oid = store.create_offer(conn, tag=store.next_offer_tag(conn), lane="personal",
+                                     item_ref=f"rhythm:mute:{r['slot']}", text=text, now=now,
+                                     expires_at=now + timedelta(hours=12), kind="offer")
+            verdict = sender.deliver_offer(conn, oid, data=data, now=now, transport=None,
+                                           revalidate=lambda _t: validate.Verdict(True), channel_binding=route,
+                                           work_taint=False, claim_kind="notice")
+            if verdict == "unconfirmed":
+                n += 1
+            else:       # not handed over: nothing was said, so the notice stays owed and is tried again
+                conn.execute("UPDATE offers SET state = 'expired', state_reason = ? WHERE id = ? AND state = 'prepared'",
+                             (str(verdict)[:60], oid))
+                conn.execute("UPDATE rhythm_mutes SET notified_at = NULL WHERE id = ?", (r["id"],))
             continue
         try:
             from . import caps
@@ -628,7 +642,7 @@ def compose(pk: int, slot: str, shown: list, sugg: str | None, clear_day: bool, 
 
 def maybe_run(conn, rec: dict, *, data, cfg: dict, rcfg: dict, ccfg: dict, jcfg: dict, router, now: datetime,
               collectors=None, intake_cfg=None, transport=None, held=lambda: False, clock=None,
-              pending_offer=False) -> dict | None:
+              pending_offer=False, route=None) -> dict | None:
     """Evaluate the rhythm slot due at ``now`` (if any). Never raises past the caller's guard; always leaves one
     ``rhythm_runs`` row for an evaluated slot and copies slot / outcome / items / silent reason onto the tick row.
     ``clock`` (monotonic seconds, default :func:`time.monotonic`) only dates the Beta 4 Google hook after the run."""
@@ -636,7 +650,7 @@ def maybe_run(conn, rec: dict, *, data, cfg: dict, rcfg: dict, ccfg: dict, jcfg:
     if mode == "off" or held():
         return None
     try:
-        _notify_mutes(conn, data, now, mode, transport, held)
+        _notify_mutes(conn, data, now, mode, transport, held, route)
     except Exception:  # noqa: BLE001
         pass
     hit = slot_at(now, rcfg)
@@ -659,7 +673,7 @@ def maybe_run(conn, rec: dict, *, data, cfg: dict, rcfg: dict, ccfg: dict, jcfg:
     out = {"outcome": "failed", "reason": "error", "consumed": 0}
     try:
         out = _run(conn, pk, run_id, slot, data=data, rcfg=rcfg, ccfg=ccfg, jcfg=jcfg, router=router, now=now,
-                   mode=mode, collectors=collectors, intake_cfg=intake_cfg, transport=transport, held=held,
+                   mode=mode, collectors=collectors, intake_cfg=intake_cfg, transport=transport, held=held, route=route,
                    local_date=local_date, pending_offer=pending_offer)
     except Exception as exc:  # noqa: BLE001 — a rhythm bug never breaks the tick
         out = {"outcome": "failed", "reason": f"error:{type(exc).__name__}", "consumed": 0}
@@ -724,7 +738,7 @@ def _absence_safe(item: dict, now: datetime) -> str | None:
 
 
 def _run(conn, pk: int, run_id: str, slot: str, *, data, rcfg, ccfg, jcfg, router, now, mode, collectors,
-         intake_cfg, transport, held, local_date, pending_offer=False) -> dict:
+         intake_cfg, transport, held, local_date, pending_offer=False, route=None) -> dict:
     if is_muted(conn, slot):
         return _silent("muted")
     dt = day_type(now)
@@ -808,7 +822,7 @@ def _run(conn, pk: int, run_id: str, slot: str, *, data, rcfg, ccfg, jcfg, route
     grace = float(jcfg.get("offline_grace_s", judge.DEFAULTS["offline_grace_s"]))
     try:
         res = router.complete(messages, SCHEMA, schema_name=SCHEMA_NAME, deadline_s=float(rcfg["deadline_s"]),
-                              offline_grace_s=grace, transport_retries=1)
+                              offline_grace_s=grace, transport_retries=1, purpose="judge", restricted=bool(taint))
     except Exception as exc:  # noqa: BLE001
         return {**out, "outcome": "failed", "reason": f"router:error:{type(exc).__name__}"}
     out.update(model=res.model, tokens_in=res.tokens_in, tokens_out=res.tokens_out, latency_ms=res.latency_ms)
@@ -945,6 +959,13 @@ def _run(conn, pk: int, run_id: str, slot: str, *, data, rcfg, ccfg, jcfg, route
         return {**out, "outcome": "shadow"}
     if held() or data is None:
         return {**out, "outcome": "refused", "reason": "send_refused:held", "consumed": 0}
+    if route is not None:      # host relay: the message becomes one ordinary personal offer the host carries once
+        work = (taint and not fixed_empty) or any(refs[s["ref"]].get("lane") == "work" for s in shown) or bool(
+            section and section["work"])
+        return _send_via_relay(conn, out, route, slot, text, work=work, now=now, data=data, run_pk=pk,
+                               local_date=local_date,
+                               remember=lambda: (_remember(conn, run_id, shown, refs, records, now, shadow=False),
+                                                 _items(conn, run_id, shown, refs)))
     try:
         creds = sender.load_credentials(paths.profile_home(data))
     except sender.CredentialsError:
@@ -981,6 +1002,65 @@ def _run(conn, pk: int, run_id: str, slot: str, *, data, rcfg, ccfg, jcfg, route
             pass
         return {**out, "outcome": "sent", "state": "confirmed", "message_id": result.message_id}
     return {**out, "outcome": "unconfirmed", "state": "unconfirmed", "reason": result.reason}
+
+
+RELAY_RETRYABLE = ("refused:held", "refused:native_not_current", "refused:global")
+RELAY_RETRY_MAX = 2     # model-written attempts per slot and day; a refused brief is retried inside the window, not forever
+
+
+def _send_via_relay(conn, out: dict, route, slot: str, text: str, *, work: bool, now: datetime, data, remember,
+                    run_pk: int | None = None, local_date: str | None = None) -> dict:
+    """Relay delivery. The brief is stored as one personal ``offer`` and goes through ``sender.deliver_offer`` unchanged
+    (hours, caps, HOLD, firewall, claim, WORK, expiry), so the host's take / confirm / decline / reply feedback apply
+    to it like any other offer. WORK-lane or WORK-tainted text is never relayed (it stays iMessage-only upstream).
+
+    The send is budgeted as the Telegram path budgets it (the morning brief keeps its reserved slot, ``rhythm`` kind
+    otherwise); the offer's ``item_ref`` carries its run (``rhythm:<slot>:<run>``) so the owner's reply labels the run
+    and feeds the auto-mute. A refused hand-off leaves no live offer behind; a transient refusal is retried in the
+    slot window, at most :data:`RELAY_RETRY_MAX` times a day."""
+    if work:
+        return {**out, "outcome": "refused", "reason": f"send_refused:{sender.HELD_WORK}"}
+    text = re.sub(r"^\[R\d+\] ", "", text)     # the offer's own [tag] replaces rhythm's [R<n>] prefix
+    oid = store.create_offer(conn, tag=store.next_offer_tag(conn), lane="personal",
+                             item_ref=f"rhythm:{slot}:{run_pk}" if run_pk is not None else f"rhythm:{slot}", text=text,
+                             now=now, expires_at=now + timedelta(hours=3), kind="offer")
+    verdict = sender.deliver_offer(conn, oid, data=data, now=now, transport=None, revalidate=lambda _t: validate.Verdict(True),
+                                   channel_binding=route, work_taint=False,
+                                   claim_kind="brief" if slot == "brief" else "rhythm")
+    if verdict == "unconfirmed":      # handed to the host: it may reach the owner, so it counts and is remembered
+        remember()
+        return {**out, "outcome": "unconfirmed", "state": "unconfirmed", "reason": "native:pending"}
+    conn.execute("UPDATE offers SET state = 'expired', state_reason = ?, updated_at = ? WHERE id = ? AND state = 'prepared'",
+                 (str(verdict)[:60], store.iso(now), oid))       # never leave an orphan offer behind a refusal
+    retry = verdict.startswith(RELAY_RETRYABLE)
+    if retry and local_date is not None:
+        tried = conn.execute("SELECT count(*) FROM rhythm_runs WHERE local_date = ? AND slot = ?",
+                             (local_date, slot)).fetchone()[0]
+        retry = tried < RELAY_RETRY_MAX
+    return {**out, "outcome": "refused", "reason": f"send_{verdict}", "state": None, "consumed": 0 if retry else 1}
+
+
+def requeue_mute_notice(conn, slot: str, offered_at: str) -> bool:
+    """A host declined a relayed mute notice before delivery: leave the active mute's notice owed for a later tick."""
+    if slot not in SLOTS:
+        return False
+    return conn.execute("UPDATE rhythm_mutes SET notified_at = NULL WHERE slot = ? AND cleared_at IS NULL "
+                        "AND notified_at IS NOT NULL AND muted_at <= ?", (slot, offered_at)).rowcount > 0
+
+
+def reopen_after_decline(conn, run_pk: int, now: datetime) -> bool:
+    """The host declined a relayed rhythm message (known not sent): forget what that run remembered and give its slot
+    back, once, so a later tick in the window writes it again. ``False`` when the run is unknown or already retried."""
+    row = conn.execute("SELECT run_id, local_date, slot FROM rhythm_runs WHERE id = ?", (run_pk,)).fetchone()
+    if row is None:
+        return False
+    if conn.execute("SELECT count(*) FROM rhythm_runs WHERE local_date = ? AND slot = ?",
+                    (row["local_date"], row["slot"])).fetchone()[0] >= RELAY_RETRY_MAX:
+        return False
+    conn.execute("DELETE FROM offer_topics WHERE tick_id LIKE ?", (f"rhythm-{row['run_id']}-%",))
+    conn.execute("DELETE FROM rhythm_items WHERE run_id = ?", (row["run_id"],))
+    conn.execute("UPDATE rhythm_runs SET consumed = 0, outcome = 'refused', state = NULL WHERE id = ?", (run_pk,))
+    return True
 
 
 def _cooled(conn, item: dict, related: list, records: list, now: datetime, shadow: bool, jcfg: dict) -> bool:

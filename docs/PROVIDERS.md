@@ -18,6 +18,8 @@ For eligible personal suggestions, Hermes delivers only **“Ruby has a suggesti
 
 A changed home channel needs a new selection. Disconnecting holds delivery rather than switching back to an earlier channel. A notice already handed to Hermes may still arrive at the previous destination. A paused installation won't deliver until the scheduled jobs are active. Use `python rubyctl.py notices status` to check the current choice. The separate notification job stores the pinned destination in the profile's Hermes cron store. Ruby never puts suggestion text into that job's output.
 
+For a parent assistant that already owns a trusted private conversation with the owner, the opt-in [host-mediated relay](HOST-RELAY.md) lets the host carry the message text, report delivery receipts and return authenticated replies through `rubyctl relay`. It is off unless explicitly enabled and leaves existing standalone delivery unchanged when unused.
+
 ## What a choice is, and what it is not
 
 - **Hermes supplies the options.** Ruby never signs in, asks for a password, token or account, or stores a
