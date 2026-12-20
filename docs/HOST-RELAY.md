@@ -5,10 +5,13 @@ owner. Ruby prepares the message, the parent host delivers it and reports the re
 original delivery. Ruby needs no messaging credentials, bot account or additional service of its own.
 
 The relay is **opt-in through `rubyctl relay`**. It is off unless configured; existing standalone delivery paths
-(Telegram, iMessage, Hermes home-channel notifications and Controls) are unchanged when no relay is enabled. Enabling
+(Telegram, iMessage, Hermes home-channel notifications and Controls) are unchanged when no relay is configured. Enabling
 the relay takes ownership of Ruby's `messages` role, so it cannot run beside native notices (`native-notices.json`) or
 a saved private-channel choice. `rubyctl relay disconnect` removes the relay and makes the other message paths
-available again. `rubyctl relay disable` stops handoffs but keeps the relay fence in place until disconnected.
+available again. `rubyctl relay disable` stops handoffs.
+While a relay is configured, including after `disable`, Ruby's other message paths stay held.
+
+**Windows:** Use a private Ruby data folder with a restrictive access control list (ACL) that new files inherit. Ruby checks these permissions but does not change them automatically.
 
 Run the example commands from the repository root (the parent of `core/`), using the Hermes Python that runs Ruby
 and adding `--hermes-home <root>` for a non-default Hermes home:
@@ -31,8 +34,8 @@ export HERMES_PY="$HOME/.hermes/hermes-agent/venv/bin/python"
 3. **Take pending handoffs and deliver them.** The host polls `rubyctl relay take --generation N` (at most `--limit 8`, default 1).
    Missing generations are refused; stale generations return no handoffs and consume nothing. Check each item's
    `generation` against the saved destination before sending. Each item also has `ref`, `tag`, `text`, `expires_at` and `deliver_by`. `take` is the only command that returns
-   message text, and a handoff is returned only once. The host must deliver promptly, before `deliver_by` (never later
-   than the offer's expiry), or decline. Every Ruby send gate (mode, HOLD, quiet hours/DND, budget, duplicate, WORK
+   message text, and a handoff is returned only once. The host must deliver promptly, before `deliver_by` (10 minutes after `take`
+   or the offer's expiry, whichever comes first), or decline. Every Ruby send gate (mode, HOLD, quiet hours/DND, budget, duplicate, WORK
    taint, validator and expiry) still runs before a handoff is available.
 4. **Report the outcome once.**
    - `confirm` with platform message ID(s) (`--message-id ID ...`) or a positive host acknowledgement without an ID
@@ -52,7 +55,7 @@ export HERMES_PY="$HOME/.hermes/hermes-agent/venv/bin/python"
    markers such as `on it` and `done` are recorded as handling state without granting action authority. Replies to
    open questions can be recorded as answers under the existing restrictions (open asked question, non-WORK lane,
    inside its answer window, once, up to the answer length limit). Approval and other authority-bearing control or
-   consent words return `no_authority`; echo, replay, mismatch and replies older than seven days are refused.
+   consent words return `no_authority`; echo, replay, mismatch and replies received more than seven days after the original delivery attempt are refused.
 
 `rubyctl relay status` returns state, host label, platform and generation, never the target digest. `rubyctl relay
 history --days 7` returns the content-free lifecycle (`pending`, `taken`, `delivered`, `declined`, `lapsed`,
@@ -89,7 +92,7 @@ TARGET_DIGEST=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
 Example output:
 
 ```json
-{"handoffs": [{"generation": 1, "deliver_by": "2026-12-20T08:11:00+00:00", "expires_at": "2026-12-20T08:30:00+00:00", "ref": "delivery:12", "tag": "H42", "text": "Morning brief: the fictional library book is due today."}]}
+{"handoffs": [{"deliver_by": "2026-12-20T08:11:00+00:00", "expires_at": "2026-12-20T08:30:00+00:00", "generation": 1, "ref": "delivery:12", "tag": "H42", "text": "Morning brief: the fictional library book is due today."}]}
 ```
 
 The host delivers that text in its own conversation before `deliver_by` and reports what it actually received:
@@ -143,7 +146,8 @@ to its delivery itself, it may also pass `--ref delivery:12`; the reply must mat
 
 ## Standalone behaviour and limits
 
-- When the relay is not enabled, Ruby's existing standalone delivery mechanisms and their behaviour are unchanged; the
+- Tested offline with synthetic fixtures and a simulated host. No live parent assistant or chat platform was part of those runs.
+- When no relay is configured (never enabled, or disconnected), Ruby's existing standalone delivery mechanisms and their behaviour are unchanged; the
   relay adds no requirement for a bot token, chat ID, messaging service or extra process inside Ruby.
 - The host owns delivery and authentication. Ruby cannot verify the destination behind the digest or that the host
   authenticated a reply; binding a reply still requires a confirmed relay receipt, exact anchor match and an unused

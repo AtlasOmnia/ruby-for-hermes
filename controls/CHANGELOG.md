@@ -59,7 +59,7 @@
 - Not set up, HOLD and STOP are shown as such. Enabling is refused while a HOLD is on record, explained while a STOP
   is on record, and a STOP or HOLD after the review voids it. Opening the Missions tab re-reads Ruby at once.
 - `scripts/offline_check.py` checks the trust manifest and reports the Missions summary (counts only).
-- W4 review fixes: Ruby's actual gate decides (an expired Pause no longer reads as paused or refuses enabling; Ruby's
+- Ruby's actual gate decides (an expired Pause no longer reads as paused or refuses enabling; Ruby's
   own hold codes always refuse). Resuming after a STOP is Off (saved), then On (saved) with the STOP named; a save
   with Missions on during a STOP is refused (`missions_stopped`). Reviews say Hands approvals are withdrawn first, and
   an unconfirmed withdrawal (`revocations_pending`) is shown, never a remote cancellation. Missions of the same kind

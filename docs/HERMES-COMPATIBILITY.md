@@ -8,8 +8,8 @@ Hermes' own loader. Uninstall remains available on a broken host.
 
 `>=1.0,<1.1` is the tested range, not a loader ceiling. A newer Hermes that
 passes the hard checks can proceed. `status` and `verify` warn about untested
-versions and about missing private scheduler helpers. Native discovery then returns
-no targets; Ruby does not substitute a configured destination. Hermes' version comparison
+versions and about missing private scheduler helpers. When those helpers are missing,
+native discovery returns no targets; Ruby does not substitute a configured destination. Hermes' version comparison
 is permissive for unknown versions; capability checks still apply.
 
 ## Weekly and manual matrix

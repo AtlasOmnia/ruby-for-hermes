@@ -10,7 +10,7 @@ quiet hours, privacy and delivery rules before sending a message.
 A fresh install is **practice mode** with every scheduled job paused: Ruby prepares messages and stores them instead of
 sending them. Choosing Max does not turn on live messages.
 
-**Beta 10.2 source preview.** [Try the follow-through demos](../README.md#try-follow-through-in-beta-102) to see grouped checks and simulated delivery recovery. The [offline action simulator](../README.md#try-the-beta-9-simulator) runs from source, not from your installed Ruby profile. This guide also covers features from Betas 6 through 8.
+**Beta 10.5 source preview.** Start with the [community updates](#beta-105-community-updates). [Try the follow-through demos](../README.md#try-follow-through-in-beta-102) to see grouped checks and simulated delivery recovery. The [offline action simulator](../README.md#try-the-beta-9-simulator) runs from source, not from your installed Ruby profile. This guide also covers features from Betas 6 through 8.
 For the earlier tagged prerelease, see [Beta 5](https://github.com/AtlasOmnia/ruby-for-hermes/releases/tag/v0.1.0-beta.5).
 Platforms: macOS beta, [Linux and Docker](LINUX.md), and native Windows
 practice preview. See [CHANGELOG.md](../CHANGELOG.md). License: [MIT](../LICENSE).
@@ -21,20 +21,26 @@ Keep Ruby and its feedback plugin at 0.20.1 together with Controls 0.10.1. You d
 
 ### After a Hermes update
 
-- **Compatibility (#7).** Check `rubyctl status` or `rubyctl verify`. A newer, untested Hermes version can trigger a warning. If required hooks are missing, Ruby blocks installation, upgrades or rescheduling. Resolve the mismatch before retrying.
-- **Hands (#6).** If approved changes stop moving, check the Hermes job log. A failed or refused run exits with status 1. Check the Hands configuration and data directory before retrying. A refusal for one request is not a failure of the whole run.
-- **For contributors (#9).** Keep mission tests in a synthetic home. Use invented records, never a copy of your real profile.
+- **Compatibility (PR [#7](https://github.com/AtlasOmnia/ruby-for-hermes/pull/7)).** From the repository root, run `"$HERMES_PY" core/rubyctl.py status` or `"$HERMES_PY" core/rubyctl.py verify` with `HERMES_PY` set to your Hermes Python interpreter. A newer, untested Hermes version can trigger a warning. If required hooks are missing, Ruby blocks installation, upgrades or rescheduling. Resolve the mismatch before retrying. See [Hermes compatibility checks](HERMES-COMPATIBILITY.md).
+- **Hands (PR [#6](https://github.com/AtlasOmnia/ruby-for-hermes/pull/6)).** If approved changes stop moving, check the Hermes job log. A failed or refused run exits with status 1. Check the Hands configuration and data directory before retrying. A refusal for one request is not a failure of the whole run.
+- **For contributors (PR [#9](https://github.com/AtlasOmnia/ruby-for-hermes/pull/9)).** Keep mission tests in a synthetic home. Use invented records, never a copy of your real profile.
 
 ### If a reminder looks wrong
 
-- **Day Driver (#8).** A suppressed start nudge or end check can return on a later check. Ruby should not treat an unsent question as one you ignored.
-- **Dates and conflicts (#10).** “Could we meet Friday?” is a proposal, not a booking. Ruby checks which obligation a date belongs to, filters expired evening slots and rechecks conflicts when records refresh. These are English-language heuristics. Check the original invitation or task before acting; don’t assume a correction in chat updates other suggestions.
+- **Day Driver (PR [#8](https://github.com/AtlasOmnia/ruby-for-hermes/pull/8)).** A suppressed start nudge or end check can return on a later check. Ruby should not treat an unsent question as one you ignored.
+- **Dates and conflicts (issue [#10](https://github.com/AtlasOmnia/ruby-for-hermes/issues/10)).** “Could we meet Friday?” is a proposal, not a booking. Ruby checks which obligation a date belongs to, filters expired evening slots and rechecks conflicts when records refresh. These are English-language heuristics. Check the original invitation or task before acting; don’t assume a correction in chat updates other suggestions.
 
 ### Sharing reports and changing settings
 
-- **Privacy (#1).** Ruby masks more bearer tokens, signatures and share links, but redaction can miss secrets. Replace real values with fictional examples before sharing a report.
-- **Controls and uninstall (#2).** Shorten oversized submissions. Back up your settings before uninstalling. If the file list changes, stop and investigate rather than forcing removal. Validation is not a rollback guarantee.
-- **Host relay (#11).** Leave it off while the separate safety review is in progress. The [opt-in relay](HOST-RELAY.md) gives a trusted host responsibility for private delivery and returning receipts and replies. It replaces the saved private channel or native notices rather than running alongside them. If already configured, `rubyctl relay disable` pauses handoffs but reserves the route. Use `rubyctl relay disconnect` before choosing another route.
+- **Privacy (issue [#1](https://github.com/AtlasOmnia/ruby-for-hermes/issues/1)).** Ruby masks more bearer tokens, signatures and share links, but redaction can miss secrets. Replace real values with fictional examples before sharing a report.
+- **Controls and uninstall (issue [#2](https://github.com/AtlasOmnia/ruby-for-hermes/issues/2)).** Shorten oversized submissions. Back up your settings before uninstalling. If the file list changes, stop and investigate rather than forcing removal. Validation is not a rollback guarantee.
+- **Host relay (PR [#11](https://github.com/AtlasOmnia/ruby-for-hermes/pull/11)).** Off by default. Use it only with a trusted host that checks the destination before every delivery. The [opt-in relay](HOST-RELAY.md) gives a trusted host responsibility for private delivery and returning receipts and replies. It can't be enabled while native notices or a saved private channel are selected; disconnect those first. While a relay is configured, it is Ruby's only message route. If already configured, `rubyctl relay disable` pauses handoffs but reserves the route. Use `rubyctl relay disconnect` before choosing another route.
+
+**Windows:** Use a private Ruby data folder with a restrictive access control list (ACL) that new files inherit. Ruby checks these permissions but does not change them automatically.
+
+Thanks to [@Thaeland](https://github.com/Thaeland) for pull requests [#6](https://github.com/AtlasOmnia/ruby-for-hermes/pull/6), [#7](https://github.com/AtlasOmnia/ruby-for-hermes/pull/7), [#8](https://github.com/AtlasOmnia/ruby-for-hermes/pull/8) and [#9](https://github.com/AtlasOmnia/ruby-for-hermes/pull/9), and [@phoebsie](https://github.com/phoebsie) for pull request [#11](https://github.com/AtlasOmnia/ruby-for-hermes/pull/11).
+
+Thanks to [@rpmalouin](https://github.com/rpmalouin) for reporting issues [#1](https://github.com/AtlasOmnia/ruby-for-hermes/issues/1) and [#2](https://github.com/AtlasOmnia/ruby-for-hermes/issues/2), and [@judah-hermes-agent](https://github.com/judah-hermes-agent) for reporting issue [#10](https://github.com/AtlasOmnia/ruby-for-hermes/issues/10).
 
 ## What does Ruby actually say?
 
@@ -130,7 +136,7 @@ how often Ruby checks in. `rubyctl.py status` reports the optional job and missi
 - Time zone: Ruby's schedule follows the zone saved in Ruby's settings, not the host's time zone. In Beta 5 and on a
   fresh install that is `America/New_York`. On this branch you can choose another zone; see
   [Change Ruby's time zone](#change-rubys-time-zone).
-- This branch includes the [Beta 10.2 practice examples](../README.md#try-follow-through-in-beta-102), the [Beta 9 simulator](../core/docs/design/beta9-simulation.md), the [Beta 8 preview](#beta-8-preview), the [Beta 7 preview](#beta-7-preview) and [Beta 6 features](#beta-6-features-on-this-branch). Beta 5 added Missions.
+- This branch includes [Beta 10.5 community updates](#beta-105-community-updates), [Beta 10.4 TickTick support](https://github.com/AtlasOmnia/ruby-for-hermes/wiki/Beta-10.4-Preview), [Beta 10.3 integrations and feedback](https://github.com/AtlasOmnia/ruby-for-hermes/wiki/Beta-10.3-Preview), the [Beta 10.2 practice examples](../README.md#try-follow-through-in-beta-102), the [Beta 9 simulator](../core/docs/design/beta9-simulation.md), the [Beta 8 preview](#beta-8-preview), the [Beta 7 preview](#beta-7-preview) and [Beta 6 features](#beta-6-features-on-this-branch). Beta 5 added Missions.
 - Beta 4 adds [optional Hermes connectors](CONNECTORS.md) and [Linux setup](LINUX.md).
 - Beta 3 adds deadline tracking, owner-approved corrections, checked Todoist changes, demo
   isolation and missed-check reporting. See
@@ -651,6 +657,7 @@ starts the record.
   delivery or real Todoist writes; they were run only on synthetic fixtures.
 - Beta 6 features with a live Hermes Kanban board, a live model provider through Hermes, a real
   OpenAI-compatible server, a live gateway for inbox notifications, or the real Almanac app.
+- The host relay with a real parent assistant or chat platform.
 
 ## Optional connections and limitations
 

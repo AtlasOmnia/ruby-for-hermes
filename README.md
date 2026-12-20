@@ -18,9 +18,11 @@ Ruby hasn't paid the bill. It’s telling you what needs attention. If you want 
 
 **Beta 10.5 source preview — community updates.** [What to check after updating](docs/USER-GUIDE.md#beta-105-community-updates): Hermes compatibility warnings, missed Day Driver prompts, scheduling suggestions and Hands failures. Use Ruby and feedback plugin 0.20.1 with Controls 0.10.1.
 
-The [host relay](docs/HOST-RELAY.md) lets a trusted assistant deliver Ruby messages in an existing private chat. It’s opt-in and off by default. **Leave it off while the separate safety review is in progress.**
+The [host relay](docs/HOST-RELAY.md) lets a trusted assistant deliver Ruby messages in an existing private chat. It’s opt-in and off by default. Use it only with a trusted host that checks the destination before every delivery.
 
-Thanks to [@Thaeland](https://github.com/Thaeland) for PRs #6–9 and [@phoebsie](https://github.com/phoebsie) for PR #11.
+Thanks to [@Thaeland](https://github.com/Thaeland) for pull requests [#6](https://github.com/AtlasOmnia/ruby-for-hermes/pull/6), [#7](https://github.com/AtlasOmnia/ruby-for-hermes/pull/7), [#8](https://github.com/AtlasOmnia/ruby-for-hermes/pull/8) and [#9](https://github.com/AtlasOmnia/ruby-for-hermes/pull/9), and [@phoebsie](https://github.com/phoebsie) for pull request [#11](https://github.com/AtlasOmnia/ruby-for-hermes/pull/11).
+
+Thanks to [@rpmalouin](https://github.com/rpmalouin) for reporting issues [#1](https://github.com/AtlasOmnia/ruby-for-hermes/issues/1) and [#2](https://github.com/AtlasOmnia/ruby-for-hermes/issues/2), and [@judah-hermes-agent](https://github.com/judah-hermes-agent) for reporting issue [#10](https://github.com/AtlasOmnia/ruby-for-hermes/issues/10).
 
 **TickTick (since Beta 10.4).** [Connect TickTick through Hermes](docs/TICKTICK.md) to read today’s unfinished tasks without exporting a file. [Connect your services](docs/INTEGRATIONS.md) and [rate suggestions](#rating-rubys-suggestions) without a command. Use the source on `main`; the Beta 5 download does not include these changes.
 

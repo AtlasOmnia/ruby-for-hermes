@@ -18,7 +18,7 @@ For eligible personal suggestions, Hermes delivers only **“Ruby has a suggesti
 
 A changed home channel needs a new selection. Disconnecting holds delivery rather than switching back to an earlier channel. A notice already handed to Hermes may still arrive at the previous destination. A paused installation won't deliver until the scheduled jobs are active. Use `python rubyctl.py notices status` to check the current choice. The separate notification job stores the pinned destination in the profile's Hermes cron store. Ruby never puts suggestion text into that job's output.
 
-For a parent assistant that already owns a trusted private conversation with the owner, the opt-in [host-mediated relay](HOST-RELAY.md) lets the host carry the message text, report delivery receipts and return authenticated replies through `rubyctl relay`. It is off unless explicitly enabled and leaves existing standalone delivery unchanged when unused.
+For a parent assistant that already owns a trusted private conversation with the owner, the opt-in [host-mediated relay](HOST-RELAY.md) lets the host carry the message text, report delivery receipts and return authenticated replies through `rubyctl relay`. It is off unless explicitly enabled and leaves existing standalone delivery unchanged when not configured. Disabling the relay pauses handoffs but reserves the route until you disconnect it.
 
 ## What a choice is, and what it is not
 
@@ -255,7 +255,7 @@ descriptor), taken from the host inventory the view was read with, never from Ru
 refused (`provider_bad_reply`) if Ruby offers a model the host did not supply, or if a cloud disclosure names any
 other provider or endpoint.
 
-**Endpoints (controls11).** A model adapter must carry `endpoint`: `hermes:<provider id>` or an ASCII
+**Endpoints.** A model adapter must carry `endpoint`: `hermes:<provider id>` or an ASCII
 `http(s)://host[:port][/path]` without user info, query or fragment (Ruby's `provider_choices.ENDPOINT`, at most 300
 characters). A model adapter without one, with an unsafe one, or any other adapter with one, makes the whole host
 answer unusable (`host: error`, nothing offered). Both host paths carry it: the in-process `set_provider_host` answer
@@ -295,7 +295,7 @@ These surfaces have different levels of integration:
   process may call its `set_provider_host(fn)` to supply more than Ruby's profile host does (model routes, gateway
   platforms); without it the backend uses Ruby's profile host. Hermes has no public API for one plugin to install a
   host into another plugin's module. The shipped Controls package may import only `hermes_constants`.
-- **Ruby's own CLI.** `rubyctl.py providers` calls `ruby.hermes_host.setup_inventory(<profile home>)` (host7) in its
+- **Ruby's own CLI.** `rubyctl.py providers` calls `ruby.hermes_host.setup_inventory(<profile home>)` in its
   own process. No browser is involved and nothing is imported from a request.
 - **A Hermes plugin.** `ctx.register_cli_command` (`hermes <name> ...`) and `ctx.register_command` (slash command)
   can call `rubyctl.providers_cmd(workspace, argv, host=...)` in process with the same host.

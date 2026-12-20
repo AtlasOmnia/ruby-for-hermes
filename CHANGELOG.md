@@ -7,11 +7,15 @@ component also keeps its own version.
 
 Use Ruby and the feedback plugin 0.20.1 with Controls 0.10.1. See the [update guide](docs/USER-GUIDE.md#beta-105-community-updates).
 
-- #1: Redact more bearer tokens, signed URL parameters and private share links.
-- #2: Check incoming Controls request chunks before adding them to the buffer. Uninstall uses the validated file list; it does not guarantee rollback.
-- #10: Check that a date belongs to the cited obligation, distinguish proposed times from confirmed conflicts and recheck refreshed evidence before delivery. These English-language checks can miss context.
-- Thanks to **@Thaeland**: Hands reports failed or refused runs through its exit status (#6), Ruby checks Hermes compatibility (#7), Day Driver keeps suppressed prompts pending (#8), and mission tests use a synthetic home (#9).
-- Thanks to **@phoebsie** for the opt-in [host relay](docs/HOST-RELAY.md) for private delivery, replies and Rhythm feedback (#11). Off by default; separate safety review is still in progress.
+- Issue [#1](https://github.com/AtlasOmnia/ruby-for-hermes/issues/1): Redact more bearer tokens, signed URL parameters and private share links.
+- Issue [#2](https://github.com/AtlasOmnia/ruby-for-hermes/issues/2): Check incoming Controls request chunks before adding them to the buffer. Uninstall uses the validated file list; it does not guarantee rollback.
+- Issue [#10](https://github.com/AtlasOmnia/ruby-for-hermes/issues/10): Check that a date belongs to the cited obligation, distinguish proposed times from confirmed conflicts and recheck refreshed evidence before delivery. These English-language checks can miss context.
+- Thanks to [@Thaeland](https://github.com/Thaeland): Hands reports failed or refused runs through its exit status (PR [#6](https://github.com/AtlasOmnia/ruby-for-hermes/pull/6)), Ruby checks Hermes compatibility (PR [#7](https://github.com/AtlasOmnia/ruby-for-hermes/pull/7)), Day Driver keeps suppressed prompts pending (PR [#8](https://github.com/AtlasOmnia/ruby-for-hermes/pull/8)), and mission tests use a synthetic home (PR [#9](https://github.com/AtlasOmnia/ruby-for-hermes/pull/9)).
+- Thanks to [@phoebsie](https://github.com/phoebsie) for the opt-in [host relay](docs/HOST-RELAY.md) for private delivery, replies and Rhythm feedback (PR [#11](https://github.com/AtlasOmnia/ruby-for-hermes/pull/11)). Off by default; pickup requires the current destination generation. Use it only with a trusted host that checks the destination before every delivery.
+- Source preview, not a new installer. Tested offline with synthetic fixtures; no live host, account or message delivery.
+- **Windows:** Use a private Ruby data folder with a restrictive access control list (ACL) that new files inherit. Ruby checks these permissions but does not change them automatically.
+
+Thanks to [@rpmalouin](https://github.com/rpmalouin) for reporting issues [#1](https://github.com/AtlasOmnia/ruby-for-hermes/issues/1) and [#2](https://github.com/AtlasOmnia/ruby-for-hermes/issues/2), and [@judah-hermes-agent](https://github.com/judah-hermes-agent) for reporting issue [#10](https://github.com/AtlasOmnia/ruby-for-hermes/issues/10).
 
 ## Beta 10.4 source preview — TickTick
 
