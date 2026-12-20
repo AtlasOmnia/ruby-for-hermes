@@ -72,6 +72,11 @@ def collectors_at():
     def make(source):
         def fn(cfg, now, *rest):
             recs = [rec for _ref, at, rec, _x, _y in WORLD if rec["source"] == source and at <= now]
+            # The scripted judge may first select the card on Monday or Tuesday.
+            # Model the task being moved overnight so 'today' remains truthful
+            # in both schedules without changing the recorded sends or decisions.
+            if now.astimezone(ET).date() >= _t(2026, 11, 24, 0).date():
+                recs = [dict(r, due="2026-11-24") if r['ref'] == 'todoist:8' else r for r in recs]
             return ok(source, recs)
         return fn
     return {s: make(s) for s in ("calendar", "travel", "todoist", "reminders", "weather", "bills", "mail")}

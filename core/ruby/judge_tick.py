@@ -487,11 +487,17 @@ def _run(conn, rec: dict, snapper: "_Snap", *, cfg: dict, jcfg: dict, router, no
     # (e.g. Max resets) can legitimately describe many unrelated due dates.
     rule = ("completed_action_claim" if validate.CLAIM_RE.search(j.text) else
             schedule_evidence.refusal(j.text, item, list(p.refs.values())))
-    if rule:
+    # Never build an action from rejected wording. A WORK offer that claims
+    # completion still needs the validated, record-only fallback below.
+    if rule == "completed_action_claim" and j.decision == "offer" and _work_offer(item):
+        action = None
+        if getattr(j, "proposed_action", None):
+            rec["action_outcome"] = "rejected:validator:" + rule
+    elif rule:
         rec["validator_rule"] = rule
         _finish(rec, "failed", "validator:" + rule, "failed", cur())
         return
-    if j.item_ref in p.reconciliation:
+    elif j.item_ref in p.reconciliation:
         action = None  # a status check cannot authorize the proposed operation
         if getattr(j, "proposed_action", None):
             rec["action_outcome"] = "rejected:status_uncertain"
