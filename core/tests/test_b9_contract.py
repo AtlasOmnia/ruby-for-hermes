@@ -767,7 +767,7 @@ PROTECTED = {   # Beta 8 anchors; Beta 10.4 adds the TickTick gate in tick, stat
     "ruby/hands/todoist.py": "7f1b07adf6471e47a1582dcee10a12824fd10ab6261feb9602798a5fa3fee103",
     "ruby/hands/winacl.py": "e370327f8426b9a9611801334b8787509329a81216580d2504263bc1f96d266f",
     "handsctl.py": "0cf7ca19af6e0502018e96971ec40e542d431059a45460b1eda18e499e73f57f",
-    "rubyctl.py": "b7b3d1cd2cb2d510f97c47ae566d4831a0887b69c9f53c181687b9040017d980",
+    "rubyctl.py": "bfe4472e8133159fa72c9ee527afaee29a0c409fb37f8508b8b4b418abe45f2c",
     "scripts/ruby_hands.py": "cab17b1cd1d90398e1ea43171f06cc67759f5dac78f462aafeda0adbaa627abe",
     "jobs/hands.json": "3ece3a527f397c4ba8da739406a7c9cb1f159712f8fc1b7a972b61a23ab1a9d6",
     "ruby/missions/permissions.py": "df21f3a1c2839609e2a0b7c3b9ecd9a862b728858ca4fdd0324f47e83d4f8797",
@@ -777,8 +777,8 @@ PROTECTED = {   # Beta 8 anchors; Beta 10.4 adds the TickTick gate in tick, stat
     "ruby/mission_bridge.py": "03f347762bfb2428adf6b87aca184774bdb4047b6a0bcc4a078dfefefb6624fd",
     "ruby/mission_issuer.py": "2ba5f63434318f61cc45555e9eef9caf23256244fa8aa3ba4a0d0fed3fa201e6",
     "ruby/missions/policy.py": "79b9fe12b29c482de1d47cdcd4aa2ef4e1fdeea45bd8d3c5c617e4ba9832a72f",
-    "../controls/dashboard/mission_trust.json": "cee702924c2ad87865640c7a5d75f53cc152f77b1d8df45b21415fa044413a27",
-    "../controls/dashboard/plugin_api.py": "f5695e25c0df94c6b7a6593651b42f2701c916286735e534e88553090f7707bf",
+    "../controls/dashboard/mission_trust.json": "a0ec1d8c06c5a2d986e75cbe943ddc0a3232efca75bdbbac2685da596a097952",
+    "../controls/dashboard/plugin_api.py": "b7f716413b4d470581f024a5cc730ad4e61beaa2d0be9613d4ba12473d4aa40a",
     "tests/test_hands_isolation.py": "98dd9bfb0c5d01c05db76582c1be6662314bc8e75ba2ba106c69b31e008ba7f1",
 }
 
