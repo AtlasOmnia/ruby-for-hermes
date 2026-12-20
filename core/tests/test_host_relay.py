@@ -143,10 +143,10 @@ def test_handoff_runs_every_sender_gate_and_sends_nothing(w):
 
 def test_take_returns_the_text_once(w):
     oid, _ = handoff(w)
-    got = hr.take(w.conn, data=w.data, now=T0 + timedelta(minutes=5))
-    assert got == [{"ref": f"delivery:{row(w, oid)['id']}", "tag": f"H{oid}", "text": TEXT,
+    got = hr.take(w.conn, data=w.data, generation=1, now=T0 + timedelta(minutes=5))
+    assert got == [{"generation": 1, "ref": f"delivery:{row(w, oid)['id']}", "tag": f"H{oid}", "text": TEXT,
                     "expires_at": got[0]["expires_at"], "deliver_by": got[0]["deliver_by"]}]
-    assert hr.take(w.conn, data=w.data, now=T0 + timedelta(minutes=6)) == []
+    assert hr.take(w.conn, data=w.data, generation=1, now=T0 + timedelta(minutes=6)) == []
     assert row(w, oid)["error"] == no.TAKEN
 
 
@@ -173,14 +173,14 @@ def test_proposals_stay_ineligible(w):
 def test_take_rechecks_hold_and_lapses(w):
     handoff(w)
     paths.hold_path(w.data).write_text("x")
-    assert hr.take(w.conn, data=w.data, now=T0 + timedelta(minutes=5)) == []
+    assert hr.take(w.conn, data=w.data, generation=1, now=T0 + timedelta(minutes=5)) == []
     assert budget(w) == 0          # the slot was given back: known not sent
 
 
 def test_regeneration_lapses_old_handoffs(w):
     oid, _ = handoff(w)
     enable(w.data, host="parent", platform="discord", target_sha256="b" * 64, now=T0 + timedelta(minutes=1))
-    assert hr.take(w.conn, data=w.data, now=T0 + timedelta(minutes=5)) == []
+    assert hr.take(w.conn, data=w.data, generation=2, now=T0 + timedelta(minutes=5)) == []
     assert row(w, oid)["error"] == "native:target_changed"
 
 
@@ -188,7 +188,7 @@ def test_regeneration_lapses_old_handoffs(w):
 
 def taken(w, now=T0, text=TEXT):
     oid, _ = handoff(w, now=now, text=text)
-    [h] = hr.take(w.conn, data=w.data, now=now + timedelta(minutes=1))
+    [h] = hr.take(w.conn, data=w.data, generation=1, now=now + timedelta(minutes=1))
     return oid, h["ref"]
 
 
@@ -241,10 +241,10 @@ def test_ref_bound_reply_must_match_an_existing_anchor(w):
 def test_take_limit_leaves_the_rest_pending(w):
     a, _ = handoff(w)
     b, _ = handoff(w, text="A second, different suggestion.")
-    got = hr.take(w.conn, data=w.data, now=T0 + timedelta(minutes=1))
+    got = hr.take(w.conn, data=w.data, generation=1, now=T0 + timedelta(minutes=1))
     assert [g["tag"] for g in got] == [f"H{a}"] and row(w, b)["error"] == no.PENDING
-    assert [g["tag"] for g in hr.take(w.conn, data=w.data, now=T0 + timedelta(minutes=2))] == [f"H{b}"]
-    assert hr.take(w.conn, data=w.data, now=T0 + timedelta(minutes=3), limit=0) == []
+    assert [g["tag"] for g in hr.take(w.conn, data=w.data, generation=1, now=T0 + timedelta(minutes=2))] == [f"H{b}"]
+    assert hr.take(w.conn, data=w.data, generation=1, now=T0 + timedelta(minutes=3), limit=0) == []
 
 
 def test_confirm_refuses_pending_unknown_and_late(w):
@@ -256,7 +256,7 @@ def test_confirm_refuses_pending_unknown_and_late(w):
         hr.confirm(w.conn, data=w.data, now=T0, ref="delivery:999", message_ids=["1"])
     with pytest.raises(hr.RelayError, match="invalid_ref"):
         hr.confirm(w.conn, data=w.data, now=T0, ref="offer:1", message_ids=["1"])
-    hr.take(w.conn, data=w.data, now=T0 + timedelta(minutes=1))
+    hr.take(w.conn, data=w.data, generation=1, now=T0 + timedelta(minutes=1))
     with pytest.raises(hr.RelayError, match="too_late"):
         hr.confirm(w.conn, data=w.data, now=T0 + hr.CONFIRM_TTL + timedelta(minutes=1), ref=ref, message_ids=["1"])
 
@@ -265,7 +265,7 @@ def test_duplicate_message_id_across_deliveries_is_refused(w):
     _, ref1 = taken(w)
     hr.confirm(w.conn, data=w.data, now=T0 + timedelta(minutes=2), ref=ref1, message_ids=["111"])
     oid2, out = handoff(w, text="Another distinct suggestion for today.", now=T0 + timedelta(minutes=3))
-    [h] = hr.take(w.conn, data=w.data, now=T0 + timedelta(minutes=4))
+    [h] = hr.take(w.conn, data=w.data, generation=1, now=T0 + timedelta(minutes=4))
     with pytest.raises(hr.RelayError, match="duplicate_message_id"):
         hr.confirm(w.conn, data=w.data, now=T0 + timedelta(minutes=5), ref=h["ref"], message_ids=["111"])
     assert row(w, oid2)["status"] == "unconfirmed"
@@ -324,7 +324,7 @@ def test_lifecycle_does_not_deadlock_with_concurrent_relay_operations(w, monkeyp
             lambda sql: op_started.set() if sql.strip().upper().startswith("BEGIN IMMEDIATE") else None)
         try:
             if operation == "take":
-                result["op"] = hr.take(conn, data=w.data, now=T0 + timedelta(minutes=2))
+                result["op"] = hr.take(conn, data=w.data, generation=1, now=T0 + timedelta(minutes=2))
             else:
                 result["op"] = hr.confirm(conn, data=w.data, now=T0 + timedelta(minutes=2), **extra)
         except Exception as exc:  # noqa: BLE001
@@ -353,7 +353,7 @@ def test_lifecycle_does_not_deadlock_with_concurrent_relay_operations(w, monkeyp
 
 def test_unreported_take_becomes_unconfirmed_never_a_receipt(w):
     oid, ref = taken(w)
-    hr.take(w.conn, data=w.data, now=T0 + hr.CONFIRM_TTL + timedelta(minutes=5))
+    hr.take(w.conn, data=w.data, generation=1, now=T0 + hr.CONFIRM_TTL + timedelta(minutes=5))
     r = row(w, oid)
     assert (r["status"], r["error"], r["message_ref"]) == ("unconfirmed", hr.UNCONFIRMED, None)
     assert budget(w) == 1
@@ -459,7 +459,8 @@ def test_rubyctl_relay_round_trip(tmp_path, monkeypatch):
     rc, st = rubyctl(home, "enable", "--host", "parent", "--platform", "discord", "--target-digest", DIGEST,
                      "--confirm", st["confirm_relay"])
     assert (rc, st["state"]) == (0, "active")
-    rc, out = rubyctl(home, "take")
+    assert rubyctl(home, "take") == (1, {"error": "generation_required"})
+    rc, out = rubyctl(home, "take", "--generation", str(st["generation"]))
     assert (rc, out) == (0, {"handoffs": []})
     rc, out = rubyctl(home, "confirm", "--ref", "delivery:1", "--message-id", "5")
     assert (rc, out) == (1, {"error": "unknown_ref"})
@@ -480,14 +481,14 @@ def test_rubyctl_relay_round_trip(tmp_path, monkeypatch):
 
 def test_take_returns_a_prompt_deliver_by_never_past_expiry(w):
     handoff(w)
-    [h] = hr.take(w.conn, data=w.data, now=T0 + timedelta(minutes=1))
+    [h] = hr.take(w.conn, data=w.data, generation=1, now=T0 + timedelta(minutes=1))
     assert datetime.fromisoformat(h["deliver_by"]) == T0 + timedelta(minutes=1) + hr.DELIVER_WINDOW
     oid = offer(w, text="Short-lived suggestion here.", now=T0 + timedelta(minutes=2))
     w.conn.execute("UPDATE offers SET expires_at = ? WHERE id = ?",
                    (store.iso(T0 + timedelta(minutes=5)), oid))
     sender.deliver_offer(w.conn, oid, data=w.data, now=T0 + timedelta(minutes=2), transport=w.t, revalidate=OK,
                          work_taint=False, channel_binding=hr.route(w.data))
-    [h2] = hr.take(w.conn, data=w.data, now=T0 + timedelta(minutes=3))
+    [h2] = hr.take(w.conn, data=w.data, generation=1, now=T0 + timedelta(minutes=3))
     assert datetime.fromisoformat(h2["deliver_by"]) == T0 + timedelta(minutes=5)
 
 
@@ -541,7 +542,7 @@ def test_generation_never_goes_back_even_over_an_invalid_or_deleted_file(w):
     os.chmod(w.data / hr.STATE_FILE, 0o644)                     # invalid now
     st = enable(w.data, host="parent", platform="discord", target_sha256=DIGEST, now=T0 + timedelta(minutes=1))
     assert st["generation"] == 3 and hr.route(w.data).fingerprint != old_fp
-    assert hr.take(w.conn, data=w.data, now=T0 + timedelta(minutes=2)) == []
+    assert hr.take(w.conn, data=w.data, generation=3, now=T0 + timedelta(minutes=2)) == []
     hr.disconnect(w.data, now=T0 + timedelta(minutes=3), conn=w.conn)
     assert enable(w.data, host="parent", platform="discord", target_sha256=DIGEST,
                   now=T0 + timedelta(minutes=4))["generation"] == 4
@@ -566,7 +567,7 @@ def test_disconnect_frees_the_messages_role_and_closes_taken_handoffs(w):
 def test_stale_taken_handoffs_of_an_old_generation_are_swept(w):
     oid, _ = taken(w)
     enable(w.data, host="parent", platform="discord", target_sha256="b" * 64, now=T0 + timedelta(minutes=2))
-    hr.take(w.conn, data=w.data, now=T0 + hr.CONFIRM_TTL + timedelta(minutes=5))
+    hr.take(w.conn, data=w.data, generation=2, now=T0 + hr.CONFIRM_TTL + timedelta(minutes=5))
     assert row(w, oid)["error"] == hr.UNCONFIRMED
 
 
@@ -596,7 +597,7 @@ def _asked(w, text="When do you want the library card renewed?", lane="personal"
                            topic="library", shadow=False, now=T0)
     assert sender.deliver_offer(w.conn, oid, data=w.data, now=T0, transport=w.t, revalidate=OK, work_taint=False,
                                 channel_binding=hr.route(w.data)) == "unconfirmed"
-    ref = hr.take(w.conn, data=w.data, now=T0 + timedelta(minutes=1))[0]["ref"]
+    ref = hr.take(w.conn, data=w.data, generation=1, now=T0 + timedelta(minutes=1))[0]["ref"]
     hr.confirm(w.conn, data=w.data, now=T0 + timedelta(minutes=2), ref=ref, message_ids=["600"])
     return oid
 
@@ -643,3 +644,113 @@ def test_on_it_and_done_set_a_reply_handling_marker_and_nothing_else(w):
     assert labels(w, oid) == []                                  # never a label, never authority
     assert fb(w, "approve", inbound="901")["result"] == "no_authority"
     assert fb(w, "on it", inbound="900")["result"] == "replay"
+
+
+def test_old_unbound_poller_cannot_consume_new_destination(w):
+    enabled = enable(w.data, host="parent", platform="discord", target_sha256="b" * 64, now=T0)
+    oid, _ = handoff(w)
+    at = T0 + timedelta(minutes=1)
+    assert hr.take(w.conn, data=w.data, now=at) == []
+    for wrong in (1, True, "2", None, 2.0):
+        assert hr.take(w.conn, data=w.data, now=at, generation=wrong) == []
+    assert row(w, oid)["error"] == no.PENDING
+    [item] = hr.take(w.conn, data=w.data, now=at, generation=enabled["generation"])
+    assert item["generation"] == 2 and item["text"] == TEXT
+
+
+@pytest.mark.parametrize("command", ["stop", "APPROVE!", "undo that", "pause 2h", "go", "resume", "mute", "do it",
+                                     "approve " + "x" * 220])
+def test_explicit_control_never_becomes_an_answer(w, command):
+    oid = _asked(w)
+    assert fb(w, command, reply_to="600")["result"] == "no_authority"
+    assert _qstate(w, oid)[0] == "asked"
+    assert not w.conn.execute("SELECT 1 FROM learned_facts").fetchone()
+    assert fb(w, "no", reply_to="600")["result"] == "answer"
+
+
+@pytest.mark.parametrize("offset", [-1, 0, 1, 1000000])
+def test_delivery_expiry_is_exclusive_without_skew(w, offset):
+    oid, _ = handoff(w)
+    expiry = T0 + timedelta(minutes=4)
+    w.conn.execute("UPDATE offers SET expires_at = ? WHERE id = ?", (store.iso(expiry), oid))
+    [item] = hr.take(w.conn, data=w.data, generation=1, now=T0 + timedelta(minutes=1))
+    out = hr.confirm(w.conn, data=w.data, now=expiry + timedelta(minutes=1), ref=item["ref"], evidence="host_ack",
+                     delivered_at=expiry + timedelta(microseconds=offset))
+    assert out.get("safety_stop") == ("relay_late" if offset >= 0 else None)
+
+
+@pytest.mark.parametrize("minute", [1, 2, 3, 4, 5, 6, 7])
+def test_delayed_receipt_after_resume_and_expiry(w, minute):
+    from ruby import controls, phone
+    oid, ref = taken(w)
+    def at(n):
+        return T0 + timedelta(minutes=n)
+    assert controls.write_ui_hold(w.data, command="pause", now=at(2), expires_at=at(9))
+    assert phone.write_phone_hold(w.data, command="pause", now=at(3), expires_at=at(4), source={})
+    assert phone.expire_hold(w.data, at(4))
+    assert controls.write_ui_hold(w.data, command="pause", now=at(6), expires_at=at(9))
+    assert controls.lift_user_hold(w.data, now=at(8)) == "lifted"
+    assert not paths.hold_path(w.data).exists()
+    out = hr.confirm(w.conn, data=w.data, now=at(8), ref=ref, evidence="host_ack", delivered_at=at(minute))
+    held = minute in (2, 3, 6, 7)
+    assert out.get("safety_stop") == ("hold_violation" if held else None)
+    assert row(w, oid)["error"] == (hr.CONFIRMED_HELD if held else hr.CONFIRMED)
+
+
+def test_confirmation_window_starts_at_pickup(w):
+    oid, ref = taken(w)
+    out = hr.confirm(w.conn, data=w.data, now=T0 + hr.CONFIRM_TTL + timedelta(seconds=59), ref=ref,
+                     evidence="host_ack", delivered_at=T0 + timedelta(minutes=2))
+    assert out["state"] == "confirmed" and row(w, oid)["error"] == hr.CONFIRMED
+
+
+@pytest.mark.parametrize("first", ["decline", "confirm", "history", "disabled_history", "take"])
+def test_timeout_at_exact_take_cutoff_without_prior_sweep(w, first):
+    oid, ref = taken(w)
+    at = T0 + hr.CONFIRM_TTL + timedelta(minutes=1)
+    if first == "decline":
+        with pytest.raises(hr.RelayError, match="too_late"):
+            hr.decline(w.conn, data=w.data, now=at, ref=ref, reason="busy")
+    elif first == "confirm":
+        with pytest.raises(hr.RelayError, match="too_late"):
+            hr.confirm(w.conn, data=w.data, now=at, ref=ref, evidence="host_ack")
+    elif first == "take":
+        assert hr.take(w.conn, data=w.data, generation=1, now=at) == []
+    else:
+        if first == "disabled_history":
+            hr.disable(w.data, now=T0 + timedelta(minutes=2), conn=w.conn)
+        assert hr.history(w.conn, data=w.data, now=at)[0]["state"] == "unconfirmed"
+    assert row(w, oid)["error"] == hr.UNCONFIRMED and budget(w) == 1
+
+
+def test_no_relay_journal_for_standalone_pause_resume(data_dir):
+    from ruby import controls
+    assert controls.write_ui_hold(data_dir, command="pause", now=T0, expires_at=T0 + timedelta(hours=1))
+    assert controls.lift_user_hold(data_dir, now=T0 + timedelta(minutes=1)) == "lifted"
+    assert not (data_dir / hr.LEDGER_FILE).exists()
+
+
+def test_phone_resume_retains_interval_and_fails_closed_on_journal_error(w, monkeypatch):
+    from ruby import phone
+    _, ref = taken(w)
+    at = T0 + timedelta(minutes=2)
+    assert phone.write_phone_hold(w.data, command="stop", now=at, expires_at=None, source={})
+    with monkeypatch.context() as mp:
+        def broken(data):
+            raise OSError("unavailable")
+        mp.setattr(hr, "_ledger", broken)
+        with pytest.raises(OSError):
+            phone.lift_phone_hold(w.data, now=at + timedelta(minutes=1))
+        assert paths.hold_path(w.data).exists()
+    assert phone.lift_phone_hold(w.data, now=at + timedelta(minutes=1)) == "lifted"
+    assert hr.confirm(w.conn, data=w.data, now=at + timedelta(minutes=2), ref=ref, evidence="host_ack",
+                      delivered_at=at)["safety_stop"] == "hold_violation"
+
+
+def test_pickup_before_attempt_based_sweep_is_still_reportable(w):
+    oid, ref = taken(w)
+    at = T0 + hr.CONFIRM_TTL + timedelta(seconds=20)
+    assert not hr.take(w.conn, data=w.data, generation=1, now=at)
+    assert hr.history(w.conn, data=w.data, now=at)[0]["state"] == "taken"
+    assert hr.decline(w.conn, data=w.data, now=at, ref=ref, reason="busy")["state"] == "declined"
+    assert row(w, oid)["status"] == "not_sent" and budget(w) == 0

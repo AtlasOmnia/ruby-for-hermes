@@ -22,14 +22,14 @@ Flow (every step re-checks the route and the existing send gates; nothing grants
    (personal-lane ``offer`` without a proposal, or a ``question``, only, mode, HOLD, expiry, validator, duplicate, firewall, global budget,
    Controls quiet hours / DND / busy, claim, service stop, WORK taint); the claim ends ``unconfirmed`` /
    ``native:pending``.
-3. The host runs :func:`take` (``rubyctl relay take``): one ``BEGIN IMMEDIATE`` transaction through
+3. The host runs :func:`take` (``rubyctl relay take --generation N``): one ``BEGIN IMMEDIATE`` transaction through
    ``native_offers.take_rows`` (same lapses and gates as the notice job) returns the live texts once, each with a
    ``deliver_by`` (:data:`DELIVER_WINDOW` after the take, never past the offer's expiry): the gates were checked at
    the take, so the host must deliver promptly or decline.
 4. The host reports each taken handoff exactly once: :func:`confirm` with the evidence it actually has -- the
    platform message id(s) it got back, or (``evidence="host_ack"``) its delivery layer's positive acknowledgement
    without an id -- and the time it delivered (``deliveries.status = confirmed``, ``error = relay:confirmed``, like
-   ``sender.adopt_imsg``'s late confirmation). A delivery after ``deliver_by``, or after a HOLD appeared, is still
+   ``sender.adopt_imsg``'s late confirmation). A delivery at or after ``deliver_by``, or during HOLD, is still
    recorded truthfully (it reached the owner) but as ``relay:confirmed_late`` / ``relay:confirmed_held`` and trips a
    safety stop (``relay_late`` / ``hold_violation``: HOLD + shadow), so quiet hours, HOLD and expiry are never left to
    the host's honour. An offer that was withdrawn or expired meanwhile cannot be confirmed. Or :func:`decline` with a fixed reason code when it decided not to deliver (known not sent: the
@@ -48,7 +48,7 @@ Flow (every step re-checks the route and the existing send gates; nothing grants
    replies older than :data:`FEEDBACK_WINDOW` are refused. The host is responsible for authenticating that the reply
    came from the owner in the bound conversation; Ruby binds it only to its own confirmed delivery.
 
-Storage: ``host-relay.json`` and ``host-relay.sqlite3`` (generation counter, take times, anchors and consumed reply
+Storage: ``host-relay.json`` and ``host-relay.sqlite3`` (generation counter, take times, HOLD intervals, anchors and consumed reply
 ids; owner-only, pruned after twice the feedback window; its write lock also serialises enable / disable /
 disconnect). No new Ruby store schema.
 """
@@ -246,7 +246,8 @@ def enable(data, *, host: str, platform: str, target_sha256: str, now: datetime,
             raise
     finally:
         lconn.close()
-    return status(d)
+    # Return this selection, not a concurrent re-point after releasing the lock.
+    return {"state": "active", "host": host, "platform": platform, "generation": gen}
 
 
 def _max_generation(lconn) -> int:
@@ -401,6 +402,7 @@ def _ledger(data: Path) -> sqlite3.Connection:
             delivery_id INTEGER NOT NULL, label TEXT NOT NULL, at TEXT NOT NULL, PRIMARY KEY (fingerprint, inbound_id));
         CREATE TABLE IF NOT EXISTS taken (delivery_id INTEGER PRIMARY KEY, taken_at TEXT NOT NULL,
             deliver_by TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS holds (started TEXT NOT NULL, ended TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value INTEGER NOT NULL);
     """)
     return conn
@@ -418,25 +420,102 @@ def _owned(conn, data: Path) -> None:
         raise RelayError("wrong_store")
 
 
-def _sweep(conn, now: datetime) -> int:
-    """Taken handoffs (any generation) the host never reported within :data:`CONFIRM_TTL`: ``relay:unconfirmed``
-    (kept counted)."""
-    cut = store.iso(now - CONFIRM_TTL)
-    return conn.execute("UPDATE deliveries SET error = ? WHERE status = 'unconfirmed' AND error = ? AND transport "
-                        "LIKE ? AND attempted_at < ?",
-                        (UNCONFIRMED, native_offers.TAKEN, "native:" + PLATFORM_PREFIX + "%", cut)).rowcount
+def _hold_start(data: Path) -> datetime | None:
+    """Current continuous HOLD, including a replacement pause or stronger stop."""
+    from .hands import authority
+    path = paths.hold_path(data)
+    try:
+        st = path.lstat()
+    except FileNotFoundError:
+        return None
+    text = authority._read_small(path) or ""
+    try:
+        doc = json.loads(text)
+    except (ValueError, RecursionError):
+        doc = None
+    if isinstance(doc, dict) and doc.get("by") in ("phone", "ui"):
+        for key in ("relay_since", "since", "set_at"):
+            start = authority.parse_ts(doc.get(key))
+            if start is not None:
+                return to_utc(start)
+    if text.startswith("auto-stop:"):
+        text = text.partition(" ")[2]
+    return authority.parse_ts(text.strip()) or datetime.fromtimestamp(st.st_mtime, timezone.utc)
+
+
+def hold_since(data: Path, now: datetime) -> datetime:
+    """Carry forward the start on replacement without making STOP depend on a working ledger."""
+    if os.path.lexists(Path(data) / STATE_FILE):
+        return _hold_start(Path(data)) or now
+    return now
+
+
+def remember_hold(data: Path, now: datetime | None = None) -> None:
+    """Persist the half-open interval *before* lifting. If journalling fails, leave HOLD on."""
+    data = Path(data)
+    if not present(data):
+        return
+    start = _hold_start(data)
+    if start is None:
+        return
+    end = now or datetime.now(timezone.utc)
+    lconn = _ledger(data)
+    try:
+        lconn.execute("INSERT INTO holds(started, ended) VALUES (?, ?)", (_iso(start), _iso(end)))
+        lconn.execute("DELETE FROM holds WHERE ended < ?", (_iso(end - 2 * FEEDBACK_WINDOW),))
+    finally:
+        lconn.close()
+
+
+def _held_at(data: Path, lconn, when: datetime) -> bool:
+    start = _hold_start(data)
+    if start is not None and start <= when:
+        return True
+    stamp = _iso(when)
+    return lconn.execute("SELECT 1 FROM holds WHERE started <= ? AND ended > ? LIMIT 1",
+                         (stamp, stamp)).fetchone() is not None
+
+
+def _window(lconn, did: int, now: datetime):
+    """Missing pickup evidence is uncertain too; never infer a fresh window from the attempt."""
+    t = lconn.execute("SELECT taken_at, deliver_by FROM taken WHERE delivery_id = ?", (did,)).fetchone()
+    if t and to_utc(now) < to_utc(datetime.fromisoformat(t["taken_at"])) + CONFIRM_TTL:
+        return t
+    return None
+
+
+def _expire(conn, did: int) -> None:
+    conn.execute("UPDATE deliveries SET error = ? WHERE id = ? AND status = 'unconfirmed' AND error = ?",
+                 (UNCONFIRMED, did, native_offers.TAKEN))
+
+
+def _require_window(conn, lconn, did: int, now: datetime):
+    t = _window(lconn, did, now)
+    if t is None:
+        _expire(conn, did)
+        conn.execute("COMMIT")  # persist uncertainty even though we refuse the report
+        raise RelayError("too_late")
+    return t
+
+
+def _sweep(conn, lconn, now: datetime) -> None:
+    for row in conn.execute("SELECT id FROM deliveries WHERE status = 'unconfirmed' AND error = ? "
+                            "AND transport GLOB 'native:relay_*'", (native_offers.TAKEN,)).fetchall():
+        if _window(lconn, row["id"], now) is None:
+            _expire(conn, row["id"])
 
 
 # ---------------------------------------------------------------- host operations
 
-def take(conn, *, data, now: datetime, limit: int = 1) -> list[dict]:
+def take(conn, *, data, now: datetime, generation: int | None = None, limit: int = 1) -> list[dict]:
     """The live handoffs pinned to the active relay, consumed once (at most ``limit``, oldest first; the rest stay
-    pending): ``[{"ref", "tag", "text", "expires_at", "deliver_by"}]``. Never raises; any error is ``[]`` with nothing
+    pending): ``[{"generation", "ref", "tag", "text", "expires_at", "deliver_by"}]``. Never raises; any error is ``[]`` with nothing
     consumed."""
     try:
         d = Path(data)
         _owned(conn, d)
-        r = _route_for(d)
+        if type(generation) is not int or not 1 <= generation < 10**9 or not present(d):
+            return []
         _iso(now)
         if type(limit) is not int or not 1 <= limit <= MAX_TAKE:
             return []
@@ -453,16 +532,23 @@ def take(conn, *, data, now: datetime, limit: int = 1) -> list[dict]:
             return []
         out = []
         try:
-            _sweep(conn, now)
-            rows = native_offers.take_rows(conn, d, now, r, limit=limit)
             lconn.execute("BEGIN IMMEDIATE")
+            doc = _read(d)
+            if not doc or not doc["enabled"] or doc["generation"] != generation or _max_generation(lconn) != generation:
+                raise RelayError("generation_mismatch")
+            r = _route_for(d)
+            if r.fingerprint != _fingerprint(d, doc):
+                raise RelayError("generation_mismatch")
+            _sweep(conn, lconn, now)
+            rows = native_offers.take_rows(conn, d, now, r, limit=limit)
             for x in rows:
                 by = to_utc(now) + DELIVER_WINDOW
                 if x["expires_at"]:
                     by = min(by, to_utc(datetime.fromisoformat(x["expires_at"])))
                 lconn.execute("INSERT OR REPLACE INTO taken(delivery_id, taken_at, deliver_by) VALUES (?,?,?)",
                               (x["did"], _iso(now), _iso(by)))
-                out.append({"ref": f"delivery:{x['did']}", "tag": x["tag"], "text": x["text"],
+                out.append({"generation": generation, "ref": f"delivery:{x['did']}", "tag": x["tag"],
+                            "text": x["text"],
                             "expires_at": x["expires_at"], "deliver_by": _iso(by)})
             lconn.execute("COMMIT")
             conn.execute("COMMIT")
@@ -526,27 +612,21 @@ def confirm(conn, *, data, now: datetime, ref: str, message_ids: list[str] | tup
                 raise RelayError("unknown_ref")
             if row["status"] != "unconfirmed" or row["error"] != native_offers.TAKEN:
                 raise RelayError("not_taken")
+            lconn.execute("BEGIN IMMEDIATE")
+            t = _require_window(conn, lconn, did, now)
             if row["shadow"]:
                 raise RelayError("shadow")
             if row["ostate"] != "unconfirmed":
                 raise RelayError("offer_closed")         # withdrawn / expired meanwhile: nothing to learn from
-            if to_utc(datetime.fromisoformat(row["attempted_at"])) + CONFIRM_TTL < to_utc(now):
-                raise RelayError("too_late")
-            t = lconn.execute("SELECT taken_at, deliver_by FROM taken WHERE delivery_id = ?", (did,)).fetchone()
-            taken_at = to_utc(datetime.fromisoformat(t["taken_at"] if t else row["attempted_at"]))
-            deliver_by = (to_utc(datetime.fromisoformat(t["deliver_by"])) if t
-                          else to_utc(datetime.fromisoformat(row["attempted_at"])) + DELIVER_WINDOW)
+            taken_at = to_utc(datetime.fromisoformat(t["taken_at"]))
+            deliver_by = to_utc(datetime.fromisoformat(t["deliver_by"]))
             if when < taken_at - CLOCK_SKEW:
                 raise RelayError("invalid_delivered_at")
-            hold = paths.hold_path(d)
-            try:
-                held = datetime.fromtimestamp(hold.stat().st_mtime, timezone.utc) <= when
-            except FileNotFoundError:
-                held = False
+            held = _held_at(d, lconn, when)
             mark = CONFIRMED
             if held:
                 mark, stop = CONFIRMED_HELD, "hold_violation"
-            elif when > deliver_by + CLOCK_SKEW:
+            elif when >= deliver_by:
                 mark, stop = CONFIRMED_LATE, "relay_late"
             for m in message_ids:
                 if lconn.execute("SELECT 1 FROM anchors WHERE fingerprint = ? AND message_id = ?",
@@ -555,7 +635,6 @@ def confirm(conn, *, data, now: datetime, ref: str, message_ids: list[str] | tup
             conn.execute("UPDATE deliveries SET status = 'confirmed', message_ref = ?, error = ? WHERE id = ? AND "
                          "status = 'unconfirmed' AND error = ?",
                          (message_ids[0] if message_ids else None, mark, did, native_offers.TAKEN))
-            lconn.execute("BEGIN IMMEDIATE")
             for m in message_ids:
                 lconn.execute("INSERT INTO anchors(fingerprint, message_id, delivery_id, at) VALUES (?,?,?,?)",
                               (r.fingerprint, m, did, _iso(now)))
@@ -592,6 +671,12 @@ def decline(conn, *, data, now: datetime, ref: str, reason: str) -> dict:
             raise RelayError("unknown_ref")
         if row["status"] != "unconfirmed" or row["error"] not in (native_offers.TAKEN, native_offers.PENDING):
             raise RelayError("not_taken")
+        if row["error"] == native_offers.TAKEN:
+            lconn = _ledger(d)
+            try:
+                _require_window(conn, lconn, did, now)
+            finally:
+                lconn.close()
         why = f"relay:declined:{reason}"[:80]
         conn.execute("UPDATE deliveries SET status = 'not_sent', error = ?, onboarding = 0 WHERE id = ?", (why, did))
         conn.execute("UPDATE offers SET state = 'expired', state_reason = ?, updated_at = ? WHERE id = ? AND "
@@ -687,13 +772,17 @@ def feedback(conn, *, data, now: datetime, reply_to: str, inbound_id: str, text:
         from . import feedback as _fb, questions
         asked = (row["kind"] == "question" and conn.execute(
             "SELECT 1 FROM questions WHERE offer_id = ? AND state = 'asked'", (row["offer_id"],)).fetchone() is not None)
-        handling_state = _fb.HANDLING_WORDS.get(_fb._norm_reply(text)) if kind == "control" else None
-        if asked and kind != "label":
-            action = "answer"          # the reply to an open question IS its answer (an answer fact grants nothing)
-        elif kind == "control" and handling_state is None:
-            return {"result": "no_authority"}          # approve / undo / phone / day-plan words never act here
-        elif handling_state is not None:
-            action = "handling"        # "on it" / "done": a marker that only quiets further nudges
+        norm = _fb._norm_reply(text)
+        handling_state = _fb.HANDLING_WORDS.get(norm)
+        # classify() caps rating length. A long argument must not hide a command head.
+        control = (kind == "control" or norm in channel_feedback.CONTROL_WORDS
+                   or norm.split(" ", 1)[0] in channel_feedback.CONTROL_HEADS)
+        if handling_state is not None:
+            action = "handling"
+        elif control and not (asked and norm in ("yes", "no")):
+            return {"result": "no_authority"}
+        elif asked and kind != "label":
+            action = "answer"
         elif kind == "label":
             action = "label"
         else:
@@ -742,6 +831,20 @@ def history(conn, *, data, now: datetime, days: int = 7) -> list[dict]:
     """Content-free lifecycle of this relay's handoffs (any generation) in the last ``days``: ref, tag, state
     (``pending`` | ``taken`` | ``delivered`` | ``declined`` | ``lapsed`` | ``unconfirmed``), times and the label."""
     _owned(conn, Path(data))
+    # No relay rows: standalone history must not create a relay ledger.
+    if conn.execute("SELECT 1 FROM deliveries WHERE status = 'unconfirmed' AND error = ? "
+                    "AND transport GLOB 'native:relay_*' LIMIT 1", (native_offers.TAKEN,)).fetchone():
+        lconn = _ledger(Path(data))
+        try:
+            conn.execute("BEGIN IMMEDIATE")
+            try:
+                _sweep(conn, lconn, now)
+                conn.execute("COMMIT")
+            except Exception:
+                conn.execute("ROLLBACK")
+                raise
+        finally:
+            lconn.close()
     since = _iso(now - timedelta(days=max(1, min(int(days), 60))))
     rows = conn.execute(
         "SELECT d.id did, d.status, d.error, d.attempted_at, o.tag, o.kind, "

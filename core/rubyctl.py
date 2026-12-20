@@ -3026,7 +3026,7 @@ RELAY_TEXT_MAX = 400
 
 def relay_main(argv: list[str]) -> int:
     """``relay status | enable --host H --platform P --target-digest SHA256 [--confirm CODE] | disable | disconnect |
-    take [--limit N] | confirm --ref delivery:N (--message-id ID [...] | --evidence host_ack) [--delivered-at ISO] |
+    take --generation N [--limit N] | confirm --ref delivery:N (--message-id ID [...] | --evidence host_ack) [--delivered-at ISO] |
     decline --ref delivery:N --reason CODE | feedback
     --reply-to ID --inbound-id ID [--ref delivery:N] (reply text on stdin) | history [--days N]`` for the ruby profile of ``--hermes-home`` (``ruby.host_relay``). One JSON object
     on stdout; refusals are ``{"error": code}`` (exit 1). ``take`` is the only output that carries offer text."""
@@ -3043,6 +3043,7 @@ def relay_main(argv: list[str]) -> int:
     ap.add_argument("--message-id", action="append", default=[])
     ap.add_argument("--evidence", default="message_id", choices=["message_id", "host_ack"])
     ap.add_argument("--limit", type=int, default=1)
+    ap.add_argument("--generation", type=int)
     ap.add_argument("--reason")
     ap.add_argument("--reply-to")
     ap.add_argument("--inbound-id")
@@ -3088,7 +3089,10 @@ def relay_main(argv: list[str]) -> int:
             return out({"error": "store_unavailable"}, 1)
         try:
             if a.verb == "take":
-                return out({"handoffs": host_relay.take(conn, data=P["data"], now=now, limit=a.limit)})
+                if a.generation is None or not 1 <= a.generation < 10**9:
+                    return out({"error": "generation_required"}, 1)
+                return out({"handoffs": host_relay.take(conn, data=P["data"], now=now, limit=a.limit,
+                                                       generation=a.generation)})
             if a.verb == "confirm":
                 when = None
                 if a.delivered_at:
@@ -3293,10 +3297,14 @@ def main() -> int:
             print(f"REFUSED: profile {PROFILE!r} does not exist at {P['profile']}")
             return 2
         P["data"].mkdir(parents=True, exist_ok=True)
-        P["hold"].write_text(datetime.now().astimezone().isoformat(timespec="seconds"))
+        from ruby import host_relay
+        since = host_relay.hold_since(P["data"], datetime.now().astimezone())
+        P["hold"].write_text(since.isoformat(timespec="seconds"))
         print(f"HOLD on: {P['hold']}")
         return 0
     if a.cmd == "unhold":
+        from ruby import host_relay
+        host_relay.remember_hold(P["data"])
         P["hold"].unlink(missing_ok=True)
         print("HOLD off")
         return 0

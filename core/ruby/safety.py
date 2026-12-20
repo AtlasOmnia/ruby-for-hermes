@@ -66,7 +66,8 @@ def stop(conn, data: Path, condition: str, now: datetime, ref=None) -> dict:
         # R6 r3 (review R2 finding 4): a user's own pause / stop (phone or Controls) is on: the safety stop
         # takes its place, so it does not end when that pause runs out or the user replies resume (an auto-stop needs
         # ``rubyctl unhold``). An operator / CLI / earlier auto-stop HOLD is never overwritten.
-        _replace(hold, f"auto-stop:{condition} {store.iso(now)}\n")
+        from . import host_relay
+        _replace(hold, f"auto-stop:{condition} {store.iso(host_relay.hold_since(data, now))}\n")
     try:
         paths.set_mode(data, "shadow", by=f"auto-stop:{condition}", now=now)
     except Exception as exc:  # noqa: BLE001 — HOLD is already on; record and continue

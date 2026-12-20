@@ -1122,7 +1122,7 @@ def control(data: Path, action: str, *, now: datetime, hours: int | None = None)
     source = {"chat_id": "ui", "message_id": "0", "user_id": "ui"}
     stop_id = expires = None
     if action == "resume":
-        outcome = lift_user_hold(data)
+        outcome = lift_user_hold(data, now=now)
     else:
         expires = (now + timedelta(hours=1) if action == "pause_1h" else now + timedelta(hours=hours)
                    if action == "pause" else stop_today_end(data, now))
@@ -1166,7 +1166,7 @@ def _kept_stop(prev, now: datetime) -> dict | None:
 
 
 def write_ui_hold(data: Path, *, command: str, now: datetime, expires_at: datetime | None) -> bool:
-    from . import paths, phone
+    from . import phone
     from .hands import authority
     prev = phone.read_hold(data)
     if prev == "other":
@@ -1180,22 +1180,13 @@ def write_ui_hold(data: Path, *, command: str, now: datetime, expires_at: dateti
     if command in UI_PAUSES and isinstance(prev, dict) and prev.get("by") == "ui" and prev.get("command") in UI_PAUSES \
             and not authority.phone_hold_expired(prev, now):
         doc["since"] = prev.get("since") or prev.get("set_at")   # R6 r2: a pause over a pause keeps the first start
-    phone._atomic_write(paths.hold_path(Path(data)), json.dumps(doc, sort_keys=True))
+    phone._write_user_hold(data, doc, now)
     return True
 
 
-def lift_user_hold(data: Path) -> str:
-    from . import paths, phone
-    h = phone.read_hold(data)
-    if h is None:
-        return "none"
-    if h == "other":
-        return "refused"
-    try:
-        os.unlink(paths.hold_path(Path(data)))
-    except FileNotFoundError:
-        pass
-    return "lifted"
+def lift_user_hold(data: Path, *, now: datetime | None = None) -> str:
+    from . import phone
+    return phone.lift_phone_hold(data, now=now)
 
 
 # ---------- status (read-only, for the UI) ----------

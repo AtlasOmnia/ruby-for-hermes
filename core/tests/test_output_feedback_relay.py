@@ -54,7 +54,7 @@ def test_relayed_brief_is_listed_once_and_rating_reaches_its_canonical_run(ruby_
             ("brief-run", "2026-12-15", "brief", "weekday", "live", "unconfirmed", "unconfirmed", TEXT,
              store.iso(T0), "rhythm-v2", "[]", "rhythm-tick"))
         conn.commit()
-        [handoff] = hr.take(conn, data=ruby_ws, now=T0 + timedelta(minutes=1))
+        [handoff] = hr.take(conn, generation=1, data=ruby_ws, now=T0 + timedelta(minutes=1))
         hr.confirm(conn, data=ruby_ws, now=T0 + timedelta(minutes=2), ref=handoff["ref"], message_ids=["600"])
     finally:
         conn.close()
@@ -87,7 +87,7 @@ def test_controls_ratings_propagate_and_auto_mute_the_relayed_slot(ruby_ws):
             run_pk = conn.execute("SELECT id FROM rhythm_runs WHERE run_id=?", (f"brief-run-{n}",)).fetchone()[0]
             _offer(conn, ruby_ws, item_ref=f"rhythm:brief:{run_pk}", text=text, tick_id=f"rhythm-tick-{n}")
         conn.commit()
-        handoffs = hr.take(conn, data=ruby_ws, now=T0 + timedelta(minutes=1), limit=3)
+        handoffs = hr.take(conn, generation=1, data=ruby_ws, now=T0 + timedelta(minutes=1), limit=3)
         for n, handoff in enumerate(handoffs, 1):
             hr.confirm(conn, data=ruby_ws, now=T0 + timedelta(minutes=2), ref=handoff["ref"],
                        message_ids=[f"600{n}"])
@@ -117,9 +117,9 @@ def test_relayed_output_state_stays_truthful_and_work_tainted_text_stays_hidden(
         _offer(conn, ruby_ws, text="Return the fictional library book today.", tick_id="personal-tick")
         _offer(conn, ruby_ws, item_ref="tasks:2", text="Protected suggestion title.", tick_id="work-tick",
                records=[{"lane": "work", "title": "Fictional work item"}])
-        [first] = hr.take(conn, data=ruby_ws, now=T0 + timedelta(minutes=1), limit=1)
+        [first] = hr.take(conn, generation=1, data=ruby_ws, now=T0 + timedelta(minutes=1), limit=1)
         hr.confirm(conn, data=ruby_ws, now=T0 + timedelta(minutes=2), ref=first["ref"], message_ids=["600"])
-        [second] = hr.take(conn, data=ruby_ws, now=T0 + timedelta(minutes=3), limit=1)
+        [second] = hr.take(conn, generation=1, data=ruby_ws, now=T0 + timedelta(minutes=3), limit=1)
     finally:
         conn.close()
     taken = {item["key"]: item for item in output_feedback.command(ruby_ws, "list", before=None)["items"]}

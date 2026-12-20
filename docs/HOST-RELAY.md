@@ -25,21 +25,24 @@ export HERMES_PY="$HOME/.hermes/hermes-agent/venv/bin/python"
    enabling the relay asserts that the destination is the owner's private conversation.
 2. **Enable the relay in two steps.** `rubyctl relay enable` previews a 12-hex confirmation code and writes nothing;
    repeating the same command with `--confirm CODE` enables it. Each enable or re-point creates a higher generation, so
-   older handoffs lapse as `target_changed`.
-3. **Take pending handoffs and deliver them.** The host polls `rubyctl relay take` (at most `--limit 8`, default 1).
-   Each returned item has `ref`, `tag`, `text`, `expires_at` and `deliver_by`. `take` is the only command that returns
+   older handoffs lapse as `target_changed`. Save the **generation returned by the confirmed enable** alongside
+   that exact destination. Never refresh it from `status` in a poll loop: a later selection may belong to another
+   conversation. Reconfigure the host explicitly when changing destinations.
+3. **Take pending handoffs and deliver them.** The host polls `rubyctl relay take --generation N` (at most `--limit 8`, default 1).
+   Missing generations are refused; stale generations return no handoffs and consume nothing. Check each item's
+   `generation` against the saved destination before sending. Each item also has `ref`, `tag`, `text`, `expires_at` and `deliver_by`. `take` is the only command that returns
    message text, and a handoff is returned only once. The host must deliver promptly, before `deliver_by` (never later
    than the offer's expiry), or decline. Every Ruby send gate (mode, HOLD, quiet hours/DND, budget, duplicate, WORK
    taint, validator and expiry) still runs before a handoff is available.
 4. **Report the outcome once.**
    - `confirm` with platform message ID(s) (`--message-id ID ...`) or a positive host acknowledgement without an ID
-     (`--evidence host_ack`), plus optionally `--delivered-at ISO8601`. A delivery after `deliver_by` or after a HOLD
-     appeared is recorded truthfully as late/held and trips a safety stop (`relay_late` / `hold_violation`); it is
+     (`--evidence host_ack`), plus optionally `--delivered-at ISO8601`. A delivery **at or after** `deliver_by` (no clock grace), or during a HOLD, is recorded truthfully as late/held and trips a safety stop (`relay_late` / `hold_violation`); it is
      never treated as a normal receipt.
    - `decline` with a fixed lower-snake `--reason CODE` when the host decided not to deliver (known not sent). This
      expires the offer and releases the budget slot. A handoff cannot be confirmed after it is declined or expired.
-   - A taken handoff that is neither confirmed nor declined within two hours becomes `relay:unconfirmed` (see
-     **Uncertain delivery** below). No receipt is invented.
+   - A taken handoff that is neither confirmed nor declined before two hours from **take**, not from the earlier attempt, becomes `relay:unconfirmed` (see
+     **Uncertain delivery** below). At that cutoff neither report is accepted, even without a prior poll. History
+     also settles timed-out handoffs across generations, including when disabled. No receipt is invented.
 5. **Feed back authenticated replies.** The host authenticates that a reply came from the owner in the bound private
    conversation and binds it to the exact message it delivered. Pass the reply text on stdin to
    `rubyctl relay feedback` with the replied-to platform ID (`--reply-to`) and a unique inbound reply ID
@@ -80,13 +83,13 @@ TARGET_DIGEST=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
 ### 2. Take and deliver, then confirm
 
 ```sh
-"$HERMES_PY" core/rubyctl.py relay take --limit 1
+"$HERMES_PY" core/rubyctl.py relay take --generation 1 --limit 1  # assume confirmed enable returned generation 1
 ```
 
 Example output:
 
 ```json
-{"handoffs": [{"deliver_by": "2026-12-20T08:11:00+00:00", "expires_at": "2026-12-20T08:30:00+00:00", "ref": "delivery:12", "tag": "H42", "text": "Morning brief: the fictional library book is due today."}]}
+{"handoffs": [{"generation": 1, "deliver_by": "2026-12-20T08:11:00+00:00", "expires_at": "2026-12-20T08:30:00+00:00", "ref": "delivery:12", "tag": "H42", "text": "Morning brief: the fictional library book is due today."}]}
 ```
 
 The host delivers that text in its own conversation before `deliver_by` and reports what it actually received:
@@ -120,7 +123,8 @@ labels the delivery. Supported handling markers such as `on it` and `done` are r
 granting action authority. A reply to an open question can be recorded as its answer under the existing restrictions
 (open asked question, non-WORK lane, inside its answer window, once, up to the answer length limit). Approval and other
 authority-bearing control or consent words (for example `approve`, `go`, `undo`, `stop`) are refused with
-`no_authority`; arbitrary text is `not_feedback`; an unknown reply target is `no_receipt`. If the host bound the reply
+`no_authority` even on open questions, without recording a fact or consuming the answer slot. Plain `yes` and `no`
+can answer an open question; handling markers remain markers. Outside questions arbitrary text is `not_feedback`; an unknown reply target is `no_receipt`. If the host bound the reply
 to its delivery itself, it may also pass `--ref delivery:12`; the reply must match any existing anchor.
 
 ### 4. Uncertain delivery and lifecycle
@@ -146,5 +150,9 @@ to its delivery itself, it may also pass `--ref delivery:12`; the reply must mat
   inbound ID.
 - The relay accepts personal-lane offers without a proposal, questions and Daily Rhythm messages only;
   WORK-tainted Rhythm content is never relayed. It never grants action authority.
-- A host must deliver within `deliver_by` (or decline) and must respect Ruby's HOLD and confirmation window. A late or
+- A host must deliver before `deliver_by` (or decline) and must respect Ruby's HOLD and confirmation window. A late or
   held confirmation is recorded truthfully and triggers Ruby's existing safety stop.
+- While configured, Ruby retains HOLD start/end times in the private relay ledger so a delayed receipt is checked
+  against the pause at delivery, not the state at confirmation. A continuous pause includes replacement stops and
+  ends at resume or when Ruby lifts the expired HOLD. Use Controls, phone resume or `rubyctl unhold`; a journal
+  failure should be repaired before retrying the lift. Manually deleting or replacing HOLD bypasses that history.

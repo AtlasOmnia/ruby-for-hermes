@@ -90,6 +90,13 @@ def read_hold(data: Path):
     return "other"
 
 
+def _write_user_hold(data: Path, doc: dict, now: datetime) -> None:
+    from . import host_relay
+    if os.path.lexists(Path(data) / host_relay.STATE_FILE):
+        doc["relay_since"] = host_relay.hold_since(data, now).isoformat()
+    _atomic_write(paths.hold_path(Path(data)), json.dumps(doc, sort_keys=True))
+
+
 def write_phone_hold(data: Path, *, command: str, now: datetime, expires_at: datetime | None, source: dict) -> bool:
     """Write (or replace) a phone HOLD. Never touches a non-phone HOLD; returns False then."""
     data = Path(data)
@@ -97,7 +104,7 @@ def write_phone_hold(data: Path, *, command: str, now: datetime, expires_at: dat
         return False
     doc = {"v": 1, "by": "phone", "command": command, "set_at": now.isoformat(timespec="seconds"),
            "expires_at": expires_at.isoformat(timespec="seconds") if expires_at else None, "source": source}
-    _atomic_write(paths.hold_path(data), json.dumps(doc, sort_keys=True))
+    _write_user_hold(data, doc, now)
     return True
 
 
@@ -125,12 +132,16 @@ def before_stop(data: Path, at) -> bool:
     return when is None or when <= stop
 
 
-def lift_phone_hold(data: Path) -> str:
+def lift_phone_hold(data: Path, *, now: datetime | None = None) -> str:
     """``lifted`` | ``none`` | ``refused`` (a non-phone HOLD is never lifted from the phone)."""
     h = read_hold(data)
     if h is None:
         return "none"
     if h == "other":
+        return "refused"
+    from . import host_relay
+    host_relay.remember_hold(data, now)
+    if read_hold(data) != h:
         return "refused"
     try:
         os.unlink(paths.hold_path(Path(data)))
@@ -166,8 +177,12 @@ def expire_hold(data: Path, now: datetime) -> bool:
         return False
     back = kept_hold(h, now)
     if back is not None:
-        _atomic_write(path, json.dumps(back, sort_keys=True))
+        _write_user_hold(data, back, now)
         return True
+    from . import host_relay
+    host_relay.remember_hold(data, now)
+    if authority.read_json(path) != h:
+        return False
     try:
         os.unlink(path)
     except FileNotFoundError:
@@ -246,7 +261,7 @@ def handle(profile_home: Path, conn, *, ident: dict, chat_id, user_id, from_bot,
     elif name == "pause_invalid":
         outcome, text_out = "invalid", CONFIRM["pause_invalid"]
     else:
-        outcome = lift_phone_hold(data)
+        outcome = lift_phone_hold(data, now=now)
         text_out = {"lifted": CONFIRM["resume"], "refused": CONFIRM["resume_refused"],
                     "none": CONFIRM["resume_none"]}[outcome]
     _log(conn, now, name, outcome, source, stop_id, expires)

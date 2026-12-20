@@ -144,7 +144,7 @@ def test_a_reply_to_the_brief_labels_its_run_and_feeds_the_auto_mute(relay):
     now = et(*MON, 8, 5)
     conn = store.open_store(relay)
     try:
-        [h] = hr.take(conn, data=relay, now=now)
+        [h] = hr.take(conn, generation=1, data=relay, now=now)
         hr.confirm(conn, data=relay, now=now + timedelta(minutes=1), ref=h["ref"], message_ids=["500"])
         out = hr.feedback(conn, data=relay, now=now + timedelta(minutes=30), reply_to="500", inbound_id="900",
                           text="too much")
@@ -164,7 +164,7 @@ def test_a_declined_brief_reopens_its_slot_once_and_forgets_what_it_remembered(r
     conn = store.open_store(relay)
     try:
         assert conn.execute("SELECT count(*) FROM offer_topics").fetchone()[0] > 0
-        [h] = hr.take(conn, data=relay, now=et(*MON, 8, 5))
+        [h] = hr.take(conn, generation=1, data=relay, now=et(*MON, 8, 5))
         hr.decline(conn, data=relay, now=et(*MON, 8, 6), ref=h["ref"], reason="already_covered")
         assert conn.execute("SELECT count(*) FROM offer_topics").fetchone()[0] == 0
         assert conn.execute("SELECT consumed FROM rhythm_runs").fetchone()[0] == 0
@@ -174,7 +174,7 @@ def test_a_declined_brief_reopens_its_slot_once_and_forgets_what_it_remembered(r
     assert len([o for o in _offers(relay) if o["state"] == "unconfirmed"]) == 1
     conn = store.open_store(relay)
     try:
-        [h] = hr.take(conn, data=relay, now=et(*MON, 8, 15))
+        [h] = hr.take(conn, generation=1, data=relay, now=et(*MON, 8, 15))
         hr.decline(conn, data=relay, now=et(*MON, 8, 16), ref=h["ref"], reason="already_covered")
         assert conn.execute("SELECT count(*) FROM rhythm_runs WHERE consumed = 1").fetchone()[0] == 1   # not reopened twice
     finally:
@@ -212,7 +212,7 @@ def test_a_declined_mute_notice_is_owed_again_but_an_uncertain_receipt_is_not_du
     conn = store.open_store(relay)
     try:
         assert conn.execute("SELECT notified_at FROM rhythm_mutes WHERE slot = 'midday'").fetchone()[0] is not None
-        [handoff] = hr.take(conn, data=relay, now=et(*MON, 10, 1))
+        [handoff] = hr.take(conn, generation=1, data=relay, now=et(*MON, 10, 1))
         out = hr.decline(conn, data=relay, now=et(*MON, 10, 2), ref=handoff["ref"], reason="not_relevant")
         assert out["state"] == "declined"
         assert conn.execute("SELECT notified_at FROM rhythm_mutes WHERE slot = 'midday'").fetchone()[0] is None
@@ -223,9 +223,9 @@ def test_a_declined_mute_notice_is_owed_again_but_an_uncertain_receipt_is_not_du
     assert [o["state"] for o in notices] == ["expired", "unconfirmed"]
     conn = store.open_store(relay)
     try:
-        [handoff] = hr.take(conn, data=relay, now=et(*MON, 10, 6))
+        [handoff] = hr.take(conn, generation=1, data=relay, now=et(*MON, 10, 6))
         later = et(*MON, 10, 6) + hr.CONFIRM_TTL + timedelta(minutes=1)
-        assert hr.take(conn, data=relay, now=later) == []
+        assert hr.take(conn, generation=1, data=relay, now=later) == []
         assert conn.execute("SELECT notified_at FROM rhythm_mutes WHERE slot = 'midday'").fetchone()[0] is not None
     finally:
         conn.close()
