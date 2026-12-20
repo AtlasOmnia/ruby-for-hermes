@@ -10,8 +10,8 @@ the relay takes ownership of Ruby's `messages` role, so it cannot run beside nat
 a saved private-channel choice. `rubyctl relay disconnect` removes the relay and makes the other message paths
 available again. `rubyctl relay disable` stops handoffs but keeps the relay fence in place until disconnected.
 
-Run `rubyctl.py` from `core/` with the Hermes Python that runs Ruby, adding `--hermes-home <root>` for a non-default
-Hermes home:
+Run the example commands from the repository root (the parent of `core/`), using the Hermes Python that runs Ruby
+and adding `--hermes-home <root>` for a non-default Hermes home:
 
 ```sh
 export HERMES_PY="$HOME/.hermes/hermes-agent/venv/bin/python"
@@ -44,8 +44,11 @@ export HERMES_PY="$HOME/.hermes/hermes-agent/venv/bin/python"
    conversation and binds it to the exact message it delivered. Pass the reply text on stdin to
    `rubyctl relay feedback` with the replied-to platform ID (`--reply-to`) and a unique inbound reply ID
    (`--inbound-id`). With `--ref delivery:N`, an unanchored confirmed delivery adopts `--reply-to` as its anchor; an
-   already-anchored delivery must match it. Only Ruby's existing reply rating vocabulary (for example `👍`, `👎`,
-   `too much`, or a short explicit assessment such as `that was helpful`) becomes a feedback label. Control or
+   already-anchored delivery must match it. Ruby's existing reply rating vocabulary (for example `👍`, `👎`,
+   `too much`, or a short explicit assessment such as `that was helpful`) becomes a feedback label. Supported handling
+   markers such as `on it` and `done` are recorded as handling state without granting action authority. Replies to
+   open questions can be recorded as answers under the existing restrictions (open asked question, non-WORK lane,
+   inside its answer window, once, up to the answer length limit). Approval and other authority-bearing control or
    consent words return `no_authority`; echo, replay, mismatch and replies older than seven days are refused.
 
 `rubyctl relay status` returns state, host label, platform and generation, never the target digest. `rubyctl relay
@@ -112,10 +115,13 @@ printf '%s' '👍' | "$HERMES_PY" core/rubyctl.py relay feedback \
   --reply-to msg-1042 --inbound-id reply-9001
 ```
 
-The reply is accepted at most once per inbound ID and labels Ruby's own confirmed delivery. Approval, undo, handling
-and phone-control words are refused with `no_authority`; arbitrary text is `not_feedback`; an unknown reply target is
-`no_receipt`. If the host bound the reply to its delivery itself, it may also pass `--ref delivery:12`; the reply must
-match any existing anchor.
+The reply is accepted at most once per inbound ID and bound to Ruby's own confirmed delivery. A supported rating
+labels the delivery. Supported handling markers such as `on it` and `done` are recorded as handling state without
+granting action authority. A reply to an open question can be recorded as its answer under the existing restrictions
+(open asked question, non-WORK lane, inside its answer window, once, up to the answer length limit). Approval and other
+authority-bearing control or consent words (for example `approve`, `go`, `undo`, `stop`) are refused with
+`no_authority`; arbitrary text is `not_feedback`; an unknown reply target is `no_receipt`. If the host bound the reply
+to its delivery itself, it may also pass `--ref delivery:12`; the reply must match any existing anchor.
 
 ### 4. Uncertain delivery and lifecycle
 
