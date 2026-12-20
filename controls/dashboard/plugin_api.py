@@ -2823,7 +2823,7 @@ _NOTICE_OPAQUE = re.compile(r"[A-Za-z0-9_-]{16,128}")    # Ruby's opaque code / 
 # Regenerate with every Ruby core change to one of these files.
 NOTICES_TRUST: dict[str, str] = {
     "ruby/deadline_evidence.py": "f2b88201b0a6c85b1559aec7bb1fef6d16fed3af8c7cfb0186f6a7832e784ce4",
-    "ruby/schedule_evidence.py": "b10ecaea7b4262b43efbed5ae52babf45f1b264a4bd31d5c644ef8f29b5ba8b6",
+    "ruby/schedule_evidence.py": "e13bed0976fafa1cfab73e4a6f0da6cd55084973b95a3b80a0dec7abb538d758",
     "ruby/am_dates.py": "48fc7c9d66f87e35709e06d38a2e04bf8923ae748ceb64720741df13989f4865",
     "ruby/am_reconcile.py": "d7d8dfae5ac83f9a746fc6e91bafc71a213fc11532413aa38265d80ea726d26a",
     "ruby/__init__.py": "4b9c39e4dd907e719c8bb8cc07f12191eac815dc6766fa397fd4cfb3b73ae01c",
@@ -2897,7 +2897,7 @@ NOTICES_TRUST: dict[str, str] = {
     "ruby/intensity.py": "d971452ab9dbaf05c5f64096cab2d11181691d0c6b3263a29971f3390f33c9bb",
     "ruby/issuer.py": "e9ad80133db60ce9055f8453d4dbba80ba349ba8a9f1c09cb1908e17fee9128c",
     "ruby/judge.py": "ea569327b524751785a19dc5ab515118a2f0cfc6e1397bbbe153ba6aea525688",
-    "ruby/judge_tick.py": "9261fa20935c85b1f9092a77f64c7ff5cd99bc745b94c237b81b5e9bfc1afbb3",
+    "ruby/judge_tick.py": "f9044ff41252186b25c3744374d280261f6d0d08d855d65d03efd6dd81195f48",
     "ruby/learn.py": "5a400be87f0dfeb489a8777575eb36cd669d1d4abab63f204598ee5a793167de",
     "ruby/learned.py": "7415db3bb60306f1dc4574ba50f1182629e05566b13c6b4e83f426213d899ff2",
     "ruby/local_chat.py": "c57f2dceaa4c3a0bac351462dc026aa1ae67e75a124b54dd2dc6884f8907d607",
@@ -3403,7 +3403,7 @@ async def practice_change(request: Request):
 # Pin ruby/ticktick_setup.py and its complete Ruby import closure. Empty means unavailable.
 TICKTICK_TRUST = {
     "ruby/deadline_evidence.py": "f2b88201b0a6c85b1559aec7bb1fef6d16fed3af8c7cfb0186f6a7832e784ce4",
-    "ruby/schedule_evidence.py": "b10ecaea7b4262b43efbed5ae52babf45f1b264a4bd31d5c644ef8f29b5ba8b6",
+    "ruby/schedule_evidence.py": "e13bed0976fafa1cfab73e4a6f0da6cd55084973b95a3b80a0dec7abb538d758",
     "ruby/__init__.py": "4b9c39e4dd907e719c8bb8cc07f12191eac815dc6766fa397fd4cfb3b73ae01c",
     "ruby/acting.py": "5481486a2b4560df30a19b97a9890e5e012239d92b7906a4ee24a4d73f3d0e8b",
     "ruby/actions.py": "4916310c84cad1c62d49f6b2f07580b8a5626f3051600058e834ad3237e5e2c4",
@@ -3477,7 +3477,7 @@ TICKTICK_TRUST = {
     "ruby/intensity.py": "d971452ab9dbaf05c5f64096cab2d11181691d0c6b3263a29971f3390f33c9bb",
     "ruby/issuer.py": "e9ad80133db60ce9055f8453d4dbba80ba349ba8a9f1c09cb1908e17fee9128c",
     "ruby/judge.py": "ea569327b524751785a19dc5ab515118a2f0cfc6e1397bbbe153ba6aea525688",
-    "ruby/judge_tick.py": "9261fa20935c85b1f9092a77f64c7ff5cd99bc745b94c237b81b5e9bfc1afbb3",
+    "ruby/judge_tick.py": "f9044ff41252186b25c3744374d280261f6d0d08d855d65d03efd6dd81195f48",
     "ruby/learn.py": "5a400be87f0dfeb489a8777575eb36cd669d1d4abab63f204598ee5a793167de",
     "ruby/learned.py": "7415db3bb60306f1dc4574ba50f1182629e05566b13c6b4e83f426213d899ff2",
     "ruby/local_chat.py": "c57f2dceaa4c3a0bac351462dc026aa1ae67e75a124b54dd2dc6884f8907d607",
