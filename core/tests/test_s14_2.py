@@ -58,6 +58,17 @@ def offer(ref, text="Heads-up about this item.", trigger="due_soon", related=Non
 
 # ---------- 1. acknowledged cooldown ----------
 
+def test_acknowledged_overdue_task_cannot_repeat_due_today(setup):
+    data = setup()
+    t = FakeTelegram()
+    doc = offer("todoist:1", "The library card renewal is due today.")
+    assert run(T0, {"todoist": [task(1, "2026-11-23")]}, doc, t)["reason"] == "sent"
+    thumbs(data, t, "👍", T0 + H1)
+    rec = run(T0 + DAY, {"todoist": [task(1, "2026-11-23", overdue=True)]}, doc, t)
+    assert (rec["reason"], rec["outcome"]) == ("validator:unconfirmed_deadline", "failed")
+    assert len(t.calls) == 1
+
+
 def test_thumbs_up_then_bucket_tick_is_suppressed(setup):
     """👍 on a due-today task. S14.4 (acknowledged ≠ resolved): the next day it is overdue and still open, a nearer
     deadline bucket than at the last offer -> one reminder; after that the clock alone keeps it quiet."""
@@ -67,6 +78,7 @@ def test_thumbs_up_then_bucket_tick_is_suppressed(setup):
     assert run(T0, {"todoist": [task(1, "2026-11-23")]}, doc, t)["reason"] == "sent"
     thumbs(data, t, "👍", T0 + H1)
     late = task(1, "2026-11-23", overdue=True)
+    doc = offer("todoist:1", "The library card renewal is overdue.")
     assert run(T0 + DAY, {"todoist": [late]}, doc, t)["reason"] == "sent"       # S14.4: overdue, still open
     for d in (2, 5):
         rec = run(T0 + d * DAY, {"todoist": [late]}, doc, t)

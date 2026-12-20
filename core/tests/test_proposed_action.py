@@ -278,12 +278,20 @@ def _tick(pilot, records, decision_doc, tg=None, now=T0):
     return row, tg, transport
 
 
-def offer_doc(action=None, text="Two chores have been overdue for a week; Monday and Tuesday look open."):
+def offer_doc(action=None, text="Two chores are a week overdue; they were due on 2026-11-20."):
     from judge_helpers import decision
     d = decision("offer", item_ref="todoist:100", text=text, trigger="overdue")
     if action is not None:
         d["proposed_action"] = action
     return d
+
+
+def test_proposed_dates_cannot_ground_the_original_deadline(pilot, qroot):
+    doc = offer_doc(pa(), text="Two chores have been overdue for a week; Monday and Tuesday look open.")
+    row, tg, _ = _tick(pilot, overdue_records(3, 0), doc)
+    assert (row["reason"], row["outcome"]) == ("validator:unconfirmed_deadline", "failed")
+    assert "action_outcome" not in row and not tg.calls and incoming(qroot) == []
+    assert store.open_store(pilot).execute("SELECT count(*) FROM proposals").fetchone()[0] == 0
 
 
 def test_practice_offer_says_would_and_never_executes_even_on_thumbs_up(pilot, qroot):
@@ -445,7 +453,8 @@ def test_dream_module_never_imports_acting_or_hands():
     assert not names & {"acting", "hands", "queue", "executor", "todoist"}
 
 
-def test_morning_tick_offers_stored_dream_action_at_most_at_ask(pilot, qroot, monkeypatch):
+@pytest.fixture
+def morning_dream_action(pilot, qroot, monkeypatch):
     monkeypatch.setenv("RUBY_DATA", str(pilot))
     conn = store.open_store(pilot)
     acting.set_level(conn, TYPE, "ask", by="j", now=T0 - timedelta(days=30), override=True)
@@ -461,8 +470,24 @@ def test_morning_tick_offers_stored_dream_action_at_most_at_ask(pilot, qroot, mo
     _dream(pilot, doc)
     cand = conn.execute("SELECT id, item_ref FROM candidates WHERE source = 'dream_connect'").fetchone()
     assert incoming(qroot) == []
+    return conn, records, cand
+
+
+def test_dream_suggestion_does_not_prove_a_deadline(pilot, qroot, morning_dream_action):
     from judge_helpers import decision
+    conn, records, cand = morning_dream_action
     d = decision("offer", item_ref=cand["item_ref"], text="Monday is chore day; one overdue chore fits there.",
+                 trigger="plan")
+    row, tg, _ = _tick(pilot, records, d, now=T0)
+    assert (row["reason"], row["outcome"]) == ("validator:unconfirmed_deadline", "failed")
+    assert "action_outcome" not in row and not tg.calls and incoming(qroot) == []
+    assert conn.execute("SELECT count(*) FROM proposals").fetchone()[0] == 0
+
+
+def test_morning_tick_offers_stored_dream_action_at_most_at_ask(pilot, qroot, morning_dream_action):
+    from judge_helpers import decision
+    conn, records, cand = morning_dream_action
+    d = decision("offer", item_ref=cand["item_ref"], text="One chore could move to Monday.",
                  trigger="plan")  # the judge offers the candidate; its stored action rides the same checks
     row, tg, _ = _tick(pilot, records, d, now=T0)
     # S17 taint: a dream-connect item has no closed provenance (fail closed: external) -> capped at ask, no request

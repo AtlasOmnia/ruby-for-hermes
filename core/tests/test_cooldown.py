@@ -84,7 +84,8 @@ def test_material_change_on_cited_record_re_allows(setup):
     t = FakeTelegram()
     run(T0, {"todoist": [TASK]}, OFFER, t)
     moved = task(1, "2026-12-01", title="Renew library card")       # decision field (due) changed
-    rec = run(T0 + DAY, {"todoist": [moved]}, OFFER, t)
+    updated = decision("offer", "todoist:1", "Your library card renewal is due next Tuesday.")
+    rec = run(T0 + DAY, {"todoist": [moved]}, updated, t)
     assert rec["reason"] == "sent" and len(t.calls) == 2
 
 
@@ -92,9 +93,21 @@ def test_deadline_bucket_escalation_re_allows(setup):
     setup()
     t = FakeTelegram()
     soon = task(1, "2026-11-24", title="Renew library card")        # due tomorrow: no deadline bucket yet
-    run(T0, {"todoist": [soon]}, OFFER, t)
-    rec = run(T0 + DAY, {"todoist": [soon]}, OFFER, t)               # same record, now in "due today"
+    tomorrow = decision("offer", "todoist:1", "Your library card renewal is due tomorrow.")
+    today = decision("offer", "todoist:1", "Your library card renewal is due today.")
+    run(T0, {"todoist": [soon]}, tomorrow, t)
+    rec = run(T0 + DAY, {"todoist": [soon]}, today, t)               # same record, now in "due today"
     assert rec["reason"] == "sent" and len(t.calls) == 2
+
+
+def test_moved_deadline_does_not_authorize_the_old_weekday(setup):
+    setup()
+    t = FakeTelegram()
+    assert run(T0, {"todoist": [TASK]}, OFFER, t)["reason"] == "sent"
+    moved = task(1, "2026-12-01", title="Renew library card")
+    rec = run(T0 + DAY, {"todoist": [moved]}, OFFER, t)
+    assert (rec["reason"], rec["outcome"]) == ("validator:unconfirmed_deadline", "failed")
+    assert len(t.calls) == 1
 
 
 def test_other_topic_is_not_affected(setup):
