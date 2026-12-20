@@ -106,3 +106,32 @@ def test_backlog_age_and_original_date_must_hold_for_the_counted_tasks():
     for change in [dict(due='2026-11-19'), dict(lane='work'), dict(source='dream_connect'), dict(overdue=False)]:
         assert refusal(text, first, [first, dict(other, **change)]) == 'unconfirmed_deadline'
     assert refusal(text.replace('11-20', '11-19'), first, [first, other]) == 'unconfirmed_deadline'
+
+
+@pytest.mark.parametrize('hour,clock', [(19, '7 p.m.'), (7, '7 a.m.')])
+def test_clock_keeps_trailing_qualifiers(hour, clock):
+    from datetime import date
+    today = date(2026, 11, 23)
+    start = f'2026-11-23T{hour:02d}:00:00-05:00'
+    item = dict(task(1, start, title='Newsletter feedback'), _today=today)
+    event = dict(pair()[0], start=start, _today=today)
+    for record, phrase, reason in [(event, 'Dentist is booked', 'unconfirmed_reservation'),
+                                   (item, 'Newsletter feedback is due', 'unconfirmed_deadline')]:
+        claim = f'{phrase} at {clock}'
+        for suffix in ['', ' Monday.', ' today.', ' Actually, today.', ' Artwork has no deadline.']:
+            assert refusal(claim + suffix, record, [record]) is None
+        for suffix in [' Tuesday.', ' tomorrow.', ' for artwork.', ' Actually, tomorrow.', ' 2026-11-24.']:
+            assert refusal(claim + suffix, record, [record]) == reason
+        plain = claim.replace('.', '') + '.'
+        assert refusal(plain + ' Actually, tomorrow.', record, [record]) == reason
+        assert refusal(plain + ' For artwork.', record, [record]) == reason
+
+
+def test_overdue_requires_positive_status_for_individual_and_summary():
+    item = task(1, '2026-11-24T19:00:00-05:00', title='Newsletter feedback')
+    for text in ['Newsletter feedback is overdue.', 'One overdue task.']:
+        for status in [False, None, 'false']:
+            row = dict(item, overdue=status)
+            assert refusal(text, row, [row]) == 'unconfirmed_deadline'
+        late = dict(item, overdue=True)
+        assert refusal(text, late, [late]) is None

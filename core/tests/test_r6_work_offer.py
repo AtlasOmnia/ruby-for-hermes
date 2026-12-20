@@ -276,3 +276,21 @@ def test_r2_pilot_two_pointer_fallbacks_on_one_day_do_not_collide(pilot):
                                                                                   "pointer_alt")
     assert [_body(t) for t in pilot.texts()] == ["A WORK item needs you today — check WORK tasks.",
                                                  "A WORK item needs attention today — check WORK tasks."]
+
+
+@pytest.mark.parametrize("proposed", [True, False])
+def test_work_fallback_skips_unverifiable_date_before_send(pilot, data_dir, proposed):
+    from test_proposed_action import pa
+
+    pilot.set({"send": {"ok": "G1"}})
+    tg = Boom()
+    doc = decision("offer", "todoist:7", "I submitted the grid.", lane="work")
+    if proposed:
+        doc["proposed_action"] = pa(tasks=[{"ref": "todoist:7", "due_date": "2026-11-30"}], reason_ref="todoist:7")
+    rec = prun(T0, {"todoist": [dict(WORK_TASK, due="2026-11-27")]}, [doc], tg)
+    assert not paths.hold_path(data_dir).exists()
+    assert (rec["reason"], rec["render_step"]) == ("sent", "pointer")
+    assert [_body(t) for t in pilot.texts()] == ["A WORK item needs you soon — check WORK tasks."]
+    assert not tg.calls and not rows(data_dir, "SELECT * FROM proposals")
+    if proposed:
+        assert rec["action_outcome"] == "rejected:validator:completed_action_claim"

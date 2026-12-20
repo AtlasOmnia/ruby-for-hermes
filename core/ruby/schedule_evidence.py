@@ -173,6 +173,8 @@ def _deadline_matches(text, item, today):
     # The separate absence gate checks negative inventory statements.
     if text in ('nothing is overdue', 'nothing is due'):
         return True
+    if re.search(r'\boverdue\b', text) and item.get('overdue') is not True:
+        return False
     subject = re.sub(r'^no rush:\s*', '', text)
     subject = re.sub(r'\bdue back\b', 'return', subject)
     subject = re.sub(r'\b(?:deadlines?|due|overdue)\b', ' ', subject)
@@ -197,7 +199,7 @@ def _deadline_supported(text, item, records, related_refs):
         needed = int(count) if count.isdigit() else {'two': 2, 'three': 3}.get(count, 1)
 
         def qualifies(record):
-            if (not record.get('ref') or not record.get('overdue') or record.get('source') == 'dream_connect'
+            if (not record.get('ref') or record.get('overdue') is not True or record.get('source') == 'dream_connect'
                     or record.get('lane') != item.get('lane')):
                 return False
             try:
@@ -229,9 +231,29 @@ def _clauses(text):
     def predicate(part):
         return _DEADLINE.search(part) or _RESERVED.search(part) or _DENIED.search(part) or _CONFLICT.search(part)
 
-    # A plural date continuation belongs to the backlog claim. Do not
-    # discard unsupported availability dates as a separate non-claim.
-    for sentence in re.split(r'[!?\n]|\.(?=\s|$)|;(?!\s*they were due on\b|[^;.!?\n]*\blook open\b)', text):
+    def sentences():
+        # A period can finish a clock, not the claim. Keep predicate-free
+        # qualifiers with it, but never merge a new assertion or denial.
+        pending = ''
+        boundary = r'[!?\n]|\.(?=\s|$)|;(?!\s*they were due on\b|[^;.!?\n]*\blook open\b)'
+        for fragment in re.split(boundary, text):
+            part = fragment.strip()
+            if not part:
+                continue
+            qualifier = re.sub(r'^(?:actually|correction|rather)\b[:, ]*', '', part)
+            if (predicate(pending) and not predicate(part)
+                    and (re.search(r'\d\s*[ap]\.m$', pending) or qualifier != part
+                         or _DATE.match(part) or _CLOCK.match(part) or _DAYPART.match(part)
+                         or re.match(r'(?:for|on|at|by)\b', part))):
+                pending += ' ' + qualifier
+            else:
+                if pending:
+                    yield pending
+                pending = part
+        if pending:
+            yield pending
+
+    for sentence in sentences():
         start = 0
         for link in _LINK.finditer(sentence):
             if predicate(sentence[start:link.start()]) and predicate(sentence[link.end():]):

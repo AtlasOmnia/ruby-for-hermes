@@ -540,6 +540,15 @@ def _run(conn, rec: dict, snapper: "_Snap", *, cfg: dict, jcfg: dict, router, no
         else:
             ask = False
     vrecords = records + snapper.restricted
+
+    def revalidate(text: str):  # Same checks for ladder selection and the final send claim.
+        rule = schedule_evidence.refusal(text, item, records, related_refs=related)
+        if rule:
+            return validate.Verdict(False, rule)
+        return validate.validate(text, kind=j.decision, item=item, records=vrecords,
+                                 home_addresses=jcfg["home_address"], employee_names=jcfg["employee_names"],
+                                 lane_label=label)
+
     v = validate.validate(text, kind=j.decision, item=item, records=vrecords,
                           home_addresses=jcfg["home_address"], employee_names=jcfg["employee_names"], lane_label=label)
     if not v.ok and text != base_text:  # an added line itself tripped a rule: keep the plain offer, drop the extras
@@ -556,9 +565,7 @@ def _run(conn, rec: dict, snapper: "_Snap", *, cfg: dict, jcfg: dict, router, no
         # refuse it as a duplicate), and when every safe wording already went out the tick says so
         # (``fallback_duplicate``); the extras (action / ask lines) never ride on a fallback text
         def usable(s: str) -> bool:
-            return len(s) <= prompt.MAX_TEXT and validate.validate(
-                s, kind="offer", item=item, records=vrecords, home_addresses=jcfg["home_address"],
-                employee_names=jcfg["employee_names"], lane_label=label).ok
+            return len(s) <= prompt.MAX_TEXT and revalidate(s).ok
         ladder = [(step, s) for step, s in saferender.offer_ladder(item, label, cur()) if usable(s)]
         fresh = [(step, s) for step, s in ladder if not sender.delivered_today(conn, s, cur())]
         if ladder and not fresh:   # every safe wording already went out today: skip honestly, not a silent refusal
@@ -696,14 +703,6 @@ def _run(conn, rec: dict, snapper: "_Snap", *, cfg: dict, jcfg: dict, router, no
     if data is None:
         _finish(rec, j.decision, "send_refused:no_data_dir", "dropped", at)
         return
-
-    def revalidate(text: str):  # spec §6/§7: the lane validator again, immediately before the send claim
-        rule = schedule_evidence.refusal(text, item, records, related_refs=related)
-        if rule:
-            return validate.Verdict(False, rule)
-        return validate.validate(text, kind=j.decision, item=item, records=vrecords,
-                                 home_addresses=jcfg["home_address"], employee_names=jcfg["employee_names"],
-                                 lane_label=label)
 
     out = sender.deliver_offer(conn, oid, data=data, now=at, transport=transport or sender.urllib_transport,
                                revalidate=revalidate, work_taint=taint,
