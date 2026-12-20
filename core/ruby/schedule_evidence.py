@@ -6,7 +6,7 @@ import re
 from datetime import datetime, timedelta
 
 _DAYS = 'monday tuesday wednesday thursday friday saturday sunday'.split()
-_DATE = re.compile(r'\b(?:' + '|'.join(_DAYS) + r'|today|tomorrow|\d{4}-\d\d-\d\d)\b')
+_DATE = re.compile(r'\b(?:(?:next )?(?:' + '|'.join(_DAYS) + r')|today|tomorrow|\d{4}-\d\d-\d\d)\b')
 _CLOCK = re.compile(r'\b(\d{1,2})(?::(\d\d))?\s*([ap]\.?m\.?)\b|\b(\d\d:\d\d)\b')
 _DENIED = re.compile(r"\b(?:no|without|not|never|isn't|isnt|unknown|unconfirmed|unspecified|no fixed)\s+"
                      r"(?:a |any |hard |firm |specific |set )?(?:due|deadline|time limit)\b|"
@@ -19,9 +19,21 @@ _RESERVED = re.compile(r'\b(?:reserved|booked|blocked (?:off|out)|locked in|on y
                        r'confirmed (?:slot|booking|reservation)|reservation|scheduled for|set aside)\b')
 
 
-def _when(text, at, today=None):
+_DAYPART = re.compile(r'\b(morning|afternoon|evening)\b')
+
+
+def _when(text, at, today=None, *, has_time=True):
+    if not has_time and (_CLOCK.search(text) or _DAYPART.search(text)):
+        return False
+    for part in _DAYPART.findall(text):
+        if not {'morning': 5 <= at.hour < 12, 'afternoon': 12 <= at.hour < 18,
+                'evening': 18 <= at.hour < 24}[part]:
+            return False
     for token in _DATE.findall(text):
-        if token in ('today', 'tomorrow'):
+        if token.startswith('next '):
+            if today is None or token[5:] != _DAYS[at.weekday()] or not 1 <= (at.date() - today).days <= 7:
+                return False
+        elif token in ('today', 'tomorrow'):
             if today is not None and at.date() != today + timedelta(days=int(token == 'tomorrow')):
                 return False
         elif token not in (_DAYS[at.weekday()], at.date().isoformat()):
@@ -150,10 +162,12 @@ def _deadline_matches(text, item, today):
     if item.get('source') == 'dream_connect':
         return False
     try:
-        at = datetime.fromisoformat(item.get('due') or item.get('next_due'))
+        due = item.get('due') or item.get('next_due')
+        at = datetime.fromisoformat(due)
     except (ValueError, TypeError):
         return False
-    if not _when(text, at, today):
+    has_time = len(due) > 10 and item.get('due_has_time', True) is True
+    if not _when(text, at, today, has_time=has_time):
         return False
     label = item.get('title') or item.get('text') or item.get('payee')
     # The separate absence gate checks negative inventory statements.
@@ -162,6 +176,11 @@ def _deadline_matches(text, item, today):
     subject = re.sub(r'^no rush:\s*', '', text)
     subject = re.sub(r'\bdue back\b', 'return', subject)
     subject = re.sub(r'\b(?:deadlines?|due|overdue)\b', ' ', subject)
+    if item.get('source') == 'bills' and label == item.get('payee') and label:
+        # A utility payee can be phrased as a bill; keep the entire name.
+        bill = re.sub(r'\s+utility$', '', label, flags=re.I) + ' bill'
+        if _subject_matches(subject, bill):
+            return True
     return _subject_matches(subject, label, task=True)
 
 
@@ -171,14 +190,25 @@ def _deadline_supported(text, item, records, related_refs):
         return True
     # An unnamed backlog summary needs enough overdue tasks in this lane.
     summary = re.fullmatch(r'(an?|one|two|three|\d+) (?:overdue )?(?:chores?|tasks?)'
-                           r'(?: in one list)?(?: are| have been)?(?: overdue)?'
-                           r'(?: for a week| needs attention)?', text)
-    if (summary and 'overdue' in text and item.get('overdue') and item.get('due')
-            and item.get('source') != 'dream_connect'):
+                           r'(?: in one list)?(?: are| have been)?(?: a week)?(?: overdue)?'
+                           r'(?: for a week| needs attention)?(?:; they were due on (\d{4}-\d{2}-\d{2}))?', text)
+    if summary and 'overdue' in text:
         count = summary[1]
         needed = int(count) if count.isdigit() else {'two': 2, 'three': 3}.get(count, 1)
-        return needed <= len({r['ref'] for r in records if r.get('ref') and r.get('due')
-                              and r.get('overdue') and r.get('lane') == item.get('lane')})
+
+        def qualifies(record):
+            if (not record.get('ref') or not record.get('overdue') or record.get('source') == 'dream_connect'
+                    or record.get('lane') != item.get('lane')):
+                return False
+            try:
+                due = datetime.fromisoformat(record.get('due')).date()
+            except (TypeError, ValueError):
+                return False
+            if 'a week' in text and (today is None or today - due != timedelta(days=7)):
+                return False
+            return not summary[2] or due.isoformat() == summary[2]
+
+        return qualifies(item) and 0 < needed <= len({r['ref'] for r in records if qualifies(r)})
     # A shared predicate can name a second task only when explicitly cited.
     pair = re.fullmatch(r'(.+?) and (.+?) are (?:both )?(due .+)', text)
     if pair and related_refs:
@@ -197,9 +227,11 @@ def _clauses(text):
     # Keep coordinated subjects together ("A and B are booked"). Split
     # at a link only between predicates, never just before a lone marker.
     def predicate(part):
-        return _DEADLINE.search(part) or _RESERVED.search(part) or _DENIED.search(part)
+        return _DEADLINE.search(part) or _RESERVED.search(part) or _DENIED.search(part) or _CONFLICT.search(part)
 
-    for sentence in re.split(r'[;!?\n]|\.(?=\s|$)', text):
+    # A plural date continuation belongs to the backlog claim. Do not
+    # discard unsupported availability dates as a separate non-claim.
+    for sentence in re.split(r'[!?\n]|\.(?=\s|$)|;(?!\s*they were due on\b|[^;.!?\n]*\blook open\b)', text):
         start = 0
         for link in _LINK.finditer(sentence):
             if predicate(sentence[start:link.start()]) and predicate(sentence[link.end():]):
@@ -210,11 +242,6 @@ def _clauses(text):
 
 def refusal(text, item, records, *, related_refs=()):
     text = text.casefold().replace('’', "'")
-    if _CONFLICT.search(text):
-        # A conflict describes a pair, not two independent bookings.
-        if not _supported(' '.join(text.split()), item, records, True):
-            return 'unconfirmed_conflict'
-        return None
     for clause in _clauses(text):
         rule = _claim_refusal(' '.join(clause.split()), item, records, related_refs)
         if rule:
@@ -223,10 +250,15 @@ def refusal(text, item, records, *, related_refs=()):
 
 
 def _claim_refusal(text, item, records, related_refs):
+    if _CONFLICT.search(text):
+        if not _supported(text, item, records, True):
+            return 'unconfirmed_conflict'
+        # Only the pair predicate (e.g. double booked) is accounted for.
+        # A title may itself contain a deadline; still check the original.
     # Exempt only the non-assertive phrase, not other claims in the message.
     booking = re.sub(r"\b(?:want to|would you like to|shall we|could we|should we) set aside\b|"
                      r"\bnothing (?:is|has been) (?:booked|reserved|set aside)\b|"
-                     r"\bnot (?:yet )?(?:booked|reserved|set aside)\b", '', text)
+                     r"\bnot (?:yet )?(?:booked|reserved|set aside)\b", '', _CONFLICT.sub(' ', text))
     if _RESERVED.search(booking) and not _supported(booking, item, records, False):
         return 'unconfirmed_reservation'
     deadline = _DENIED.sub(' ', text).strip()

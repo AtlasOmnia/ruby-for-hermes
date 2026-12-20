@@ -155,7 +155,9 @@ def test_thumbs_down_mutes_topic_for_mute_days(setup):
     assert (rec["reason"], rec["outcome"]) == ("all_held_back:muted", "silent") and len(t.calls) == 1
     moved = task(1, "2026-12-07", title="Renew library card")       # a material change does not lift a mute
     assert run(T0 + 5 * DAY, {"todoist": [moved]}, OFFER, t)["reason"] == "all_held_back:muted"
-    rec = run(T0 + 15 * DAY, {"todoist": [moved]}, OFFER, t)          # mute_days (14) after the 👎
+    # Dec 8: the moved Dec 7 deadline is no longer next Monday.
+    past = decision("offer", "todoist:1", "Your library card renewal is due 2026-12-07.")
+    rec = run(T0 + 15 * DAY, {"todoist": [moved]}, past, t)          # mute_days (14) after the 👎
     assert rec["reason"] == "sent" and len(t.calls) == 2
 
 
@@ -185,7 +187,8 @@ def test_thumbs_up_acknowledges_topic_for_ack_days(setup):
     react(data, last_message_id(t), "👍", T0 + timedelta(hours=1))
     assert run(T0 + DAY, {"todoist": [TASK]}, OFFER, t)["reason"] == "all_held_back:acknowledged"
     assert run(T0 + 3 * DAY + timedelta(hours=1), {"todoist": [TASK]}, OFFER, t)["reason"] == "all_held_back:acknowledged"
-    assert run(T0 + 7 * DAY + timedelta(hours=2), {"todoist": [TASK]}, OFFER, t)["reason"] == "sent"
+    today = decision("offer", "todoist:1", "Your library card renewal is due today.")
+    assert run(T0 + 7 * DAY + timedelta(hours=2), {"todoist": [TASK]}, today, t)["reason"] == "sent"
 
 
 # ---------- candidates: dream connect / morning queue ----------
