@@ -1,0 +1,144 @@
+# Host-mediated relay (opt-in)
+
+Ruby can hand a prepared message to a trusted parent assistant that already has a private conversation with the
+owner. Ruby prepares the message, the parent host delivers it and reports the receipt, and replies are bound to the
+original delivery. Ruby needs no messaging credentials, bot account or additional service of its own.
+
+The relay is **opt-in through `rubyctl relay`**. It is off unless configured; existing standalone delivery paths
+(Telegram, iMessage, Hermes home-channel notifications and Controls) are unchanged when no relay is enabled. Enabling
+the relay takes ownership of Ruby's `messages` role, so it cannot run beside native notices (`native-notices.json`) or
+a saved private-channel choice. `rubyctl relay disconnect` removes the relay and makes the other message paths
+available again. `rubyctl relay disable` stops handoffs but keeps the relay fence in place until disconnected.
+
+Run `rubyctl.py` from `core/` with the Hermes Python that runs Ruby, adding `--hermes-home <root>` for a non-default
+Hermes home:
+
+```sh
+export HERMES_PY="$HOME/.hermes/hermes-agent/venv/bin/python"
+```
+
+## How the host integration works
+
+1. **Choose a private destination and digest it.** The host selects a stable private conversation it controls,
+   computes a SHA-256 digest of an opaque identifier for that destination, and keeps the destination itself local.
+   Ruby stores only the digest. The digest is the host's attestation: Ruby cannot verify where the host delivers, so
+   enabling the relay asserts that the destination is the owner's private conversation.
+2. **Enable the relay in two steps.** `rubyctl relay enable` previews a 12-hex confirmation code and writes nothing;
+   repeating the same command with `--confirm CODE` enables it. Each enable or re-point creates a higher generation, so
+   older handoffs lapse as `target_changed`.
+3. **Take pending handoffs and deliver them.** The host polls `rubyctl relay take` (at most `--limit 8`, default 1).
+   Each returned item has `ref`, `tag`, `text`, `expires_at` and `deliver_by`. `take` is the only command that returns
+   message text, and a handoff is returned only once. The host must deliver promptly, before `deliver_by` (never later
+   than the offer's expiry), or decline. Every Ruby send gate (mode, HOLD, quiet hours/DND, budget, duplicate, WORK
+   taint, validator and expiry) still runs before a handoff is available.
+4. **Report the outcome once.**
+   - `confirm` with platform message ID(s) (`--message-id ID ...`) or a positive host acknowledgement without an ID
+     (`--evidence host_ack`), plus optionally `--delivered-at ISO8601`. A delivery after `deliver_by` or after a HOLD
+     appeared is recorded truthfully as late/held and trips a safety stop (`relay_late` / `hold_violation`); it is
+     never treated as a normal receipt.
+   - `decline` with a fixed lower-snake `--reason CODE` when the host decided not to deliver (known not sent). This
+     expires the offer and releases the budget slot. A handoff cannot be confirmed after it is declined or expired.
+   - A taken handoff that is neither confirmed nor declined within two hours becomes `relay:unconfirmed` (see
+     **Uncertain delivery** below). No receipt is invented.
+5. **Feed back authenticated replies.** The host authenticates that a reply came from the owner in the bound private
+   conversation and binds it to the exact message it delivered. Pass the reply text on stdin to
+   `rubyctl relay feedback` with the replied-to platform ID (`--reply-to`) and a unique inbound reply ID
+   (`--inbound-id`). With `--ref delivery:N`, an unanchored confirmed delivery adopts `--reply-to` as its anchor; an
+   already-anchored delivery must match it. Only Ruby's existing reply rating vocabulary (for example `👍`, `👎`,
+   `too much`, or a short explicit assessment such as `that was helpful`) becomes a feedback label. Control or
+   consent words return `no_authority`; echo, replay, mismatch and replies older than seven days are refused.
+
+`rubyctl relay status` returns state, host label, platform and generation, never the target digest. `rubyctl relay
+history --days 7` returns the content-free lifecycle (`pending`, `taken`, `delivered`, `declined`, `lapsed`,
+`unconfirmed`) and any feedback label, never message text. State files are owner-only.
+
+## Fictional worked example
+
+The names, IDs, digest and message below are invented. Assume the host has already installed Ruby and has a private
+conversation in which it can deliver text as message ID `msg-1042` and receive replies.
+
+### 1. Enable
+
+```sh
+HERMES_PY="$HOME/.hermes/hermes-agent/venv/bin/python"
+TARGET_DIGEST=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+
+# Preview: writes nothing, prints a confirm_relay code.
+"$HERMES_PY" core/rubyctl.py relay enable \
+  --host assistant --platform chat --target-digest "$TARGET_DIGEST"
+
+# Confirm with the code from the previous JSON output.
+"$HERMES_PY" core/rubyctl.py relay enable \
+  --host assistant --platform chat --target-digest "$TARGET_DIGEST" --confirm 0123456789ab
+```
+
+`rubyctl relay status` now reports `{"state": "active", ...}`; the destination and digest are not shown.
+
+### 2. Take and deliver, then confirm
+
+```sh
+"$HERMES_PY" core/rubyctl.py relay take --limit 1
+```
+
+Example output:
+
+```json
+{"handoffs": [{"deliver_by": "2026-12-20T08:11:00+00:00", "expires_at": "2026-12-20T08:30:00+00:00", "ref": "delivery:12", "tag": "H42", "text": "Morning brief: the fictional library book is due today."}]}
+```
+
+The host delivers that text in its own conversation before `deliver_by` and reports what it actually received:
+
+```sh
+# Delivered as platform message msg-1042 at 08:03:10 UTC.
+"$HERMES_PY" core/rubyctl.py relay confirm \
+  --ref delivery:12 --message-id msg-1042 --delivered-at 2026-12-20T08:03:10+00:00
+```
+
+If the host's delivery layer positively acknowledged the send but returned no message ID, use
+`--evidence host_ack` instead of `--message-id`. The first bound reply may then adopt its platform message ID as the
+anchor. If the host decides not to deliver, it must release the handoff explicitly:
+
+```sh
+"$HERMES_PY" core/rubyctl.py relay decline --ref delivery:12 --reason quiet_time
+```
+
+### 3. Authenticated reply feedback
+
+The host receives a reply from the owner in its private conversation, verifies the sender and that the reply targets
+`msg-1042`, then passes the text on stdin:
+
+```sh
+printf '%s' '👍' | "$HERMES_PY" core/rubyctl.py relay feedback \
+  --reply-to msg-1042 --inbound-id reply-9001
+```
+
+The reply is accepted at most once per inbound ID and labels Ruby's own confirmed delivery. Approval, undo, handling
+and phone-control words are refused with `no_authority`; arbitrary text is `not_feedback`; an unknown reply target is
+`no_receipt`. If the host bound the reply to its delivery itself, it may also pass `--ref delivery:12`; the reply must
+match any existing anchor.
+
+### 4. Uncertain delivery and lifecycle
+
+- **Ambiguous or lost receipt.** If the host sent the message but cannot prove whether it arrived, or lost the
+  delivery result, it must not invent a receipt or confirm a guess. Do not decline either if the message may have been
+  delivered. Leave the handoff unreported: it becomes `relay:unconfirmed` after the confirmation window, keeps its
+  budget slot, has no receipt, and cannot be bound to feedback. Do not take or send that item again. Check
+  `rubyctl relay history` to see its state.
+- **Known not sent.** If delivery definitely did not happen (for example quiet hours, already covered, or transport
+  refused before sending), call `decline` with a reason code. Ruby records it as not sent and releases the budget slot.
+- **Paused or removed relay.** `disable` lapses pending handoffs (known not sent) and leaves taken ones to lapse; it
+  cannot return to an older message channel by itself. `disconnect` additionally turns taken handoffs into
+  `relay:unconfirmed`, removes the state file and frees the `messages` role; existing standalone paths can then be
+  selected again. `rubyctl uninstall` disconnects the relay before archiving.
+
+## Standalone behaviour and limits
+
+- When the relay is not enabled, Ruby's existing standalone delivery mechanisms and their behaviour are unchanged; the
+  relay adds no requirement for a bot token, chat ID, messaging service or extra process inside Ruby.
+- The host owns delivery and authentication. Ruby cannot verify the destination behind the digest or that the host
+  authenticated a reply; binding a reply still requires a confirmed relay receipt, exact anchor match and an unused
+  inbound ID.
+- The relay accepts personal-lane offers without a proposal, questions and Daily Rhythm messages only;
+  WORK-tainted Rhythm content is never relayed. It never grants action authority.
+- A host must deliver within `deliver_by` (or decline) and must respect Ruby's HOLD and confirmation window. A late or
+  held confirmation is recorded truthfully and triggers Ruby's existing safety stop.
