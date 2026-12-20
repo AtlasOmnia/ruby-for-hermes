@@ -185,7 +185,7 @@ def test_nearer_deadline_bucket_reopens_with_thread_context(setup):
     rec = run(SUN + 1.5 * H1, {"todoist": [ptask(1, due, priority="p1")]}, offer("todoist:1"), t)   # 15:00: 4 h
     assert rec["reason"] == "all_held_back:acknowledged"
     rec = run(SUN + 3 * H1, {"todoist": [ptask(1, due, priority="p1")]},
-              offer("todoist:1", "Still open from earlier: the beds, due by 7."), t)   # 16:30: due within 3 h
+              offer("todoist:1", "Still open from earlier. Watering the garden beds is due by 7 PM."), t)   # 16:30: due within 3 h
     assert rec["reason"] == "sent" and len(t.calls) == 2
     assert 'ref="todoist:1"' in posted_user_text(rec["_router"]).split("records:")[0]
     assert rec["followup"] == 1

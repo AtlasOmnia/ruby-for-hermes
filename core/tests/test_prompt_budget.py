@@ -250,7 +250,7 @@ def test_rubyctl_status_shows_last_tick_prompt_budget(shadow):
 def test_work_lane_offer_blocked_off_band_in_delivery_gate(shadow):
     for when, ref, lane, rec_fn in ((SAT, "cal:U", "work", lambda: cal("U", "2026-11-28T13:00:00-05:00", lane="work")),
                                     (MON_EVE + timedelta(days=1), "todoist:5", "business",
-                                     lambda: task(5, "2026-11-24", lane="business"))):
+                                     lambda: task(5, "2026-11-24", lane="business", title="Supply order task"))):
         src = "calendar" if ref.startswith("cal") else "todoist"
         text = POINTER if lane == "work" else "The supply order task is due today."
         out, _ = _run(when, {src: [rec_fn()]}, decision("offer", ref, text, lane=lane))

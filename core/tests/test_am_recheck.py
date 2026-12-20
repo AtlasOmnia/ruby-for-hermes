@@ -26,7 +26,7 @@ def test_absence_requires_current_complete_sources(data_dir, monkeypatch, fallba
 
     sources["reminders"] = reminders
     monkeypatch.setattr(rh, "collectors", lambda _: sources)
-    pick = dict(OFFER, text=OFFER["text"] + " No other tasks are due.")
+    pick = dict(OFFER, text=OFFER["text"] + " No other tasks are listed.")
     tg = FakeTelegram()
     row = rh.run(NOW, TASKS, rh.Routed([pick], [INVALID]), tg)
     assert calls and not tg.calls, row

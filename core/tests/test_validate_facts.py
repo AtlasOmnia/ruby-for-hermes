@@ -59,7 +59,7 @@ def test_work_fact_words_now_leave_in_a_personal_offer(pilot):
     offer that echoes a WORK-lane local_only fact is sent."""
     _fact(pilot, WORK_FACT, "work")
     t = FakeTelegram()
-    doc = decision("offer", "todoist:1", "Grab groceries, and the Halvorsen sprinkler binder is due.")
+    doc = decision("offer", "todoist:1", "Grab groceries. The Halvorsen sprinkler binder gets a quarterly review.")
     rec = run(T0, {"todoist": [PERSONAL_TASK]}, doc, t)
     # R6 r3 recorded pin edit (owner decision 3, review R2 finding 2): still validated (no validator rule), but the
     # prompt showed a WORK fact, so the text is iMessage-only; this harness is Telegram-only -> held (was: sent)
@@ -74,10 +74,18 @@ def test_personal_offer_without_fact_words_still_sends(pilot):
     assert rec["reason"] == "send_refused:held_work_imessage_only" and t.calls == [] and not rec.get("validator_rule")
 
 
+def test_fact_cannot_supply_an_unrelated_deadline(pilot):
+    _fact(pilot, WORK_FACT, "personal")
+    t = FakeTelegram()
+    doc = decision("offer", "todoist:1", "Grab groceries, and the Halvorsen sprinkler binder is due.")
+    rec = run(T0, {"todoist": [PERSONAL_TASK]}, doc, t)
+    assert rec["reason"] == "validator:unconfirmed_deadline" and not t.calls
+
+
 def test_personal_fact_words_are_not_restricted(pilot):
     _fact(pilot, "The Halvorsen wing sprinkler binder is reviewed every quarter", "personal")
     t = FakeTelegram()
-    doc = decision("offer", "todoist:1", "Grab groceries, and the Halvorsen sprinkler binder is due.")
+    doc = decision("offer", "todoist:1", "Grab groceries. The Halvorsen sprinkler binder gets a quarterly review.")
     assert run(T0, {"todoist": [PERSONAL_TASK]}, doc, t)["reason"] == "sent"
 
 
