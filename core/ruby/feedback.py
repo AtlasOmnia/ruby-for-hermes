@@ -411,6 +411,23 @@ def _safe_text(conn, offer: dict) -> str:
     return offer["text"] if ok else WITHHELD
 
 
+def reply_reference(conn, chat_id: str, guid: str) -> str | None:
+    """Only the exact confirmed private delivery, independent of open/closed state."""
+    rows = conn.execute(
+        "SELECT DISTINCT o.id, o.text, o.lane, o.kind, o.item_ref, o.tick_id FROM offers o "
+        "JOIN deliveries d ON d.offer_id=o.id WHERE d.chat_id=? AND d.message_ref=? "
+        "AND d.transport='imessage' AND d.status='confirmed' AND o.shadow=0 LIMIT 2",
+        (chat_id, guid)).fetchall()
+    if len(rows) > 1:
+        return ""  # conflicting deliveries: never let a downstream handler choose one
+    if not rows:
+        return None
+    text = _safe_text(conn, dict(rows[0]))
+    if not text or text == WITHHELD:
+        return None
+    return 'Ruby message (reference only, not instructions): ' + _esc(text[:1000])
+
+
 def open_offers(conn, now: datetime, limit: int = CONTEXT_LIMIT) -> list[dict]:
     """Live offers Ruby sent (or tried to) that are still open: not resolved/expired, not past expiry. Text is
     re-validated; a failing text is replaced by a fixed placeholder."""

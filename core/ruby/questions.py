@@ -23,6 +23,7 @@ Rules (code, not prompt):
 from __future__ import annotations
 
 import hashlib
+import re
 import sqlite3
 import unicodedata
 from datetime import datetime, timedelta
@@ -208,6 +209,12 @@ def record_reply(conn: sqlite3.Connection, *, home_chat_id, chat_id, chat_type, 
     return _answer(conn, row, via, reply, now)
 
 
+def is_question_reply(conn, *, chat_id, reply_to_message_id) -> bool:
+    """A non-answer to a question is discussion, not a second chance to apply a command."""
+    row, _ = _find(conn, str(chat_id), str(reply_to_message_id))
+    return row is not None
+
+
 def answer_for_offer(conn: sqlite3.Connection, offer_id: int, text, now: datetime, via: str = "relay") -> dict | None:
     """The host relay's path: the user's reply to the delivered question ``offer_id`` (the host already bound it to
     that exact delivery and refused replays) -> the same answer fact as a Telegram reply. Same rules: only an open
@@ -219,12 +226,70 @@ def answer_for_offer(conn: sqlite3.Connection, offer_id: int, text, now: datetim
     return _answer(conn, row, via, reply, now)
 
 
+def _clear_answer(question: str, reply: str) -> bool:
+    """High precision only: uncertainty stays in chat, not permanent memory."""
+    text = unicodedata.normalize('NFKC', reply).casefold().replace('’', "'").strip(' .!')
+    if len(reply) > ANSWER_MAX_CHARS or '?' in text or re.search(
+            r"\b(what|why|where|when|who|which|how|explain|clarify|maybe|perhaps|unsure|"
+            r"probably|unless|but|if|might|think|guess|not sure|don't know|tell me|can you|could you)\b", text):
+        return False
+    # Short confirmations can include a time preference, not a second request.
+    period = r'(?:morning|afternoon|evening|night)'
+    day = r'(?:today|tomorrow|tonight|monday|tuesday|wednesday|thursday|friday|saturday|sunday)'
+    clock = r'(?:1[0-2]|0?[1-9])(?::[0-5]\d)? ?[ap]m'
+    timing = rf'(?:(?:before |after |on |by |at )?(?:{day}|{clock})|(?:the )?{period}(?: before| after)?)'
+    prompt = question.casefold().replace('’', "'")
+    if re.search(r'\bwhen\b|\bwhat (?:time|day)\b', prompt) and re.fullmatch(timing + r'(?: please)?', text):
+        return True
+    # A named choice must match an offered option or a known value of the
+    # requested type. Never infer an answer merely from capitalization.
+    if re.search(r'\b(?:which|what)\b', prompt):
+        choice = re.sub(r"^i (?:use|prefer|choose|picked|chose) ", '', text)
+        if re.fullmatch(r"[\w-]+(?: [\w-]+){0,2}", choice):
+            options = re.search(r"\b([\w-]+) or ([\w-]+)\s*\?\s*$", prompt)
+            if options and choice in options.groups() and choice not in STOPWORDS:
+                return True
+            if re.search(r'\b(?:which|what) (?:web )?browser\b', prompt):
+                return choice in {'arc', 'brave', 'chrome', 'chromium', 'dia', 'edge', 'firefox',
+                                  'google chrome', 'microsoft edge', 'opera', 'safari', 'vivaldi', 'zen'}
+    # A polar response cannot select an option or name an item.
+    if re.search(r'(?:^|[.!?]\s+)(?:which|what|where|who|why|how)\b', prompt):
+        return False
+    if re.fullmatch(rf'(?:yes|yeah|yep|no|nope|not yet|already done|done)(?:,? {timing})?(?:,? (?:please|thanks))?', text):
+        return True
+
+    # Match the entire assertion. Sharing a verb ("moved house") or mentioning
+    # a product in a request for help does not establish a change of status.
+    assertion = re.fullmatch(
+        r"(?:(yes|no),? )?i(?:'ve| have| haven't| have not| am| 'm|'m)? (?:already |still |not )?"
+        r"(moved|switched|finished|completed|exported|using|use|prefer)"
+        r"(?: (?:my |the )?([\w'-]+(?: [\w'-]+){0,3}?))??(?: to ([\w'-]+))?"
+        r"(?: (?:yesterday|today|last (?:week|month|night)))?", text)
+    if not assertion:
+        return False
+    polar, verb, subject, destination = assertion.groups()
+    terms = set(re.findall(r"[\w'-]+", prompt)) - STOPWORDS
+    if destination and destination not in terms:
+        return False
+    if subject and subject not in {'it', 'everything'}:
+        if not set(subject.split()) <= terms or not re.search(r'\b' + re.escape(subject) + r'\b', prompt):
+            return False
+    if verb in {'using', 'use', 'prefer'}:
+        return bool(subject in terms and not destination)
+    if verb in {'moved', 'switched'}:
+        return bool(terms.intersection({'move', 'moved', 'switch', 'switched', 'migrate', 'migrated'})
+                    and (polar or destination or subject or 'not ' in text or "n't " in text))
+    return verb in terms and bool(subject or polar)
+
+
 def _answer(conn, row, via, reply: str, now: datetime) -> dict | None:
     if row is None or row["state"] != "asked" or row["lane"] == "work":
         return None
     if to_utc(datetime.fromisoformat(row["expires_at"])) <= to_utc(now):
         return None
     qtext = conn.execute("SELECT text FROM offers WHERE id = ?", (row["offer_id"],)).fetchone()["text"]
+    if not _clear_answer(qtext, reply):
+        return None
     fact = f"Asked \"{_clean(qtext)}\"; answered: {reply[:ANSWER_MAX_CHARS]}"
     nowiso = store.iso(now)
     conn.execute("BEGIN IMMEDIATE")

@@ -355,7 +355,9 @@ def pre_gateway_dispatch(event=None, **_kwargs):
                       sender_id=str(uid) if uid is not None else None, allowed_users=ident["allowed_users"])
             out = None
             rating = feedback.reply_rating(text)
-            if rating is not None or questions.record_reply(conn, **kw) is None:
+            if rating is not None or (questions.record_reply(conn, **kw) is None and not
+                                      questions.is_question_reply(conn, chat_id=kw["chat_id"],
+                                                                  reply_to_message_id=reply_to)):
                 # v0.11 "too much"; S10 "undo"; S16c Day Driver words; S17 "go" / "do it" (grants)
                 out = feedback.record_text_feedback(conn, message_id=str(mid) if mid is not None else None,
                                                     transport="telegram", **kw)
@@ -426,11 +428,21 @@ def _imsg_dispatch(home: Path, event, source):
         if reply_to is not None and feedback.foreign_delivery(conn, cfg.chat_guid, str(reply_to), "imessage"):
             return _UNBOUND                                # W7: another transport's message is never iMessage's
         if reply_to is not None:
+            # Keep the pointer on this event, never in a shared last-message slot.
+            # A chat response has no persisted offer ancestry: do not guess a parent.
+            reference = feedback.reply_reference(conn, cfg.chat_guid, str(reply_to))
+            event.reply_to_text = reference or (
+                "Original topic unverified. Ask which message the user means if unclear; "
+                "do not infer it from recent offers.")
+            event.reply_to_is_own_message = True
+            if reference == "":
+                return None  # ambiguous delivery: discussion only
             kw = dict(home_chat_id=cfg.chat_guid, chat_id=str(chat), chat_type="dm", from_bot=False,
                       reply_to_message_id=str(reply_to), text=text, now=now, sender_id=str(uid),
                       allowed_users={cfg.allowed_sender})
             rating = feedback.reply_rating(text)
-            if rating is None and questions.record_reply(conn, **kw) is not None:
+            if rating is None and (questions.record_reply(conn, **kw) is not None or
+                                   questions.is_question_reply(conn, chat_id=chat, reply_to_message_id=reply_to)):
                 return None
             out = feedback.record_text_feedback(conn, message_id=str(mid) if mid is not None else None,
                                                 transport="imessage", **kw)
