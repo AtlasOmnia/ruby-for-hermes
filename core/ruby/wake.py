@@ -10,7 +10,9 @@ Wake when any holds (reasons are reported in this fixed order):
 - ``not_before_reached``  a deferred item's ``not_before`` fell in (last judged, now];
 - ``source_recovery``     a source that had failed at the last judgment is healthy again;
 - ``profile_changed`` / ``rules_changed``  learned-profile hash or prompt/rules version differs;
-- ``max_silence``         ≥ ``max_silence_s`` (default 3 h) real time since the last judgment, in an active band.
+- ``max_silence``         ≥ ``max_silence_s`` (default 3 h) real time since the last judgment, in an active band;
+- ``every_check``         PLAN-R3 T3 (J10): the caller says every check wakes (the trusted Controls level is Max)
+                          and no other reason holds.
 Otherwise the tick is ``gated_silent`` with reason ``no_change``.
 
 All elapsed-time comparisons run in UTC (``schedule.to_utc``); "today" is the local calendar date. The gate only
@@ -41,7 +43,7 @@ def is_task_source(src) -> bool:
     return src in TASK_SOURCES or (isinstance(src, str) and NEUTRAL_TASK_SOURCE.fullmatch(src) is not None)
 TRAVEL_SOURCES = ("travel", "almanac_travel", "osrm_estimate")
 REASONS = ("first_run", "material_change", "time_bucket", "band_transition", "not_before_reached", "source_recovery",
-           "profile_changed", "rules_changed", "max_silence")
+           "profile_changed", "rules_changed", "max_silence", "every_check")
 
 
 @dataclass
@@ -153,7 +155,7 @@ def _failed(coverage) -> list[str]:
 
 
 def evaluate(prev: dict | None, *, records: list, coverage, now: datetime, band: str | None, profile_hash: str,
-             rules_version: str, deferred=(), max_silence_s: float = MAX_SILENCE_S) -> Gate:
+             rules_version: str, deferred=(), max_silence_s: float = MAX_SILENCE_S, every_check: bool = False) -> Gate:
     ann = annotate(records, now)
     bucket_keys = sorted(f"{ref}|{b}" for ref, a in ann.items() for b in a["buckets"])
     rhashes = {r.get("ref"): record_hash(r) for r in records}
@@ -182,6 +184,8 @@ def evaluate(prev: dict | None, *, records: list, coverage, now: datetime, band:
         reasons.append("rules_changed")
     if band is not None and (to_utc(now) - to_utc(last)).total_seconds() >= max_silence_s:
         reasons.append("max_silence")
+    if not reasons and every_check is True:
+        reasons.append("every_check")
     if not reasons:
         return Gate(False, ["no_change"], state, changed)
     return Gate(True, reasons, state, changed)

@@ -358,6 +358,10 @@ def _record_text_feedback(conn, *, home_chat_id, chat_id, chat_type, from_bot, r
                                   source=source)
     if out is not None:
         return out
+    from .prep import collect as prep_collect  # PLAN-R3 T6b: go to a delivered lookup suggestion -> grant + request
+    if _norm_reply(text) in APPLY_WORDS and (out := prep_collect.accept_by_message(
+            conn, chat_id, reply_to_message_id, now, source)) is not None:
+        return out
     if _norm_reply(text) in HANDLING_WORDS:  # tick focus: "on it" / "done" to an offer -> handling marker
         out = _mark_handling_reply(conn, chat_id, reply_to_message_id, HANDLING_WORDS[_norm_reply(text)], now)
         if out is not None:

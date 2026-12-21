@@ -323,6 +323,67 @@ test('everyday level: Ruby\u2019s starting settings ("current") and Custom stay 
   Date.now = realNow
 })
 
+// Ruby c15 (F5): describe v4 may carry `level_does`, one plain sentence per level. The page shows the chosen level's
+// sentence beside the cards, keeps the numbers line, and treats the sentence as text. Synthetic sentences (one per level).
+const DOES = { quiet: 'Quiet does: only what cannot wait.', balanced: 'Balanced does: what clearly needs you soon.',
+  active: 'Active does: looks a few days ahead.', close: 'Close does: moves one open item forward.', max: 'Max does: asks on every check.' }
+const stateDoes = (levelDoes) => { const s = state4('status-v4-active'); s.describe = { ...DESC4, level_does: levelDoes }; return s }
+
+test('everyday level: Ruby\u2019s own sentence for each of the five levels is shown beside the cards, and the numbers line stays', async () => {
+  atClock('2026-12-07T10:05:00-05:00')
+  const s = stateDoes(DOES)
+  const { el, root } = await mount(makeCtx({ '/state': s }), 'schedule')
+  try {
+    const card = q(el, '[data-rc=levels]')
+    assert.equal(checkedLevel(el), 'close')
+    assert.equal(q(card, '[data-rc=level-does]').textContent, DOES.close)
+    for (const l of ['quiet', 'balanced', 'active', 'close', 'max']) {
+      await click(levelCard(el, l))
+      assert.equal(checkedLevel(el), l)
+      assert.equal(card.querySelectorAll('[data-rc=level-does]').length, 1)
+      assert.equal(q(card, '[data-rc=level-does]').textContent, DOES[l])
+      assert.equal(mod.levelDoes(s.describe, l), DOES[l])
+      assert.equal(q(card, '[data-rc=level-plain]').textContent, mod.levelPlain(DESC4, l))   // the numbers line is kept
+    }
+  } finally { await act(async () => root.unmount()); Date.now = realNow }
+})
+
+test('everyday level: without level_does (an older Ruby core) only the numbers line is shown, as before', async () => {
+  atClock('2026-12-07T10:05:00-05:00')
+  assert.equal('level_does' in DESC4, false, 'the v4 fixture comes from a Ruby without level_does')
+  for (const [s, absent] of [[state4('status-v4-active'), 'close'], [stateDoes({ quiet: DOES.quiet }), 'close'],
+    [stateDoes({ ...DOES, close: '' }), 'close'], [stateDoes({ ...DOES, close: 7 }), 'close'], [stateDoes(null), 'close'], [stateDoes('text'), 'close']]) {
+    const { el, root } = await mount(makeCtx({ '/state': s }), 'schedule')
+    try {
+      assert.equal(checkedLevel(el), absent)
+      assert.equal(q(el, '[data-rc=level-does]'), null)
+      assert.equal(mod.levelDoes(s.describe, absent), null)
+      assert.equal(q(el, '[data-rc=level-plain]').textContent, mod.levelPlain(DESC4, absent))
+    } finally { await act(async () => root.unmount()) }
+  }
+  // "current" and Custom keep their note and show no level sentence
+  const s = stateDoes(DOES); s.status.settings.intensity = { default: 'current', custom: null, schedule: [] }
+  const { el, root } = await mount(makeCtx({ '/state': s }), 'schedule')
+  try {
+    assert.equal(q(el, '[data-rc=level-does]'), null)
+    assert.ok(q(el, '[data-rc=level-note]'))
+  } finally { await act(async () => root.unmount()); Date.now = realNow }
+})
+
+test('everyday level: a level sentence with markup characters is shown as text, never as HTML', async () => {
+  atClock('2026-12-07T10:05:00-05:00')
+  const evil = '<b>Bold</b> & <img src=x onerror="globalThis.rcF5=1"> <script>globalThis.rcF5=2</script>'
+  const { el, root } = await mount(makeCtx({ '/state': stateDoes({ ...DOES, close: evil }) }), 'schedule')
+  try {
+    const p = q(el, '[data-rc=level-does]')
+    assert.equal(p.textContent, evil)
+    assert.equal(p.children.length, 0)
+    assert.equal(p.querySelector('b, img, script'), null)
+    assert.match(p.innerHTML, /^&lt;b&gt;Bold&lt;\/b&gt; &amp; &lt;img /)
+    assert.equal(globalThis.rcF5, undefined)
+  } finally { await act(async () => root.unmount()); Date.now = realNow }
+})
+
 test('hours: a switch per row instead of an Off box, 12-hour labels over HH:MM values, and Ruby gets HH:MM', async () => {
   atClock('2026-12-07T07:30:00-05:00')
   const pv = fx4('preview-v4')

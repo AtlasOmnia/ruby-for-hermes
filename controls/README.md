@@ -1,4 +1,4 @@
-# Ruby Controls (plugin 0.10.1, Ruby for Hermes Beta 10.5 source preview)
+# Ruby Controls (plugin 0.11.0, Ruby for Hermes Beta 11 source preview)
 
 **TickTick:** [Connect the official server](../docs/TICKTICK.md) through Hermes, then use **Setup → Connections** to opt in to today’s unfinished tasks. Ruby does not edit them.
 
@@ -39,7 +39,7 @@ own names, which the rest of this document and the command-line tools use.
 | Place | What it holds | Ruby's name for it |
 |---|---|---|
 | **Home** | One sentence on what Ruby is doing now, **Pause Ruby** and **Resume now**, "Need something different right now?", today's timeline, "For you", "How it's going" | status, HOLD / STOP, the temporary override ("Just for now"), the acceptance summary |
-| **Schedule** | The everyday level as five cards (Quiet, Balanced, Active, Close, Max), "When is Ruby on?", "Busier or calmer times", a picture of the week | support intensity, weekly hours, the intensity schedule |
+| **Schedule** | The everyday level as five cards (Quiet, Balanced, Active, Close, Max) with what the chosen level does, "When is Ruby on?", "Busier or calmer times", a picture of the week | support intensity, weekly hours, the intensity schedule |
 | **Goals & routines** | Sub-sections **Goals**, **Routines** and **Prep work** | Goals, Ideas, Missions |
 | **Style** | Tone, check-in wording, follow-through, "What Ruby should bring up" | follow-through preferences, Steering |
 | **Setup** | "Is everything working?", **Connections**, Almanac, "Limits that never change", "Permissions and sources (read-only)" | Activity, provider choices (Choices), the hard ceiling |
@@ -89,8 +89,9 @@ Errors are fixed codes only: no paths, stack traces or settings text.
 
 ## Semantics
 Missing settings = Ruby's installed behaviour (Home says Ruby is using its starting settings); nothing is selected
-implicitly. Levels never
-exceed 12 weekday / 6 weekend / 3 per hour counted texts (gap >= 30 min); reserved brief/plan/digest unchanged;
+implicitly. Levels below Max never
+exceed 12 weekday / 6 weekend / 3 per hour counted texts (gap >= 30 min); Max uses 16 / 8 / 4 per hour (gap >= 20
+min) inside the hard ceiling of 18 / 9 / 4; reserved brief/plan/digest unchanged;
 overnight silence, bands, grants, sources, action levels, never-list, HOLD ownership, STOP invalidation and privacy
 are untouched. After a save, Home says "Ruby picks up your latest saved changes at its next check-in." until Ruby's
 tick has written `effective.json` with the saved revision+digest.
@@ -100,6 +101,17 @@ tick has written `effective.json` with the saved revision+digest.
 and accepts only the pinned hashes; anything else is `contract_mismatch` and the page saves nothing. `/v5/state`
 does the same for `ruby-controls/v5` and the Ideas addendum `ruby-controls/v5-ideas`; a Ruby without the v5 entry
 answers `needs_v5` and the page leaves out Goals, Routines, "What Ruby should bring up" and "Is everything working?".
+
+## What each level does
+
+Under the level cards, Schedule shows one plain sentence on what the chosen level does, taken as text from Ruby's
+v4 describe (`level_does`), and the numbers line below it. A Ruby core that sends no `level_does` gets the numbers
+line only, as before. The sentence is for reading only; it changes nothing Ruby does.
+
+The numbers line is the limit for all of Ruby's texts together. In live mode Ruby also keeps the suggestions and
+questions it sends on its own at least an hour apart at every level, unless an event starts within the hour or it is
+time to leave; the sentence from Ruby says so. Practice mode applies neither the limits nor this spacing, so a
+practice run shows more prepared messages than live would send.
 
 ## Max support hours (contract v3)
 
@@ -269,6 +281,12 @@ profile's `plugins.enabled`, then Desktop Capabilities → Plugins → Rescan/en
 serving the Ruby profile's plugin routes. Without a saved settings file Ruby behaves exactly as before. Rollback:
 remove `workspace/controls/settings.json` (Ruby returns to installed behaviour at its next tick), disable/remove the
 plugin, and use Ruby's `rubyctl.py` to return to the previous release.
+
+There is no in-place upgrade: `scripts/install_package.py` refuses while `plugins/ruby-controls` exists
+(`target_exists`). To upgrade, move that folder out of `plugins/` (a renamed copy left inside `plugins/` would be a
+second plugin), install the new package, run `scripts/offline_check.py`, then restart as above. `plugins.enabled` and
+`workspace/controls/settings.json` stay as they are. The full order, Ruby first, is in
+[Upgrading](../docs/USER-GUIDE.md#upgrading).
 
 ## Native Windows (backend port, preview)
 The backend runs the same code on Windows with Windows rules where POSIX ones do not apply: a junction, mount point

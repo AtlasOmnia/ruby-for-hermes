@@ -9,7 +9,8 @@ consent. Follow [the shutdown order](docs/MISSIONS.md#stopping-and-rolling-back)
 
 ## Supported versions
 
-Ruby for Hermes is a pre-release beta. Only the latest beta (`v0.1.0-beta.5`) receives fixes.
+Ruby for Hermes is a pre-release beta. Only the latest source preview (Beta 11: Ruby 0.21.0, Controls 0.11.0)
+receives fixes. The last tagged prerelease, `v0.1.0-beta.5`, no longer does.
 
 ## Reporting a vulnerability
 
@@ -37,7 +38,15 @@ in `allowed_hosts` (including the 100.64.0.0/10 range). DNS names other than `lo
 refused at configuration time. There is no cloud fallback.
 
 **The model cannot act.** Ruby's scheduled jobs run without an agent and with no toolsets. The model returns JSON
-that Ruby's own code checks against a schema. Ruby Controls registers no model-facing tool, hook or command.
+that Ruby's own code checks against a schema. Ruby Controls registers no model-facing tool, hook or command. The
+optional web-lookup worker (profile `ruby-prep`, below) follows the same rule: its one job is a no-agent script with
+no toolsets, its profile config is `toolsets: []` with no model or MCP block, and its one model call sends messages
+and a JSON schema only, without tools, to a model on a loopback address.
+
+**Support levels grant nothing.** The level chosen in Ruby Controls changes the rules Ruby's model decides with, how
+many questions it may ask a day and, from Active up, whether it may suggest a new day or a web lookup. Every level
+shares one safety block that tells the model the level allows no new action. Nothing a level suggests happens until
+you reply `go` to that exact message, through the same checks as any other ask-level offer.
 
 **Chat replies Ruby handles in code.** The `ruby_feedback` plugin records reactions, tapbacks and replies as labels
 and adds Ruby's open offers as attributed data to Ruby's own chat turns. It is not only an observer. Before any model
@@ -61,10 +70,16 @@ iMessage. Without an iMessage binding it is held, not sent another way.
 that refuses every send on every channel until you remove it. See [docs/RECOVERY.md](docs/RECOVERY.md).
 
 **Profile isolation.** `rubyctl.py` installs into `<Hermes home>/profiles/ruby` only. It never touches the root cron
-store or the root plugins directory, and it refuses a Hermes home reached through a symbolic link.
+store or the root plugins directory, and it refuses a Hermes home reached through a symbolic link. The optional
+`prepctl.py` installs into `<Hermes home>/profiles/ruby-prep` only, and Ruby's own install leaves out the worker's
+network code (`ruby/prep/worker.py`, `ruby/prep/adapters.py`).
 
 **Credentials.** The Telegram bot token lives in the `ruby` profile's `.env`. Ruby never prints or logs it, and
-`rubyctl.py` never copies credentials.
+`rubyctl.py` never copies credentials. The optional `ruby-prep` worker uses whatever web providers you set up for
+the `ruby-prep` profile with Hermes' own tool setup (`hermes -p ruby-prep tools`); any key those providers need is
+kept by Hermes in that profile's own files. `prepctl.py` never places, reads or prints a key and never writes the
+profile's `web:` settings: `verify` reports only whether a search provider and a page-text provider are configured,
+and `uninstall` leaves the `.env` in place.
 
 **Untrusted content.** Mail, notes and other source text is marked untrusted, capped, and kept in memory for a single
 tick. Prompts tell the model never to follow instructions inside a record. That reduces prompt injection; it does
@@ -90,6 +105,67 @@ so reminders survive a collector outage. What is kept, and for how long (`core/r
   item and every row about it at once. A source that still has the item brings it back as a new item on its next
   report; `dismiss <key> --forever` keeps it closed instead.
 
+## Optional web lookups (`ruby-prep`)
+
+None of this has been tested against the real search or page-text services. Every test uses fake providers. This
+release has been installed and run in one maintainer's `ruby` profile on macOS, where messages Ruby delivered over
+iMessage were observed, but web lookups and the `ruby-prep` worker were not turned on there, so no real lookup has
+been made. It has not been installed on any other platform.
+
+When the optional `ruby-prep` profile is installed, Ruby may offer to look up the dates of a public event or
+performer named in one of your items. These rules are in code:
+
+- **When.** Only at the Active, Close and Max levels, only on a check where day suggestions are on (Todoist changes
+  at `ask`, or at `act`, which the model's offers treat as `ask`), and only while the prep profile counts as
+  installed and running: `prepctl.py`'s manifest is a regular file holding a JSON object, the prep queue folders
+  exist, and the worker wrote its heartbeat within the last 10 minutes. The worker writes the heartbeat on each poll
+  only when its settings file is usable and names a model. Any doubt means no lookup. A paused poll job stops the
+  heartbeat, so offers stop within 10 minutes; the same check runs again when you reply `go`.
+- **What you read is what is sent.** The offer shows the two parameters, an event or performer name (3-48 characters)
+  and a city (2-32 characters), word for word in quotes. Both must appear in the item's own title, or, for an email
+  (personal or business), in its subject (ignoring case and spacing); the city may instead be the one lookup city you
+  set yourself. They may hold only letters, digits, spaces and `' ’ & . -`, and nothing shaped like a web address.
+  The worker's search query is exactly those quoted words, built in code. A request whose parameters differ from the
+  shown ones is refused.
+- **An email's subject is written by its sender.** Anyone who can email you chooses the words a lookup for that email
+  could use, and a sender who also controls a web page could shape the result. What protects you: the offer shows the
+  exact words that would be sent; nothing is sent until you reply `go`; work mail is never used (it is pointer-only);
+  a subject with a recognised health word is refused like any other item; and the answer comes back only as fixed
+  fields (dates, venue, source domain) labelled "From the web, not verified".
+- **Never for these items.** WORK, local-only and pointer-only items; an item whose own category is `health`, or that
+  is connected with a learned fact, goal or question in category `health`; and any item or parameter containing a
+  word from the health list. The list is one constant in `core/ruby/prep/health.py` (63 entries): the health words
+  Ruby already uses to skip mail, the 20 frozen evaluation terms, and further words such as doctor, Dr, dentist,
+  therapist, counselling, psych-, rehab, physio, oncology, chemo, fertility, IVF, support group and AA/NA meeting.
+  Words match on word edges only, in any case, with plural endings, after accents and invisible characters are
+  removed; "AA" and "NA" alone match only in capitals. Connected means: a question about the item (or a record the
+  judge related to it), a goal whose progress cites the item, or an active learned fact with at least one source the
+  store links to the item (your answer to a question about it, or a profile ask about it). A health fact Ruby knows
+  about you in general (learned from memory, sessions or conversation, with no link to the item) does not block
+  lookups for unrelated items; only word matches and records linked to the item do. Ruby checks all of
+  this before it offers and again, with the records as they are then, before it issues the request on your `go`;
+  the worker checks the same word list again before any network call.
+- **Your reply is the only authority.** A reply `go` or `do it` from the allowed user to that exact delivered message,
+  within 24 hours and not before a STOP, issues one request and one single-use grant bound to the request id, the
+  action type and the parameter hash. Both expire after 2 hours. The worker verifies the grant against the reply
+  sources set in its own `prep.json` and against STOP. At most 3 requests are issued per local day. A response can
+  never create a request or an action.
+- **What the worker fetches.** It reads at most 8 search results and drops every result that is not a public
+  `http(s)` address: IP literals, local names and any host that resolves to a loopback, private, link-local or other
+  non-global address are dropped before any fetch. It fetches text for at most 3 pages, 8000 characters each, 20
+  seconds per page and 60 seconds in total. Links inside pages are never followed.
+- **What comes back.** One tool-less model call on the loopback address picks a page number and typed fields. Code
+  checks them: a real calendar date, a venue of 2-60 characters with no link shape and no phone-number-length digit
+  run, and a city that must equal the approved one. Code, not the model, sets the fetched address; Ruby shows only
+  its domain, as plain text.
+- **What Ruby's models see.** Results are stored in Ruby's own prep tables, never as offers. Ruby's model is shown
+  only a content-free record per result (kind, age, request id) and the lookup city you set. Tests with planted
+  marker strings check that result text reaches no later model request, offer text, thread block or the chat
+  context Ruby adds to its own chat turns.
+- **What you receive.** One message under the fixed label "From the web, not verified", sent through Ruby's usual
+  validator, message budget and send gates. An unanswered request ends after 2 hours with one "did not complete"
+  notice.
+
 ## Network access
 
 Ruby opens a connection only to what you configure:
@@ -102,6 +178,30 @@ Ruby opens a connection only to what you configure:
 | Open-Meteo (weather) | the weather collector is configured |
 | OpenStreetMap Nominatim and OSRM (travel time) | the travel collector is configured to use them |
 | The local Hermes gateway on 127.0.0.1 | look-up-only questions to other assistant profiles are configured (`asks.json`) |
+
+The optional `ruby-prep` worker adds these destinations. They are contacted from the `ruby-prep` profile, never from
+Ruby's own profile, and only after you accepted a lookup and while the worker's poll job is resumed. Ruby codes no
+web provider of its own: search and page text go through Hermes' own `web_search` and `web_extract` tool functions,
+to **whatever web providers you configured for the `ruby-prep` profile in Hermes**:
+
+| Destination | What it receives |
+|---|---|
+| The web search provider configured for the `ruby-prep` profile: `web.search_backend` in `~/.hermes/profiles/ruby-prep/config.yaml`, else `web.backend` (`web.use_gateway: true` = Hermes' managed Tool Gateway) | The quoted words you were shown, `"<name>" "<city>"`, asking for at most 8 results, plus whatever that provider's Hermes integration sends with a search (for example its API key). |
+| The page-text provider configured for that profile: `web.extract_backend`, else `web.backend` | The address of each page to read, at most 3 per lookup, one per call. Depending on the provider, it fetches the page itself (the page site then sees the provider's request) or Hermes fetches it from your computer. |
+| The page sites themselves | A request for the page, when the configured page-text provider fetches from your computer. |
+| Your DNS resolver | The host name of each search result, resolved before the worker decides whether to fetch it. |
+| Your local model on a loopback address (`prep.json` `model`) | The fetched page text, for the one extraction call. |
+
+A local model does not make a lookup private: the words and page addresses go to these third parties, and their terms
+apply.
+
+When the profile names no search provider or no page-text provider, the worker sends nothing: the request fails with
+a content-free code (`search`) and you get the usual "did not complete" notice. Hermes' own autodetection and its
+keyless free tier, which Hermes uses when nothing is configured, never count as a choice. Two Hermes settings can
+still add destinations after a provider you chose fails a call: `web.keyless_rescue` and `web.keyless_fallback` (both
+on by default in Hermes) retry that one call on Hermes' keyless free-tier providers. Set both to `false` in the
+`ruby-prep` profile if you want only the providers you named. Hermes' web tools may also keep page text in that
+profile's own cache (`cache/web`), as they do for any Hermes web call.
 
 Calendar, Reminders, Apple Mail and Apple Notes are read locally: Calendar and Reminders through a separate macOS
 helper app that is not part of this repository, Mail's index read-only, Notes through its scripting interface. Ruby
@@ -120,3 +220,37 @@ sends no telemetry or analytics. Ruby Controls makes no network request of its o
 - Commitments ledger limits are time-based, with no cap on row count. Open items a source keeps reporting stay as long
   as the source has them. Goal and follow-up titles follow those tables' own lifecycles. Deleted rows are removed
   with SQL `DELETE`, which does not overwrite freed database pages or older backups of the store.
+- Web lookups (`ruby-prep`) are untested against real providers: no real provider was called in testing. The
+  worker's calls to Hermes' `web_search_tool` and `web_extract_tool` were written against the Hermes source and tested
+  only with fakes in their place. That a no-agent script job can import Hermes' web tools was checked once, offline,
+  by importing them (no call) the way Hermes' cron runner starts a `.py` job on a managed install
+  (`cron/scheduler_script.py`); `prepctl.py verify` does not check it.
+- Hermes' web tools take no timeout. The worker abandons a search or page-text call that outlasts its time budget
+  (20 seconds per call, 60 seconds for all pages) and moves on, but the abandoned call may still finish in the
+  background until the job ends.
+- Health detection for lookups is a fixed word list plus the `health` category of the item and of the learned facts,
+  goals and questions connected with it. A word list cannot catch every health topic: an item with none of the
+  listed words and no connected `health` record (for example "see Patel 3 pm") is not caught, and the words you read
+  in the offer, before you reply `go`, are then the only safeguard. A goal, a question or a learned fact is connected
+  only through the item references the store records, so a general `health` fact with no link to the item does not
+  stop a lookup for it. The check also refuses ordinary uses of a listed word (for example a band called "Therapy
+  Lanterns", a street called "Clinic Avenue", "Psychedelic Furs" or "Dr Who"); that over-refusal is deliberate.
+- Health is the only topic excluded besides WORK, local-only and pointer-only items. A task titled with a friend's
+  name and a venue would send that name to the search engines once you accept; the quoted words in the offer are the
+  only control for that.
+- A quoted reply to a lookup result message can carry its date, venue, city and domain into Ruby's chat turn: when
+  you reply by quoting a message, the chat gateway may include the quoted text in what Ruby's chat model sees. Ruby
+  stores no offer for a result message, so its feedback plugin does not attach it, but it cannot remove a quote the
+  gateway adds. That is gateway behaviour outside Ruby and was not tested here.
+- Ruby and the `ruby-prep` worker run as the same operating-system user. The prep queue folders are created with mode
+  0700, which keeps other users out but not other programs running as you. Such a program can read a request file
+  (including its parameter hash) and write a matching file into `responses/`. Ruby reads only the response file of
+  each of its own open requests, accepts it once and only with that request's hash, and still applies every field
+  check, so such a file can show at most the typed fields under the "not verified" label.
+- Code does not refuse a past or cancelled event date. The worker's model is told to report only a confirmed,
+  upcoming date, and code checks only that the date is a real calendar date; a stale page can still produce a past
+  date.
+- The heartbeat shows only that the worker polls with usable settings. It does not show that a web provider is
+  configured or working: a lookup you accept in that state ends with the "did not complete" notice. For up to 10
+  minutes after the poll job is paused Ruby may still offer a lookup. Any program running as the same user can
+  write a heartbeat file; the only effect is an offer with no worker behind it.

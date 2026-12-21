@@ -21,6 +21,8 @@ Levels, per allowlisted action type (``ruby.hands.protocol.ALLOWLIST``):
   evidence is external (``taint``: mail / web / notes / unknown) is capped at ``ask`` and can never be created at
   ``act``.
 - The effective level is ``practice`` whenever Ruby is in shadow mode or under HOLD.
+- PLAN-R3 T3 (J11, RC10): on the judge path ``act`` is handled as ``ask`` (:func:`judge_level`): the offer goes out
+  with its reply line and a tick enqueues no request; only the authenticated reply can.
 - Level-ups only through ``rubyctl level set <type> <level>`` (who/when recorded in ``action_levels`` +
   ``level_history``), one step at a time, and only when eligible (:data:`ELIGIBILITY`) unless ``--override``.
 - Automatic level-down (:func:`check_level_down`, every tick): undo rate > 25 % over >= 8 acted proposals at the current
@@ -249,6 +251,12 @@ def budget_used(conn, action_type: str, now: datetime) -> dict:
     row = conn.execute("SELECT count(*) n, coalesce(sum(task_count), 0) t FROM proposals WHERE action_type = ? "
                        "AND local_date = ?", (action_type, to_local(now).date().isoformat())).fetchone()
     return {"requests": int(row["n"]), "tasks": int(row["t"])}
+
+
+def judge_level(level: str) -> str:
+    """PLAN-R3 T3 (J11, RC10): the level a judge-path proposal is offered at. ``act`` is handled as ``ask`` in this
+    build, so a judged offer never makes a request before the user's authenticated reply."""
+    return "ask" if level == "act" else level
 
 
 def check_proposed(conn, pa, *, refs: dict, item: dict, cfg: dict, data: Path, now: datetime) -> actions.Checked:
@@ -524,12 +532,47 @@ APPLY_CONFIRM = {
     "blocked": "Not done: the action could not be queued.",
     "violation": "Not done.",
 }
+# PLAN-R3 T5: a reschedule offer (a day suggestion rides on one) expires when its day passes or the task changed
+APPLY_STALE = {
+    "day_passed": "Not done: that day has already passed, so nothing in Todoist changed.",
+    "item_changed": "Not done: the task changed since I offered this, so nothing in Todoist changed.",
+}
+
+
+def stale(conn, row, now: datetime) -> str | None:
+    """PLAN-R3 T5: why an offered ``todoist.reschedule`` proposal may no longer be applied, or None. The plan holds
+    the day (a day suggestion is stored as that proposal, unmarked): ``day_passed`` once a planned day is before the
+    user's local today; ``item_changed`` when the newest tick snapshot taken after the proposal that shows a planned
+    task has another fingerprint than the one it was offered on. A task absent from later snapshots proves nothing
+    here (Hands re-checks the fingerprint before any write)."""
+    if row["action_type"] != "todoist.reschedule":
+        return None
+    try:
+        plan = json.loads(row["plan"])
+    except (TypeError, ValueError):
+        return "item_changed"
+    today = to_local(now).date().isoformat()
+    if any(str(t.get("due_date") or "") < today for t in plan):
+        return "day_passed"
+    for t in plan:
+        ref = f"todoist:{t['id']}"
+        for snap in conn.execute("SELECT records FROM tick_snapshots WHERE captured_at > ? AND records LIKE ? "
+                                 "ORDER BY captured_at DESC", (row["created_at"], f'%"{ref}"%')):
+            seen = next((r.get("fp") for r in json.loads(snap["records"])
+                         if isinstance(r, dict) and r.get("ref") == ref), None)
+            if seen is not None:
+                if seen != t["seen"]:
+                    return "item_changed"
+                break
+    return None
 
 
 def apply_by_message(conn, chat_id, message_id, now: datetime, source: dict | None) -> dict | None:
     """S17: a reply ``go`` / ``do it`` to the message of an ask-level offer applies exactly that proposal with the
     user's grant (``source`` from the authenticated update). ``None`` = nothing to apply (not an open ask offer, no
-    usable source, outside the 24 h window or from before the last STOP)."""
+    usable source, outside the 24 h window or from before the last STOP). PLAN-R3 T5: a stale reschedule offer
+    (:func:`stale`) is set ``expired`` with nothing written and answered once with a plain :data:`APPLY_STALE`
+    notice."""
     from . import phone
     if issuer.valid_source(source) is None:
         return None
@@ -541,10 +584,15 @@ def apply_by_message(conn, chat_id, message_id, now: datetime, source: dict | No
                        (d["offer_id"],)).fetchone()
     if row is None or row["level"] != "ask" or row["status"] != "offered":
         return None
-    if to_utc(now) - to_utc(datetime.fromisoformat(row["created_at"])) > ASK_WINDOW:
-        return None
     data = _data_of(conn)
     if phone.before_stop(data, row["created_at"]) or phone.before_stop(data, now):
+        return None
+    code = stale(conn, row, now)
+    if code:
+        _set(conn, row["id"], now, status="expired", code=code)
+        return {"target": "offer", "offer_id": d["offer_id"], "proposal": row["id"], "request": "expired",
+                "code": code, "confirm": APPLY_STALE[code]}
+    if to_utc(now) - to_utc(datetime.fromisoformat(row["created_at"])) > ASK_WINDOW:
         return None
     out = request(conn, data, row["id"], now, grant_source=source)
     return {"target": "offer", "offer_id": d["offer_id"], "proposal": row["id"], "request": out,

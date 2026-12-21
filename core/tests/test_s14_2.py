@@ -65,7 +65,8 @@ def test_acknowledged_overdue_task_cannot_repeat_due_today(setup):
     assert run(T0, {"todoist": [task(1, "2026-11-23")]}, doc, t)["reason"] == "sent"
     thumbs(data, t, "👍", T0 + H1)
     rec = run(T0 + DAY, {"todoist": [task(1, "2026-11-23", overdue=True)]}, doc, t)
-    assert (rec["reason"], rec["outcome"]) == ("validator:unconfirmed_deadline", "failed")
+    # F12: the refused claim was the whole text: a judged silence (was: failed); nothing more is sent
+    assert (rec["reason"], rec["outcome"]) == ("guard_unsupported", "dropped")
     assert len(t.calls) == 1
 
 

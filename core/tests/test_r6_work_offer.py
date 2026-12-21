@@ -270,7 +270,7 @@ def test_r2_pilot_two_pointer_fallbacks_on_one_day_do_not_collide(pilot):
     r1 = prun(T0, {"todoist": [a]}, [decision("offer", "todoist:21", "Drop forms at 4417 Juniper Crest Ave.",
                                               lane="work")], tg)
     pilot.set({"send": {"ok": "G2"}})                      # the fake imsg is one process per send
-    r2 = prun(T0 + timedelta(minutes=45), {"todoist": [a, b]},
+    r2 = prun(T0 + timedelta(minutes=60), {"todoist": [a, b]},      # F9: an hour apart (was 45 minutes)
               [decision("offer", "todoist:22", "Bring keys to 12 Harbor View Rd.", lane="work")], tg)
     assert (r1["reason"], r1["render_step"], r2["reason"], r2["render_step"]) == ("sent", "pointer", "sent",
                                                                                   "pointer_alt")

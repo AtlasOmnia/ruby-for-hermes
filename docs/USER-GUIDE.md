@@ -10,10 +10,45 @@ quiet hours, privacy and delivery rules before sending a message.
 A fresh install is **practice mode** with every scheduled job paused: Ruby prepares messages and stores them instead of
 sending them. Choosing Max does not turn on live messages.
 
-**Beta 10.5 source preview.** Start with the [community updates](#beta-105-community-updates). [Try the follow-through demos](../README.md#try-follow-through-in-beta-102) to see grouped checks and simulated delivery recovery. The [offline action simulator](../README.md#try-the-beta-9-simulator) runs from source, not from your installed Ruby profile. This guide also covers features from Betas 6 through 8.
+**Beta 11 source preview.** Start with [levels, suggestions and web lookups](#levels-suggestions-and-web-lookups), then the [Beta 10.5 community updates](#beta-105-community-updates). [Try the follow-through demos](../README.md#try-follow-through-in-beta-102) to see grouped checks and simulated delivery recovery. The [offline action simulator](../README.md#try-the-beta-9-simulator) runs from source, not from your installed Ruby profile. This guide also covers features from Betas 6 through 8.
 For the earlier tagged prerelease, see [Beta 5](https://github.com/AtlasOmnia/ruby-for-hermes/releases/tag/v0.1.0-beta.5).
 Platforms: macOS beta, [Linux and Docker](LINUX.md), and native Windows
 practice preview. See [CHANGELOG.md](../CHANGELOG.md). License: [MIT](../LICENSE).
+
+## Levels, suggestions and web lookups
+
+Keep Ruby and its feedback plugin at 0.21.0 together with Controls 0.11.0. This preview includes the Beta 10.4 and
+10.5 changes below.
+
+### What changed
+
+- **Levels change Ruby's rules.** Quiet keeps Ruby's original rules. Balanced, Active, Close and Max each tell Ruby's
+  model what is worth a message at that level. Questions a day go from 1 to 3. See
+  [What each level does](#what-each-level-does).
+- **Max asks on every check.** At Max, Ruby asks its model on every 30-minute check, even when nothing changed.
+- **One message an hour from Ruby's model.** In pilot mode, offers and questions from Ruby's model are at least an
+  hour apart at every level, unless an event starts within 60 minutes or it is time to leave.
+- **Day suggestions** from Active up. See [Day suggestions](#day-suggestions).
+- **Web lookups for event dates**, optional. See
+  [Web lookups for events](#web-lookups-for-events-optional-ruby-prep-profile).
+- **Your own profile names.** See [Use your own Hermes profile names](#use-your-own-hermes-profile-names).
+- **Cleaner messages.** Ruby removes practice notes, reply lines and leading labels its model wrote, and names a task
+  or bill again when a wording check removed its name. From Balanced up, it doesn't send a message whose only
+  question or offer was removed.
+
+### Update
+
+Follow [Upgrading](#upgrading). Upgrading Ruby doesn't install the optional prep worker.
+
+### After updating
+
+- `"$HERMES_PY" core/rubyctl.py status` shows the same mode as before.
+- On **Schedule**, pick one of the five level cards. A sentence on what that level does appears under the cards.
+- Above Quiet, Ruby judges once more on its first check, because the rules changed.
+- In practice mode at Max, Ruby may prepare a message on most checks. Practice mode applies neither the hourly spacing
+  nor the daily caps, so it doesn't show how often pilot mode would text you. Question limits still apply.
+- If you use the llama.cpp client, Ruby's judge now asks for thinking. Calls take longer. Add `"thinking": false` to
+  `judge.json` in Ruby's data folder to turn it off.
 
 ## Beta 10.5 community updates
 
@@ -136,7 +171,7 @@ how often Ruby checks in. `rubyctl.py status` reports the optional job and missi
 - Time zone: Ruby's schedule follows the zone saved in Ruby's settings, not the host's time zone. In Beta 5 and on a
   fresh install that is `America/New_York`. On this branch you can choose another zone; see
   [Change Ruby's time zone](#change-rubys-time-zone).
-- This branch includes [Beta 10.5 community updates](#beta-105-community-updates), [Beta 10.4 TickTick support](https://github.com/AtlasOmnia/ruby-for-hermes/wiki/Beta-10.4-Preview), [Beta 10.3 integrations and feedback](https://github.com/AtlasOmnia/ruby-for-hermes/wiki/Beta-10.3-Preview), the [Beta 10.2 practice examples](../README.md#try-follow-through-in-beta-102), the [Beta 9 simulator](../core/docs/design/beta9-simulation.md), the [Beta 8 preview](#beta-8-preview), the [Beta 7 preview](#beta-7-preview) and [Beta 6 features](#beta-6-features-on-this-branch). Beta 5 added Missions.
+- This branch includes [Beta 11 levels, suggestions and web lookups](#levels-suggestions-and-web-lookups), [Beta 10.5 community updates](#beta-105-community-updates), [Beta 10.4 TickTick support](https://github.com/AtlasOmnia/ruby-for-hermes/wiki/Beta-10.4-Preview), [Beta 10.3 integrations and feedback](https://github.com/AtlasOmnia/ruby-for-hermes/wiki/Beta-10.3-Preview), the [Beta 10.2 practice examples](../README.md#try-follow-through-in-beta-102), the [Beta 9 simulator](../core/docs/design/beta9-simulation.md), the [Beta 8 preview](#beta-8-preview), the [Beta 7 preview](#beta-7-preview) and [Beta 6 features](#beta-6-features-on-this-branch). Beta 5 added Missions.
 - Beta 4 adds [optional Hermes connectors](CONNECTORS.md) and [Linux setup](LINUX.md).
 - Beta 3 adds deadline tracking, owner-approved corrections, checked Todoist changes, demo
   isolation and missed-check reporting. See
@@ -178,6 +213,111 @@ channel and your sources are needed only when you go beyond practice; see
 3. Know how to stop it before you start it: [docs/RECOVERY.md](RECOVERY.md).
 4. Optional: install Ruby Controls, the desktop control board used below:
    [controls/README.md](../controls/README.md#install--rollback).
+
+## Upgrading
+
+Upgrade every part from the same new source, in this order. Run each command from the folder of the new source (the
+one that contains `core/` and `controls/`), with `HERMES_PY` set as in the [quickstart](QUICKSTART.md):
+
+```sh
+HERMES_PY=~/.hermes/hermes-agent/venv/bin/python
+```
+
+1. **Ruby.** Preview, then upgrade:
+
+   ```sh
+   "$HERMES_PY" core/rubyctl.py upgrade --dry-run
+   "$HERMES_PY" core/rubyctl.py upgrade
+   ```
+
+   The dry run writes nothing and lists each installed file as `keep`, `replace`, `copy` or `retire`. A `retire`
+   line is a file of your installed release that the new source doesn't ship; the upgrade removes it. `upgrade`
+   backs up every file it replaces under `~/.hermes/profiles/ruby/workspace/upgrade-backups/<time>/`, snapshots the
+   profile's cron store and keeps your mode (`mode kept: ...`), job ids and paused or running jobs. After copying the
+   files it runs `verify`, which should end with `VERIFY OK`. If it ends with `VERIFY FAILED` and exit code 1, the
+   files are already installed; see [If verify fails after an upgrade](#if-verify-fails-after-an-upgrade). The dry
+   run doesn't run `verify`. `upgrade` refuses when an installed file was edited by hand; `--force` backs such files
+   up and replaces them. It doesn't compare version numbers, so make sure you run it from the new source.
+2. **Hands**, if you installed the optional `ruby-hands` executor:
+
+   ```sh
+   "$HERMES_PY" core/handsctl.py upgrade --dry-run
+   "$HERMES_PY" core/handsctl.py upgrade
+   ```
+
+   It also copies the files first and then runs `verify`, here for the `ruby-hands` profile.
+3. **Prep worker**, if you installed the optional `ruby-prep` profile (new in Beta 11, so not when you come from an
+   earlier release). `upgrade` never touches its `config.yaml`, so your web providers stay as they are:
+
+   ```sh
+   "$HERMES_PY" core/prepctl.py upgrade --dry-run
+   "$HERMES_PY" core/prepctl.py upgrade
+   ```
+
+   It also copies the files first and then runs `verify`, here for the `ruby-prep` profile.
+4. **Ruby Controls**, if you installed it. There is no in-place upgrade: `install_package.py` refuses while
+   `plugins/ruby-controls` exists (`target_exists`). Move the old folder out of `plugins/` (renaming it inside
+   `plugins/` would leave a second plugin there), then install the new package and check it:
+
+   ```sh
+   mv ~/.hermes/profiles/ruby/plugins/ruby-controls ~/.hermes/profiles/ruby/ruby-controls-before-upgrade
+   "$HERMES_PY" controls/scripts/install_package.py --profile-home "$HOME/.hermes/profiles/ruby"
+   "$HERMES_PY" controls/scripts/offline_check.py --profile-home "$HOME/.hermes/profiles/ruby" \
+     --hermes-agent-dir "$HOME/.hermes/hermes-agent"
+   ```
+
+   `ruby-controls` stays in the profile's `plugins.enabled`, and your saved settings in `workspace/controls/` are
+   not touched. Keep the moved folder until you are happy with the new page; to go back, move the new folder out
+   and the old one back. When the check passes, delete the old folder yourself.
+5. **Restart the Hermes gateway** for the `ruby` profile only, so the chat side loads the new reply handling. If you
+   run it in a terminal, stop it and run `hermes -p ruby gateway run` again. Don't start a second copy. If you
+   reinstalled Controls, also restart the process serving the Ruby profile's plugin routes and rescan plugins in
+   Hermes Desktop, as in [Install / rollback](../controls/README.md#install--rollback).
+6. **Check:**
+
+   ```sh
+   "$HERMES_PY" core/rubyctl.py verify
+   "$HERMES_PY" core/rubyctl.py status
+   ```
+
+   Both should show `VERIFY OK`, and `status` the same mode and paused jobs as before. If you installed them, also
+   run `"$HERMES_PY" core/handsctl.py verify` and `"$HERMES_PY" core/prepctl.py verify`.
+
+To go back to an earlier release, run `upgrade` from the earlier source, as in [RECOVERY.md](RECOVERY.md#6-go-back-to-an-earlier-ruby-version).
+
+### If verify fails after an upgrade
+
+`verify` checks the cron jobs of the whole profile, not only Ruby's. For the `ruby` profile it expects exactly the
+jobs that were there when you first installed Ruby, plus Ruby's own: its three jobs, its Ideas routines, the optional
+Missions job and its inbox notification job. A job you added to that profile later doesn't fit, even when it is
+paused. `upgrade` then still copies the new files, and its last lines are:
+
+```
+VERIFY FAILED:
+  profile job IDs differ from baseline, manifest and verified Ideas and mission ownership
+  profile job count 5 != expected 3
+```
+
+The numbers are examples. The exit code is 1. The files of the new release are installed and Ruby's own jobs are
+kept, so don't run `upgrade` again. `upgrade --dry-run` doesn't count the jobs, so it can't warn you.
+
+1. List the jobs in the profile and find the ones that aren't Ruby's:
+
+   ```sh
+   HERMES_HOME=~/.hermes/profiles/ruby hermes cron list --all
+   ```
+
+2. Note the settings of each job you added. Remove it from this profile, or set it up again in another profile and
+   then remove it here.
+3. Run `verify` again and carry on with the remaining upgrade steps:
+
+   ```sh
+   "$HERMES_PY" core/rubyctl.py verify
+   ```
+
+`handsctl.py upgrade` and `prepctl.py upgrade` apply the same rule to the `ruby-hands` and `ruby-prep` profiles and
+print `profile job count N != expected M` under `VERIFY FAILED`. Use `ruby-hands` or `ruby-prep` in the list command
+above, then run `"$HERMES_PY" core/handsctl.py verify` or `"$HERMES_PY" core/prepctl.py verify`.
 
 ## Where can I run Ruby?
 
@@ -250,9 +390,9 @@ Create `~/.hermes/profiles/ruby/imsg.json` (next to `.env`, not in `workspace`).
   "enabled": false,
   "owner": "ruby",
   "prefix": "RUBY",
-  "chat_guid": "iMessage;-;+120****0123",
+  "chat_guid": "iMessage;-;+15550100123",
   "chat_rowid": 42,
-  "allowed_sender": "+120****0123",
+  "allowed_sender": "+15550100123",
   "plain_owner": false
 }
 ```
@@ -272,7 +412,7 @@ See the [binding rules](../core/ruby/imsgcore/config.py). Neither channel was te
 Ruby Controls is Ruby's settings page inside the Hermes desktop app. [Install it](../controls/README.md#install--rollback)
 alongside Ruby, then open **Ruby Controls** from the Hermes sidebar. The page has five places, listed across the top.
 
-![Home in Ruby Controls: what Ruby is doing now, the Pause Ruby button, the two "right now" choices, today's timeline, and the For you and How it's going cards](images/controls-home.png)
+![Home in Ruby Controls: what Ruby is doing now, the Pause Ruby button, the Feedback card, the two "right now" choices, today's timeline, and the For you and How it's going cards](images/controls-home.png)
 
 ### Find your way around
 
@@ -318,7 +458,15 @@ A pause always wins. No level, not even Max, sends anything while Ruby is paused
 These are ceilings, not targets. On Max, Ruby reserves four weekday messages (two on weekends) for your plan and
 check-ins. Startup limits can be lower. To see Ruby's own numbers for a level, open **Show the exact numbers**.
 
-![Schedule in Ruby Controls: the five level cards from Quiet to Max, the hours Ruby is on for weekdays and weekends, the list of busier or calmer times, and a picture of the week](images/controls-schedule.png)
+The limits count Ruby's texts together, such as suggestions, questions, rhythm briefs, day-plan pings, follow-ups
+and check-ins. On top of them, at every level the suggestions and questions Ruby decides to send on its own are at
+least an hour apart, unless an event starts within the hour or it is time to leave. So on Max, 4 an hour is room for
+all kinds of texts together, not a rate of suggestions.
+
+**Practice mode applies neither these limits nor the hourly spacing.** A practice run therefore shows more prepared
+messages than Ruby would send live. The questions-a-day limits below still apply in practice mode.
+
+![Schedule in Ruby Controls: the five level cards from Quiet to Max with what the chosen level does, the hours Ruby is on for weekdays and weekends, the list of busier or calmer times, and a picture of the week](images/controls-schedule.png)
 
 You can use Max in three ways:
 
@@ -328,8 +476,31 @@ You can use Max in three ways:
   [Busier or calmer times](#busier-or-calmer-times).
 - **Max for a while.** On **Home**, choose **Stay close**. See [Change something just for now](#change-something-just-for-now).
 
-Max changes how often Ruby follows up. It does not turn on live messages, and it never overrides a pause or the hours
-you set.
+Max changes how often and how readily Ruby follows up ([what each level does](#what-each-level-does)). It does not
+turn on live messages, and it never overrides a pause or the hours you set.
+
+### What each level does
+
+Besides the numbers above, the level changes the rules Ruby's model decides with on each check:
+
+| Level | How Ruby decides | Questions a day | Can suggest a new day |
+| --- | --- | --- | --- |
+| Quiet | Ruby's original rules: a message only when something is time-sensitive or needs a decision today. Most checks stay silent. | 1 | No |
+| Balanced | A message when something clearly needs you soon, such as an item due today or tomorrow that still needs your step. | 1 | No |
+| Active | Looks a few days ahead, including items you keep putting off, and sends a message when one would clearly help. | 2 | Yes |
+| Close | Expects to send a message on most checks, to help move one open item forward. | 3 | Yes |
+| Max | On every check, looks for the most useful thing to ask about or offer for one item, and stays silent only when there is truly nothing. | 3 | Yes |
+
+- Below Max, Ruby asks its model only when its usual checks see a reason. At Max it asks on every check, even when
+  nothing changed, and each judgment is given at most 25 minutes.
+- When Ruby cannot be sure which level is in force (settings missing or unreadable, closed hours, an Installed or
+  custom level, Max flags that disagree), it uses Quiet's rules.
+- No level gives Ruby a new permission. Every level shares the same safety rules, and nothing it suggests happens
+  until you reply `go` to that message. See [Day suggestions and web lookups](#day-suggestions-and-web-lookups).
+- A message held back by the hour between Ruby's own messages is not lost: Ruby considers the item again at a later
+  check. Day-plan pings, Daily Rhythm briefs, Hands reports and replies to you don't count toward the hour.
+- `rubyctl.py status` shows today's questions against the limit of the level in force, for example `questions 1/2`
+  at Active. When Ruby cannot be sure of the level, it shows the limit of 1.
 
 ### Set the hours Ruby is on
 
@@ -443,9 +614,223 @@ what Ruby is allowed to do. Style also holds the tone and the check-in wording; 
 Every connection is optional, and Ruby works with any of them left empty. A row lists only what your own Hermes
 offers, so no particular to-do app, AI model or chat app is needed. **Where Ruby texts you** has no options in this build. [Connect your phone separately](#connect-your-phone). Ruby never asks for a password here. [More about connections](PROVIDERS.md).
 
-![Setup in Ruby Controls: the Is everything working? card with a status word on each line, and the Connections card with one row per connection](images/controls-setup.png)
+![Setup in Ruby Controls: the Is everything working? card with a status word on each line, the Connections card with one row per connection, the Almanac card, and the Explore fictional practice button](images/controls-setup.png)
 
 Screenshots show the plugin in an isolated demo with fictional data.
+
+## Day suggestions and web lookups
+
+From **Active** up, Ruby may end a message with a concrete suggestion you can accept with one reply. This is a
+preview. Its tests are offline: they use only fictional data, a scripted model and fake services, never a live
+model, live delivery, real Todoist writes or the real search and page services. Apart from the tests, this release
+has been installed and run in one maintainer's `ruby` profile on macOS, where messages Ruby delivered over iMessage
+were observed. Web lookups and the `ruby-prep` worker were not turned on there, and it has not been installed on any
+other platform.
+
+### Day suggestions
+
+A day suggestion offers a new due day for one Todoist task, for example:
+
+> Suggested day: Mon Nov 30. Reply go and I'll move 1 Todoist task to Mon Nov 30 (undo within 24 h).
+
+- **Needs Todoist changes at `ask`.** Ruby suggests days only while the action level of `todoist.reschedule` is
+  `ask`, or `act`, which this build treats as `ask` for anything Ruby's model proposes, so a suggestion never changes
+  Todoist without your reply. The level starts at `practice`, and at `practice` no day suggestions appear at all.
+  Check it with `"$HERMES_PY" core/rubyctl.py level`; raising it is `rubyctl.py level set todoist.reschedule ask`,
+  one step at a time. Ruby refuses until `level` shows the step as `ELIGIBLE` (at least 14 days at `practice`, 15
+  proposals you labelled, 70 % of them useful and no Hands violations), unless you add `--override`, which is
+  recorded as your decision. The change itself is made by the optional `ruby-hands` executor, which needs its own
+  setup.
+- **Which tasks.** One date-only, non-recurring task in a personal or business lane. A task with no due date can get
+  a suggestion too. Ruby needs to know whether the task has a deadline: a suggestion never moves past a deadline, and
+  a task whose deadline Ruby can't read gets none. Never a WORK, local-only or pointer-only item.
+- **Which days.** Code picks the days, not the model: tomorrow, then later days up to the deadline on which nothing
+  Ruby can see is dated, at most 3 days within the next 7. Ruby has no information about how busy a later day is, so
+  a suggestion never says a day is lighter or better.
+- **Accepting.** Reply `go` (or `do it`) to that exact message within 24 hours. Ruby then makes one Todoist due-date
+  change request, for the day only, never a time. A second reply does nothing more.
+- **Too late or changed.** If the suggested day has already passed, or a later check saw the task change, nothing is
+  changed and Ruby replies once, for example "Not done: that day has already passed, so nothing in Todoist changed."
+- In practice mode suggestions are stored, not sent, so there is nothing to accept.
+
+### Web lookups for events (optional `ruby-prep` profile)
+
+If an item's title (for an email, its subject) names a public event or performer and a city, Ruby may offer to look
+up its dates:
+
+> Look up event dates on the web? Exactly these words go to a search service: "Velvet Meridian" "Riverton". Reply
+> "go" to this message to send them.
+
+**What you read is what is sent.** The two quoted parts are the only thing that leaves your computer for the search,
+as the query `"Velvet Meridian" "Riverton"`. Both must be copied from the item's own title, or, for a personal or
+business email, from its subject; the city may also be your own lookup city (below). Nothing is sent unless you
+reply `go` to that message within 24 hours. The answer comes back as one message, for example:
+
+> From the web, not verified: "Velvet Meridian" in Riverton: 2027-05-14, Lantern Hall. Source: events.invalid
+
+**An email's subject is written by whoever sent it.** So anyone who can email you can choose the words such an
+offer would use. Ruby shows you those exact words, sends nothing until you reply `go`, never uses work mail, refuses
+a subject with a recognised health word, and shows the answer only as fixed fields (dates, venue, source) labelled
+"From the web, not verified". Treat a lookup offer for an email from someone you don't know with care.
+
+- **When.** Only at Active, Close or Max, only while day suggestions are on (Todoist changes at `ask`), and only once
+  the `ruby-prep` profile is installed.
+- **Never for** WORK, local-only or pointer-only items, or anything that looks health-related: an item whose
+  category is `health`; an item with a `health` question, goal or learned fact linked to it (a question or answer
+  about that item); or any of about 60 listed words anywhere in the item, such as "clinic", "doctor", "Dr",
+  "dentist", "therapy", "hospital", "pharmacy", "appointment", "fertility", "IVF" or "support group". Ruby checks
+  again when you reply `go`. The list also blocks ordinary uses of those words, such as a band called "Therapy
+  Lanterns". A word list cannot catch every health topic: a health item without any listed word is not caught, so
+  read the quoted words before you reply. A health fact Ruby knows about you in general does not block lookups for
+  unrelated items; only word matches and records linked to the item do.
+- **Limits.** At most 3 lookups a day. A lookup that gets no answer within 2 hours ends with "did not complete". The
+  worker reads at most 3 pages, 8000 characters each, within 60 seconds.
+- **Dates are not checked for you.** Code checks that the date is a real date and that the city matches, but it
+  does not refuse a past or cancelled event; treat the answer as a lead and check the source site.
+- The web search and page-text providers you chose for the `ruby-prep` profile in Hermes receive the words and page
+  addresses. See [SECURITY.md](../SECURITY.md#network-access) for exactly what goes where.
+
+#### Set your lookup city
+
+To let Ruby use one city that is not in the item's title, create `~/.hermes/profiles/ruby/workspace/prep_lookup.json`
+(Ruby's data directory) yourself:
+
+```json
+{"schema": "ruby-prep-lookup/v1", "city": "Riverton"}
+```
+
+It must have exactly these two keys and be a plain file (not a link) of at most 1 KB, and the city must be 2-32
+characters of letters, digits, spaces and `' ’ & . -`. Otherwise Ruby ignores it. Ruby's own model sees this city.
+Delete the file to stop using it. Nothing else writes this file.
+
+#### Connect a web search provider
+
+The prep worker has no search service of its own. It calls Hermes' own web tools with the providers chosen for the
+`ruby-prep` profile:
+
+| Setting in `~/.hermes/profiles/ruby-prep/config.yaml` | Used for |
+| --- | --- |
+| `web.search_backend`, else `web.backend` | The web search |
+| `web.extract_backend`, else `web.backend` | Reading the text of each result page |
+| `web.use_gateway: true` | Hermes' managed tool gateway, when neither of the above is set |
+| `web.keyless_rescue`, `web.keyless_fallback` | Set both to `false` to stop Hermes retrying a failed call on its free keyless providers |
+
+Set them with `hermes -p ruby-prep tools` (interactive), or one by one with
+`hermes -p ruby-prep config set web.search_backend <provider>` and the same for the other keys. `tools` asks for
+any key the provider needs and keeps it in that profile.
+Hermes' automatic choice and its free keyless tier don't count: with no provider named, the worker sends nothing and
+the lookup ends with "did not complete". `"$HERMES_PY" core/prepctl.py verify` says whether both are set, without
+printing names or keys. It doesn't test that they work.
+
+#### Install the prep profile (paused)
+
+From the repository root:
+
+```sh
+"$HERMES_PY" core/prepctl.py install --dry-run
+"$HERMES_PY" core/prepctl.py install
+```
+
+This creates the `ruby-prep` profile with a no-agent config (`toolsets: []`, no model, no MCP) if it has none yet,
+copies the worker files, creates its queue folders (mode 0700) and adds one job, `[ruby-prep] Poll` (every minute
+from 08:00 to 22:59), **paused**. Then, yourself:
+
+1. Pick the web providers with Hermes' own setup for that profile: run `hermes -p ruby-prep tools` and choose a web
+   search provider and a page-text provider. Hermes stores the choice in the profile's `config.yaml`
+   (`web.search_backend` and `web.extract_backend`, or `web.backend` for both) and asks for any key the provider
+   needs. The `web:` section is yours: `prepctl.py install` keeps an existing `config.yaml`, `upgrade` never touches
+   it, and `prepctl.py` never reads or prints a key. Ruby has no provider of its own; with none chosen, every lookup
+   ends with "did not complete". To keep Hermes from retrying a failed call on its keyless free-tier providers, set
+   `web.keyless_rescue` and `web.keyless_fallback` to `false` in that profile. `tools` is interactive; without a
+   terminal menu, set the same keys with Hermes' `config set`:
+
+   ```sh
+   hermes -p ruby-prep config set web.search_backend <provider>
+   hermes -p ruby-prep config set web.extract_backend <provider>
+   hermes -p ruby-prep config set web.keyless_rescue false
+   hermes -p ruby-prep config set web.keyless_fallback false
+   ```
+
+   A provider that needs a key still needs it in that profile; `config set` doesn't ask for one.
+2. Write `~/.hermes/profiles/ruby-prep/workspace/prep.json`. `grant_source` is required and lists the chat and user
+   ids whose `go` replies count, as in the `ruby-hands` setup; `model` points at your local model on a loopback
+   address. Without a valid file the worker does nothing.
+
+   ```json
+   {"grant_source": {"chat_id": "123456789", "user_ids": ["123456789"]},
+    "model": {"base_url": "http://127.0.0.1:8080", "model": "<model id>", "client": "llama.cpp"}}
+   ```
+
+   `client` is `llama.cpp` (the model is asked to think) or `openai-local` (no thinking).
+   This file is not the older `config/prep.example.json`, which belongs to a different, earlier feature.
+3. Run `"$HERMES_PY" core/prepctl.py verify`. It checks the files, the job (no-agent, no toolsets) and the queue, and
+   says whether a web search provider and a page-text provider are configured for the profile, without printing any
+   name or key; if one is missing it fails and tells you to run `hermes -p ruby-prep tools`. It does not check
+   `prep.json`, or that the chosen providers work.
+4. When you are ready, resume the job: `HERMES_HOME=~/.hermes/profiles/ruby-prep hermes cron resume <job id>`.
+   `install` prints this line with the job id; `HERMES_HOME=~/.hermes/profiles/ruby-prep hermes cron list --all`
+   lists it too. (`install --activate` creates it active instead.)
+
+Ruby offers lookups only while the worker is actually polling: the worker leaves a small heartbeat on each poll, and
+Ruby needs one from the last 10 minutes. While the job is paused, or its `prep.json` is missing or names no model,
+Ruby offers no lookups. If you reply `go` to an older offer after the worker stopped, you get "Not sent: the lookup
+could not be started."
+
+No Ruby command reports the heartbeat yet. To see whether the worker is polling, check the job and the heartbeat file:
+
+```sh
+HERMES_HOME=~/.hermes/profiles/ruby-prep hermes cron list --all
+cat ~/.hermes/profiles/ruby-prep/workspace/queue/worker-heartbeat
+```
+
+The file holds the time of the last poll in UTC. If it is missing or more than 10 minutes old, Ruby offers no
+lookups: the job is paused or outside its 08:00 to 22:59 schedule, or its `prep.json` is missing or names no model.
+
+#### Remove the prep profile
+
+```sh
+"$HERMES_PY" core/prepctl.py uninstall --dry-run
+"$HERMES_PY" core/prepctl.py uninstall
+```
+
+This removes the job, the installed files and the config `prepctl.py` wrote (if you changed it, for example with
+your `web:` section, a copy is kept in the archive under `modified-files/`), and moves the rest of the prep workspace
+(queue, manifest, `prep.json`, logs) to `~/.hermes/profiles/ruby-prep/prep-archive/removed-<time>/`. From Ruby's next
+check on, no lookups are offered; a lookup still open ends with "did not complete". It leaves the profile's `.env`:
+delete any provider key there yourself. Ruby keeps its own record of past lookups in its store, and your `prep_lookup.json` stays
+until you delete it. The `ruby-prep` profile itself also stays: Hermes still lists it, with the files Hermes keeps in
+every profile (such as `SOUL.md`, `cron/`, `logs/` and `backups/`). Remove the profile with Hermes if you want it gone.
+
+## Use your own Hermes profile names
+
+Ruby can read the conversations and memory notes of up to four of your Hermes profiles, and ask them one short
+look-up question. It knows them by role: your main profile (`default`), a `business` profile, a `work` profile and a
+`work-email` profile. If your profiles have other names, tell Ruby which one fills which role. Add `profile_names` to
+`~/.hermes/profiles/ruby/workspace/scan.json`. In this fictional example the profiles are called `acme`, `dayjob` and
+`dayjob-mail`:
+
+```json
+"profile_names": {"business": "acme", "work": "dayjob", "work-email": "dayjob-mail"}
+```
+
+- List only the roles you need. A role you leave out keeps its built-in name. Without `profile_names` nothing changes.
+- The role decides how Ruby treats the profile, not the name. Whatever fills `work` or `work-email` is treated as
+  work, with every work rule in this guide, and no setting in `scan.json` can give that role the personal or business
+  lane. `work-email` is the one Ruby treats as running a local model.
+- Each profile is read from its own folder only. Ruby refuses the whole file when a profile folder it would read
+  (a mapped role, a built-in role or an extra store) is a symlink, or is the same folder as another one it reads, or
+  lies inside it. It also refuses a `path`, `memories_dir` or `memory.mnemosyne` path that points into another
+  profile's folder (for any profile but `default`, that includes the Hermes folder outside `profiles/`), or that is
+  also, contains or lies inside a path another profile reads. Ruby checks the paths you set, not where your files
+  came from: a work note you copy into a personal profile's folder yourself is read as personal.
+- Everywhere else in `scan.json` and `asks.json` use the real profile name: under `stores`, under
+  `memory.mnemosyne` and in `targets`. Ruby also records the real name, so its history stays valid if you add this
+  setting later.
+- Ruby refuses the whole file, and scans and asks nothing, when a role is unknown, a name is not a valid profile
+  name, two roles name the same profile, a name is `default`, `ruby` or the built-in name of another role, or the
+  same profile is also listed under `extra_stores`. `default` always means your main profile.
+- A named profile that does not exist yet is skipped, the same as a missing built-in profile.
+- Look-up questions still need the separate routing plugin, and it must list the real profile names.
 
 ## Change Ruby's time zone
 
@@ -657,6 +1042,17 @@ starts the record.
   delivery or real Todoist writes; they were run only on synthetic fixtures.
 - Beta 6 features with a live Hermes Kanban board, a live model provider through Hermes, a real
   OpenAI-compatible server, a live gateway for inbox notifications, or the real Almanac app.
+- [Day suggestions and web lookups](#day-suggestions-and-web-lookups) with a live model, live delivery or real
+  Todoist writes; the `ruby-prep` worker (`core/prepctl.py`) with any real web provider configured in Hermes, a real
+  local model or a live install. The tests use a scripted model and fakes in place of Hermes' web tools only; no real
+  provider was called.
+- The level rules, day suggestions, web lookups and profile names on Linux or Windows. They were tested on macOS
+  only. On Windows, the prep worker's heartbeat needs Python 3.13 or newer.
+- Whether the level rules make Ruby more useful. An evaluation with a real local model on fictional cases did not meet
+  its own pass rule: at Max the model often sent a message where the case expected silence. A rerun with the hourly
+  spacing in place gave the same result.
+- The **Explore fictional practice** button in Setup outside a synthetic test root. On a normal install it says
+  "Fictional practice is not available here."
 - The host relay with a real parent assistant or chat platform.
 
 ## Optional connections and limitations

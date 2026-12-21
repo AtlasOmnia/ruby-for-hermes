@@ -79,7 +79,8 @@ def test_fact_cannot_supply_an_unrelated_deadline(pilot):
     t = FakeTelegram()
     doc = decision("offer", "todoist:1", "Grab groceries, and the Halvorsen sprinkler binder is due.")
     rec = run(T0, {"todoist": [PERSONAL_TASK]}, doc, t)
-    assert rec["reason"] == "validator:unconfirmed_deadline" and not t.calls
+    # F12: the refused claim was the whole text: a judged silence (was: failed); nothing is sent
+    assert rec["reason"] == "guard_unsupported" and not t.calls
 
 
 def test_personal_fact_words_are_not_restricted(pilot):

@@ -47,7 +47,7 @@ def _state(client, auth):
 def test_state_0_4_0_asks_v4_first(host):
     client, auth = host
     st = _state(client, auth)
-    assert st["version"] == "0.10.1"
+    assert st["version"] == "0.11.0"
     if st["contract"] == "ruby-controls/v4":
         assert st["contract_sha256"] == st["describe"]["contract_sha256"] == V4
         assert st["describe"]["levels"] == ["quiet", "balanced", "active", "close", "max"]

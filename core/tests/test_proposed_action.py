@@ -289,7 +289,8 @@ def offer_doc(action=None, text="Two chores are a week overdue; they were due on
 def test_proposed_dates_cannot_ground_the_original_deadline(pilot, qroot):
     doc = offer_doc(pa(), text="Two chores have been overdue for a week; Monday and Tuesday look open.")
     row, tg, _ = _tick(pilot, overdue_records(3, 0), doc)
-    assert (row["reason"], row["outcome"]) == ("validator:unconfirmed_deadline", "failed")
+    # F12: the refused claim was the whole text: a judged silence before any action (was: failed)
+    assert (row["reason"], row["outcome"]) == ("guard_unsupported", "dropped")
     assert "action_outcome" not in row and not tg.calls and incoming(qroot) == []
     assert store.open_store(pilot).execute("SELECT count(*) FROM proposals").fetchone()[0] == 0
 
@@ -363,9 +364,11 @@ def test_shadow_mode_action_is_a_practice_line_in_the_shadow_offer(data_dir, qro
     assert o["shadow"] == 1 and "would move 2 Todoist tasks" in o["text"]
 
 
-def test_act_offer_request_has_no_grant_so_hands_refuses_and_nothing_moves(pilot, tmp_path, monkeypatch):
+def test_act_offer_request_has_no_grant_so_hands_refuses_and_nothing_moves(pilot, qroot, tmp_path, monkeypatch):
     """S17 (protocol v2): the executor ignores the request ``level``; an act-level request carries no user grant,
-    so hands refuses it (``no_grant``), nothing moves and no report is sent."""
+    so hands refuses it (``no_grant``), nothing moves and no report is sent. PLAN-R3 T3/T4 (RC10, recorded edit): the
+    judge path handles ``act`` as ``ask``, so the tick sends the ask-level offer, enqueues no request, the executor has
+    nothing to run and nothing moves."""
     hands_data = tmp_path / "hands" / "workspace"
     with FakeTodoist() as fake:
         (hands_data / "hands.json").write_text(json.dumps({"todoist_base_url": fake.base_url,
@@ -382,12 +385,14 @@ def test_act_offer_request_has_no_grant_so_hands_refuses_and_nothing_moves(pilot
         acting.set_level(conn, TYPE, "ask", by="j", now=T0 - timedelta(days=30), override=True)
         acting.set_level(conn, TYPE, "act", by="j", now=T0 - timedelta(days=1), override=True)
         row, tg, _ = _tick(pilot, records, offer_doc(pa()))
-        assert row["action_outcome"] == "act:requested" and tg.calls == []
+        assert row["action_outcome"] == "act_as_ask" and len(tg.calls) == 1
+        assert "Reply go and I'll move 2 Todoist tasks" in tg.texts()[0]
+        assert incoming(qroot) == []
         executor.run_once(now=T0 + timedelta(minutes=1), data=hands_data)
         assert fake.tasks == before and not any(m == "POST" for m, _, _ in fake.requests)
         acting.collect(conn, pilot, paths.load_config(pilot), T0 + timedelta(minutes=31), transport=tg)
         p = conn.execute("SELECT * FROM proposals").fetchone()
-        assert (p["status"], p["code"]) == ("refused", "no_grant") and tg.calls == []
+        assert (p["level"], p["status"], p["offer_id"]) == ("ask", "offered", row["offer_id"]) and len(tg.calls) == 1
 
 
 # ---------- dream connect: stored overnight, acted on only by a daytime tick ----------
@@ -479,7 +484,8 @@ def test_dream_suggestion_does_not_prove_a_deadline(pilot, qroot, morning_dream_
     d = decision("offer", item_ref=cand["item_ref"], text="Monday is chore day; one overdue chore fits there.",
                  trigger="plan")
     row, tg, _ = _tick(pilot, records, d, now=T0)
-    assert (row["reason"], row["outcome"]) == ("validator:unconfirmed_deadline", "failed")
+    # F12: the refused claim was the whole text: a judged silence before any action (was: failed)
+    assert (row["reason"], row["outcome"]) == ("guard_unsupported", "dropped")
     assert "action_outcome" not in row and not tg.calls and incoming(qroot) == []
     assert conn.execute("SELECT count(*) FROM proposals").fetchone()[0] == 0
 

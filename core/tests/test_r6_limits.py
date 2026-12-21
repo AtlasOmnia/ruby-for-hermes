@@ -326,5 +326,7 @@ def test_tick_world_sends_what_the_level_allows(tmp_path, monkeypatch, setting):
     elif setting == "close":
         assert len(offers) == 9 and counted == 9
     else:
-        assert len(offers) <= 12 and counted == 12
+        # F9 recorded pin edit (was: len(offers) <= 12 and counted == 12): judge offers are now also at least an hour
+        # apart, so this world's half-hourly Max checks send every other one (10) plus Max's own reset
+        assert len(offers) == 10 and counted == 11 and "judge_spacing" in reasons
     assert counted <= sb.HARD_CEILING["weekday"]

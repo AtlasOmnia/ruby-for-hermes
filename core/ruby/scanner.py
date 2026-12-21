@@ -34,6 +34,13 @@ scan is dropped and counted), per store and per scan (remainder deferred to the 
 mark stops at the last processed row). Text is sanitized (injected memory/context blocks removed, directive
 patterns and invisible characters redacted, code fences neutralised) and marked untrusted by the prompt.
 Excerpt text lives in memory only; it is never persisted.
+
+**Profile names** (``scan.json`` ``profile_names``, optional): ``business``, ``work`` and ``work-email`` are ROLES. A
+user whose Hermes profiles have other names maps each role to the real profile name, for example
+``{"business": "acme", "work": "dayjob", "work-email": "dayjob-mail"}``. The named profile then IS that built-in
+store: same lane (fixed by the role, never by the name), same sources, caps and rules. Everything else in the settings
+and in the store (``stores`` entries, ``memory.mnemosyne`` keys, watermarks, ``<profile>:<id>`` refs) names the real
+profile, because Hermes stamps sessions with it. Absent = the role names are the profile names (:func:`parse_profile_names`).
 """
 from __future__ import annotations
 
@@ -54,6 +61,8 @@ from .sqlite_observer import ReadOnlyConnection
 SCHEMA = "ruby-scan/v1"
 FILE_NAME = "scan.json"
 PROFILES = ("default", "business", "work", "work-email")
+ROLES = PROFILES[1:]  # the built-in roles a differently named Hermes profile may fill (``profile_names``); never default
+PROFILE_NAMES_KEY = "profile_names"
 RUBY_PROFILE = "ruby"
 RUBY_ASK_TAG = "[ruby-ask]"
 RUBY_ORIGIN_KEY = "ruby_origin"
@@ -68,7 +77,7 @@ DEFAULT_SOURCES = ["local", "tui", "gui", "desktop", "telegram", "api_server"]
 # built-in stores (their global ``sources`` may not contain it); subagent/kanban/oneshot/tool are never sources.
 KNOWN_SOURCES = ("local", "tui", "gui", "desktop", "telegram", "api_server", "cron", "bot_room")
 EXTRA_LANES = ("personal", "business")  # never work for an added store
-PROFILE_NAME_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
+PROFILE_NAME_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}\Z")   # F11 (G3-9): \Z, never $ (a final newline)
 EXTRA_STORE_KEYS = {"profile", "lane", "sources", "path", "memories_dir", "local_only", "enabled"}
 EXCLUDED_CREATED_SOURCES = ["cron", "subagent", "kanban", "oneshot", "tool", "process_complete",
                             "async_delegation_complete", "internal_notification", "model_switch"]
@@ -135,7 +144,78 @@ def _default_paths(root: Path, profile: str) -> tuple[Path, Path]:
     return home / "state.db", home / "memories"
 
 
-def _stores(root: Path, given) -> list[dict]:
+def parse_profile_names(given) -> dict[str, str]:
+    """``profile_names``: role -> the real Hermes profile name filling it. ``{}`` when absent (or every entry names
+    the role itself). Fail closed: only the roles in :data:`ROLES`; a valid profile name; never ``default``, Ruby's
+    own profile or the built-in name of another role (a swap would move a work profile into another lane); two roles
+    never share one profile. Raises ConfigError."""
+    if given is None:
+        return {}
+    if not isinstance(given, dict):
+        raise ConfigError(f"{PROFILE_NAMES_KEY} must map a role {ROLES} to a profile name")
+    out: dict[str, str] = {}
+    for role, name in given.items():
+        if role not in ROLES:
+            raise ConfigError(f"{PROFILE_NAMES_KEY}: unknown role {role!r}; roles are {ROLES}")
+        if not isinstance(name, str) or not PROFILE_NAME_RE.match(name):
+            raise ConfigError(f"{PROFILE_NAMES_KEY}: {role} needs a profile name")
+        if name == RUBY_PROFILE:
+            raise ConfigError("Ruby never scans its own profile")
+        if name != role and name in PROFILES:
+            raise ConfigError(f"{PROFILE_NAMES_KEY}: {name!r} is a built-in profile and cannot fill the {role} role")
+        if name != role:
+            out[role] = name
+    if len(set(out.values())) != len(out):
+        raise ConfigError(f"{PROFILE_NAMES_KEY}: one profile cannot fill two roles")
+    return out
+
+
+def effective_profiles(names=None) -> tuple:
+    """The four built-in profiles under their real names, in :data:`PROFILES` order."""
+    names = names or {}
+    return tuple(names.get(p, p) for p in PROFILES)
+
+
+def profile_role(profile, names=None) -> str | None:
+    """The built-in role (``default`` included) the real profile ``profile`` fills, else None. A role name that
+    ``profile_names`` gave to another profile is no longer a profile in scope."""
+    for role, real in zip(PROFILES, effective_profiles(names)):
+        if real == profile:
+            return role
+    return None
+
+
+def _read_doc(path: Path):
+    """``scan.json`` as JSON. A repeated ``profile_names`` key, or a role given twice inside it, is refused (plain
+    ``json.loads`` would silently keep the last one)."""
+    class Repeated(dict):
+        pass
+
+    def pairs(items):
+        d = dict(items)
+        if [k for k, _ in items].count(PROFILE_NAMES_KEY) > 1 or isinstance(d.get(PROFILE_NAMES_KEY), Repeated):
+            raise ConfigError(f"{PROFILE_NAMES_KEY}: a key is given twice")
+        return Repeated(d) if len(d) != len(items) else d
+    return json.loads(path.read_text(), object_pairs_hook=pairs)
+
+
+def load_profile_names(data_dir) -> dict[str, str]:
+    """The ``profile_names`` of ``scan.json`` for the other readers (asks, status): ``{}`` when the file or the key is
+    absent. An unreadable file is a ConfigError (whether a mapping exists is then unknown)."""
+    path = Path(data_dir) / FILE_NAME
+    if not path.exists():
+        return {}
+    try:
+        doc = _read_doc(path)
+    except (OSError, json.JSONDecodeError) as exc:
+        raise ConfigError(f"scan.json unreadable: {type(exc).__name__}") from exc
+    if not isinstance(doc, dict):
+        raise ConfigError("scan config must be an object")
+    return parse_profile_names(doc.get(PROFILE_NAMES_KEY))
+
+
+def _stores(root: Path, given, names=None) -> list[dict]:
+    profiles = effective_profiles(names)
     if not isinstance(given, list):
         raise ConfigError("stores must be a list")
     by_profile: dict[str, dict] = {}
@@ -145,15 +225,15 @@ def _stores(root: Path, given) -> list[dict]:
         p = e["profile"]
         if p == RUBY_PROFILE:
             raise ConfigError("Ruby never scans its own profile")
-        if p not in PROFILES:
-            raise ConfigError(f"profile {p!r} is outside the approved scan scope {PROFILES}")
+        if p not in profiles:
+            raise ConfigError(f"profile {p!r} is outside the approved scan scope {profiles}")
         unknown = set(e) - {"profile", "path", "lane", "local_only", "memories_dir", "enabled"}
         if unknown:
             raise ConfigError(f"unknown store keys: {sorted(unknown)}")
         by_profile[p] = e
     out = []
     ruby_home = _ruby_home(root)
-    for p in PROFILES:
+    for role, p in zip(PROFILES, profiles):  # ``p`` is the real profile; the lane rules belong to its role
         e = by_profile.get(p, {})
         if e.get("enabled", True) is False:
             continue
@@ -163,18 +243,18 @@ def _stores(root: Path, given) -> list[dict]:
         for x in (path, mdir):
             if _inside(x, ruby_home):
                 raise ConfigError("a scan path points into Ruby's own profile")
-        lane = e.get("lane", DEFAULT_LANES[p])
+        lane = e.get("lane", DEFAULT_LANES[role])
         if lane not in LANES:
             raise ConfigError(f"unknown lane {lane!r}")
-        if p in FIXED_LANES and lane != FIXED_LANES[p]:
-            raise ConfigError(f"profile {p!r} lane is fixed to {FIXED_LANES[p]!r}")
+        if role in FIXED_LANES and lane != FIXED_LANES[role]:
+            raise ConfigError(f"profile {p!r} lane is fixed to {FIXED_LANES[role]!r}")
         local_only = lane == "work" or bool(e.get("local_only", False))
         out.append({"profile": p, "path": path, "memories_dir": mdir, "lane": lane, "local_only": local_only,
                     "sources": None, "extra": False})
     return out
 
 
-def _extra_stores(root: Path, given) -> list[dict]:
+def _extra_stores(root: Path, given, names=None) -> list[dict]:
     """Additional read-only stores declared in ``extra_stores`` (S8). Each needs an existing, non-Ruby, non-built-in
     profile, a lane in :data:`EXTRA_LANES` (never work) and a non-empty ``sources`` allowlist from
     :data:`KNOWN_SOURCES` (the only place ``cron`` can be admitted). Raises ConfigError."""
@@ -193,7 +273,7 @@ def _extra_stores(root: Path, given) -> list[dict]:
             raise ConfigError("Ruby never scans its own profile")
         if not PROFILE_NAME_RE.match(p):
             raise ConfigError(f"extra store profile {p!r} is not a profile name")
-        if p in PROFILES:
+        if p in PROFILES or p in effective_profiles(names):  # a role name stays reserved when another profile fills it
             raise ConfigError(f"profile {p!r} is a built-in store; configure it under stores")
         if p in seen:
             raise ConfigError(f"extra store {p!r} declared twice")
@@ -225,14 +305,55 @@ def _extra_stores(root: Path, given) -> list[dict]:
     return out
 
 
+def _check_store_paths(root: Path, stores: list[dict], mnemosyne: dict) -> None:
+    """F11 (G3-3): what a store reads is its own profile's data, so its lane is the lane of the data. Fail closed:
+    - a store's profile directory (``profiles/<name>``: a mapped role, a built-in role or an extra store) is never a
+      symlink, and its real path never equals or lies inside another store's;
+    - a ``path``, ``memories_dir`` or ``memory.mnemosyne`` path never resolves inside another profile's directory
+      (``profiles/<other>``, or the Hermes root outside ``profiles/`` for anyone but ``default``), and never equals or
+      lies inside (or contains) a path or profile directory of another store, wherever it is.
+    The Hermes root itself (``hermes_root``, the ``default`` profile's home) is the user's own setting and may be a
+    symlink. Raises ConfigError."""
+    real_root, real_profiles = root.resolve(), (root / "profiles").resolve()
+
+    def within(x: Path, y: Path) -> bool:
+        return x == y or y in x.parents
+
+    def owner(x: Path) -> str | None:
+        if within(x, real_profiles):
+            return x.relative_to(real_profiles).parts[0] if x != real_profiles else ""
+        return "default" if within(x, real_root) else None
+
+    own: dict[str, list[Path]] = {}
+    for s in stores:
+        p = s["profile"]
+        homes = []
+        if p != "default":
+            home = root / "profiles" / p
+            if home.is_symlink():
+                raise ConfigError(f"profile {p!r}: its directory is a symlink; Ruby reads a profile's own directory "
+                                  "only")
+            homes.append(home.resolve())
+        paths = [Path(x).resolve() for x in (s["path"], s["memories_dir"], mnemosyne.get(p)) if x is not None]
+        for x in paths:
+            if owner(x) not in (None, p):
+                raise ConfigError(f"profile {p!r}: a scan path points into another profile's directory")
+        own[p] = homes + paths
+    for p, mine in own.items():
+        for q, theirs in own.items():
+            if q != p and any(within(x, y) or within(y, x) for x in mine for y in theirs):
+                raise ConfigError(f"profile {p!r}: a scan path or its directory is also another store's ({q!r})")
+
+
 def parse_config(doc) -> dict:
     if not isinstance(doc, dict):
         raise ConfigError("scan config must be an object")
     if doc.get("schema", SCHEMA) != SCHEMA:
         raise ConfigError(f"schema must be {SCHEMA}")
-    unknown = set(doc) - set(DEFAULTS) - {"schema", "_comment"}
+    unknown = set(doc) - set(DEFAULTS) - {"schema", "_comment", PROFILE_NAMES_KEY}
     if unknown:
         raise ConfigError(f"unknown scan config keys: {sorted(unknown)}")
+    names = parse_profile_names(doc.get(PROFILE_NAMES_KEY))
     cfg = copy.deepcopy(DEFAULTS)
     for k, v in doc.items():
         if k in ("caps", "memory"):
@@ -242,7 +363,7 @@ def parse_config(doc) -> dict:
             if extra:
                 raise ConfigError(f"unknown {k} keys: {sorted(extra)}")
             cfg[k].update(v)
-        elif k not in ("schema", "_comment"):
+        elif k not in ("schema", "_comment", PROFILE_NAMES_KEY):
             cfg[k] = v
     cfg["schema"] = SCHEMA
     if not isinstance(cfg["enabled"], bool) or not isinstance(cfg["telegram_dm_only"], bool):
@@ -274,8 +395,8 @@ def parse_config(doc) -> dict:
         _posint(m[k], f"memory.{k}")
     if not isinstance(m["mnemosyne"], dict):
         raise ConfigError("memory.mnemosyne must map profile -> db path")
-    extra = _extra_stores(root, cfg["extra_stores"])
-    scope = set(PROFILES) | {s["profile"] for s in extra}
+    extra = _extra_stores(root, cfg["extra_stores"], names)
+    scope = set(effective_profiles(names)) | {s["profile"] for s in extra}
     mn = {}
     for p, path in m["mnemosyne"].items():
         if p not in scope:
@@ -288,8 +409,11 @@ def parse_config(doc) -> dict:
     v = m["mnemosyne_min_importance"]
     if isinstance(v, bool) or not isinstance(v, (int, float)) or not 0 <= v <= 1:
         raise ConfigError("memory.mnemosyne_min_importance must be in [0, 1]")
-    cfg["stores"] = _stores(root, cfg["stores"]) + extra
+    cfg["stores"] = _stores(root, cfg["stores"], names) + extra
+    _check_store_paths(root, cfg["stores"], mn)
     cfg["extra_stores"] = [s["profile"] for s in extra]
+    if names:  # only present when set: without the setting the parsed config is exactly what it always was
+        cfg[PROFILE_NAMES_KEY] = names
     return cfg
 
 
@@ -304,7 +428,7 @@ def load(data_dir: Path) -> dict | None:
     if not path.exists():
         return None
     try:
-        doc = json.loads(path.read_text())
+        doc = _read_doc(path)
     except (OSError, json.JSONDecodeError) as exc:
         raise ConfigError(f"scan.json unreadable: {type(exc).__name__}") from exc
     from . import planning_boundary, planning_firewall

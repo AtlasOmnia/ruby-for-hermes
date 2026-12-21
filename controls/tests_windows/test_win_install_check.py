@@ -145,6 +145,26 @@ def test_offline_check_passes_on_a_complete_install(tmp_path, need_ruby):
     assert c["read_only"] == {"ok": True}
 
 
+def test_offline_check_ignores_sqlite_sidecars_a_reader_left_behind(tmp_path, need_ruby):
+    """R2: after any `rubyctl status` the WAL store keeps ruby.db-wal / -shm; the check's own Ruby children close the
+    last connection, so SQLite removes them. That is not a write by the check: ruby.db must be byte-identical."""
+    home = _home(tmp_path)
+    rc, _ = _run("install_package.py", "--profile-home", str(home))
+    assert rc == 0
+    (home / "config.yaml").write_text(ENABLED, encoding="utf-8")
+    ws = home / "workspace"
+    make = ("import os, sqlite3, sys; from pathlib import Path; sys.path.insert(0, sys.argv[1]); from ruby import store; "
+            "store.open_store(Path(sys.argv[2])).close(); r = sqlite3.connect(os.path.join(sys.argv[2], 'ruby.db')); "
+            "r.execute('SELECT count(*) FROM sqlite_master').fetchone(); os._exit(0)")
+    subprocess.run([sys.executable, "-B", "-c", make, str(home / "scripts"), str(ws)], check=True, timeout=120)
+    assert (ws / "ruby.db-wal").exists() and (ws / "ruby.db-shm").exists()
+    main_before = (ws / "ruby.db").read_bytes()
+    rc, chk = _run("offline_check.py", "--profile-home", str(home))
+    assert chk["checks"]["read_only"] == {"ok": True}, chk["checks"]["read_only"]
+    assert rc == 0 and chk["ok"], json.dumps(chk["checks"], indent=1)
+    assert (ws / "ruby.db").read_bytes() == main_before
+
+
 def test_offline_check_flags_a_tampered_contract(tmp_path):
     home = _home(tmp_path, ruby=False)
     assert _run("install_package.py", "--profile-home", str(home))[0] == 0

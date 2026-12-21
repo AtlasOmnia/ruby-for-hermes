@@ -3,7 +3,9 @@ send/silent decision now.
 
 Rules (code, not prompt):
 - ≤ ``DAILY_MAX`` (1) question per local day, counted inside the band caps (a live question is an offer row, so
-  ``caps.send_decision`` counts it; shadow is uncapped as for offers), never overnight (no band).
+  ``caps.send_decision`` counts it; shadow is uncapped as for offers), never overnight (no band). PLAN-R3 T4 (J5): the
+  daily cap follows the tick's trusted support level (:func:`daily_max`, :data:`LEVEL_DAILY_MAX`): 1 at Quiet and
+  Balanced, 2 at Active, 3 at Close and Max; any other or doubtful level keeps ``DAILY_MAX``.
 - Never the same question twice in ``REPEAT_DAYS`` (30): the key is the sorted set of normalized content words, so
   case, punctuation and word order do not make a new question. Never the same item twice in 30 days either.
 - Never when an active user answer already settles the learned-profile slot (category + topic) the question names.
@@ -29,6 +31,7 @@ from . import learned, store
 from .schedule import band_at, local_day_bounds, to_utc
 
 DAILY_MAX = 1
+LEVEL_DAILY_MAX = {"quiet": 1, "balanced": 1, "active": 2, "close": 3, "max": 3}   # PLAN-R3 J5
 REPEAT_DAYS = 30
 ANSWER_WINDOW = timedelta(hours=72)  # long enough for a shadow question to reach the evening digest and a reply
 ANSWER_MAX_CHARS = 160
@@ -49,10 +52,15 @@ def questions_asked_today(conn: sqlite3.Connection, now: datetime) -> int:
                         (store.iso(lo), store.iso(hi))).fetchone()[0]
 
 
-def questions_left(conn: sqlite3.Connection, now: datetime) -> int:
+def daily_max(level=None) -> int:
+    """Questions per local day at the trusted support ``level`` (J5); anything else gives ``DAILY_MAX``."""
+    return LEVEL_DAILY_MAX.get(level, DAILY_MAX) if type(level) is str else DAILY_MAX
+
+
+def questions_left(conn: sqlite3.Connection, now: datetime, level=None) -> int:
     if band_at(now) is None:
         return 0
-    return max(0, DAILY_MAX - questions_asked_today(conn, now))
+    return max(0, daily_max(level) - questions_asked_today(conn, now))
 
 
 def _answered_slot(conn: sqlite3.Connection, category: str | None, topic: str | None) -> bool:
@@ -64,11 +72,11 @@ def _answered_slot(conn: sqlite3.Connection, category: str | None, topic: str | 
 
 
 def block_reason(conn: sqlite3.Connection, *, text: str, item_ref: str, category: str | None, topic: str | None,
-                 now: datetime) -> str | None:
+                 now: datetime, level=None) -> str | None:
     """Why a question may not be asked now, or None."""
     if band_at(now) is None:
         return "overnight"
-    if questions_asked_today(conn, now) >= DAILY_MAX:
+    if questions_asked_today(conn, now) >= daily_max(level):
         return "question_budget"
     since = store.iso(to_utc(now) - timedelta(days=REPEAT_DAYS))
     if conn.execute("SELECT 1 FROM questions WHERE qkey = ? AND asked_at >= ?",

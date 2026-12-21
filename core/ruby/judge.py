@@ -4,16 +4,25 @@
 wait-for-busy up to ``deadline_s``) and checks the answer in code:
 - router unavailable -> ``outcome`` = the router outcome (offline, busy_timeout, timeout, http_error, model_missing,
   error); not a model failure, nothing judged;
-- malformed / schema-invalid -> ``invalid`` + ``schema``;
+- malformed / schema-invalid -> ``invalid`` + ``schema``; F9: cut off by the token allowance with no whole answer
+  (``finish_reason`` ``length``) -> ``invalid`` + ``truncated``;
 - offer/question with no ``item_ref`` (``missing_item_ref``), a ref not rendered in this prompt
   (``unknown_item_ref``), empty text (``missing_text``), text over 320 chars (``overlength``) or control/format
   characters, line breaks, ``[TAG]`` markers or think tags (``control_chars``) -> ``invalid``.
 An offer may carry an optional ``proposed_action`` (passed through as-is; ``acting.check_proposed`` validates it in
-code — a bad action never invalidates the offer). S14.2: an offer's optional ``related_refs`` are kept only when they
+code — a bad action never invalidates the offer). PLAN-R3 T4: the request carries the prompt variant's own schema
+(``prompt.schema_for``; base = ``SCHEMA`` itself), and an offer's optional ``day_suggestion`` is passed through the same
+way (``suggestions.check`` and ``acting.check_proposed`` validate it in ``judge_tick``). S14.2: an offer's optional ``related_refs`` are kept only when they
 are other refs rendered in this prompt (``related_refs``; malformed entries are dropped, never invalid). Lane and
 time-criticality are taken from the record and the code annotations, never from the model; a model lane
 that disagrees is only recorded (``lane_mismatch``). The output text is checked here for shape only; lane policy is
 ``validate.py``.
+
+PLAN-R3 T3: thinking and the reply budget are per call for the judge (``judge.json`` ``thinking`` / ``reply_tokens``,
+:func:`call_settings`); the shared router defaults stay as they are, so the rhythm, scan, dream and anticipate calls
+are unchanged. Only the ``llama.cpp`` client has a thinking switch: with the ``openai-local`` or ``hermes`` client the
+judge runs without it on the router's own settings and the tick record says ``thinking: unavailable``. At the Max level
+the judge deadline is capped at :data:`MAX_LEVEL_DEADLINE_S` in every band (:func:`deadline_s`).
 """
 from __future__ import annotations
 
@@ -24,14 +33,20 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from . import wake
-from .prompt import MAX_RELATED, MAX_TEXT, SCHEMA, Prompt
-from .router import RouterResult
+from .prompt import MAX_RELATED, MAX_TEXT, SCHEMA, Prompt, schema_for
+from .router import LEGACY_CLIENT, MAX_TOKENS_CEILING, THINKING_TOKENS_CEILING, Router, RouterResult
 
 SCHEMA_ID = "ruby-judge/v1"
 FILE_NAME = "judge.json"
 SCHEMA_NAME = "ruby_judgment"
 # Per-band caller deadline (spec §8): ends before the next tick of that band (interval 30 / 60 / 90 min).
 BAND_INTERVAL_S = {"weekday": 1800, "evening": 3600, "weekend": 5400}
+# PLAN-R3 T3: Max checks every 30 min in every band, so its judgment must end inside one weekday interval
+MAX_LEVEL_DEADLINE_S = 1500
+# F9: what a thinking call may spend on reasoning, on top of ``reply_tokens`` (the answer's own budget). On a real
+# full-size profile one call spent all 4096 tokens on reasoning and returned no answer; the calls that finished used
+# 944-3720 tokens in total for a 400-600 character answer. 4096 more keeps the whole old allowance for the answer.
+THINKING_TOKENS = THINKING_TOKENS_CEILING - MAX_TOKENS_CEILING
 DEFAULTS = {
     "enabled": True,
     "max_silence_h": 3,
@@ -57,6 +72,8 @@ DEFAULTS = {
     "thread_days": 7,             # S14.4 spec §7: earlier messages shown per record (days; 0 = no thread block)
     "thread_chars": 1500,         # S14.4: thread-block budget, reserved from snapshot_chars (0 = no thread block)
     "max_followups_per_day": 2,   # S14.4: follow-ups per topic per local day (1–10)
+    "thinking": True,             # PLAN-R3 T3 (J4): judge requests ask for thinking (llama.cpp client only)
+    "reply_tokens": MAX_TOKENS_CEILING,  # T3: the judge's own reply budget per call, so thinking cannot truncate it
 }
 _TAG = re.compile(r"\[[A-Za-z][A-Za-z0-9_-]*\]|</?think>", re.I)
 
@@ -78,6 +95,11 @@ def parse_config(doc) -> dict:
         raise ConfigError("enabled must be a boolean")
     if not isinstance(cfg["ack_due_nudge"], bool):
         raise ConfigError("ack_due_nudge must be a boolean")
+    if not isinstance(cfg["thinking"], bool):
+        raise ConfigError("thinking must be a boolean")
+    v = cfg["reply_tokens"]
+    if isinstance(v, bool) or not isinstance(v, int) or not 16 <= v <= MAX_TOKENS_CEILING:
+        raise ConfigError(f"reply_tokens must be an integer in [16, {MAX_TOKENS_CEILING}]")
     for key, lo, hi in (("max_silence_h", 0.5, 24), ("rejudge_after_s", 30, 3600), ("snapshot_chars", 2000, 200_000),
                         ("bench_runs", 1, 50), ("offline_grace_s", 0, 300)):
         v = cfg[key]
@@ -105,6 +127,35 @@ def parse_config(doc) -> dict:
     if cfg["bench_path"] is not None and not isinstance(cfg["bench_path"], str):
         raise ConfigError("bench_path must be a string path")
     return cfg
+
+
+def deadline_s(cfg: dict, band: str, level=None) -> float:
+    """The band's judge deadline; at the Max level capped at :data:`MAX_LEVEL_DEADLINE_S` (every band)."""
+    d = float(cfg["deadlines_s"][band])
+    return min(d, float(MAX_LEVEL_DEADLINE_S)) if level == "max" else d
+
+
+def call_settings(router, cfg: dict) -> tuple[dict, str | None]:
+    """-> (per-call router keywords, tick note). The llama.cpp client gets ``thinking`` and ``max_tokens`` from
+    ``judge.json`` for this call only; the openai-local and hermes clients have no thinking switch, so they get
+    nothing (their own settings) and the note is ``"unavailable"`` when thinking was asked for. Simple routers (bench
+    stubs) keep their call unchanged. F9: a thinking call asks for ``reply_tokens`` + :data:`THINKING_TOKENS`, so the
+    reasoning cannot use up the answer's budget; a call without thinking asks for ``reply_tokens`` as before."""
+    if not isinstance(router, Router):
+        return {}, None
+    if router.hermes is not None or router.local or router.cfg.get("client") != LEGACY_CLIENT:
+        return {}, ("unavailable" if cfg.get("thinking", DEFAULTS["thinking"]) else None)
+    thinking = bool(cfg.get("thinking", DEFAULTS["thinking"]))
+    reply = int(cfg.get("reply_tokens", DEFAULTS["reply_tokens"]))
+    return {"thinking": thinking, "max_tokens": reply + (THINKING_TOKENS if thinking else 0)}, None
+
+
+def without_thinking(kw: dict, cfg: dict) -> dict | None:
+    """F9: the per-call settings for one retry of a truncated thinking call: thinking off and the plain reply
+    budget; None when the call was not a thinking call (nothing to retry differently)."""
+    if kw.get("thinking") is not True:
+        return None
+    return {"thinking": False, "max_tokens": int(cfg.get("reply_tokens", DEFAULTS["reply_tokens"]))}
 
 
 def load_config(data_dir: Path) -> dict:
@@ -136,6 +187,8 @@ class Judgment:
     proposed_action: dict | None = None  # offer only; unvalidated here (``acting.check_proposed``)
     related_refs: list = field(default_factory=list)  # S14.2: other shown refs about the same matter (cooldown topic)
     ask_when: bool = False        # S14.4: offer only; code adds ``commitments.ASK_LINE`` (``judge_tick``)
+    day_suggestion: dict | None = None   # PLAN-R3 T4: offer only; unvalidated here (``suggestions.check``)
+    event_lookup: dict | None = None     # PLAN-R3 T6b: offer only; unvalidated here (``prep.collect.check_suggestion``)
 
 
 def _control(text: str) -> bool:
@@ -166,9 +219,11 @@ def check(data: dict, prompt: Prompt) -> str | None:
 def judge(router, prompt: Prompt, deadline_s: float, **router_kw) -> Judgment:
     """``router_kw`` (S14.3: ``offline_grace_s``, ``transport_retries``) is passed to ``router.complete`` only when
     given, so simple routers (bench stubs) keep the four-argument call."""
-    res = router.complete(prompt.messages, SCHEMA, schema_name=SCHEMA_NAME, deadline_s=deadline_s, **router_kw)
-    if res.outcome == "invalid_output":
-        return Judgment("invalid", res, reason="schema")
+    variant = getattr(prompt, "variant", "base")
+    schema = SCHEMA if variant == "base" else schema_for(variant)   # T4: the variant's own schema
+    res = router.complete(prompt.messages, schema, schema_name=SCHEMA_NAME, deadline_s=deadline_s, **router_kw)
+    if res.outcome == "invalid_output":   # F9: cut off by the token allowance is its own reason
+        return Judgment("invalid", res, reason="truncated" if res.error == "truncated" else "schema")
     if res.outcome != "ok":
         return Judgment(res.outcome, res)
     data = res.data
@@ -189,7 +244,11 @@ def judge(router, prompt: Prompt, deadline_s: float, **router_kw) -> Judgment:
                     proposed_action=(data.get("proposed_action") if data["decision"] == "offer"
                                      and isinstance(data.get("proposed_action"), dict) else None),
                     related_refs=related_refs(data, prompt) if data["decision"] == "offer" else [],
-                    ask_when=data["decision"] == "offer" and data.get("ask_when") is True)
+                    ask_when=data["decision"] == "offer" and data.get("ask_when") is True,
+                    day_suggestion=(data.get("day_suggestion") if data["decision"] == "offer"
+                                    and isinstance(data.get("day_suggestion"), dict) else None),
+                    event_lookup=(data.get("event_lookup") if data["decision"] == "offer"
+                                  and isinstance(data.get("event_lookup"), dict) else None))
 
 
 def related_refs(data: dict, prompt: Prompt) -> list[str]:

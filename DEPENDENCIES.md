@@ -1,4 +1,4 @@
-# Dependencies, third-party material and provenance (Ruby for Hermes, macOS beta and Windows practice preview v0.1.0-beta.5)
+# Dependencies, third-party material and provenance (Ruby for Hermes Beta 11 source preview: macOS beta and Windows practice preview)
 
 Status: prepared from an offline, read-only inspection of this tree. It is not legal advice. Licence values come from
 the locally installed package metadata of one host. Ruby does not pin those versions, and nothing here was checked
@@ -35,6 +35,12 @@ online. Values marked (*) come from general knowledge and still need confirmatio
 
 The CLI, asks and the Telegram configuration fallback use PyYAML from Hermes. See `core/README.md`.
 
+The web-lookup worker (`ruby-prep` profile) uses no web package of its own. It calls Hermes' own `web_search_tool`
+and `web_extract_tool` (`tools/web_tools.py` in Hermes),
+imported lazily inside the two real adapter methods (`core/ruby/prep/adapters.py` `HermesSearch`, `HermesPages`), so
+Ruby and the worker module import without Hermes. Which provider packages those tools load is decided by Hermes and by
+the providers you configured for the `ruby-prep` profile. No test calls them: every test uses fakes in their place.
+
 ## 3. JavaScript (not distributed; resolved read-only from the host Desktop install at test time)
 
 | Package | Observed version | Declared licence | Where |
@@ -67,6 +73,7 @@ shipped. `controls/dashboard/manifest.json` names the host icon `SlidersHorizont
 | Nominatim (OpenStreetMap) | `https://nominatim.openstreetmap.org/search` | `core/ruby/collectors/travel.py` | ODbL attribution and the usage policy (*). The User-Agent `Ruby-heartbeat/0.2 (local, read-only)` (`core/ruby/collectors/http.py:8`) has no contact detail. |
 | OSRM public demo server | `https://router.project-osrm.org/route/v1` | `core/ruby/collectors/travel.py` | Demo-server terms (*). `core/config/collectors.example.json:15` enables it by default. |
 | OpenAI-compatible model endpoints | user-configured | `core/ruby/router.py` | Each provider's terms |
+| The web search and page-text providers you configured for the `ruby-prep` profile in Hermes (`web.search_backend`, `web.extract_backend`, `web.backend`) | chosen by you in Hermes, none in Ruby's code | `core/ruby/prep/adapters.py` through Hermes' `web_search_tool` / `web_extract_tool` (optional `ruby-prep` worker) | The chosen providers' terms and pricing |
 
 ## 6. Optional local data sources (interoperability only; no code copied)
 

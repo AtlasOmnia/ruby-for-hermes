@@ -70,7 +70,9 @@ replaces under `workspace/upgrade-backups/<timestamp>/` and snapshots the profil
 ```
 
 `upgrade` refuses when an installed file was edited by hand since install; `--force` backs such files up and replaces
-them.
+them. After copying the files it runs `verify`. If that ends with `VERIFY FAILED: profile job count ...`, the files
+are installed and the profile holds cron jobs added after Ruby was installed; see
+[If verify fails after an upgrade](USER-GUIDE.md#if-verify-fails-after-an-upgrade).
 
 ## 7. Uninstall
 

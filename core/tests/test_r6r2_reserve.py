@@ -93,7 +93,10 @@ def test_busy_monday_ticks_stop_at_12_then_a_plan_nudge_and_a_checkin_still_go(t
     conn = store.open_store(d)
     counted = conn.execute("SELECT count(*) FROM send_ledger WHERE counted = 1").fetchone()[0]
     conn.close()
-    assert counted == 12 and len([t for t in r["ticks"] if t[1] == "offer" and t[2] == "sent"]) <= 12
+    # F9 recorded pin edit (was: counted == 12): judge offers are now also at least an hour apart, so this world's
+    # half-hourly Max checks leave one of the 12 unreserved texts unused; one more counted text reaches the 12
+    assert counted == 11 and len([t for t in r["ticks"] if t[1] == "offer" and t[2] == "sent"]) <= 12
+    assert _claim(d, datetime(2026, 11, 23, 17, 30, tzinfo=ET), "offer", "offer") is None
     later = datetime(2026, 11, 23, 18, 0, tzinfo=ET)
     assert _claim(d, later, "offer", "offer") == "global_day_cap"
     assert _claim(d, later, "ping", "dayplan") is None

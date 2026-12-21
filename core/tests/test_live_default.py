@@ -119,7 +119,8 @@ def test_day_two_rejects_yesterdays_relative_deadline_before_delivery(live):
     # The same Nov 24 task backed "tomorrow" on install day, not on Nov 24.
     t = FakeTelegram()
     rec = run(et(2026, 11, 24, 9, 0), {"todoist": tasks(4)}, ready_script(offer_for(4)), t)
-    assert (rec["reason"], rec["outcome"]) == ("validator:unconfirmed_deadline", "failed")
+    # F12: the refused claim was the whole text: a judged silence (was: failed); nothing is sent
+    assert (rec["reason"], rec["outcome"]) == ("guard_unsupported", "dropped")
     assert not t.calls
 
 
@@ -127,8 +128,9 @@ def test_first_day_guard_allows_two_live_texts_and_onboarding_counts(live):
     t = FakeTelegram()
     assert caps.FIRST_DAY_CAP == 2
     r1 = run(T0, {"todoist": tasks(1)}, ready_script(offer_for(1)), t)
-    r2 = run(T0 + timedelta(minutes=30), {"todoist": tasks(2)}, ready_script(offer_for(2)), t)
-    r3 = run(T0 + timedelta(minutes=60), {"todoist": tasks(3)}, ready_script(offer_for(3)), t)
+    # F9: judge messages are at least an hour apart (was +30 / +60 minutes)
+    r2 = run(T0 + timedelta(minutes=60), {"todoist": tasks(2)}, ready_script(offer_for(2)), t)
+    r3 = run(T0 + timedelta(minutes=120), {"todoist": tasks(3)}, ready_script(offer_for(3)), t)
     assert [r["reason"] for r in (r1, r2, r3)] == ["sent", "sent", "first_day_cap"]
     assert len(t.calls) == 2                                  # onboarding never adds a message
     first, second = t.texts()
@@ -148,8 +150,9 @@ def test_week1_cap_and_overnight_zero_still_hold_after_first_day(live):
                            now=day2 - timedelta(minutes=30), band="weekday")
     conn.close()
     rec = run(day2, {"todoist": tasks(1)}, ready_script(offer_for(1)), Boom())
-    assert (rec["reason"], rec["outcome"]) == ("validator:unconfirmed_deadline", "failed")
-    rec = run(day2, {"todoist": tasks(1)}, ready_script(offer_for(1, when="today")), Boom())
+    # F12: the refused claim was the whole text: a judged silence (was: failed); Boom proves nothing is sent
+    assert (rec["reason"], rec["outcome"]) == ("guard_unsupported", "dropped")
+    rec = run(day2 + timedelta(minutes=30), {"todoist": tasks(1)}, ready_script(offer_for(1, when="today")), Boom())
     assert (rec["reason"], rec["outcome"]) == ("cap_reached", "dropped")
 
 

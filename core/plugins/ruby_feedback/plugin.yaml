@@ -1,5 +1,5 @@
 name: ruby_feedback
-version: 0.20.1
+version: 0.21.0
 author: Ruby for Hermes contributors
 license: MIT
 description: "Ruby (ruby profile only): records Telegram reactions and iMessage tapbacks on Ruby's messages as feedback labels, replies to Ruby's questions as the user's answers, and a \"too much\" reply to a live text as not useful. It is not only an observer: for the allowed user in Ruby's home chat it acts in code, before any model turn. The phone commands stop, stop today, pause Nh and resume, and replies bound to one exact Ruby message (go or do it, check-in and plan words, follow-up choices) are handled by Ruby's code, which skips that chat turn and sends one fixed confirmation; an undo reply queues an undo. On iMessage, a reply that is not provably Ruby's is skipped, and a bare consent word gets one fixed clarification. Other messages pass through unchanged. It also injects Ruby's open offers as attributed data into Ruby's own chat turns."

@@ -114,7 +114,7 @@ RETRY_JITTER_S = 120
 RETRY_MODEL_WAIT_S = 60   # F8: a retry attempt re-polls an offline router this long (once per fire)
 LEARN_MODEL_PENDING = "model:"   # learn row reason prefix: database work done, model part pending (G1)
 SOURCE = "dream_connect"
-NAME_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
+NAME_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}\Z")   # F11 (G3-9): \Z, never $ (a final newline)
 KIND_RE = re.compile(r"[^a-z0-9_-]+")
 EVENING = _h.DREAM_EVENING
 TASK_SNAPSHOT_AGE = timedelta(hours=36)  # connect reads Todoist tasks from a tick snapshot at most this old

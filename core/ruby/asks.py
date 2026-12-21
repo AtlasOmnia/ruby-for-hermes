@@ -34,6 +34,10 @@ Rules, enforced here in code:
 - **Trigger** (:func:`maybe_ask`, after a successful session scan, only with ``asks.json`` enabled, never overnight):
   at most one ask per scan, for the newest open session-scan candidate whose confidence is in
   [``ambiguous_min``, ``ambiguous_max``), never asked before, sent to the profile it came from. Logged.
+- **Profile names** (``scan.json`` ``profile_names``, see :mod:`ruby.scanner`): ``business``, ``work`` and
+  ``work-email`` above are roles. With the setting, a target is the real Hermes profile name (the URL, the guard, the
+  session id, ``asks.target`` and the budgets all use it) and every rule here is applied by the role that profile
+  fills. The pointer template names the role, never the real profile name.
 """
 from __future__ import annotations
 
@@ -117,15 +121,29 @@ def _num(cfg: dict, key: str, lo, hi, integer=False):
     return v
 
 
-def parse_config(doc) -> dict:
+def _names(cfg) -> dict:
+    return (cfg or {}).get(scanner.PROFILE_NAMES_KEY) or {}
+
+
+def parse_config(doc, names=None) -> dict:
+    """``names``: the ``profile_names`` of ``scan.json`` (role -> real profile); targets are then real names."""
     if not isinstance(doc, dict):
         raise ConfigError("asks config must be an object")
+    try:
+        names = scanner.parse_profile_names(names)
+    except scanner.ConfigError as exc:
+        raise ConfigError(str(exc)) from exc
+    targets = scanner.effective_profiles(names)
     if doc.get("schema", SCHEMA_ID) != SCHEMA_ID:
         raise ConfigError(f"schema must be {SCHEMA_ID}")
     unknown = set(doc) - set(DEFAULTS) - {"schema", "_comment"}
     if unknown:
         raise ConfigError(f"unknown asks config keys: {sorted(unknown)}")
     cfg = {**DEFAULTS, **{k: v for k, v in doc.items() if k not in ("schema", "_comment")}}
+    if names:
+        cfg[scanner.PROFILE_NAMES_KEY] = names
+        if "targets" not in doc:
+            cfg["targets"] = list(targets)
     if not isinstance(cfg["enabled"], bool):
         raise ConfigError("enabled must be a boolean")
     _num(cfg, "daily_max", 1, DAILY_MAX, integer=True)
@@ -138,15 +156,16 @@ def parse_config(doc) -> dict:
     if lo >= hi:
         raise ConfigError("ambiguous_min must be below ambiguous_max")
     t = cfg["targets"]
-    if not isinstance(t, list) or not set(t) <= set(TARGETS):
-        raise ConfigError(f"targets must be a subset of {TARGETS}")
+    if not isinstance(t, list) or not set(t) <= set(targets):
+        raise ConfigError(f"targets must be a subset of {targets}")
     cfg["hermes_root"] = Path(str(cfg["hermes_root"])).expanduser()
     cfg["schema"] = SCHEMA_ID
     return cfg
 
 
 def load(data_dir: Path) -> dict | None:
-    """``asks.json`` in the data dir; None when absent (asks off). Raises ConfigError."""
+    """``asks.json`` in the data dir; None when absent (asks off). Raises ConfigError (also when ``scan.json`` cannot
+    be read for its ``profile_names``: which profile fills the work roles is then unknown)."""
     path = Path(data_dir) / FILE_NAME
     if not path.exists():
         return None
@@ -154,31 +173,39 @@ def load(data_dir: Path) -> dict | None:
         doc = json.loads(path.read_text())
     except (OSError, json.JSONDecodeError) as exc:
         raise ConfigError(f"asks.json unreadable: {type(exc).__name__}") from exc
-    return parse_config(doc)
+    try:
+        names = scanner.load_profile_names(data_dir)
+    except scanner.ConfigError as exc:
+        raise ConfigError(str(exc)) from exc
+    return parse_config(doc, names)
 
 
 # ---------- locality ----------
 
-def origin(item: dict) -> str | None:
+def origin(item: dict, names=None) -> str | None:
     lane = item.get("lane")
     if lane not in store.LANES:
         return None
-    if item.get("source_profile") == "work-email" or (lane == "work" and item.get("source") == "mail"):
+    sp = item.get("source_profile")  # the role name itself always counts, also when another profile fills the role
+    if sp == "work-email" or scanner.profile_role(sp, names) == "work-email" \
+            or (lane == "work" and item.get("source") == "mail"):
         return "work_mail"
     return lane if lane in ("work", "business") else "personal"
 
 
-def locality(item: dict, target: str) -> tuple[str | None, str]:
-    """-> (mode, reason): mode ``full`` | ``pointer`` | None (refused, reason ``locality:<why>``)."""
-    if target not in TARGETS:
+def locality(item: dict, target: str, names=None) -> tuple[str | None, str]:
+    """-> (mode, reason): mode ``full`` | ``pointer`` | None (refused, reason ``locality:<why>``). ``target`` is the
+    real profile name; :data:`POLICY` and :data:`LOCAL_TARGETS` are applied by the role it fills."""
+    role = scanner.profile_role(target, names)
+    if role is None:
         return None, "locality:unknown_target"
-    o = origin(item)
+    o = origin(item, names)
     if o is None:
         return None, "locality:unknown_lane"
-    mode = POLICY[o].get(target)
+    mode = POLICY[o].get(role)
     if mode is None:
         return None, f"locality:{o}->{target}"
-    if mode == "full" and (item.get("local_only") or o in ("work", "work_mail")) and target not in LOCAL_TARGETS:
+    if mode == "full" and (item.get("local_only") or o in ("work", "work_mail")) and role not in LOCAL_TARGETS:
         mode = "pointer"
     return mode, "ok"
 
@@ -187,7 +214,7 @@ def _clean(text) -> str:
     return " ".join(str(text or "").replace('"', "'").split())
 
 
-def build_request(item: dict, target: str, mode: str) -> str:
+def build_request(item: dict, target: str, mode: str, names=None) -> str:
     kind = item.get("kind") if isinstance(item.get("kind"), str) and _KIND.match(item.get("kind")) else "open"
     due = item.get("due") if isinstance(item.get("due"), str) and _DATE.match(item.get("due")) else "none"
     head = f"{TAG} Look-up only, from Ruby (the user's heartbeat assistant)."
@@ -197,7 +224,7 @@ def build_request(item: dict, target: str, mode: str) -> str:
                 f" for) would matter for a reminder?")
     elif mode == "pointer":
         ref = re.sub(r"[^A-Za-z0-9:_\-.]", "", str(item.get("session_ref") or item.get("ref") or ""))[:80] or "-"
-        prof = item.get("source_profile") if item.get("source_profile") in TARGETS else "user's"
+        prof = scanner.profile_role(item.get("source_profile"), names) or "user's"  # the role, never a user's name
         body = (f" Ruby has an open {kind} item (due {due}) that came from the {prof} assistant (ref {ref}). Is it"
                 f" still open? Answer only yes, no or unsure, and whether it needs the user today. No names, places or"
                 f" details.")
@@ -260,8 +287,8 @@ def base_url(root: Path) -> str:
     return f"http://127.0.0.1:{port}"
 
 
-def guard_status(root: Path, target: str, key_reader=read_key) -> tuple[bool, str | None]:
-    if target not in TARGETS:
+def guard_status(root: Path, target: str, key_reader=read_key, names=None) -> tuple[bool, str | None]:
+    if scanner.profile_role(target, names) is None:
         return False, "guard_missing:unknown_target"
     y = _yaml()
     if y is None:
@@ -430,7 +457,7 @@ def budget(conn: sqlite3.Connection, now: datetime, cfg: dict | None = None) -> 
     cfg = cfg or DEFAULTS
     lo, hi = (store.iso(x) for x in local_day_bounds(now))
     marks = ",".join("?" * len(COUNTED))
-    by = {t: 0 for t in TARGETS}
+    by = {t: 0 for t in scanner.effective_profiles(_names(cfg))}
     for r in conn.execute(f"SELECT target, count(*) n FROM asks WHERE status IN ({marks}) AND asked_at >= ? "
                           f"AND asked_at < ? GROUP BY target", (*COUNTED, lo, hi)):
         by[r["target"]] = r["n"]
@@ -458,9 +485,11 @@ def ask(conn: sqlite3.Connection, cfg: dict, item: dict, target: str, *, router,
         sleep=time.sleep, clock=time.monotonic, key_reader=read_key, trigger: str = "manual") -> dict:
     """One look-up-only ask. Always records an ``asks`` row; never raises for target/router problems."""
     root = Path(cfg["hermes_root"])
-    base = {"target": target, "candidate_ref": item.get("ref"), "lane": item.get("lane"), "origin": origin(item),
+    names = _names(cfg)
+    local = scanner.profile_role(target, names) in LOCAL_TARGETS  # by role: the local-model target
+    base = {"target": target, "candidate_ref": item.get("ref"), "lane": item.get("lane"), "origin": origin(item, names),
             "trigger": trigger, "mode": None}
-    mode, why = locality(item, target)
+    mode, why = locality(item, target, names)
     if mode is None:
         return _refuse(conn, base, why, now)
     base["mode"] = mode
@@ -468,11 +497,11 @@ def ask(conn: sqlite3.Connection, cfg: dict, item: dict, target: str, *, router,
         return _refuse(conn, base, "target_disabled", now)
     if band_at(now) is None:
         return _refuse(conn, base, "overnight", now)
-    ok, why = guard_status(root, target, key_reader)
+    ok, why = guard_status(root, target, key_reader, **({"names": names} if names else {}))  # unchanged call if unset
     if not ok:
         return _refuse(conn, base, why, now)
-    question = build_request(item, target, mode)
-    if target not in LOCAL_TARGETS and secrets.contains(question):  # spec §4 secret rule: cloud-model targets
+    question = build_request(item, target, mode, names)
+    if not local and secrets.contains(question):  # spec §4 secret rule: cloud-model targets
         return _refuse(conn, base, "secret", now)                     # never receive a detected credential
     session_id = f"{SESSION_PREFIX}{target}-{uuid.uuid4().hex[:12]}"
     nowiso = store.iso(now)
@@ -488,7 +517,7 @@ def ask(conn: sqlite3.Connection, cfg: dict, item: dict, target: str, *, router,
                 "INSERT INTO asks(target, question, status, asked_at, candidate_ref, lane, origin, mode, trigger, "
                 "session_id, cloud) VALUES (?,?,'in_flight',?,?,?,?,?,?,?,?)",
                 (target, question, nowiso, base["candidate_ref"], base["lane"], base["origin"], mode, trigger,
-                 session_id, int(target not in LOCAL_TARGETS))).lastrowid
+                 session_id, int(not local))).lastrowid
         conn.execute("COMMIT")
     except Exception:
         conn.execute("ROLLBACK")
@@ -561,7 +590,7 @@ def maybe_ask(conn: sqlite3.Connection, cfg: dict | None, router, now: datetime,
     for r in rows:
         it = _item(r)
         target = r["source_profile"]
-        if target not in cfg["targets"] or locality(it, target)[0] is None:
+        if target not in cfg["targets"] or locality(it, target, _names(cfg))[0] is None:
             continue
         log.info("ruby ask trigger=ambiguous_candidate ref=%s target=%s confidence=%.2f", it["ref"], target,
                  float(r["confidence"]))

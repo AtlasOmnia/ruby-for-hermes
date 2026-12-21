@@ -85,6 +85,24 @@ def observe(conn, signal: Signal, *, now: int) -> bool:
     """, (*values, now, now, now)).rowcount == 1
 
 
+def tighten_shadow(conn, signal: Signal, *, now: int) -> bool:
+    """Shorten only an active shadow generation; never admit or close one."""
+    identity = _identity(signal.key)
+    revision = _number(signal.revision)
+    evidence = _digest(signal.evidence)
+    checked = _number(signal.checked_at)
+    deadline = _number(signal.deadline)
+    if (not signal.key.shadow or not revision or _number(signal.next_check) != _number(now)
+            or not checked <= now < deadline):
+        raise ValueError("invalid shadow recheck")
+    if not _exists(conn):
+        return False
+    return conn.execute("""UPDATE responsibilities SET evidence=?,checked_at=?,next_check=?,deadline=?
+        WHERE scope=? AND item=? AND shadow=? AND status='watching' AND revision=?
+        AND checked_at<? AND next_check<=? AND deadline>?""",
+        (evidence, checked, now, deadline, *identity, revision, checked, now, deadline)).rowcount == 1
+
+
 def due(conn, scope: str, *, shadow: bool, now: int) -> list[Signal]:
     params = (_digest(scope), _mode(shadow), _number(now), now)
     if not _exists(conn):

@@ -23,7 +23,7 @@ sys.path.insert(0, str(HERE))
 import score  # noqa: E402
 
 BASE = "f6df3f32c5ddde4cd796c19c8fbe434f6e00c069"
-FROZEN = "29a03c5834ac58cc43b1813ebf1f474f43beb5ab53333d66dc08516fd9bd2c51"
+FROZEN = "62df610eb57dd155af7d5a6c430d8664f795a6f1ebec9c206455981d7b735ce8"
 URGENT_HOURS = 24   # harness choice: the frozen policy does not define urgency, and it is not scored
 # Harness choice: the user's check-in window must contain every frozen check-in (the earliest is 07:00
 # local). Quiet hours and the daily budget are surfacing rules from the frozen policy, passed to the feed.

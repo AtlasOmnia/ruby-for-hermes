@@ -166,9 +166,10 @@ git cat-file -e 'f6df3f32c5ddde4cd796c19c8fbe434f6e00c069^{commit}' && python te
 ```
 
 `run.py` replays the frozen corpus `tests/benchmark_b7m/cases.json` (sha256
-`29a03c58…2c51`, 47 cases, 151 steps). It runs every step in its own isolated interpreter against
+`62df610e…5ce8`, 47 cases, 151 steps). It runs every step in its own isolated interpreter against
 a persistent disposable workspace. An independent scorer reads only the observed store, the
-receipts, health and controls, and compares them with the labels after execution.
+receipts, health and controls, and compares them with the labels after execution. Beta 11 renamed
+two invented people in the corpus, which changed its checksum; the replay results are unchanged.
 
 ## Observed on the local candidate (fictional, offline)
 

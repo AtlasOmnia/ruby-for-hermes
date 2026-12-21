@@ -96,6 +96,9 @@ LEGACY_TICK = "*/30 8-22 * * *"   # pre-v4 tick grid: still valid (narrower) unt
 # S10: the executor, its Todoist write adapter and its action log ship only to the ruby-hands profile
 # (``rubyctl hands install``); Ruby's own install carries just the text-free protocol and the queue writer.
 HANDS_ONLY = frozenset({"ruby/hands/executor.py", "ruby/hands/todoist.py", "ruby/hands/log.py"})
+# T7: the prep worker's network code (search / page adapters and the pipeline) ships only to the ruby-prep profile
+# (``prepctl.py install``); Ruby's own install carries the Ruby-side prep modules only.
+PREP_ONLY = frozenset({"ruby/prep/worker.py", "ruby/prep/adapters.py"})
 # Beta 5: the optional mission job's registry and the mission ledger are Ruby state too (archived on uninstall).
 MISSION_STATE_NAMES = ("mission_job", "missions")
 MISSION_VERBS = ("status", "enable", "disable", "remove", "recover")
@@ -279,7 +282,7 @@ def sources() -> dict[str, Path]:
            "ruby_missions.py": REPO / "ruby_missions.py",  # Beta 5: fixed entry of the optional mission job
            NOTICE_ENTRY: REPO / NOTICE_ENTRY}  # W2: guarded entry of the native notice job (ruby.native_jobs)
     for src in sorted((REPO / "ruby").rglob("*.py")):  # subpackages too (ruby/collectors/ since S2)
-        if "__pycache__" not in src.parts and src.relative_to(REPO).as_posix() not in HANDS_ONLY:
+        if "__pycache__" not in src.parts and src.relative_to(REPO).as_posix() not in HANDS_ONLY | PREP_ONLY:
             out[src.relative_to(REPO).as_posix()] = src
     for src in sorted((REPO / "ruby" / "packs").glob("*.json")):  # S13: shipped pattern packs (none in the repo)
         out[src.relative_to(REPO).as_posix()] = src
@@ -349,7 +352,9 @@ def plugin_cli(profile: Path, verb: str, name: str = PLUGIN) -> tuple[bool, str]
     for timeout in (120, 300):
         try:
             r = subprocess.run(cmd, capture_output=True, text=True, env=env, stdin=subprocess.DEVNULL, timeout=timeout)
-            return r.returncode == 0, (r.stdout + r.stderr).strip()[-300:]
+            if r.returncode != 0:   # Hermes prints its refusal on stdout (then a traceback on stderr): show its start
+                return False, (r.stdout.strip() or r.stderr.strip())[:300]
+            return True, (r.stdout + r.stderr).strip()[-300:]
         except subprocess.TimeoutExpired:
             continue
         except OSError as exc:
@@ -1862,11 +1867,12 @@ def admin_report(profile: Path) -> str:
 
 
 def budgets_report(data: Path, now=None) -> str:
-    """S6 budgets for ``status``: questions today vs 1/day, profile asks today vs 6/day and 2/target, in flight.
-    Read-only: never creates or migrates the store."""
+    """S6 budgets for ``status``: questions today vs the daily limit of the Controls level in force
+    (``questions.daily_max``: 1 at Quiet and Balanced, 2 at Active, 3 at Close and Max; 1 without valid settings),
+    profile asks today vs 6/day and 2/target, in flight. Read-only: never creates or migrates the store."""
     from datetime import timezone
 
-    from ruby import asks, questions
+    from ruby import asks, controls, questions
     from ruby import store as st
 
     if not (data / "ruby.db").exists():
@@ -1884,9 +1890,12 @@ def budgets_report(data: Path, now=None) -> str:
         q = questions.questions_asked_today(conn, now)
     finally:
         conn.close()
-    per = ", ".join(f"{t} {b['by_target'][t]}/{b['per_target_max']}" for t in asks.TARGETS)
+    eff = controls.effective(data, now)   # read-only, never raises
+    qmax = questions.daily_max(eff.level if eff.source_state == "ok" and not eff.fail_closed else None)
+    per = ", ".join(f"{t} {b['by_target'][t]}/{b['per_target_max']}"
+                    for t in asks.scanner.effective_profiles((acfg or {}).get(asks.scanner.PROFILE_NAMES_KEY)))
     state = "off (no asks.json)" if acfg is None else ("enabled" if acfg["enabled"] else "disabled")
-    return (f"budgets: questions {q}/{questions.DAILY_MAX} today; asks {b['used']}/{b['max']} today ({per}); "
+    return (f"budgets: questions {q}/{qmax} today; asks {b['used']}/{b['max']} today ({per}); "
             f"in flight {b['in_flight']}; asks {state}")
 
 

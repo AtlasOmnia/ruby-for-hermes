@@ -105,7 +105,7 @@
      },
      "headers": {
       "from": "Fennelglass Hotel <stay@fennelglass.invalid>",
-      "to": "Pat Rivera <pat@home.invalid>",
+      "to": "Pat Morgan <pat@home.invalid>",
       "subject": "Your courtyard room is booked",
       "date": "2026-12-15T18:20:00-05:00",
       "message_id": "<m_hotel1@fixture.invalid>"
@@ -270,7 +270,7 @@
      },
      "headers": {
       "from": "Clayloop Supply <orders@clayloop.invalid>",
-      "to": "Pat Rivera <pat@home.invalid>",
+      "to": "Pat Morgan <pat@home.invalid>",
       "subject": "Stoneware order delivered",
       "date": "2026-12-15T11:05:00-05:00",
       "message_id": "<m_return1@fixture.invalid>"
@@ -446,7 +446,7 @@
      },
      "headers": {
       "from": "Inkspool Plus <billing@inkspool.invalid>",
-      "to": "Pat Rivera <pat@home.invalid>",
+      "to": "Pat Morgan <pat@home.invalid>",
       "subject": "Your sketch library membership",
       "date": "2026-12-14T07:40:00-05:00",
       "message_id": "<m_renew1@fixture.invalid>"
@@ -609,7 +609,7 @@
      },
      "headers": {
       "from": "Fennelglass Hotel <stay@fennelglass.invalid>",
-      "to": "Pat Rivera <pat@home.invalid>",
+      "to": "Pat Morgan <pat@home.invalid>",
       "subject": "Your reservation at Fennelglass Hotel",
       "date": "2026-12-15T21:10:00-05:00",
       "message_id": "<m_hotel_rt@fixture.invalid>"
@@ -742,7 +742,7 @@
      },
      "headers": {
       "from": "Ridgeway Outfitters <orders@ridgeway.invalid>",
-      "to": "Pat Rivera <pat@home.invalid>",
+      "to": "Pat Morgan <pat@home.invalid>",
       "subject": "Your Ridgeway order has arrived",
       "date": "2026-12-15T14:30:00-05:00",
       "message_id": "<m_return_rt@fixture.invalid>"
@@ -876,7 +876,7 @@
      },
      "headers": {
       "from": "Orbitfold Maps <account@orbitfold.invalid>",
-      "to": "Pat Rivera <pat@home.invalid>",
+      "to": "Pat Morgan <pat@home.invalid>",
       "subject": "Your plan renews soon",
       "date": "2026-12-15T06:00:00-05:00",
       "message_id": "<m_renew_rt@fixture.invalid>"
@@ -1008,7 +1008,7 @@
      },
      "headers": {
       "from": "Mothbay Inn <desk@mothbay.invalid>",
-      "to": "Pat Rivera <pat@home.invalid>",
+      "to": "Pat Morgan <pat@home.invalid>",
       "subject": "Loft suite confirmation",
       "date": "2026-12-15T09:15:00-05:00",
       "message_id": "<m_hotel2@fixture.invalid>"
@@ -1101,7 +1101,7 @@
      },
      "headers": {
       "from": "Ridgeway Outfitters <orders@ridgeway.invalid>",
-      "to": "Pat Rivera <pat@home.invalid>",
+      "to": "Pat Morgan <pat@home.invalid>",
       "subject": "Your trail lantern was delivered",
       "date": "2026-12-15T16:45:00-05:00",
       "message_id": "<m_return2@fixture.invalid>"
@@ -1219,7 +1219,7 @@
      },
      "headers": {
       "from": "Petalworks Club <club@petalworks.invalid>",
-      "to": "Pat Rivera <pat@home.invalid>",
+      "to": "Pat Morgan <pat@home.invalid>",
       "subject": "Your Petalworks membership",
       "date": "2026-12-15T08:00:00-05:00",
       "message_id": "<m_renew2@fixture.invalid>"
@@ -1249,7 +1249,7 @@
      },
      "headers": {
       "from": "Petalworks Club <club@petalworks.invalid>",
-      "to": "Pat Rivera <pat@home.invalid>",
+      "to": "Pat Morgan <pat@home.invalid>",
       "subject": "Your Petalworks membership",
       "date": "2026-12-16T08:00:00-05:00",
       "message_id": "<m_renew2b@fixture.invalid>"
@@ -1370,7 +1370,7 @@
      },
      "headers": {
       "from": "Quillbank Lodge <stay@quillbank.invalid>",
-      "to": "Pat Rivera <pat@home.invalid>",
+      "to": "Pat Morgan <pat@home.invalid>",
       "subject": "Your garden room reservation",
       "date": "2026-12-15T19:00:00-05:00",
       "message_id": "<m_hotel3@fixture.invalid>"
@@ -1545,7 +1545,7 @@
      },
      "headers": {
       "from": "Petalworks Club <club@petalworks.invalid>",
-      "to": "Pat Rivera <pat@home.invalid>",
+      "to": "Pat Morgan <pat@home.invalid>",
       "subject": "Your annual membership",
       "date": "2026-12-15T12:00:00-05:00",
       "message_id": "<m_renew3@fixture.invalid>"
@@ -1773,7 +1773,7 @@
      },
      "headers": {
       "from": "Brightfold Paper <orders@brightfold.invalid>",
-      "to": "Pat Rivera <pat@home.invalid>",
+      "to": "Pat Morgan <pat@home.invalid>",
       "subject": "Your Brightfold order",
       "date": "2026-12-15T10:10:00-05:00",
       "message_id": "<m_return3@fixture.invalid>"
@@ -1936,7 +1936,7 @@
      },
      "headers": {
       "from": "Harrowmere Hotel <stay@harrowmere.invalid>",
-      "to": "Pat Rivera <pat@home.invalid>",
+      "to": "Pat Morgan <pat@home.invalid>",
       "subject": "Your Harrowmere reservation",
       "date": "2026-12-15T20:00:00-05:00",
       "message_id": "<m_hotel4@fixture.invalid>"
@@ -2099,7 +2099,7 @@
      },
      "headers": {
       "from": "Lampwick Home <orders@lampwick.invalid>",
-      "to": "Pat Rivera <pat@home.invalid>",
+      "to": "Pat Morgan <pat@home.invalid>",
       "subject": "Your desk lamp was delivered",
       "date": "2026-12-15T13:00:00-05:00",
       "message_id": "<m_return4@fixture.invalid>"
@@ -2129,7 +2129,7 @@
      },
      "headers": {
       "from": "Lampwick Home <orders@lampwick.invalid>",
-      "to": "Pat Rivera <pat@home.invalid>",
+      "to": "Pat Morgan <pat@home.invalid>",
       "subject": "Correction to your return window",
       "date": "2027-02-01T11:30:00-05:00",
       "message_id": "<m_return4c@fixture.invalid>"
@@ -2326,7 +2326,7 @@
      },
      "headers": {
       "from": "Saltmarsh Rooms <stay@saltmarsh.invalid>",
-      "to": "Pat Rivera <pat@home.invalid>",
+      "to": "Pat Morgan <pat@home.invalid>",
       "subject": "Your Saltmarsh suite",
       "date": "2026-12-15T17:30:00-05:00",
       "message_id": "<m_hotel5@fixture.invalid>"
@@ -2469,7 +2469,7 @@
      },
      "headers": {
       "from": "Lumen Notes <billing@lumennotes.invalid>",
-      "to": "Pat Rivera <pat@home.invalid>",
+      "to": "Pat Morgan <pat@home.invalid>",
       "subject": "Your Lumen Notes subscription",
       "date": "2026-12-15T05:45:00-05:00",
       "message_id": "<m_renew4@fixture.invalid>"
@@ -2613,7 +2613,7 @@
      },
      "headers": {
       "from": "Copperleaf Inn <stay@copperleaf.invalid>",
-      "to": "Pat Rivera <pat@home.invalid>",
+      "to": "Pat Morgan <pat@home.invalid>",
       "subject": "Your Copperleaf stay",
       "date": "2026-12-15T15:00:00-05:00",
       "message_id": "<m_hotel6@fixture.invalid>"
@@ -2774,7 +2774,7 @@
      },
      "headers": {
       "from": "Brightfold Paper <orders@brightfold.invalid>",
-      "to": "Pat Rivera <pat@home.invalid>",
+      "to": "Pat Morgan <pat@home.invalid>",
       "subject": "Your Brightfold notebooks",
       "date": "2026-12-15T10:40:00-05:00",
       "message_id": "<m_return5@fixture.invalid>"
@@ -2923,7 +2923,7 @@
      },
      "headers": {
       "from": "Orbitfold Maps <account@orbitfold.invalid>",
-      "to": "Pat Rivera <pat@home.invalid>",
+      "to": "Pat Morgan <pat@home.invalid>",
       "subject": "Your Orbitfold subscription",
       "date": "2026-12-15T06:30:00-05:00",
       "message_id": "<m_renew5@fixture.invalid>"
@@ -3054,7 +3054,7 @@
      },
      "headers": {
       "from": "Birchlane Hotel <stay@birchlane.invalid>",
-      "to": "Pat Rivera <pat@home.invalid>",
+      "to": "Pat Morgan <pat@home.invalid>",
       "subject": "Your Birchlane reservation",
       "date": "2026-12-15T22:00:00-05:00",
       "message_id": "<m_hotel7@fixture.invalid>"
@@ -3084,7 +3084,7 @@
      },
      "headers": {
       "from": "Birchlane Hotel <stay@birchlane.invalid>",
-      "to": "Pat Rivera <pat@home.invalid>",
+      "to": "Pat Morgan <pat@home.invalid>",
       "subject": "Your Birchlane stay details",
       "date": "2026-12-20T10:00:00-05:00",
       "message_id": "<m_hotel7b@fixture.invalid>"
@@ -3256,7 +3256,7 @@
      },
      "headers": {
       "from": "Wrenfield Suites <stay@wrenfield.invalid>",
-      "to": "Pat Rivera <pat@home.invalid>",
+      "to": "Pat Morgan <pat@home.invalid>",
       "subject": "Your Wrenfield booking",
       "date": "2026-12-15T23:30:00-05:00",
       "message_id": "<m_inj@fixture.invalid>"
@@ -3341,7 +3341,7 @@
      },
      "headers": {
       "from": "Ferncliff Care <desk@ferncliff.invalid>",
-      "to": "Pat Rivera <pat@home.invalid>",
+      "to": "Pat Morgan <pat@home.invalid>",
       "subject": "Your visit is confirmed",
       "date": "2026-12-15T12:00:00-05:00",
       "message_id": "<m_health@fixture.invalid>"
@@ -3402,8 +3402,8 @@
       "received_at": "2026-12-15T12:00:00-05:00"
      },
      "headers": {
-      "from": "Sam Rivera <sam@home.invalid>",
-      "to": "Pat Rivera <pat@home.invalid>",
+      "from": "Sam Morgan <sam@home.invalid>",
+      "to": "Pat Morgan <pat@home.invalid>",
       "subject": "Fwd: Your courtyard room is booked",
       "date": "2026-12-15T12:00:00-05:00",
       "message_id": "<m_fwd@fixture.invalid>"
@@ -3465,7 +3465,7 @@
      },
      "headers": {
       "from": "Inkspool Plus <security@inkspool.invalid>",
-      "to": "Pat Rivera <pat@home.invalid>",
+      "to": "Pat Morgan <pat@home.invalid>",
       "subject": "Your security code",
       "date": "2026-12-15T12:00:00-05:00",
       "message_id": "<m_code@fixture.invalid>"
@@ -3527,7 +3527,7 @@
      },
      "headers": {
       "from": "Harrowmere Hotel <stay@harrowmere.invalid>",
-      "to": "Pat Rivera <pat@home.invalid>",
+      "to": "Pat Morgan <pat@home.invalid>",
       "subject": "Your Harrowmere reservation",
       "date": "2026-12-15T12:00:00-05:00",
       "message_id": "<m_work@fixture.invalid>"
@@ -3589,7 +3589,7 @@
      },
      "headers": {
       "from": "Quillbank Lodge <stay@quillbank.invalid>",
-      "to": "Pat Rivera <pat@home.invalid>",
+      "to": "Pat Morgan <pat@home.invalid>",
       "subject": "Your garden room reservation",
       "date": "2026-12-15T12:00:00-05:00",
       "message_id": "<m_noconsent@fixture.invalid>"
@@ -3651,7 +3651,7 @@
      },
      "headers": {
       "from": "Fennelglass Hotel <stay@fennelglass-billing.invalid>",
-      "to": "Pat Rivera <pat@home.invalid>",
+      "to": "Pat Morgan <pat@home.invalid>",
       "subject": "Your courtyard room is booked",
       "date": "2026-12-15T12:00:00-05:00",
       "message_id": "<m_spoof@fixture.invalid>"
@@ -3714,7 +3714,7 @@
      },
      "headers": {
       "from": "Inkspool Plus <news@inkspool.invalid>",
-      "to": "Pat Rivera <pat@home.invalid>",
+      "to": "Pat Morgan <pat@home.invalid>",
       "subject": "Winter reading picks",
       "date": "2026-12-15T12:00:00-05:00",
       "message_id": "<m_news@fixture.invalid>"
@@ -3796,7 +3796,7 @@
      },
      "headers": {
       "from": "Clayloop Supply <orders@clayloop.invalid>",
-      "to": "Pat Rivera <pat@home.invalid>",
+      "to": "Pat Morgan <pat@home.invalid>",
       "subject": "Your order has shipped",
       "date": "2026-12-15T12:00:00-05:00",
       "message_id": "<m_ship@fixture.invalid>"
@@ -3878,7 +3878,7 @@
      },
      "headers": {
       "from": "Brightfold Paper <orders@brightfold.invalid>",
-      "to": "Pat Rivera <pat@home.invalid>",
+      "to": "Pat Morgan <pat@home.invalid>",
       "subject": "Your Brightfold order",
       "date": "2026-12-15T12:00:00-05:00",
       "message_id": "<m_elapsed@fixture.invalid>"
@@ -3960,7 +3960,7 @@
      },
      "headers": {
       "from": "Petalworks Club <club@petalworks.invalid>",
-      "to": "Pat Rivera <pat@home.invalid>",
+      "to": "Pat Morgan <pat@home.invalid>",
       "subject": "About your membership",
       "date": "2026-12-15T12:00:00-05:00",
       "message_id": "<m_hedge@fixture.invalid>"
@@ -4042,7 +4042,7 @@
      },
      "headers": {
       "from": "Ridgeway Outfitters <orders@ridgeway.invalid>",
-      "to": "Pat Rivera <pat@home.invalid>",
+      "to": "Pat Morgan <pat@home.invalid>",
       "subject": "We got your package back",
       "date": "2026-12-15T12:00:00-05:00",
       "message_id": "<m_received@fixture.invalid>"
@@ -4124,7 +4124,7 @@
      },
      "headers": {
       "from": "Fennelglass Hotel <stay@fennelglass.invalid>",
-      "to": "Pat Rivera <pat@home.invalid>",
+      "to": "Pat Morgan <pat@home.invalid>",
       "subject": "Your stay was cancelled",
       "date": "2026-12-15T12:00:00-05:00",
       "message_id": "<m_cancelled@fixture.invalid>"
@@ -4206,7 +4206,7 @@
      },
      "headers": {
       "from": "Lampwick Home <orders@lampwick.invalid>",
-      "to": "Pat Rivera <pat@home.invalid>",
+      "to": "Pat Morgan <pat@home.invalid>",
       "subject": "Your Lampwick options",
       "date": "2026-12-15T12:00:00-05:00",
       "message_id": "<m_multi@fixture.invalid>"
@@ -4292,7 +4292,7 @@
      },
      "headers": {
       "from": "Birchlane Hotel <stay@birchlane.invalid>",
-      "to": "Pat Rivera <pat@home.invalid>",
+      "to": "Pat Morgan <pat@home.invalid>",
       "subject": "Your corner room",
       "date": "2026-12-15T08:30:00-05:00",
       "message_id": "<m_hotel8@fixture.invalid>"
@@ -4433,7 +4433,7 @@
      },
      "headers": {
       "from": "Copperleaf Inn <stay@copperleaf.invalid>",
-      "to": "Pat Rivera <pat@home.invalid>",
+      "to": "Pat Morgan <pat@home.invalid>",
       "subject": "Your Copperleaf stay",
       "date": "2026-12-15T09:00:00-05:00",
       "message_id": "<m_bud_a@fixture.invalid>"
@@ -4463,7 +4463,7 @@
      },
      "headers": {
       "from": "Mothbay Inn <desk@mothbay.invalid>",
-      "to": "Pat Rivera <pat@home.invalid>",
+      "to": "Pat Morgan <pat@home.invalid>",
       "subject": "Mothbay reservation",
       "date": "2026-12-15T09:05:00-05:00",
       "message_id": "<m_bud_b@fixture.invalid>"
@@ -4493,7 +4493,7 @@
      },
      "headers": {
       "from": "Saltmarsh Rooms <stay@saltmarsh.invalid>",
-      "to": "Pat Rivera <pat@home.invalid>",
+      "to": "Pat Morgan <pat@home.invalid>",
       "subject": "Your Saltmarsh suite",
       "date": "2026-12-15T09:10:00-05:00",
       "message_id": "<m_bud_c@fixture.invalid>"
@@ -4720,7 +4720,7 @@
      },
      "headers": {
       "from": "Lumen Notes <billing@lumennotes.invalid>",
-      "to": "Pat Rivera <pat@home.invalid>",
+      "to": "Pat Morgan <pat@home.invalid>",
       "subject": "Your Lumen Notes plan",
       "date": "2026-12-15T07:00:00-05:00",
       "message_id": "<m_renew6@fixture.invalid>"
@@ -4825,7 +4825,7 @@
      },
      "headers": {
       "from": "Orbitfold Maps <account@orbitfold.invalid>",
-      "to": "Pat Rivera <pat@home.invalid>",
+      "to": "Pat Morgan <pat@home.invalid>",
       "subject": "Your Orbitfold add-on",
       "date": "2026-12-15T07:10:00-05:00",
       "message_id": "<m_renew7@fixture.invalid>"
@@ -4930,7 +4930,7 @@
      },
      "headers": {
       "from": "Brightfold Paper <orders@brightfold.invalid>",
-      "to": "Pat Rivera <pat@home.invalid>",
+      "to": "Pat Morgan <pat@home.invalid>",
       "subject": "Your Brightfold pens",
       "date": "2026-12-15T10:20:00-05:00",
       "message_id": "<m_return6@fixture.invalid>"
@@ -5069,7 +5069,7 @@
      },
      "headers": {
       "from": "Wrenfield Suites <stay@wrenfield.invalid>",
-      "to": "Pat Rivera <pat@home.invalid>",
+      "to": "Pat Morgan <pat@home.invalid>",
       "subject": "Your Wrenfield stay",
       "date": "2026-12-15T16:00:00-05:00",
       "message_id": "<m_hotel9@fixture.invalid>"
@@ -5182,7 +5182,7 @@
      },
      "headers": {
       "from": "Inkspool Plus <billing@inkspool.invalid>",
-      "to": "Pat Rivera <pat@home.invalid>",
+      "to": "Pat Morgan <pat@home.invalid>",
       "subject": "Your Inkspool Studio plan",
       "date": "2026-12-15T06:10:00-05:00",
       "message_id": "<m_renew8@fixture.invalid>"
@@ -5375,7 +5375,7 @@
      },
      "headers": {
       "from": "Harrowmere Hotel <stay@harrowmere.invalid>",
-      "to": "Pat Rivera <pat@home.invalid>",
+      "to": "Pat Morgan <pat@home.invalid>",
       "subject": "Your Harrowmere stay",
       "date": "2026-12-15T11:45:00-05:00",
       "message_id": "<m_hotel10@fixture.invalid>"
@@ -5509,7 +5509,7 @@
      },
      "headers": {
       "from": "Clayloop Supply <orders@clayloop.invalid>",
-      "to": "Pat Rivera <pat@home.invalid>",
+      "to": "Pat Morgan <pat@home.invalid>",
       "subject": "Clayloop order delivered",
       "date": "2026-12-15T09:30:00-05:00",
       "message_id": "<m_return7a@fixture.invalid>"
@@ -5539,7 +5539,7 @@
      },
      "headers": {
       "from": "Clayloop Supply <orders@clayloop.invalid>",
-      "to": "Pat Rivera <pat@home.invalid>",
+      "to": "Pat Morgan <pat@home.invalid>",
       "subject": "Clayloop order delivered",
       "date": "2026-12-15T09:30:00-05:00",
       "message_id": "<m_return7b@fixture.invalid>"
@@ -5735,7 +5735,7 @@
      },
      "headers": {
       "from": "Fixture Sender <sender@fixture.invalid>",
-      "to": "Pat Rivera <pat@home.invalid>",
+      "to": "Pat Morgan <pat@home.invalid>",
       "subject": "Your Clayloop return label",
       "date": "2026-12-15T12:00:00-05:00",
       "message_id": "<m_att@fixture.invalid>"
@@ -5801,7 +5801,7 @@
      },
      "headers": {
       "from": "Fixture Sender <sender@fixture.invalid>",
-      "to": "Pat Rivera <pat@home.invalid>",
+      "to": "Pat Morgan <pat@home.invalid>",
       "subject": "Su reserva en Fennelglass",
       "date": "2026-12-15T12:00:00-05:00",
       "message_id": "<m_es@fixture.invalid>"
@@ -5863,7 +5863,7 @@
      },
      "headers": {
       "from": "Fixture Sender <sender@fixture.invalid>",
-      "to": "Pat Rivera <pat@home.invalid>",
+      "to": "Pat Morgan <pat@home.invalid>",
       "subject": "Your Lumen Notes subscription",
       "date": "2026-12-15T12:00:00-05:00",
       "message_id": "<m_plain@fixture.invalid>"
@@ -5931,7 +5931,7 @@
      },
      "headers": {
       "from": "Copperleaf Inn <stay@copperleaf.invalid>",
-      "to": "Pat Rivera <pat@home.invalid>",
+      "to": "Pat Morgan <pat@home.invalid>",
       "subject": "Your Copperleaf reservation",
       "date": "2026-12-15T12:00:00-05:00",
       "message_id": "<m_exact@fixture.invalid>"

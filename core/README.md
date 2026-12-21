@@ -1,6 +1,6 @@
 # Ruby
 
-A local-first, generic proactive assistant for Hermes (macOS beta and Windows practice preview `v0.1.0-beta.5`). On a schedule, deterministic
+A local-first, generic proactive assistant for Hermes (Beta 11 source preview, Ruby 0.21.0: macOS beta and Windows practice preview). On a schedule, deterministic
 code builds a situation snapshot (calendar, tasks, reminders, weather, travel time, bills, recent conversations with
 the user's other, optional assistants); a local model decides whether one short offer is worth sending now; Ruby
 sends it on its own Telegram bot (or iMessage, when bound) and learns from the user's emoji reactions.
@@ -90,13 +90,13 @@ treated as a deny term so it never appears in a learned pattern.
 Cron grid (created paused): `[ruby] Tick` `*/30 * * * *`, `[ruby] Digest`, `[ruby] Dream`, all no-agent, local
 delivery, `catch_up=false`; `ruby/schedule.py` decides the band, so missed fires are never replayed.
 
-## Time zone (fixed in this beta)
+## Time zone
 
-Ruby's clock is fixed to **`America/New_York`** (US Eastern, DST-aware) in this release, whatever the Mac's own time
-zone is. Bands, quiet hours, Max support hours, the Day Driver windows, the hands executor's daily grants and every
-job's schedule (`jobs/jobs.json` passes `timezone` to each job) are evaluated in that zone, and Controls v4 refuses an
-`hours.timezone` other than it (`invalid:hours_timezone`). Outside US Eastern, enter times as Eastern times or keep
-Ruby in practice mode. Other zones are not supported yet.
+Ruby's clock follows the zone in its settings (`hours.timezone`), whatever the computer's own time zone is. The
+default is **`America/New_York`** (US Eastern, DST-aware). Any IANA zone the tz database lists is accepted, such as
+`Europe/London`; anything else is refused with `invalid:hours_timezone` (`ruby/hours.py`). Ruby's hours, quiet hours
+and check-ins follow that zone. Each job's schedule carries its own `timezone` (`jobs/jobs.json`), and saving a new
+zone doesn't move existing jobs: follow [Change Ruby's time zone](../docs/USER-GUIDE.md#change-rubys-time-zone).
 
 ## Setup: model router (optional)
 
@@ -116,7 +116,10 @@ With `router.json` (start from `config/router.example.json`), `ruby/router.py` t
 Ruby never calls a load or unload endpoint. `models_path` and `slots_path` can be changed to other absolute paths;
 neither can be switched off.
 
-**Ollama, LM Studio and other OpenAI-compatible servers are not supported in this beta and were not tested.** Ruby's
+**Ollama, LM Studio and other OpenAI-compatible servers on the same machine work only through the opt-in
+`openai-local` client (`"client": "openai-local"` in `router.json`; see
+[LOCAL-INFERENCE.md](../docs/LOCAL-INFERENCE.md)). It was tested with synthetic fixtures only, not with a real
+server.** The rest of this section is about the default `llama.cpp` client. Its
 defaults expect a llama.cpp router (`/models` and `/slots`); an OpenAI-compatible server usually lists its models at
 `/v1/models` instead, so with the defaults Ruby records `offline`. A synthetic probe of the client alone (no real
 server) showed that with `"models_path": "/v1/models"` and no `/slots` endpoint the client reports `ready` and sends

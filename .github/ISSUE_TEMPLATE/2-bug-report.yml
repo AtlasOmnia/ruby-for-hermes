@@ -28,7 +28,7 @@ body:
     id: version
     attributes:
       label: Ruby version
-      placeholder: e.g. Beta 10.3 / v0.1.0-beta.5 / commit SHA
+      placeholder: e.g. Beta 11 / v0.1.0-beta.5 / commit SHA
     validations:
       required: false
   - type: dropdown

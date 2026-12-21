@@ -106,7 +106,8 @@ def test_moved_deadline_does_not_authorize_the_old_weekday(setup):
     assert run(T0, {"todoist": [TASK]}, OFFER, t)["reason"] == "sent"
     moved = task(1, "2026-12-01", title="Renew library card")
     rec = run(T0 + DAY, {"todoist": [moved]}, OFFER, t)
-    assert (rec["reason"], rec["outcome"]) == ("validator:unconfirmed_deadline", "failed")
+    # F12: the refused claim was the whole text: a judged silence (was: failed); nothing more is sent
+    assert (rec["reason"], rec["outcome"]) == ("guard_unsupported", "dropped")
     assert len(t.calls) == 1
 
 

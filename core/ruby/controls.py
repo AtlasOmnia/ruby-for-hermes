@@ -1503,6 +1503,25 @@ def with_schedule(saved: dict | None, schedule: dict | None, now: datetime) -> d
 
 # ---------- Controls v4 (contract docs/design/controls-contract-v4.md) ----------
 
+# PLAN-R3 T8: what each level does besides its numbers, in plain words (``describe_v4()["level_does"]``). Text only:
+# nothing reads it to decide. Sources: judge rules ruby/prompt.py (TEMPLATE_LEVELS, LEVEL_TEXT; quiet keeps the base
+# rules), questions a day ruby/questions.py (LEVEL_DAILY_MAX), day suggestions ruby/judge_tick.py (_suggest), Max asking
+# the model at every check ruby/judge_tick.py (every_check). Doubtful settings decide with Quiet's rules (level_of).
+# Spacing: ruby/judge_tick.py (JUDGE_SPACING, live only; practice mode is not spaced). Time-critical: ruby/wake.py.
+_LIVE_SPACING = (" When Ruby is live, its own suggestions and questions are at least an hour apart unless an event "
+                 "starts within the hour or it is time to leave.")
+LEVEL_DOES = {
+    "quiet": "Ruby's original rules: a message only when something is time-sensitive or needs a decision today. "
+             "At most 1 question a day." + _LIVE_SPACING,
+    "balanced": "A message when something clearly needs you soon. At most 1 question a day." + _LIVE_SPACING,
+    "active": "Looks a few days ahead and sends a message when one would clearly help. At most 2 questions a day. "
+              "May suggest a new day for a Todoist task while Todoist changes are at ask." + _LIVE_SPACING,
+    "close": "Tries to move one open item forward on most checks. At most 3 questions a day. May suggest a new day "
+             "for a Todoist task while Todoist changes are at ask." + _LIVE_SPACING,
+    "max": "Asks Ruby's model on every check for the most useful thing to ask about or offer. At most 3 questions a "
+           "day. May suggest a new day for a Todoist task while Todoist changes are at ask." + _LIVE_SPACING,
+}
+
 def level_table() -> dict:
     """Numbers behind each slider stop (all from Ruby; the page never hard-codes them)."""
     out = {}
@@ -1532,7 +1551,8 @@ def describe_v4() -> dict:
                            "schedule", "default"],
             "behavior_schema": sb.BEHAVIOR_SCHEMA, "downgrade_guard": True,
             # optional follow_through.check_in_style (absent = default, adaptive); wording of completion checks only
-            "check_in_styles": list(CHECK_IN_STYLES), "check_in_style_default": CS.DEFAULT}
+            "check_in_styles": list(CHECK_IN_STYLES), "check_in_style_default": CS.DEFAULT,
+            "level_does": dict(LEVEL_DOES)}   # PLAN-R3 T8: plain-language text per level (display only)
 
 
 def config_conflicts(data: Path, hrs: dict) -> list:

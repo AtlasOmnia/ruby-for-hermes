@@ -325,7 +325,7 @@ def mission_sync(data: Path, now: datetime) -> dict:
 
 
 def run(now: datetime | None = None, collectors: dict | None = None, scan_router=None, judge_router=None,
-        clock=None, transport=None, host=None, *, practice_feed=None) -> dict:
+        clock=None, transport=None, host=None, *, practice_feed=None, preview_judgment=None) -> dict:
     """``host``: the optional trusted in-process ``provider_runtime.RuntimeHost`` (see the module docstring)."""
     if practice_feed is not None:
         practice_feed.result = None
@@ -388,13 +388,13 @@ def run(now: datetime | None = None, collectors: dict | None = None, scan_router
     ceff = controls.begin_tick(data, now, rec["tick_id"])
     try:
         return _run_loaded(now, data, rec, cfg, ccfg, dcfg, icfg, rcfg, dpcfg, jcfg, judge_router, collectors,
-                           scan_router, clock, transport, ceff, rt, practice_feed)
+                           scan_router, clock, transport, ceff, rt, practice_feed, preview_judgment)
     finally:
         controls.end_tick()
 
 
 def _run_loaded(now, data, rec, cfg, ccfg, dcfg, icfg, rcfg, dpcfg, jcfg, judge_router, collectors, scan_router,
-                clock, transport, ceff, rt=None, practice_feed=None) -> dict:
+                clock, transport, ceff, rt=None, practice_feed=None, preview_judgment=None) -> dict:
     rt = rt or provider_runtime.Runtime()
     clock = clock or time.monotonic
     t_start = clock()
@@ -435,6 +435,12 @@ def _run_loaded(now, data, rec, cfg, ccfg, dcfg, icfg, rcfg, dpcfg, jcfg, judge_
                 cfg = paths.load_config(data)  # a violation may have switched to shadow
                 rec["mode"] = cfg["mode"]
             except Exception:  # noqa: BLE001 — acting never blocks a tick
+                pass
+            try:  # PLAN-R3 T6: prep lookup responses, expiry and fixed-label texts; never the offers table
+                from .prep import collect as prep_collect
+                prep_collect.collect(conn, data, {**cfg, "mode": "shadow"} if rt.messages_fenced else cfg, now,
+                                     transport=transport)
+            except Exception:  # noqa: BLE001 — a prep lookup never blocks a tick
                 pass
             try:  # S13: shipped pattern packs (ruby/packs/*.json) are imported once each, re-validated
                 patterns.ensure_packs(conn, now)
@@ -487,7 +493,18 @@ def _run_loaded(now, data, rec, cfg, ccfg, dcfg, icfg, rcfg, dpcfg, jcfg, judge_
                 _finish(rec, "held", rt.judgment_refusal(cfg["mode"]), "held", now)   # runtime6: never legacy
             elif jcfg is not None:
                 try:
+                    # Only the trusted synthetic harness can supply this capability. No
+                    # import of an optional engine in normal ticks or Controls snapshots.
+                    preview = None
+                    if preview_judgment is not None:
+                        if (cfg["mode"] != "shadow" or rt.saved or isinstance(judge_router, router_mod.Router)
+                                or preview_judgment.fixture is not judge_router or transport is not None
+                                or firewall.policy_of(ccfg) != {"environment": "synthetic", "strict": True, "sources": {}}):
+                            raise ValueError("not synthetic practice")
+                        preview = preview_judgment.start(conn, data, ceff, slot.key,
+                                                         lambda: now + _elapsed(clock, t_start))
                     judge_tick.run(conn, rec, cfg=cfg, ccfg=ccfg, jcfg=jcfg, router=judge_router, now=now,
+                                   **({"preview": preview} if preview is not None else {}),
                                    collectors=collectors, clock=clock, tick_start=t_start,
                                    try_brief=(try_brief if rhythm_enabled and rhythm.effective_mode(rcfg, cfg) == "live"
                                               else None),

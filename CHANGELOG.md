@@ -3,6 +3,20 @@
 All notable changes to Ruby for Hermes are listed here. Releases cover both components in this repository; each
 component also keeps its own version.
 
+## Beta 11 source preview — levels, suggestions and web lookups
+
+Use Ruby and the feedback plugin 0.21.0 with Controls 0.11.0. See the [update guide](docs/USER-GUIDE.md#levels-suggestions-and-web-lookups).
+
+- Each level in Ruby Controls now changes the rules Ruby’s model decides with, not only the numbers. Quiet keeps the original rules. Questions a day: 1 at Quiet and Balanced, 2 at Active, 3 at Close and Max. Schedule shows what the chosen level does in one sentence. See [what each level does](docs/USER-GUIDE.md#what-each-level-does).
+- At Max, Ruby asks its model on every 30-minute check, even when nothing changed. In pilot mode, offers and questions from its model are at least an hour apart unless an event starts within the hour or it is time to leave. Practice mode is not spaced.
+- From Active up, Ruby can suggest a new due day for one Todoist task while Todoist changes are at `ask`. Code picks the day. Reply `go` to accept. See [day suggestions](docs/USER-GUIDE.md#day-suggestions).
+- Opt into [web lookups for event dates](docs/USER-GUIDE.md#web-lookups-for-events-optional-ruby-prep-profile) through a separate `ruby-prep` profile, installed paused. It uses the web search and page-text providers you choose for that profile in Hermes. You read the exact words before anything is sent, and answers are labelled “From the web, not verified”. No lookups for work, local-only, pointer-only or recognised health items. See [what goes where](SECURITY.md#optional-web-lookups-ruby-prep).
+- If your Hermes profiles have their own names, set `profile_names` in `scan.json`. A profile that fills a work role is always treated as work. See [your own profile names](docs/USER-GUIDE.md#use-your-own-hermes-profile-names).
+- Fewer garbled messages: before an offer goes out, Ruby removes sentences its model wrote that promise an action nothing approved, offer a web lookup that isn’t set up, or claim urgency the item’s own dates don’t support, and it turns stacked questions into a plain reminder. It also removes practice notes, reply lines and leading labels its model writes, and names a task or bill again when a wording check removed its name; when it can’t name the item, it sends nothing. From Balanced up, it doesn’t send a message whose only question or offer was removed. Neither silence applies to a time-critical item (an event starts within the hour, or it is time to leave): its checked message is still sent. These checks catch recognised English phrasings only and don’t certify the date wording of a Todoist task in pilot mode.
+- With the default llama.cpp client, Ruby’s judge now asks its model to think before it answers, so each check that asks the model takes longer. Add `"thinking": false` to `judge.json` in Ruby’s data folder to turn it off. Above Quiet, Ruby also judges once more on its first check after updating, because the rules changed.
+- Developers can try offline [personal preferences](docs/PERSONAL.md) and [community watches](docs/COMMUNITY.md) with fictional data. Installed Ruby doesn’t run them.
+- Source preview, not a new installer. Tested offline on macOS with synthetic fixtures, a scripted model and fake web services. Not tested with a real web provider, live delivery or real Todoist changes, and not run on Linux or Windows. Apart from the tests, it has been installed and run in one maintainer's profile on macOS. An evaluation with a real local model on fictional cases did not meet its own pass rule: at Max the model often sent a message where the case expected silence. A rerun with the hourly spacing in place gave the same result.
+
 ## Beta 10.5 source preview — community updates
 
 Use Ruby and the feedback plugin 0.20.1 with Controls 0.10.1. See the [update guide](docs/USER-GUIDE.md#beta-105-community-updates).

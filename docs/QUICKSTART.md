@@ -24,7 +24,8 @@ Run every command from the repository root (the directory that contains `core/` 
 
   If Hermes lives somewhere else, point `HERMES_PY` at its venv and set `HERMES_AGENT_DIR` to the Hermes checkout.
 - Install runs one Hermes CLI command for you: `hermes plugins enable ruby_feedback`, with `HERMES_HOME` set to the
-  `ruby` profile only. `RUBY_HERMES_BIN` overrides which `hermes` binary is used.
+  `ruby` profile only. `RUBY_HERMES_BIN` overrides which `hermes` binary is used. The first time a plugin is
+  enabled, that command needs internet access: Hermes downloads files for its plugin environment.
 
 ## Part A: practice in a throwaway Hermes home
 
@@ -58,6 +59,9 @@ For a **no-install preview**, try the [sample briefing](../demo/README.md) inste
 
    Expect `jobs: created PAUSED (practice default)`, `hold: off`, `mode shadow (ramp week1; set by install-default
    ...)`, `plugin ruby_feedback: enabled` and finally `VERIFY OK`.
+
+   This step needs internet access the first time (see [Before you start](#before-you-start)); offline it ends
+   with `plugin enable failed` and `VERIFY FAILED`.
 
    If you see `plugin enable failed` or `VERIFY FAILED`, stop here. Files and paused jobs may already exist. Keep them paused. To remove the partial practice install, preview with `"$HERMES_PY" core/rubyctl.py uninstall --dry-run --hermes-home "$SANDBOX/hermes"`, check that it targets the temporary profile, then repeat without `--dry-run`.
 
@@ -179,7 +183,8 @@ To see what a prepared morning brief looks like without connecting anything, run
 
    Install copies Ruby's scripts into `~/.hermes/profiles/ruby/scripts/`, creates the three jobs paused in that
    profile's cron store and enables `ruby_feedback` for that profile only. The root cron store and root plugins
-   directory are never touched. A second install is refused; use `upgrade` for a newer checkout.
+   directory are never touched. A second install is refused; for a newer checkout, follow
+   [Upgrading](USER-GUIDE.md#upgrading).
 
 3. Configure what Ruby may read. Each file lives in `~/.hermes/profiles/ruby/workspace/`; start from the examples in
    `core/config/` (`collectors.example.json`, `router.example.json`, `judge.example.json`, ...). A missing file means

@@ -343,6 +343,12 @@ const CSS = `
 @media(prefers-reduced-motion:reduce){.rc .rc-switch,.rc .rc-switch:before{transition:none}}
 /* Wave-2 lanes: add CSS only under your own marker, so the three lanes merge without conflicts. */
 /* lane:a */
+.rc .rc-lab{overflow-wrap:anywhere}
+.rc .rc-lab :is(input[type=text],textarea){display:block;box-sizing:border-box;width:100%;margin:6px 0;padding:8px;background:var(--ui-bg-elevated);color:var(--ui-text-primary);border:1px solid var(--ui-stroke-secondary);border-radius:6px;font:inherit;font-size:14px}
+.rc .rc-lab label{min-width:0}
+.rc .rc-lab summary{cursor:pointer;padding:6px 0}
+.rc .rc-lab button{white-space:normal;min-height:32px}
+.rc .rc-lab :focus-visible{outline:2px solid var(--ui-accent);outline-offset:2px}
 .rc .rc-v4{display:flex;flex-direction:column;gap:12px}
 .rc .rc-v4>.rc-msg{margin:0}
 .rc .rc-v4 .rc-grid>:only-child{grid-column:1/-1}
@@ -1744,6 +1750,13 @@ export function levelPlain(desc, level) {
   if (!t) return levelSentence(desc, level)
   return `${NAME5[level]}: up to ${t.nudges.weekday} texts on a weekday (${t.nudges.weekend} on a weekend day), never more than ${t.nudges.hour} in an hour.`
 }
+// What the level does besides its numbers, in Ruby's own words (describe v4 `level_does`, Ruby c15 and later). null when
+// Ruby sends none for that level (an older Ruby core): the page then shows only the numbers, as before. Plain text.
+export function levelDoes(desc, level) {
+  const m = desc && desc.level_does
+  const v = m && typeof m === 'object' && Object.prototype.hasOwnProperty.call(m, level) ? m[level] : null
+  return typeof v === 'string' && v.trim() ? v : null
+}
 
 const timeOptions = (fromM, toM, step = 30) => { const o = []; for (let m = fromM; m <= toM; m += step) o.push(hhmm(m === 1440 ? 1440 : m)); return o }
 const sel = (props, opts) => e('select', props, ...opts.map(([v, l]) => e('option', { key: v, value: v }, l)))
@@ -2509,6 +2522,7 @@ export function V4Board({ ctx, desc, st, reload, place = 'home', wide = true, fo
       onChange: (l) => edit((x) => { x.intensity.default = l; x.intensity.custom = null; return x }) }),
     e('p', { className: 'rc-muted', 'data-slider-label': 'true' }, sliderLabel(d.intensity),
       d.intensity.schedule.length ? ' \u2014 your busier or calmer times and a \u201cright now\u201d choice take over when they apply' : null),
+    levelOn && levelDoes(desc, d.intensity.default) ? e('p', { className: 'rc-plain', 'data-rc': 'level-does' }, levelDoes(desc, d.intensity.default)) : null,
     levelOn ? e('p', { className: 'rc-plain', 'data-rc': 'level-plain' }, levelPlain(desc, d.intensity.default)) : null,
     e('details', { className: 'rc-more' }, e('summary', null, 'Show the exact numbers'),
       e('p', { className: 'rc-level-text' }, levelSentence(desc, d.intensity.default)),
@@ -2621,7 +2635,7 @@ export function V4Board({ ctx, desc, st, reload, place = 'home', wide = true, fo
     forYouCard || accCard ? e('div', { className: 'rc-grid' }, forYouCard, accCard) : null]
     : place === 'schedule' ? [intro('When and how much', 'Set it once. Ruby follows it every day until you change it.'), ...upgradeNotes, levelCard, hoursCard, timesCard]
       : place === 'style' ? [intro('How Ruby talks to you', 'This changes Ruby\u2019s wording. It never changes how often Ruby texts.'), ...upgradeNotes, toneCard, checkinCard, followCard]
-        : place === 'setup' ? [limitsCard, permsCard]
+        : place === 'setup' ? [limitsCard, permsCard, !stale && e(PracticeLab, { key: labEpoch(), ctx })]
           : null
   const region = own ? e('div', { key: 'own', className: 'rc', 'data-wide': String(wide), role: 'region', 'aria-label': 'Ruby Controls', 'data-rc': 'settings', tabIndex: -1, ref: regionRef },
     e('div', { key: place, className: 'rc-v4', 'data-v4': 'true', 'data-place': place }, ...own)) : null
@@ -5213,6 +5227,308 @@ function practiceView(v) {
 }
 
 const PRACTICE_STATE = { on: ['On', 'ok'], paused: ['Paused', 'warn'], revoked: ['Revoked', 'none'], off: ['Off', 'none'] }
+
+// Synthetic practice is explicitly opened, not a new subscriber to the settings poll.
+// The settings preview shares this route but never this body or confirmation flow.
+const labEpoch = () => typeof gatewayActivationEpoch === 'function' ? gatewayActivationEpoch() : 0
+const labFeatures = { personal: 'Personal preferences', community: 'Community capabilities' }
+const labNames = { refund: 'Refund Watch', travel: 'Travel Guardian', subscription: 'Subscription Watch',
+  meeting: 'Meeting Ready', warranty: 'Warranty Watch', family: 'Family Coordinator', price: 'Price Protection' }
+const labText = x => typeof x === 'string' && x.length > 0
+const labWords = xs => Array.isArray(xs) && xs.every(labText)
+const labCodes = xs => xs.map(x => x.replaceAll('_', ' ')).join(', ') || 'none'
+const labDate = x => x == null ? 'not yet' : new Date(x * 1000).toLocaleString()
+const labRow = (...kids) => e('div', { className: 'rc-row' }, ...kids)
+const labNote = text => e('p', { className: 'rc-muted' }, text)
+const labButton = (label, onClick, kind, disabled = false) => e('button', { type: 'button', 'data-kind': kind, disabled, onClick }, label)
+const labArea = (label, value, change, maxLength) => e('label', null, label, e('textarea', { value, rows: 4,
+  readOnly: !change, maxLength, autoComplete: 'off', spellCheck: false, onChange: change ? ev => change(ev.target.value) : undefined }))
+const labConfig = c => c && Number.isInteger(c.days) && c.days >= 1 && c.days <= 90 &&
+  Number.isInteger(c.min_cents) && c.min_cents >= 0 && c.min_cents <= 100000000
+const labPackage = p => p && typeof p.topic === 'string' && Object.hasOwn(labNames, p.topic) && labText(p.id) && Number.isInteger(p.version) &&
+  p.approval === 'always' && p.stop === 'verified' && labConfig(p.defaults) && labText(p.complete) &&
+  [p.permissions, p.require, p.triggers].every(a => labWords(a) && a.length) &&
+  [p.interval, p.limit, p.schema, p.engine].every(Number.isInteger)
+function labState(feature, v) {
+  if (feature === 'personal') return typeof v?.can_undo === 'boolean' && Array.isArray(v.preferences) && v.preferences.every(r =>
+    r && [r.id, r.summary, r.kind, r.source, r.rule].every(labText) && labWords(r.contexts) && labWords(r.topics) &&
+    Number.isFinite(r.confidence) && r.evidence && Object.values(r.evidence).every(Number.isInteger) &&
+    typeof r.enabled === 'boolean' && typeof r.active === 'boolean')
+  return Array.isArray(v?.catalog) && v.catalog.every(labPackage) && Array.isArray(v.installed) && v.installed.every(i =>
+    labPackage(i?.package) && labConfig(i.config) && typeof i.enabled === 'boolean' && labText(i.status) &&
+    (i.rollback === null || labPackage(i.rollback))) && Array.isArray(v.activity) &&
+    v.activity.every(a => labText(a?.id) && labText(a.event) && Number.isInteger(a.count) && Number.isInteger(a.at))
+}
+function labResult(feature, op, r, state) {
+  if (op === 'propose') return labText(r?.summary) && Object.keys(r).length === 3 && labText(r.rule) && (r.threshold_cents === null || Number.isInteger(r.threshold_cents))
+  if (op === 'simulate') return Array.isArray(r?.findings) && r.findings.every(f => labText(f?.status) && labWords(f.evidence))
+  if (op === 'export') return labPackage(r?.package)
+  if (op !== 'preview') return labState(feature, r)
+  if (!labPackage(r?.package) || !labText(r.review) || !labWords(r.permissions) || !labWords(r.added)) return false
+  const p = r.package, old = state.installed.find(i => i.package.id === p.id)
+  const same = (a, b) => a.length === b.length && a.every(x => b.includes(x)) && b.every(x => a.includes(x))
+  return same(r.permissions, p.permissions) && same(r.added, p.permissions.filter(x => !old?.package.permissions.includes(x))) &&
+    (!old ? r.action === 'install' : old.package.topic === p.topic && (r.action === 'update' ? p.version > old.package.version
+      : r.action === 'rollback' && old.rollback?.version === p.version))
+}
+
+async function labRequest(ctx, feature, request, revision, state) {
+  const r = await ctx.rest('/preview', { method: 'POST', body: { target_profile: TARGET, feature, request, revision } })
+  if (r?.ok !== true || !labText(r.revision) || !labResult(feature, request.op, r.result, state)) throw new Error('unverified')
+  return { feature, revision: r.revision, result: r.result }
+}
+
+function PracticeLab({ ctx }) {
+  const [view, show] = useState({ phase: 'closed' })
+  const generation = useRef(0)
+  const title = useRef(null)
+  const epoch = labEpoch()
+  React.useLayoutEffect(() => {
+    show({ phase: 'closed' })
+    return () => { generation.current++ }
+  }, [ctx, epoch])
+  React.useLayoutEffect(() => {
+    if (view.phase !== 'closed' && view.phase !== 'busy') title.current?.focus()
+  }, [view])
+  const ticket = generation.current
+  function current() {
+    if (ticket !== generation.current) return false
+    if (host.state.profile.get() === TARGET && epoch === labEpoch()) return true
+    generation.current++
+    show({ phase: 'closed' })
+    return false
+  }
+  function move(next) {
+    if (!current()) return
+    generation.current++
+    show(next)
+  }
+  async function run(request, feature = view.feature, draft = view.page) {
+    if (!current()) return
+    const started = Date.now(), n = ++generation.current
+    const accept = next => {
+      if (n !== generation.current) return
+      show(host.state.profile.get() === TARGET && epoch === labEpoch() ? next : { phase: 'closed' })
+    }
+    show({ phase: 'busy' })
+    const op = request.op
+    try {
+      if (op === 'state' && !feature) {
+        const all = await Promise.allSettled(Object.keys(labFeatures).map(f => labRequest(ctx, f, request, '')))
+        const found = all.filter(x => x.status === 'fulfilled').map(x => x.value)
+        if (!found.length) return accept({ phase: 'absent' })
+        const first = found[0]
+        return accept({ phase: 'open', available: found.map(x => x.feature), feature: first.feature, state: first.result, revision: first.revision })
+      }
+      const { result, revision } = await labRequest(ctx, feature, request, op === 'state' ? '' : view.revision, view.state)
+      const base = { phase: 'open', feature, available: view.available, revision }
+      if (['propose', 'simulate', 'preview', 'export'].includes(op)) {
+        accept({ ...base, state: view.state, page: { op, result, started, draft, subject: request.package } })
+      } else accept({ ...base, state: result, saved: op !== 'state' })
+    } catch {
+      // A lost acknowledgement is not proof of rollback. Never keep or replay the prior intent.
+      accept({ phase: 'error', op, feature, available: view.available })
+    }
+  }
+  if (view.phase === 'closed') return labButton('Explore fictional practice', () => run({ op: 'state' }))
+  if (view.phase === 'absent') return e('p', { role: 'status' }, 'Fictional practice is not available here.')
+  const { phase, feature, state, page, available } = view
+  const base = { phase: 'open', feature, state, available, revision: view.revision }
+  const go = page => move({ ...base, page })
+  const refresh = () => run({ op: 'state' }, feature)
+  const personal = feature === 'personal'
+  const error = view.op === 'propose' ? 'Could not review this preference. Reload and try one of the example phrases.'
+    : view.op === 'preview' ? 'Could not review this definition. Check its format, topic and version, then reload.'
+      : 'The result is unknown. Settings may have changed. Reload before trying again.'
+  return e('section', { className: 'rc-card rc-lab', 'aria-label': 'Fictional practice' },
+    e('h2', { tabIndex: -1, ref: title }, feature ? labFeatures[feature] : 'Fictional practice'),
+    labNote('Fictional practice only. Use made-up examples. Nothing here grants access, sends alerts or runs live.'),
+    labRow(...(available || []).filter(f => f !== feature).map(f => labButton(labFeatures[f], () => run({ op: 'state' }, f))),
+      phase === 'open' && labButton('Reload practice', refresh), labButton('Close practice', () => move({ phase: 'closed' }))),
+    phase === 'busy' ? e('p', { role: 'status' }, 'Checking practice…') : phase === 'error'
+      ? e('div', null, e('p', { role: 'alert' }, error), labButton('Reload practice', refresh))
+      : e(React.Fragment, null, view.saved && e('p', { role: 'status' }, 'Practice settings saved.'),
+        e(personal ? PersonalLab : CommunityLab, { key: ticket, state, page, go, run })))
+}
+
+const labExamples = {
+  'Family time': "Don't interrupt me with routine work matters during family time.",
+  'Savings': "Be more aggressive about saving me money, but don't bother me with anything under $25 unless there's a deadline.",
+  'Solo trips': "When I'm travelling alone, prioritize convenience over hotel amenities.",
+  'Family trips': 'When travelling with family, prefer refundable reservations, two beds and breakfast included.',
+  'Work': 'Prioritize routine work during professional time.',
+  'Personal time': "Don't interrupt me with routine work matters during personal time."
+}
+function labPreferenceStatus(r) {
+  if (!r.enabled) return 'Disabled'
+  if (r.kind === 'inferred' && !r.active) {
+    // Older engines describe a pause only in the summary. Never derive its end from review_at.
+    const pause = Number.isSafeInteger(r.pause_until) && r.pause_until > 0 && r.pause_until <= 253402300799
+      ? `Temporary pause until ${labDate(r.pause_until)} (as of last refresh). ` : ''
+    return `${pause}No lasting preference learned from feedback. Disable turns off this entire preference, including any pause.`
+  }
+  return `${r.active ? 'Active' : 'Inactive'} · ${r.kind} · ${r.source} · ${Math.round(r.confidence * 100)}% confidence`
+}
+
+function PersonalLab({ state, page, go, run }) {
+  const [text, setText] = useState(page?.text || '')
+  const back = labButton('Cancel', () => go())
+  if (page?.op === 'delete') return e('div', null, e('strong', null, page.row.summary),
+    e('p', null, 'Deleting clears undo history and cannot be undone.'),
+    labRow(back, labButton('Delete permanently', () => run({ op: 'delete', id: page.row.id }), 'danger')))
+  if (page?.op === 'propose') {
+    const proposal = page.result, id = page.draft.id
+    const old = state.preferences.find(r => id ? r.id === id : r.rule === proposal.rule)
+    return e('div', null, e('h3', null, 'Review this instruction'), old && e('p', null, `Replaces: ${old.summary}`),
+      e('strong', null, proposal.summary), e('p', null, 'Saving turns this on and replaces overlapping learned patterns.'),
+      labRow(back, labButton('Revise wording', () => go(page.draft)), labButton(id ? 'Save changes' : 'Save preference',
+        () => run(id ? { op: 'edit', id, proposal } : { op: 'confirm', proposal }), 'primary')))
+  }
+  const target = page?.id && state.preferences.find(r => r.id === page.id)
+  if (target && ['pattern', 'exact'].includes(target.rule)) {
+    const choose = choice => go({ op: 'correct', id: target.id, choice })
+    return e('div', null, e('h3', null, 'Correct this preference'),
+      e('p', null, `Current: ${target.summary}`),
+      e('p', null, `Only for this situation · ${labCodes(target.topics)} · exact contexts: ${labCodes(target.contexts)}.`),
+      labNote('This keeps the routine and deadline conditions above. It turns on an explicit preference that takes priority over general rules.'),
+      page.choice ? e(React.Fragment, null,
+        e('strong', null, page.choice === 'prioritize' ? 'Prioritize these suggestions.' : 'Lower priority and defer only when there is no deadline.'),
+        labRow(back, labButton('Save changes', () => run({ op: 'edit', id: target.id, proposal: { choice: page.choice } }), 'primary')))
+        : labRow(back, labButton('Prioritize', () => choose('prioritize')), labButton('Lower priority', () => choose('lower'))))
+  }
+  const draft = { op: 'draft', text, id: page?.id }
+  return e('div', null,
+    page?.id && e('p', null, `Replace: ${state.preferences.find(r => r.id === page.id).summary}`),
+    e('p', null, 'Choose a phrase to start. You can change the dollar amount. Ruby checks the wording before you save.'),
+    labRow(...Object.entries(labExamples).map(([label, phrase]) => labButton(label, () => setText(phrase)))),
+    labArea('What should Ruby remember?', text, setText, 512),
+    labRow(page && back, labButton('Review preference', () => run({ op: 'propose', text }, undefined, draft), 'primary', !text.trim()),
+      !page && state.can_undo && labButton('Undo last change', () => run({ op: 'undo' }))),
+    !page && e('h3', null, 'What Ruby remembers'),
+    !page && !state.preferences.length && labNote('No preferences yet.'),
+    !page && state.preferences.map(r => e('section', { key: r.id, className: 'rc-c-item', 'aria-label': r.summary },
+      e('strong', null, r.summary), e('p', null, labPreferenceStatus(r)),
+      e('p', null, `Applies to ${labCodes(r.topics)} · ${r.contexts.length ? labCodes(r.contexts) : 'all contexts'}`),
+      Object.keys(r.evidence).length > 0 && e('p', null, Object.entries(r.evidence).map(([k, v]) => `${k}: ${v}`).join(' · ')),
+      labNote(`Created ${labDate(r.created_at)} · Updated ${labDate(r.updated_at)} · Last confirmed: ${labDate(r.last_confirmed)} · Review ${labDate(r.review_at)}`),
+      labRow(labButton('Edit preference', () => go({ op: 'draft', id: r.id })),
+        r.enabled && labButton('Disable preference', () => run({ op: 'disable', id: r.id })),
+        labButton('Delete preference', () => go({ op: 'delete', row: r }), 'danger')))))
+}
+
+const labMoney = cents => `$${(cents / 100).toFixed(2)}`
+const labTitle = p => `${labNames[p.topic]} · v${p.version} · ${p.id}`
+function labCutoff(p) {
+  if (p.topic === 'price') return labNote('Minimum saving is the old price minus the new price. A verified, eligible drop at or above this amount can match without a due date. Personal preferences may still keep it quiet.')
+  if (p.topic === 'subscription' && p.triggers.includes('increase')) return labNote('For a verified increase, Minimum applies to the rise in price. An increase can match without a due date. A renewal alone needs a date. Personal preferences may still keep a match quiet.')
+  return null
+}
+const labWatchStatus = status => status === 'ready' ? 'Watch matched before personal preferences'
+  : status === 'limit' ? 'Watch match limit reached' : status === 'missing_grants' ? 'Missing permissions' : labCodes([status])
+function labActivity(a) {
+  // Scan counts combine openings and closures, not just new matches.
+  if (a.event !== 'ready' && a.event !== 'limit') return `${labCodes([a.event])}${a.count ? ` (${a.count})` : ''}`
+  return `${a.count} watch result${a.count === 1 ? '' : 's'} before personal preferences${a.event === 'limit' ? ' · match limit reached' : ''}`
+}
+const labDefinition = p => e('div', null,
+  labCutoff(p),
+  e('p', null, `Sources: ${labCodes(p.permissions)}. Always ask for approval.`),
+  e('p', null, `Require all: ${labCodes(p.require)}. Check when any apply: ${labCodes(p.triggers)}. Stop on verified completion: ${labCodes([p.complete])}.`),
+  labNote(`Defaults: ${p.defaults.days} days ahead · minimum ${labMoney(p.defaults.min_cents)} · interval ${p.interval} seconds · up to ${p.limit} findings per scan · format ${p.schema}, engine ${p.engine}`))
+
+function LabBuilder({ page, run, back }) {
+  const p = page.pkg, configure = page.op === 'configure'
+  const cfg = page.config || p.defaults
+  const [days, setDays] = useState(String(cfg.days))
+  const [amount, setAmount] = useState((cfg.min_cents / 100).toFixed(2))
+  const [triggers, setTriggers] = useState(page.triggers || p.triggers)
+  const [docs, setDocs] = useState(page.docs ?? p.permissions.includes('documents'))
+  const [invalid, setInvalid] = useState(false)
+  const config = { days: Number(days), min_cents: Math.round(Number(amount) * 100) }
+  const valid = labConfig(config) && /^\d{1,2}$/.test(days) && /^\d{1,7}(?:\.\d{1,2})?$/.test(amount) && triggers.length > 0
+  const definition = { ...p, defaults: config, triggers, version: page.next || p.version }
+  if (!configure && p.topic === 'meeting' && !docs) {
+    definition.permissions = ['calendar']
+    definition.require = ['meeting']
+  }
+  const submit = simulate => {
+    if (!valid) return setInvalid(true)
+    if (simulate) return run({ op: 'simulate', package: configure ? p : definition, config }, undefined, { ...page, config, triggers, docs })
+    run(configure ? { op: 'configure', id: p.id, config } : { op: 'preview', raw: JSON.stringify(definition) })
+  }
+  return e('div', null, e('h3', null, labTitle(configure ? p : definition)), labCutoff(configure ? p : definition),
+    labRow(e('label', null, 'Look ahead (1–90 days)', e('input', { type: 'text', inputMode: 'numeric', value: days, onChange: ev => setDays(ev.target.value) })),
+      e('label', null, p.topic === 'price' ? 'Minimum saving ($0–1,000,000)' : 'Minimum ($0–1,000,000)', e('input', { type: 'text', inputMode: 'decimal', value: amount, onChange: ev => setAmount(ev.target.value) }))),
+    !configure && e('fieldset', { className: 'rc-options' }, e('legend', null, 'Check when any apply (choose at least one)'),
+      ...p.triggers.map(t => e('label', { key: t, className: 'rc-check' }, e('input', { type: 'checkbox', checked: triggers.includes(t),
+        onChange: ev => setTriggers(ev.target.checked ? [...triggers, t] : triggers.filter(x => x !== t)) }), labCodes([t]))),
+      p.topic === 'meeting' && p.permissions.includes('documents') && e('label', { className: 'rc-check' },
+        e('input', { type: 'checkbox', checked: docs, onChange: ev => setDocs(ev.target.checked) }), 'Require research, documents and talking points')),
+    invalid && !valid && e('p', { role: 'alert' }, 'Use whole days, a dollar amount with at most two decimals and at least one condition.'),
+    labRow(back, labButton('Test these settings', () => submit(true)),
+      labButton(configure ? 'Save configuration' : 'Review definition', () => submit(false), 'primary')))
+}
+
+function CommunityLab({ state, page, go, run }) {
+  const [raw, setRaw] = useState('')
+  const back = labButton('Back to library', () => go())
+  const p = page?.result?.package || page?.pkg
+  const { catalog, installed, activity } = state
+  const simulate = (pkg, config) => labButton('Simulate', () => run({ op: 'simulate', package: pkg, ...(config ? { config } : {}) }))
+  if (page?.op === 'import') return e('div', null,
+    labArea('Paste an exported definition (JSON)', raw, setRaw, 12000),
+    labRow(back, labButton('Review import', () => run({ op: 'preview', raw }), 'primary', !raw.trim())))
+  if (page?.op === 'export') return e('div', null, labNote('Copy this definition to share it. Settings and activity are not included.'),
+    labArea('Exported definition', JSON.stringify(p, null, 2)), back)
+  if (page?.op === 'simulate') return e('div', null, e('h3', null, `Simulation: ${labTitle(page.subject)}`),
+    e('p', null, 'Made-up evidence only. No access requested. This tests the watch before personal preferences, not final previews.'),
+    labCutoff(page.subject),
+    !page.result.findings.length && e('p', null, 'No match for this example.'),
+    ...page.result.findings.map((f, i) => e('p', { key: i }, `${f.status === 'ready' ? 'Watch match' : f.status} · ${labCodes(f.evidence)}${f.cents == null ? '' : ` · ${labMoney(f.cents)}`}${f.due == null ? '' : ` · due ${labDate(f.due)}`}`)),
+    labRow(back, page.draft && labButton(page.draft.op === 'preview' ? 'Return to review' : 'Return to settings', () => go(page.draft))))
+  if (page?.op === 'preview') {
+    const { action, review, added, permissions } = page.result
+    const old = installed.find(i => i.package.id === p.id)?.package
+    const removed = (old?.permissions || []).filter(s => !permissions.includes(s))
+    const commit = () => {
+      const age = Date.now() - page.started
+      if (age < 0 || age >= 900000) return go({ op: 'expired' })
+      run(action === 'rollback' ? { op: action, id: p.id, review } : { op: action, package: p, review })
+    }
+    return e('div', null, e('h3', null, labTitle(p)), old && labNote(`Replaces version ${old.version}`),
+      e('strong', null, `Added: ${labCodes(added)} · Removed: ${labCodes(removed)}`), labDefinition(p),
+      e('p', null, 'Starts disabled with the defaults above. No permissions granted. Review valid for up to 15 minutes.'),
+      labRow(back, simulate(p), labButton({ install: 'Install disabled', update: 'Update disabled', rollback: 'Roll back disabled' }[action], commit, 'primary')))
+  }
+  if (page?.op === 'expired') return e('div', null, e('p', { role: 'alert' }, 'Review expired. Review the definition again.'), back)
+  if (page?.op === 'uninstall') return e('div', null, e('strong', null, labTitle(p)),
+    e('p', null, 'This removes the capability, its settings, previous version and activity.'),
+    labRow(back, labButton('Confirm uninstall', () => run({ op: 'uninstall', id: p.id }), 'danger')))
+  if (page) return e(LabBuilder, { page, run, back })
+  const item = (pkg, entry) => {
+    const id = pkg.id
+    return e('section', { key: id, className: 'rc-c-item', 'aria-label': labTitle(pkg) },
+      e('strong', null, labTitle(pkg)),
+      entry && e('p', null, `${entry.enabled ? 'On for practice' : 'Off'} · ${labWatchStatus(entry.status)} · Last check: ${labDate(entry.last_scan)}`),
+      entry && labNote(`Current: ${entry.config.days} days ahead · minimum ${labMoney(entry.config.min_cents)}`),
+      e('details', null, e('summary', null, 'Requirements and permissions'), labDefinition(pkg)),
+      labRow(simulate(pkg, entry?.config), entry ? e(React.Fragment, null,
+        labButton('Configure', () => go({ op: 'configure', pkg, config: entry.config })),
+        labButton(entry.enabled ? 'Disable for practice' : 'Enable for practice', () => run({ op: entry.enabled ? 'disable' : 'enable', id })),
+        labButton('Export', () => run({ op: 'export', id })),
+        labButton('Create update', () => go({ op: 'build', pkg, next: pkg.version + 1 })),
+        entry.rollback && labButton('Review rollback', () => run({ op: 'preview', raw: JSON.stringify(entry.rollback) })),
+        labButton('Uninstall', () => go({ op: 'uninstall', pkg }), 'danger'))
+        : e(React.Fragment, null, labButton('Customize template', () => go({ op: 'build', pkg })),
+          labButton('Review installation', () => run({ op: 'preview', raw: JSON.stringify(pkg) }), 'primary'))))
+  }
+  return e('div', null, labRow(labButton('Import definition', () => go({ op: 'import' })), labNote('One capability per topic. Import a newer version to update.')),
+    e('h3', null, 'Installed for practice'), !installed.length && labNote('Choose a template below to get started.'),
+    ...installed.map(i => item(i.package, i)),
+    e('details', null, e('summary', null, `Activity (${activity.length})`), activity.length ? labNote('Watch results count matches and can include resolved items. They are not final preview counts.') : labNote('No activity yet.'),
+      ...activity.map((a, i) => e('p', { key: i }, `${labDate(a.at)} · ${a.id} · ${labActivity(a)}`))),
+    e('h3', null, 'Available templates'), ...catalog.filter(x => !installed.some(i => i.package.topic === x.topic)).map(x => item(x)))
+}
 
 function PracticePanel({ ctx, stale }) {
   const [view, setView] = useState(null)

@@ -16,7 +16,9 @@ Ruby hasn't paid the bill. It’s telling you what needs attention. If you want 
 
 **Tried Ruby?** [Leave quick feedback](https://github.com/AtlasOmnia/ruby-for-hermes/issues/new?template=1-quick-feedback.yml). It takes about a minute, every field is optional, and good or bad both help.
 
-**Beta 10.5 source preview — community updates.** [What to check after updating](docs/USER-GUIDE.md#beta-105-community-updates): Hermes compatibility warnings, missed Day Driver prompts, scheduling suggestions and Hands failures. Use Ruby and feedback plugin 0.20.1 with Controls 0.10.1.
+**Beta 11 source preview — levels, suggestions and web lookups.** The level you pick now changes what Ruby looks for, not only how often it may text. From Active up, Ruby can suggest a new day for a task, and with an optional extra profile it can look up event dates on the web. [What changed and how to update](docs/USER-GUIDE.md#levels-suggestions-and-web-lookups). Use Ruby and feedback plugin 0.21.0 with Controls 0.11.0.
+
+**Beta 10.5 — community updates.** [What to check after updating](docs/USER-GUIDE.md#beta-105-community-updates): Hermes compatibility warnings, missed Day Driver prompts, scheduling suggestions and Hands failures.
 
 The [host relay](docs/HOST-RELAY.md) lets a trusted assistant deliver Ruby messages in an existing private chat. It’s opt-in and off by default. Use it only with a trusted host that checks the destination before every delivery.
 
@@ -51,6 +53,28 @@ py -3.14 -m venv .ruby-demo
 Installing time-zone data needs internet access. The test runs offline. Look for `SMOKE OK`.
 
 **Ready to set it up?** Follow the guide for [macOS](docs/QUICKSTART.md), [Linux or Docker](docs/LINUX.md), or [Windows 11](docs/WINDOWS.md). Windows is a practice preview, not a verified live messaging setup. Installing the [Controls panel](controls/README.md#install--rollback) alone doesn’t run Ruby.
+
+## Upgrading
+
+Run these from the new source folder, in this order, with `HERMES_PY` set as in the
+[quickstart](docs/QUICKSTART.md#before-you-start):
+
+```sh
+"$HERMES_PY" core/rubyctl.py upgrade --dry-run
+"$HERMES_PY" core/rubyctl.py upgrade
+"$HERMES_PY" core/handsctl.py upgrade      # only if you installed ruby-hands
+"$HERMES_PY" core/prepctl.py upgrade       # only if you installed ruby-prep
+```
+
+Each `upgrade` copies the new files and then runs `verify` for its profile. `verify` expects that profile to hold only
+the cron jobs it had when you installed, plus Ruby’s own. If you added jobs to it later, `upgrade` still installs the
+files but ends with `VERIFY FAILED: profile job count N != expected M` and exit code 1. `--dry-run` doesn’t check
+this. Remove those jobs or move them to another profile, then run `verify`; you don’t need to upgrade again.
+[If verify fails after an upgrade](docs/USER-GUIDE.md#if-verify-fails-after-an-upgrade)
+
+Ruby Controls has no in-place upgrade: move `~/.hermes/profiles/ruby/plugins/ruby-controls` out of `plugins/`, then
+install the new package. Restart the Hermes gateway for the `ruby` profile, then check with
+`"$HERMES_PY" core/rubyctl.py verify` and `status`. [Full upgrade steps](docs/USER-GUIDE.md#upgrading)
 
 ## Try follow-through in Beta 10.2
 
@@ -112,6 +136,7 @@ Start with one source, such as your tasks. Then decide whether you want Ruby to 
 | Plan around my calendar | Google Calendar or Apple Calendar | [Google access](docs/CONNECTORS.md) is experimental and read-only. Apple Calendar, Reminders and travel times use [Almanac](https://github.com/AtlasOmnia/almanac), a separate Mac app. Travel estimates can send locations to Apple Maps. |
 | Check email | Apple Mail on Mac or [Gmail through Hermes](docs/CONNECTORS.md) | The ordinary Gmail reader sees unread inbox subjects, not bodies. Google Calendar can include titles and locations. The privacy category applies to the whole account: choose `work` for mixed or sensitive accounts to keep that text out of Telegram and the Hermes model. The optional Google brief shows counts in a private terminal, not email contents in chat. |
 | Decide what’s worth mentioning | [Local model](docs/LOCAL-INFERENCE.md) or [Hermes model](docs/HERMES-MODEL.md) | The default uses llama.cpp. The optional OpenAI-compatible local client doesn’t run regular model check-ins. Hermes model requests need separate sharing approval and limits. Work and local-only content stay out. |
+| Look up event dates on the web | The optional [prep worker](#connect-a-web-search-provider) with a web search provider and a page-text provider you choose in Hermes | Off unless you install it. You read the exact search words before anything is sent. Results are marked “From the web, not verified”. Never for work, local-only or recognised health items. |
 | Prepare for a personal meeting | [Meeting briefs](docs/BETA8.md) | A local model and a scheduled check are required. Read the preview in a private terminal, not in chat. |
 | Send me a personal reminder | [Telegram or iMessage](docs/USER-GUIDE.md#connect-your-phone) | You can use Telegram on your phone with Ruby hosted on a Mac. iMessage needs a separate Mac integration. Work reminders require iMessage; they don’t fall back to Telegram. |
 | Alert me without posting the suggestion | [Hermes home channel](docs/PROVIDERS.md#inbox-notifications-through-hermes), such as an eligible Discord channel | This replaces other proactive messages, including the digest. Anyone in the channel can see the generic alert. Review locally; replies there can’t approve actions. |
@@ -128,6 +153,44 @@ Only compatible options already available to Ruby appear here. An empty list doe
 
 [Which connection should I use?](https://github.com/AtlasOmnia/ruby-for-hermes/wiki/Connections) · [Detailed setup and commands](docs/PROVIDERS.md)
 
+### Connect a web search provider
+
+Ruby can look up the dates of a public event named in one of your tasks, for example “Velvet Meridian, Riverton”. A
+separate Hermes profile, `ruby-prep`, does the lookup. It has no Hermes agent and no tools. Ruby has no search
+provider of its own: the prep worker uses the providers you choose for that profile in Hermes.
+
+1. From the repository root, install the profile. Its job starts **paused**:
+
+   ```sh
+   "$HERMES_PY" core/prepctl.py install --dry-run
+   "$HERMES_PY" core/prepctl.py install
+   ```
+
+2. Choose the providers with Hermes’ own tool setup for that profile:
+
+   ```sh
+   hermes -p ruby-prep tools
+   ```
+
+   Pick a web search provider and a page-text (extract) provider. Hermes saves the choice in
+   `~/.hermes/profiles/ruby-prep/config.yaml` as `web.search_backend` and `web.extract_backend` (or `web.backend` for
+   both) and asks for any API key the provider needs. Ruby never reads or prints that key. To stop Hermes retrying a
+   failed call on its free keyless providers, set `web.keyless_rescue` and `web.keyless_fallback` to `false` in the
+   same file. `tools` is interactive; `hermes -p ruby-prep config set web.search_backend <provider>` (and the same
+   for the other keys) sets them without the menu.
+3. Tell the worker whose `go` replies count and which local model reads the pages. See
+   [Install the prep profile](docs/USER-GUIDE.md#install-the-prep-profile-paused) for `prep.json`.
+4. Check, then resume the job when you are ready. `install` prints the exact resume line with the job id:
+
+   ```sh
+   "$HERMES_PY" core/prepctl.py verify
+   HERMES_HOME=~/.hermes/profiles/ruby-prep hermes cron resume <job id>
+   ```
+
+Lookups appear only at the Active, Close and Max levels, only while Todoist changes are at `ask`, and only while the
+worker is running. The search words and page addresses go to the providers you chose; their terms apply. A local
+model doesn’t make a lookup private. [Exactly what goes where](SECURITY.md#optional-web-lookups-ruby-prep)
+
 ## Using Ruby Controls
 
 ![Ruby Controls Home with a daily timeline and suggestions](docs/images/controls-home.png)
@@ -135,12 +198,36 @@ Only compatible options already available to Ruby appear here. An empty list doe
 | Go here | To do this |
 | --- | --- |
 | **Home** | See today’s timeline, review suggestions, pause Ruby or make a temporary change. |
-| **Schedule** | Choose active hours and how often Ruby checks in. Try **Quiet** if you’re getting too many interruptions. |
+| **Schedule** | Choose active hours and how much Ruby speaks up. [Change the level](#change-how-much-ruby-speaks-up). Try **Quiet** if you’re getting too many interruptions. |
 | **Goals & routines** | Set a goal, create a routine or review prep work. |
 | **Style** | [Choose tone and detail](docs/USER-GUIDE.md#choose-tone-and-detail). Try **Brief** for shorter messages without changing how often they arrive. |
 | **Setup** | Check what’s working and manage connections. |
 
 [See all five screens and examples](docs/USER-GUIDE.md#using-ruby-controls) · [How morning plans and private titles work](docs/morning-plans.md)
+
+## Change how much Ruby speaks up
+
+1. Open **Ruby Controls → Schedule**.
+2. Under **How closely should Ruby keep up with you?**, pick a card. **Balanced** is a good start.
+3. Press **Save** in the bar at the bottom. Ruby uses the new level from its next check.
+
+| Level | What Ruby looks for | Questions a day | Can suggest a new day |
+| --- | --- | --- | --- |
+| Quiet | Only something time-sensitive or a decision needed today | 1 | No |
+| Balanced | Something that clearly needs you soon | 1 | No |
+| Active | A few days ahead, including things you keep putting off | 2 | Yes |
+| Close | One open item to move forward on most checks | 3 | Yes |
+| Max | The most useful thing to ask about or offer, on every 30-minute check | 3 | Yes |
+
+- To use Max only at some hours, keep a calmer level and add a Max time under **Busier or calmer times**. To use it
+  for a while, choose **Stay close** on **Home**.
+- No level gives Ruby a new permission, turns on live messages or overrides a pause. In live (pilot) mode, offers and
+  questions from Ruby’s model are at least an hour apart unless an event starts within the hour or it is time to
+  leave.
+- A suggested day appears only when Todoist changes are at `ask`. Check with `"$HERMES_PY" core/rubyctl.py level`.
+  Reply `go` to the message to accept it.
+
+[What each level does](docs/USER-GUIDE.md#what-each-level-does) · [Day suggestions](docs/USER-GUIDE.md#day-suggestions)
 
 ## Personal meeting briefs in Beta 8
 
@@ -159,6 +246,37 @@ You’ll need a [separately configured local model](docs/BETA8.md#configure-the-
 Routine reminders can wait for the morning brief. A separate day plan leaves time for approval. Work task titles stay hidden by default, and calendar titles have their own setting.
 
 **Practice watches** let you try hotel cancellation, purchase return and subscription renewal deadlines with fictional records. Ruby checks what it would have mentioned, when it should stay quiet and how it would handle a correction. This preview **doesn’t monitor your real inbox**, send reminders or change bookings. These tests require a full Git clone, not the demo ZIP. [See the practice watch tests](docs/BETA7.md) · [How the offline mail test works](docs/BETA7-LOOP.md)
+
+## Where Ruby runs
+
+| Host | What works | Why the rest doesn’t |
+| --- | --- | --- |
+| macOS | The full beta, including Apple Calendar, Reminders, Notes and Mail. | — |
+| Linux or Docker | Ruby, tested on Debian 13 inside the Hermes Docker container. [Linux guide](docs/LINUX.md). | Apple Notes runs `osascript`, Calendar and Reminders need the Almanac Mac app, and Mail’s live index needs the macOS `sandbox-exec` observer. Each checks for macOS and reports `unsupported_platform` or `observer_confinement_unavailable` elsewhere. |
+| Windows 11 | **Practice preview:** setup, recovery, Controls backend and simulated Telegram routing. [Windows guide](docs/WINDOWS.md). | The same Apple-only parts. The Beta 9 simulator reads Unix account data (`pwd`). The private Google brief needs `fcntl`. Live delivery and the desktop page are not verified. |
+
+Ruby’s new level rules, day suggestions and profile names are plain Python with no platform-specific code. The prep
+worker reuses Ruby’s queue code, which has both a POSIX and a Windows lock. These new parts were tested on macOS only.
+On Windows, the prep worker needs Python 3.13 or newer for its heartbeat file; with an older Python, Ruby offers no
+lookups.
+
+## What Ruby needs, and what is optional
+
+| Part | Needed for | Included here? |
+| --- | --- | --- |
+| Hermes and Python 3.11 or newer | Installing and running Ruby | No, install Hermes first |
+| PyYAML from Hermes | `rubyctl.py` and look-up questions to other profiles | Comes with Hermes |
+| A local model server (llama.cpp, or an OpenAI-compatible one) | Ruby’s check-ins and the prep worker’s page reading | No |
+| Telegram bot | Personal messages | No, [create a bot](docs/USER-GUIDE.md#telegram-start-with-a-private-chat) |
+| `ruby_imsg` Hermes plugin and `imsg` | iMessage and work messages | No |
+| [Almanac](https://github.com/AtlasOmnia/almanac) | Apple Calendar, Reminders and travel times | No, separate Mac app |
+| Routing plugin for other profiles | Look-up questions to your other Hermes profiles | No |
+| `ruby-hands` executor | Todoist changes, including accepted day suggestions | Yes, separate profile (`rubyctl.py hands install`) |
+| `ruby-prep` worker | Web lookups | Yes, separate profile (`core/prepctl.py`) |
+| A web search provider and a page-text provider | Web lookups | No, you choose them in Hermes; they may need an API key |
+| Ruby Controls | The settings page in Hermes Desktop | Yes, [installed separately](controls/README.md#install--rollback) |
+| `tzdata` | The Windows demo | No, `pip install tzdata` |
+| psutil | A more exact check that an earlier routine run has stopped; without it Ruby uses a simpler check | Optional, from Hermes |
 
 ## Privacy and permissions
 

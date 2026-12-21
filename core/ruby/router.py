@@ -85,6 +85,9 @@ FILE_NAME = "router.json"
 OUTCOMES = ("ok", "busy_timeout", "offline", "timeout", "http_error", "invalid_output", "model_missing", "error")
 MAX_TEMPERATURE = 0.5
 MAX_TOKENS_CEILING = 4096
+# F9: a per-call thinking request (the judge's) may ask for this much, so the reasoning cannot use up the answer's own
+# budget. ``router.json`` ``max_tokens`` and every call without thinking keep ``MAX_TOKENS_CEILING``.
+THINKING_TOKENS_CEILING = 2 * MAX_TOKENS_CEILING
 MAX_RESPONSE_BYTES = 2_000_000
 # S14.3: an offline poll (connect error, RemoteDisconnected, non-200 /models) is transient: re-poll with this bounded
 # backoff (capped by ``poll_interval_s`` and the time left) until the caller's deadline or offline grace runs out.
@@ -950,25 +953,43 @@ class Router:
 
     def complete(self, messages: list[dict], schema: dict, schema_name: str = "ruby", deadline_s: float = 0.0, *,
                  offline_grace_s: float | None = None, transport_retries: int = 0, purpose: str | None = None,
-                 restricted: bool = True) -> RouterResult:
+                 restricted: bool = True, thinking: bool | None = None,
+                 max_tokens: int | None = None) -> RouterResult:
         """One schema-constrained completion. ``offline_grace_s`` is passed to ``wait_ready``. S14.3:
         ``transport_retries`` (0 or 1) re-sends the request once after a transport error that happened *before any
         response* (RemoteDisconnected, ConnectionReset, refused, connect/first-byte timeout), after ``wait_ready``
         says ready again and only while the deadline has time left. A request the server answered (any status, any
         body, or an error tagged ``ruby_phase = "response"``) is never re-sent. ``purpose`` / ``restricted`` are read
-        by the hermes client only (the consent scope, and whether WORK / local-only content is in ``messages``)."""
+        by the hermes client only (the consent scope, and whether WORK / local-only content is in ``messages``).
+        PLAN-R3 T3 per-call override (the judge's): ``thinking`` / ``max_tokens`` replace ``enable_thinking`` /
+        ``max_tokens`` for this request only (llama.cpp client, every chain entry; the result's sampler shows what was
+        sent). The configured defaults never change. The openai-local and hermes clients have no thinking switch: an
+        override there is refused (``error`` / ``override_unsupported``) before anything is sent. F9: a call with
+        ``thinking=True`` may ask for up to ``THINKING_TOKENS_CEILING``; the chain's context-limit check counts the
+        override as before. A reply that ends with ``finish_reason`` ``length`` and no parseable answer is
+        ``invalid_output`` / ``truncated`` (any other unparseable reply stays ``unparseable``)."""
         try:
+            over = {}
+            if thinking is not None or max_tokens is not None:
+                if (thinking is not None and not isinstance(thinking, bool)) or (max_tokens is not None and (
+                        isinstance(max_tokens, bool) or not isinstance(max_tokens, int)
+                        or not 16 <= max_tokens <= (THINKING_TOKENS_CEILING if thinking is True
+                                                    else MAX_TOKENS_CEILING))):
+                    return RouterResult("error", error="override_invalid", sampler=self.sampler)
+                if self.hermes is not None or self.local:
+                    return RouterResult("error", error="override_unsupported", sampler=self.sampler)
+                over = {k: v for k, v in (("enable_thinking", thinking), ("max_tokens", max_tokens)) if v is not None}
             if self.hermes is not None:
                 return self._complete_hermes(messages, schema, deadline_s, offline_grace_s, purpose, restricted)
             retries = max(0, min(1, int(transport_retries)))
             if self.chain:
                 end = self.clock() + max(0.0, float(deadline_s))
-                need = estimate_prompt_tokens(messages) + int(self.cfg["max_tokens"])
+                need = estimate_prompt_tokens(messages) + int(over.get("max_tokens", self.cfg["max_tokens"]))
                 res = self._run_chain(end, offline_grace_s, need, lambda ep, left, grace, cap: ep._complete(
-                    messages, schema, schema_name, left, grace, retries, cap), request=True)
+                    messages, schema, schema_name, left, grace, retries, cap, over), request=True)
                 self.answered[res.endpoint or "none"] = self.answered.get(res.endpoint or "none", 0) + 1
                 return res
-            return self._complete(messages, schema, schema_name, deadline_s, offline_grace_s, retries)
+            return self._complete(messages, schema, schema_name, deadline_s, offline_grace_s, retries, None, over)
         except Exception as exc:  # noqa: BLE001 — never raise into the tick
             return RouterResult("error", error=type(exc).__name__, sampler=self.sampler)
 
@@ -1056,22 +1077,22 @@ class Router:
         answered = res.outcome == "ok" or (request and res.outcome == "invalid_output")
         res.endpoint = label if answered else None
         res.attempts = listed
-        res.sampler = {**ep.sampler, "attempts": [dict(a) for a in listed]}
+        res.sampler = {**(res.sampler or ep.sampler), "attempts": [dict(a) for a in listed]}   # T3: as sent
         if answered:
             res.sampler["endpoint"] = label
         return res
 
     def _complete(self, messages, schema, schema_name, deadline_s, offline_grace_s=None, retries=0,
-                  busy_cap_s=None) -> RouterResult:
+                  busy_cap_s=None, over=None) -> RouterResult:
         if self.local:
             return self._complete_local(messages, schema, deadline_s, offline_grace_s, retries)
         end = self.clock() + max(0.0, float(deadline_s))
         res = self.wait_ready(deadline_s, offline_grace_s) if busy_cap_s is None else \
             self._wait_one(deadline_s, offline_grace_s, busy_cap_s)
-        res.sampler = self.sampler
+        res.sampler = {**self.sampler, **(over or {})}   # T3: a per-call override is what this request sends
         if res.outcome != "ok":
             return res
-        c = self.cfg
+        c = {**self.cfg, **(over or {})}
         body = {
             "model": c["model"], "messages": messages, "stream": False,
             "temperature": c["temperature"], "top_p": c["top_p"], "top_k": c["top_k"], "max_tokens": c["max_tokens"],
@@ -1121,7 +1142,11 @@ class Router:
             content = doc["choices"][0]["message"]["content"]
             data = parse_content(content)
         except (KeyError, IndexError, TypeError, ValueError):
-            res.outcome, res.error = "invalid_output", "unparseable"
+            try:   # F9: the token allowance ran out before a whole answer (for example all of it went to thinking)
+                cut = doc["choices"][0].get("finish_reason") == "length"
+            except (KeyError, IndexError, TypeError, AttributeError):
+                cut = False
+            res.outcome, res.error = "invalid_output", "truncated" if cut else "unparseable"
             return res
         errs = validate(data, schema)
         if errs:

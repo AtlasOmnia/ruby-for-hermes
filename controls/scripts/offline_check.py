@@ -37,6 +37,11 @@ PROBE = ("import json, sqlite3, sys, zoneinfo\n"
          "zoneinfo.ZoneInfo('America/New_York')\n"
          "print(json.dumps({'isolated': sys.flags.isolated, 'utf8': sys.flags.utf8_mode, "
          "'version': list(sys.version_info[:3]), 'sqlite': sqlite3.sqlite_version}))")
+# SQLite's own WAL sidecars of Ruby's store. A reader left by an earlier command (e.g. `rubyctl status`) keeps them;
+# the last connection to close (the check's Ruby children) checkpoints and removes them. Not a write by this check
+# while the store itself is unchanged; any write lands in ruby.db once every connection has closed, and still fails.
+STORE = "workspace/ruby.db"
+SQLITE_SIDECARS = (STORE + "-wal", STORE + "-shm")
 
 
 def _tree(home: Path) -> dict:
@@ -180,7 +185,8 @@ def check(profile_home: str, agent_dir: str | None = None) -> dict:
 
 def _finish(home: Path, before: dict, checks: dict, req) -> dict:
     after = _tree(home)
-    changed = sorted(k for k in set(before) | set(after) if before.get(k) != after.get(k))
+    changed = sorted(k for k in set(before) | set(after) if before.get(k) != after.get(k)
+                     and not (k in SQLITE_SIDECARS and before.get(STORE) == after.get(STORE)))
     checks["read_only"] = {"ok": not changed, **({"changed": changed[:20]} if changed else {})}
     ok = all(checks.get(k, {}).get("ok") for k in req)
     return {"ok": ok, "platform": sys.platform, "python": sys.version.split()[0], "checks": checks}

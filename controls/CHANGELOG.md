@@ -1,5 +1,13 @@
 # Changelog
 
+## Beta 11 source preview (0.11.0)
+
+- Schedule shows, under the level cards, a plain sentence on what the chosen level does (Ruby's `level_does`), above
+  the numbers line. Shown as text only. A Ruby core without it shows the numbers line only, as before.
+- Setup has an **Explore fictional practice** button. It opens fictional personal-preference and community-watch
+  practice only in a synthetic offline test root; on a normal install it says “Fictional practice is not available
+  here.” Use with Ruby and feedback plugin 0.21.0.
+
 ## Beta 10.5 source preview (0.10.1)
 
 - Controls checks the 16,384-byte request limit before buffering each chunk (#2). If a submission is too large, shorten it before retrying. Use with Ruby and feedback plugin 0.20.1.

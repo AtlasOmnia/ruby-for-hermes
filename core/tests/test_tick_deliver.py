@@ -100,7 +100,11 @@ def test_pilot_spacing_blocks_second_send(setup):
               ready_script(decision("offer", "todoist:2", "The drill return is due today.")), t)
     # 09:10 is the same weekday slot (09:00) -> not due; the next slot is 09:30 (30 min spacing satisfied)
     assert rec["decision"] == "interval_not_due" and len(t.calls) == 1
+    # F9: a second judge message inside the rolling hour is spaced out (was: sent at the 09:30 slot)
     rec = run(T0 + timedelta(minutes=30), {"todoist": [TASK, other]},
+              ready_script(decision("offer", "todoist:2", "The drill return is due today.")), t)
+    assert rec["reason"] == "judge_spacing" and len(t.calls) == 1 and len(q(data, "SELECT id FROM offers")) == 1
+    rec = run(T0 + timedelta(minutes=60), {"todoist": [TASK, other]},
               ready_script(decision("offer", "todoist:2", "The drill return is due today.")), t)
     assert rec["reason"] == "sent" and len(t.calls) == 2 and len(q(data, "SELECT id FROM offers")) == 2
 

@@ -121,8 +121,10 @@ def test_derived_stale(world):
 def test_deadline_not_sent(world, claim):
     data, wire, _, _ = world
     ref = q(data, "select item_ref from candidates where source='session_scan' and text like '%newsletter%'")[0]['item_ref']
-    assert fire(world, 9, ref, claim)[0].startswith('validator:')
-    assert not wire.calls
+    # F12: the wording guard removes the refused deadline; a compliant remainder may be sent (was: a validator
+    # refusal and nothing sent)
+    assert fire(world, 9, ref, claim)[0] in ('guard_unsupported', 'sent')
+    assert not any('is due' in text for text in wire.texts())
 
 
 @pytest.mark.parametrize('message, expected', [(NEWS, None), ('Newsletter starts Friday. Feedback after two editions.', None),

@@ -34,6 +34,23 @@ def test_plugin_cli_retries_once_on_timeout(monkeypatch, tmp_path):
     assert timeouts == [120, 300]
 
 
+def test_plugin_cli_failure_detail_is_the_refusal_not_a_traceback_tail(monkeypatch, tmp_path):
+    """R2 (offline fresh install): Hermes prints its refusal on stdout and a traceback on stderr; the
+    `plugin enable failed: ...` line must start with that refusal, not with the last 300 characters of the trace."""
+    refusal = ("✗ Enable 'ruby_feedback' refused: python: install failed: download failed from "
+               "https://github.com/astral-sh/python-build-standalone/releases/download/x.tar.gz")
+    trace = "Traceback (most recent call last):\n" + "  File \"x.py\", line 1, in <module>\n" * 40 + "OSError: boom"
+
+    def fake_run(cmd, **kw):
+        return SimpleNamespace(returncode=1, stdout=refusal + "\n", stderr=trace)
+
+    monkeypatch.setattr(rubyctl, "hermes_bin", lambda: "hermes")
+    monkeypatch.setattr(rubyctl.subprocess, "run", fake_run)
+    ok, out = rubyctl.plugin_cli(tmp_path, "enable")
+    assert ok is False and out.startswith("✗ Enable 'ruby_feedback' refused: python: install failed")
+    assert "Traceback" not in out and len(out) <= 300
+
+
 def test_plugin_cli_fails_when_retry_also_times_out(monkeypatch, tmp_path):
     timeouts = []
 
