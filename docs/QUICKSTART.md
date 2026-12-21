@@ -191,8 +191,10 @@ To see what a prepared morning brief looks like without connecting anything, run
    that part is off. The model router must be on loopback or an allow-listed private IP address. Before copying the
    examples, check these limits in [core/README.md](../core/README.md):
 
-   - **Model:** Ruby expects a llama.cpp router (`GET /models`, `GET /slots`, `POST /v1/chat/completions`).
-     Ollama and LM Studio were not tested. Without `router.json` Ruby stays model-free and still runs in practice.
+   - **Model:** the default client expects a llama.cpp router (`GET /models`, `GET /slots`, `POST /v1/chat/completions`).
+     For Ollama or LM Studio on the same machine, use the [opt-in `openai-local` recipes](LOCAL-INFERENCE.md#recipes-for-ollama-and-lm-studio);
+     they were not tested with a real server, and Ruby's regular check-ins don't use the model in that mode.
+     Without `router.json` Ruby stays model-free and still runs in practice.
    - **Apple Calendar, Reminders and travel** need the separate [Almanac Mac app](https://github.com/AtlasOmnia/almanac#build-and-try-it). Review each under
      [the Almanac card in Controls → Setup](PROVIDERS.md#almanac-on-macos). Without it, omit `reminders`
      and `travel`. Omit `calendar` too unless using Google Calendar. An unreadable calendar skips the tick.

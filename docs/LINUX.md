@@ -66,9 +66,19 @@ To remove Ruby from the profile (disables the plugin, removes Ruby's cron jobs a
 
 ```bash
 cd core
+umask 022
 RUBY_NO_NETWORK=1 PYTHONPATH=/opt/data/home/.local/lib/python3.14/site-packages \
   "$HERMES_PY" -m pytest -q
 ```
+
+- Keep `umask 022` (or stricter): Mission storage refuses group-writable folders, so a umask such as `002` makes
+  many `tests/missions` tests fail.
+- `tests/test_hosted_read.py` checks that a hosted read starts no process, including while Hermes is imported. A
+  Hermes **git checkout** runs `git` when it is imported (to work out its own version), so with a git checkout those
+  tests fail with `blocked: ['subprocess.Popen']`. A contributor running Hermes 1.0.3 found that a copy of the
+  checkout without its `.git` folder passes; this is a limit of the test, not a Ruby failure.
+- `tests/test_ideas_engine.py::test_active_wal_protected_text_not_ignored_or_changed` expects the refusal described
+  under [Read-only store limits](#read-only-store-limits) on Linux.
 
 ## What does not work on Linux
 
@@ -77,7 +87,8 @@ RUBY_NO_NETWORK=1 PYTHONPATH=/opt/data/home/.local/lib/python3.14/site-packages 
   - **Apple Notes (`notes_apple`)**: relies on JXA (`osascript -l JavaScript`). On non-`darwin` it collects nothing and reports coverage error `unsupported_platform`. Use Obsidian (`notes_obsidian`) instead.
   - **Calendar / Reminders helper app (`almanac`)**: the native `Almanac.app` bridge uses `/usr/bin/open` on macOS. On non-`darwin` (unless `almanac.json_dir` is configured for local JSON fixtures) it collects nothing and reports `unsupported_platform`.
 - **Clock**: `America/New_York` is the default. On `main`, [choose a time zone and reschedule existing jobs](USER-GUIDE.md#change-rubys-time-zone). Use the Linux interpreter `"$HERMES_PY"` above and append `--hermes-home "$HERMES_ROOT"` to each `rubyctl.py` command.
-- **Loopback-only model router**: the local model router only accepts loopback URLs (`127.0.0.1`, `::1`, `localhost`).
+- **Local model only**: the default llama.cpp client accepts loopback URLs (`127.0.0.1`, `::1`, `localhost`) and private IP literals that you list in `allowed_hosts`, never a DNS name or a public address. The opt-in [`openai-local` client](LOCAL-INFERENCE.md) accepts `http://127.0.0.1:<port>` only.
+- **Conversation scan**: Hermes session stores in WAL mode (Hermes' default) are read only through the macOS `sandbox-exec` observer. On Linux the scan refuses them with `observer_confinement_unavailable` and reads no conversations.
 
 Linux options include Telegram, Obsidian notes (`notes_obsidian`) and the local model router. We did not test live delivery or mail access on Linux. The Apple Mail index requires a Mac. See [connector notes](CONNECTORS.md).
 ## Read-only store limits

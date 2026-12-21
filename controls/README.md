@@ -1,4 +1,4 @@
-# Ruby Controls (plugin 0.11.0, Ruby for Hermes Beta 11 source preview)
+# Ruby Controls (plugin 0.11.1, Ruby for Hermes Beta 11.1 source preview)
 
 **TickTick:** [Connect the official server](../docs/TICKTICK.md) through Hermes, then use **Setup → Connections** to opt in to today’s unfinished tasks. Ruby does not edit them.
 
@@ -281,6 +281,12 @@ profile's `plugins.enabled`, then Desktop Capabilities → Plugins → Rescan/en
 serving the Ruby profile's plugin routes. Without a saved settings file Ruby behaves exactly as before. Rollback:
 remove `workspace/controls/settings.json` (Ruby returns to installed behaviour at its next tick), disable/remove the
 plugin, and use Ruby's `rubyctl.py` to return to the previous release.
+
+Controls needs a single dashboard process. Every change is reviewed first and saved second, and the save is only
+accepted by the same process that showed the review. If the dashboard runs more than one worker, or restarts between
+the two steps, the page says the review was made by a different dashboard process and changes nothing (the backend
+answers `unsupported_topology`); reload the page and review again. Stock Hermes runs the dashboard as one process, so
+a normal install needs no setting for this.
 
 There is no in-place upgrade: `scripts/install_package.py` refuses while `plugins/ruby-controls` exists
 (`target_exists`). To upgrade, move that folder out of `plugins/` (a renamed copy left inside `plugins/` would be a

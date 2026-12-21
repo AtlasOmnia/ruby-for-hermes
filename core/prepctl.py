@@ -573,7 +573,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--activate", action="store_true",
                         help="install: create the poll job active instead of paused (explicit opt-in)")
     args = parser.parse_args(argv)
-    return prep_cmd(Path(args.hermes_home).expanduser().resolve(), args.rest, args.dry_run, args.as_json,
+    home = Path(args.hermes_home).expanduser().absolute()
+    if args.rest != ["verify"] and (refusal := rubyctl._redirected_home(home)):   # as rubyctl: before any path is used
+        print(refusal)
+        return 2
+    return prep_cmd(home.resolve(), args.rest, args.dry_run, args.as_json,
                     args.force, args.activate)
 
 

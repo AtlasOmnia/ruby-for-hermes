@@ -244,7 +244,9 @@ def confirm(conn, profile_home: Path, text: str, now: datetime, transport) -> st
         creds = sender.load_credentials(Path(profile_home))
     except sender.CredentialsError:
         return "no_credentials"
-    res = sender.send_text(creds, text, transport or sender.urllib_transport, now=now, conn=conn)
+    # #1.5: this profile's own workspace, not the process default (a shared gateway's home is another profile's)
+    res = sender.send_text(creds, text, transport or sender.urllib_transport, now=now, conn=conn,
+                           data=Path(profile_home) / "workspace", hold_gate=False)
     return "sent" if res.confirmed else "unconfirmed"
 
 

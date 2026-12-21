@@ -1,13 +1,14 @@
 # Ruby
 
-A local-first, generic proactive assistant for Hermes (Beta 11 source preview, Ruby 0.21.0: macOS beta and Windows practice preview). On a schedule, deterministic
+A local-first, generic proactive assistant for Hermes (Beta 11.1 source preview, Ruby 0.21.1: macOS beta and Windows practice preview). On a schedule, deterministic
 code builds a situation snapshot (calendar, tasks, reminders, weather, travel time, bills, recent conversations with
 the user's other, optional assistants); a local model decides whether one short offer is worth sending now; Ruby
 sends it on its own Telegram bot (or iMessage, when bound) and learns from the user's emoji reactions.
 
 Profile id: `ruby`. `requires-python >= 3.11`.
 
-**Dependencies.** The tick, digest, dream, collectors, validator and sender use the Python standard library only.
+**Dependencies.** The tick, digest, dream, collectors, validator and sender need no third-party package; a few of
+them import Hermes modules where noted below.
 A few parts need what Hermes' own Python provides, so run Ruby under that interpreter:
 
 - PyYAML: `rubyctl.py` (it reads the profile's `config.yaml`); look-up-only questions to other profiles
@@ -15,9 +16,13 @@ A few parts need what Hermes' own Python provides, so run Ruby under that interp
   which reads `config.yaml` only when `.env` has no `TELEGRAM_HOME_CHANNEL` (without PyYAML there is no fallback).
 - Hermes modules: the cron store API (`cron`) for `rubyctl.py` and the Ideas engine (`ruby/ideas.py`, which also
   uses `hermes_constants` and Hermes' `pm` dependency environment), and `hermes_constants` for the `ruby_feedback`
-  plugin.
+  plugin. Imported only where used: `hermes_cli`, `agent` and `tools` for the in-process host binding
+  (`ruby/hermes_host.py`) and hosted connector reads (`ruby/collectors/hosted_read.py`), `gateway` for native
+  delivery targets (`ruby/native_targets.py`), and Hermes' web tools for the look-up worker (`ruby/prep/adapters.py`).
 - `psutil`, optional: the Ideas engine uses it when present to detect a finished process, and otherwise falls back to
   `os.kill(pid, 0)`.
+- The optional TickTick connection (`ruby/ticktick_mcp.py`): Hermes' MCP client packages (`mcp`, `httpx2`),
+  Hermes' `tools.mcp` module and PyYAML. Without them the TickTick source reports itself unavailable.
 
 ## Safe by default: fresh install is practice mode
 
@@ -95,7 +100,8 @@ delivery, `catch_up=false`; `ruby/schedule.py` decides the band, so missed fires
 Ruby's clock follows the zone in its settings (`hours.timezone`), whatever the computer's own time zone is. The
 default is **`America/New_York`** (US Eastern, DST-aware). Any IANA zone the tz database lists is accepted, such as
 `Europe/London`; anything else is refused with `invalid:hours_timezone` (`ruby/hours.py`). Ruby's hours, quiet hours
-and check-ins follow that zone. Each job's schedule carries its own `timezone` (`jobs/jobs.json`), and saving a new
+and check-ins follow that zone; Ideas routines and their jobs stay on `America/New_York` (`ruby/ideas.py`
+`tz_name()`). Each job's schedule carries its own `timezone` (`jobs/jobs.json`), and saving a new
 zone doesn't move existing jobs: follow [Change Ruby's time zone](../docs/USER-GUIDE.md#change-rubys-time-zone).
 
 ## Setup: model router (optional)
@@ -130,9 +136,9 @@ leaves queueing to the server. Treat such a setup as unverified and keep Ruby in
 ## Setup: Calendar, Reminders and travel time (Almanac)
 
 The `calendar` and `reminders` collectors, and the primary travel-time source, need **Almanac**, a separate macOS
-companion app. **It is not part of this repository and is not distributed with Ruby**; this repository has no source
-code, build instructions or download for it (see [../DEPENDENCIES.md](../DEPENDENCIES.md), section 6). Without it,
-those features are unavailable in this beta.
+companion app. **It is not part of this repository and is not distributed with Ruby.** It has its own public
+repository, where you [build it from source](https://github.com/AtlasOmnia/almanac#build-and-try-it) (see also
+[../DEPENDENCIES.md](../DEPENDENCIES.md), section 6). Without it, those features are unavailable.
 
 What the code does, so you can check an Almanac you already have:
 

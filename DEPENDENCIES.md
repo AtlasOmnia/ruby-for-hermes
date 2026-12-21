@@ -1,4 +1,4 @@
-# Dependencies, third-party material and provenance (Ruby for Hermes Beta 11 source preview: macOS beta and Windows practice preview)
+# Dependencies, third-party material and provenance (Ruby for Hermes Beta 11.1 source preview: macOS beta and Windows practice preview)
 
 Status: prepared from an offline, read-only inspection of this tree. It is not legal advice. Licence values come from
 the locally installed package metadata of one host. Ruby does not pin those versions, and nothing here was checked
@@ -18,7 +18,7 @@ online. Values marked (*) come from general knowledge and still need confirmatio
 
 | Component | Used by | Declared licence | Notes |
 |---|---|---|---|
-| Hermes Agent | core, controls | MIT ("Copyright (c) 2025 Nous Research", installed `LICENSE`) | Imported at run time: `hermes_constants`, `cron`, `pm`. Tests and harness also import `hermes_cli`. The desktop host supplies `@hermes/plugin-sdk`, `react` and `react/jsx-runtime` to `controls/desktop/plugin.js`. |
+| Hermes Agent | core, controls | MIT ("Copyright (c) 2025 Nous Research", installed `LICENSE`) | Imported at run time: `hermes_constants`, `cron`, `pm`; and `hermes_cli`, `agent`, `gateway` and `tools` for the in-process host binding, native delivery targets, web look-ups and the optional TickTick connection. Tests and harness also import `hermes_cli`. The desktop host supplies `@hermes/plugin-sdk`, `react` and `react/jsx-runtime` to `controls/desktop/plugin.js`. |
 | Python >= 3.11 | core, controls | PSF-2.0 (*) | Otherwise only the standard library. |
 | macOS | collectors, sender | proprietary (*) | `osascript`, `osacompile`, `/usr/bin/open`. |
 
@@ -26,14 +26,18 @@ online. Values marked (*) come from general knowledge and still need confirmatio
 
 | Package | Observed version | Declared licence | Where | Required? |
 |---|---|---|---|---|
-| PyYAML | 6.0.3 | MIT | `core/ruby/asks.py`, `core/ruby/questions.py`, `core/rubyctl.py` | Yes, for asks and the CLI |
+| PyYAML | 6.0.3 | MIT | `core/ruby/asks.py`, `core/ruby/questions.py`, `core/rubyctl.py`, `core/ruby/ticktick_mcp.py` | Yes, for asks and the CLI |
+| ruamel.yaml | 0.18.17 | MIT | `core/ruby/yamlcompat.py` | Optional (used only when PyYAML is missing) |
+| mcp | 2.0.0 | MIT | `core/ruby/ticktick_mcp.py` | Only for the optional TickTick connection |
+| httpx2 | 2.7.0 | BSD-3-Clause | `core/ruby/ticktick_mcp.py` | Only for the optional TickTick connection |
 | psutil | 7.2.2 | BSD-3-Clause | `core/ruby/ideas.py` | Optional (ImportError fallback) |
 | FastAPI | 0.133.1 | MIT | `controls/dashboard/plugin_api.py` | Yes, for the controls backend |
 | Starlette | 1.3.1 | BSD-3-Clause | `controls/dashboard/plugin_api.py` | Yes, for the controls backend |
 | Uvicorn | 0.41.0 | BSD-3-Clause | `controls/scripts/harness/serve.py` | Development harness only |
 | pytest | 9.1.1 | MIT | tests | Tests only |
 
-The CLI, asks and the Telegram configuration fallback use PyYAML from Hermes. See `core/README.md`.
+The CLI, asks and the Telegram configuration fallback use PyYAML from Hermes. The optional TickTick connection runs
+Hermes' own MCP client (`mcp`, `httpx2`) and PyYAML under Hermes' Python. See `core/README.md`.
 
 The web-lookup worker (`ruby-prep` profile) uses no web package of its own. It calls Hermes' own `web_search_tool`
 and `web_extract_tool` (`tools/web_tools.py` in Hermes),
@@ -79,8 +83,8 @@ shipped. `controls/dashboard/manifest.json` names the host icon `SlidersHorizont
 
 These sources are optional: Obsidian-style Markdown vaults, Apple Notes (through automation), an optional
 Mnemosyne-style memory database (read by schema), and an optional calendar and reminders bridge app (`almanac` config
-key, 25 files). The bridge is a separate, non-public companion app. It is not distributed, and its terms are not
-recorded here.
+key, 25 files). The bridge is a separate companion app with its own public repository
+(https://github.com/AtlasOmnia/almanac). It is not distributed with Ruby; its terms are in that repository.
 
 ## 7. First-party code shared with other projects
 

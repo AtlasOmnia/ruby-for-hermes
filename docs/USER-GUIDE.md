@@ -10,15 +10,35 @@ quiet hours, privacy and delivery rules before sending a message.
 A fresh install is **practice mode** with every scheduled job paused: Ruby prepares messages and stores them instead of
 sending them. Choosing Max does not turn on live messages.
 
-**Beta 11 source preview.** Start with [levels, suggestions and web lookups](#levels-suggestions-and-web-lookups), then the [Beta 10.5 community updates](#beta-105-community-updates). [Try the follow-through demos](../README.md#try-follow-through-in-beta-102) to see grouped checks and simulated delivery recovery. The [offline action simulator](../README.md#try-the-beta-9-simulator) runs from source, not from your installed Ruby profile. This guide also covers features from Betas 6 through 8.
+**Beta 11.1 source preview.** Start with the [Beta 11.1 fixes](#beta-111-fixes) and [levels, suggestions and web lookups](#levels-suggestions-and-web-lookups), then the [Beta 10.5 community updates](#beta-105-community-updates). [Try the follow-through demos](../README.md#try-follow-through-in-beta-102) to see grouped checks and simulated delivery recovery. The [offline action simulator](../README.md#try-the-beta-9-simulator) runs from source, not from your installed Ruby profile. This guide also covers features from Betas 6 through 8.
 For the earlier tagged prerelease, see [Beta 5](https://github.com/AtlasOmnia/ruby-for-hermes/releases/tag/v0.1.0-beta.5).
 Platforms: macOS beta, [Linux and Docker](LINUX.md), and native Windows
 practice preview. See [CHANGELOG.md](../CHANGELOG.md). License: [MIT](../LICENSE).
 
 ## Levels, suggestions and web lookups
 
-Keep Ruby and its feedback plugin at 0.21.0 together with Controls 0.11.0. This preview includes the Beta 10.4 and
+Keep Ruby and its feedback plugin at 0.21.1 together with Controls 0.11.1. This preview includes the Beta 10.4 and
 10.5 changes below.
+
+### Beta 11.1 fixes
+
+Beta 11.1 changes no setting and adds no feature to turn on. Update as in [Update](#update), then check what applies
+to you:
+
+- **Hermes home through a symbolic link.** `rubyctl.py`, `handsctl.py` and `prepctl.py` commands that change Ruby's
+  state now answer `REFUSED: redirected Hermes home`. Pass the real path to `--hermes-home`, for example from
+  `pwd -P`. `hold` and `unhold` always run.
+- **Google through Hermes.** If checks report `data_use_restricted`, run `python -m ruby.integrations` from `core/`
+  and follow [these steps](CONNECTORS.md#if-google-reads-fail-with-data_use_restricted).
+- **Ollama or LM Studio.** See the [recipes](LOCAL-INFERENCE.md#recipes-for-ollama-and-lm-studio). They were not run
+  against a real server.
+- **Several profiles on one gateway.** A phone-command confirmation is no longer sent while Ruby's profile has a
+  [service stop](RECOVERY.md#3-imessage-service-stop).
+- **Routines** keep `America/New_York` time after you [change Ruby's time zone](#change-rubys-time-zone).
+- **Controls** needs a single dashboard process. Stock Hermes runs one. See the
+  [Controls README](../controls/README.md#install--rollback).
+
+The full list and credits are in [CHANGELOG.md](../CHANGELOG.md).
 
 ### What changed
 
@@ -171,7 +191,7 @@ how often Ruby checks in. `rubyctl.py status` reports the optional job and missi
 - Time zone: Ruby's schedule follows the zone saved in Ruby's settings, not the host's time zone. In Beta 5 and on a
   fresh install that is `America/New_York`. On this branch you can choose another zone; see
   [Change Ruby's time zone](#change-rubys-time-zone).
-- This branch includes [Beta 11 levels, suggestions and web lookups](#levels-suggestions-and-web-lookups), [Beta 10.5 community updates](#beta-105-community-updates), [Beta 10.4 TickTick support](https://github.com/AtlasOmnia/ruby-for-hermes/wiki/Beta-10.4-Preview), [Beta 10.3 integrations and feedback](https://github.com/AtlasOmnia/ruby-for-hermes/wiki/Beta-10.3-Preview), the [Beta 10.2 practice examples](../README.md#try-follow-through-in-beta-102), the [Beta 9 simulator](../core/docs/design/beta9-simulation.md), the [Beta 8 preview](#beta-8-preview), the [Beta 7 preview](#beta-7-preview) and [Beta 6 features](#beta-6-features-on-this-branch). Beta 5 added Missions.
+- This branch includes the [Beta 11.1 fixes](#beta-111-fixes), [Beta 11 levels, suggestions and web lookups](#levels-suggestions-and-web-lookups), [Beta 10.5 community updates](#beta-105-community-updates), [Beta 10.4 TickTick support](https://github.com/AtlasOmnia/ruby-for-hermes/wiki/Beta-10.4-Preview), [Beta 10.3 integrations and feedback](https://github.com/AtlasOmnia/ruby-for-hermes/wiki/Beta-10.3-Preview), the [Beta 10.2 practice examples](../README.md#try-follow-through-in-beta-102), the [Beta 9 simulator](../core/docs/design/beta9-simulation.md), the [Beta 8 preview](#beta-8-preview), the [Beta 7 preview](#beta-7-preview) and [Beta 6 features](#beta-6-features-on-this-branch). Beta 5 added Missions.
 - Beta 4 adds [optional Hermes connectors](CONNECTORS.md) and [Linux setup](LINUX.md).
 - Beta 3 adds deadline tracking, owner-approved corrections, checked Todoist changes, demo
   isolation and missed-check reporting. See
@@ -847,7 +867,9 @@ exist. From the repository root, using `HERMES_PY` from the quickstart:
 
 Until you reschedule, reminders and overnight jobs can miss their window. Ruby accepts only zone names that the
 computer's time zone database lists. If a zone is refused, choose its current `Area/City` name instead of an old alias
-such as `US/Eastern`. The Hermes model's daily limits still count UTC days. Beta 5 accepts only `America/New_York`.
+such as `US/Eastern`. The Hermes model's daily limits still count UTC days. Routines (**Goals & routines**) still run
+on `America/New_York` time whatever zone you choose; **See what will happen** names that zone. Beta 5 accepts only
+`America/New_York`.
 
 ## Choose tone and detail
 

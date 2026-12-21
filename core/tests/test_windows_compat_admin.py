@@ -75,11 +75,17 @@ def test_absent_hermes_refuses_before_the_admin_check(tmp_path, monkeypatch, cap
     assert not agent.exists()
 
 
+@pytest.mark.parametrize("platform", [None, "linux"], ids=["host", "linux"])
 def test_absent_default_hermes_is_the_redirected_home_not_a_live_install(tmp_path, monkeypatch, capsys,
-                                                                         no_hermes_on_path):
+                                                                         no_hermes_on_path, platform):
     """Without ``HERMES_AGENT_DIR`` the agent defaults below the redirected home (``LOCALAPPDATA`` on Windows,
-    ``HOME`` elsewhere), so an isolated run refuses there instead of using a live Hermes install."""
+    ``HOME`` elsewhere), so an isolated run refuses there instead of using a live Hermes install. The ``linux`` case
+    runs rubyctl's Linux branch on any host; the interpreter's prefix is synthetic, since on Linux rubyctl also tries
+    the checkout above the running venv (pytest is often run with the Hermes venv's Python)."""
     import rubyctl
+    if platform is not None:
+        monkeypatch.setattr(sys, "platform", platform)
+    monkeypatch.setattr(sys, "prefix", str(tmp_path / "interpreter" / "venv"))
     user = tmp_path / "user"
     for var, sub in (("HOME", ""), ("USERPROFILE", ""), ("LOCALAPPDATA", "AppData/Local")):
         monkeypatch.setenv(var, str(user / sub))

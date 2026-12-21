@@ -47,6 +47,9 @@ Notes:
 - `tests/test_rubyctl_plugin_cli.py` runs the real `hermes plugins enable|disable` CLI against a temporary home. It is
   left out above; drop the `--ignore` to include it.
 - `tests/test_imsg_loader.py` needs the separate iMessage platform plugin and skips without it.
+- Use `umask 022` or stricter (`077`). Mission storage refuses folders that the group can write, so with a
+  group-writable umask such as `002` many `tests/missions` tests fail. That refusal is intended.
+- On Linux, see also [docs/LINUX.md](docs/LINUX.md#running-the-offline-test-suite).
 
 The demo is also a quick end-to-end check of the tick and Daily Rhythm path. The `diff` prints nothing and exits 0
 when the output matches `demo/expected-output.txt`:

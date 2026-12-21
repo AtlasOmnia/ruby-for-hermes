@@ -73,7 +73,7 @@ from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
 
 PLUGIN = "ruby-controls"
-VERSION = "0.11.0"
+VERSION = "0.11.1"
 TARGET_PROFILE = "ruby"
 CONTRACT_SHA256 = "7dba94251eb79c33b64de85c9c7dba54f56924c51529f4368aee613f52fe17e1"
 CONTRACT_V2_SHA256 = "6e9b545151059e375b4d131c5a5f4a2471de33e4deb633dc30fd58102920378c"
@@ -1909,7 +1909,7 @@ PROVIDER_ENDPOINT_MAX = 300
 # Ruby's provider_setup service and its whole static import closure (model_binding for the model permission check).
 # Regenerate after any change to one of these files in Ruby core: sha256 of each file, exactly as committed (LF).
 PROVIDER_TRUST = {
-    "ruby/__init__.py": "990fc4dcfe9c3af104bc626472a5ed1d64ad8257d8fbb75d9771cbcfddd11930",
+    "ruby/__init__.py": "fe31d9397826d2702bdfa590d07c75cec82830c2ce6a08ecaf717fe9d30545b0",
     "ruby/almanac_setup.py": "e0d5777bf788aae005bede12ed620a4061dc261388dcf6cf5e625d58d3d72e57",
     "ruby/collectors/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
     "ruby/collectors/almanac.py": "95b1191399f86fc3cdd3a3eab4480ea24b3bf5183986eb53e97cbe2a4ffe9308",
@@ -2233,7 +2233,7 @@ HOST_ENTRY = "ruby/hermes_host.py"
 # The module-level import closure of ``ruby.hermes_host`` at the reviewed core (sha256 of each file, LF). Regenerate
 # with every Ruby core change to one of these files, together with ``PROVIDER_TRUST``.
 HOST_TRUST = {
-    "ruby/__init__.py": "990fc4dcfe9c3af104bc626472a5ed1d64ad8257d8fbb75d9771cbcfddd11930",
+    "ruby/__init__.py": "fe31d9397826d2702bdfa590d07c75cec82830c2ce6a08ecaf717fe9d30545b0",
     "ruby/collectors/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
     "ruby/collectors/base.py": "2a97df52ca3e16e6f9d4edeffe06f0ec7b2d6132cd2b8ce48abc6688cce3b6c2",
     "ruby/collectors/config.py": "49abe028befb89db12957c047a6c6f448953050c39255155ac97bbc08918fa26",
@@ -2833,7 +2833,7 @@ NOTICES_TRUST: dict[str, str] = {
     "ruby/schedule_evidence.py": "e13bed0976fafa1cfab73e4a6f0da6cd55084973b95a3b80a0dec7abb538d758",
     "ruby/am_dates.py": "48fc7c9d66f87e35709e06d38a2e04bf8923ae748ceb64720741df13989f4865",
     "ruby/am_reconcile.py": "d7d8dfae5ac83f9a746fc6e91bafc71a213fc11532413aa38265d80ea726d26a",
-    "ruby/__init__.py": "990fc4dcfe9c3af104bc626472a5ed1d64ad8257d8fbb75d9771cbcfddd11930",
+    "ruby/__init__.py": "fe31d9397826d2702bdfa590d07c75cec82830c2ce6a08ecaf717fe9d30545b0",
     "ruby/acting.py": "60588b925511ba2b93762fc20ffecbfe2cbe0340c13371e2d5c4106516c92fd1",
     "ruby/actions.py": "4916310c84cad1c62d49f6b2f07580b8a5626f3051600058e834ad3237e5e2c4",
     "ruby/asks.py": "f5d8b7329ee5796a69851b1cd535b7dbe4e54efba33fc079c1a2ff097df76fa5",
@@ -2875,7 +2875,7 @@ NOTICES_TRUST: dict[str, str] = {
     "ruby/dayplan/replies.py": "b265d361f77c455c8737202df757e135c90783093bb1792731dbb2f909bf0f40",
     "ruby/dayplan/schema.py": "22c100387e1c00ec904b1f3f16eae9b708b0314fdcc46a8b759b7c1867b3223b",
     "ruby/digest.py": "cbc056292532f44bd32760c39ea7f8d2ea81db101c278f9916be6d73fb2780ce",
-    "ruby/dream.py": "950944fd827a4f36f0c17e98eb739739ed25c3bcae1fc1e022f93c830fb46d8f",
+    "ruby/dream.py": "78e3de78483370bc0cb8a639fe554e942240a9eb66db42d20da7437d97145dad",
     "ruby/extract.py": "077ccc4121f31b19828b7a9df16d95e96ed3ed7e88c9f09580e4d9c0143ecac9",
     "ruby/findings.py": "87c3c144722a70835eb6ca80063a5795095f58402645e0012676339958e3ba5e",
     "ruby/followups.py": "eecd41e1e7c5f416db6c57c185b01a149d77f9055f2bd02e24cf2a057281f80f",
@@ -2930,7 +2930,7 @@ NOTICES_TRUST: dict[str, str] = {
     "ruby/outcomes.py": "78677ac58cef4708ecca6bd4cb68e0138fbc0a2e5718a5015e42036c4844afda",
     "ruby/paths.py": "e93ddb915da813cf0f6e165c1e7d46c41e8194a9c1f63bfee3075856e4c68fce",
     "ruby/patterns.py": "912d088038cb550e4a508ff48e74872ef29f3c8f023bf6e6b85a0d3a7b1084fb",
-    "ruby/phone.py": "3baa062f62e77bceea117487b0bf353c37f28449e8a740b21c03ed6b2256b1d8",
+    "ruby/phone.py": "4424a617b2e8c50f50a15ac40aecd8d660ff7c663c331a3fdbb897fe11cc824c",
     "ruby/planning_boundary.py": "671a3c5586f8b9e3a4471b743d6c9310fb14e478530e4db3c3d5b47e58077333",
     "ruby/planning_dates.py": "2155c0f9d7dd2ed3d0051621c2e3cd36f55cb4bffc2f71d64a4c4e7113e66e1c",
     "ruby/planning_drafts.py": "94f639280ed4c140cae7627cfdf8ef2ece9ebbe96862d153b85e377aa3816440",
@@ -2956,7 +2956,7 @@ NOTICES_TRUST: dict[str, str] = {
     "ruby/scanner.py": "666b778a6352870c51712edb4d3f80b5a4ca3e18156ee347703a195d7a3e5d72",
     "ruby/schedule.py": "61e12056c7e9ebc7bce33b4e15fb61b44ada8f5a7a312305348921bfa1680467",
     "ruby/secrets.py": "10a947c274e2c32ea4a3d88966a4484e5081cf856e84daf3efd75d0d30371cea",
-    "ruby/sender.py": "29f1575d2688e33ffa843180ab839756a9866091bf7a2ad96efe8992ad5d16c4",
+    "ruby/sender.py": "84407563d83bbbd5ca0a12a77d68ce3e5d567961e26fc572784c1d0b32081891",
     "ruby/snapshot.py": "0fd2bff90f0326d6272f64ff9b40d2a7c754cb1b0054ef02fe4d798c903b124e",
     "ruby/sqlite_observer.py": "ea6b6538ce5cd3101e62f58e4f3f80d19e6edd62923d04265565711e31873635",
     "ruby/stable_read.py": "ecd0470d102b12c08d6a8c976921e4826093a277f72ddf55af9a886b3a2f22be",
@@ -3335,7 +3335,7 @@ async def output_feedback(request: Request):
 
 # Offline developer preview. Independent snapshots: never load the other engine.
 PERSONAL_PREVIEW_TRUST = {
-    "ruby/__init__.py": "990fc4dcfe9c3af104bc626472a5ed1d64ad8257d8fbb75d9771cbcfddd11930",
+    "ruby/__init__.py": "fe31d9397826d2702bdfa590d07c75cec82830c2ce6a08ecaf717fe9d30545b0",
     "ruby/preview_controls.py": "7bad7a1105fc6fd938458b070ea60b247eeb0041a76e7eb88b89187512fde5ca",
     "ruby/win_io.py": "8bf300ad51c41cb7ea85ee920a349e285e6fea7ec58363e2c8c14c2c4c47fb2d",
     "ruby/missions/__init__.py": "a357ffc544ad410724c9c3879e0f3deb4328a0fc80e9979d96f80a60852ef71f",
@@ -3343,7 +3343,7 @@ PERSONAL_PREVIEW_TRUST = {
     "ruby/personal.py": "c2167e294a20265869afec53e63d5c65df1d3676a0b1ee8d6ece8944a85257b5",
 }
 COMMUNITY_PREVIEW_TRUST = {
-    "ruby/__init__.py": "990fc4dcfe9c3af104bc626472a5ed1d64ad8257d8fbb75d9771cbcfddd11930",
+    "ruby/__init__.py": "fe31d9397826d2702bdfa590d07c75cec82830c2ce6a08ecaf717fe9d30545b0",
     "ruby/preview_controls.py": "7bad7a1105fc6fd938458b070ea60b247eeb0041a76e7eb88b89187512fde5ca",
     "ruby/win_io.py": "8bf300ad51c41cb7ea85ee920a349e285e6fea7ec58363e2c8c14c2c4c47fb2d",
     "ruby/missions/__init__.py": "a357ffc544ad410724c9c3879e0f3deb4328a0fc80e9979d96f80a60852ef71f",
@@ -3466,7 +3466,7 @@ async def _preview_change(doc):
 
 # Practice has its own complete stdlib-only closure. No agent imports, provider pins or mission trust fallback.
 WATCH_TRUST = {
-    "ruby/__init__.py": "990fc4dcfe9c3af104bc626472a5ed1d64ad8257d8fbb75d9771cbcfddd11930",
+    "ruby/__init__.py": "fe31d9397826d2702bdfa590d07c75cec82830c2ce6a08ecaf717fe9d30545b0",
     "ruby/responsibilities.py": "09d3850afe5e4b6530bb0db3ecaaf2ddaabc0b41eb566a5298cb452237f448c3",
     "ruby/watch_health.py": "bf5d814b54af86f4c49ba782f974bf5590c4fb8d3554c85030279ab4ff35d71d",
     "ruby/watch_controls.py": "bb9ef2a5b94a5569364c42dcaded96042f1fb1b62ca7f7fc369ffe910c0c3bbf",
@@ -3556,7 +3556,7 @@ async def practice_change(request: Request):
 TICKTICK_TRUST = {
     "ruby/deadline_evidence.py": "f2b88201b0a6c85b1559aec7bb1fef6d16fed3af8c7cfb0186f6a7832e784ce4",
     "ruby/schedule_evidence.py": "e13bed0976fafa1cfab73e4a6f0da6cd55084973b95a3b80a0dec7abb538d758",
-    "ruby/__init__.py": "990fc4dcfe9c3af104bc626472a5ed1d64ad8257d8fbb75d9771cbcfddd11930",
+    "ruby/__init__.py": "fe31d9397826d2702bdfa590d07c75cec82830c2ce6a08ecaf717fe9d30545b0",
     "ruby/acting.py": "60588b925511ba2b93762fc20ffecbfe2cbe0340c13371e2d5c4106516c92fd1",
     "ruby/actions.py": "4916310c84cad1c62d49f6b2f07580b8a5626f3051600058e834ad3237e5e2c4",
     "ruby/am_dates.py": "48fc7c9d66f87e35709e06d38a2e04bf8923ae748ceb64720741df13989f4865",
@@ -3600,7 +3600,7 @@ TICKTICK_TRUST = {
     "ruby/dayplan/replies.py": "b265d361f77c455c8737202df757e135c90783093bb1792731dbb2f909bf0f40",
     "ruby/dayplan/schema.py": "22c100387e1c00ec904b1f3f16eae9b708b0314fdcc46a8b759b7c1867b3223b",
     "ruby/digest.py": "cbc056292532f44bd32760c39ea7f8d2ea81db101c278f9916be6d73fb2780ce",
-    "ruby/dream.py": "950944fd827a4f36f0c17e98eb739739ed25c3bcae1fc1e022f93c830fb46d8f",
+    "ruby/dream.py": "78e3de78483370bc0cb8a639fe554e942240a9eb66db42d20da7437d97145dad",
     "ruby/extract.py": "077ccc4121f31b19828b7a9df16d95e96ed3ed7e88c9f09580e4d9c0143ecac9",
     "ruby/findings.py": "87c3c144722a70835eb6ca80063a5795095f58402645e0012676339958e3ba5e",
     "ruby/followups.py": "eecd41e1e7c5f416db6c57c185b01a149d77f9055f2bd02e24cf2a057281f80f",
@@ -3653,7 +3653,7 @@ TICKTICK_TRUST = {
     "ruby/outcomes.py": "78677ac58cef4708ecca6bd4cb68e0138fbc0a2e5718a5015e42036c4844afda",
     "ruby/paths.py": "e93ddb915da813cf0f6e165c1e7d46c41e8194a9c1f63bfee3075856e4c68fce",
     "ruby/patterns.py": "912d088038cb550e4a508ff48e74872ef29f3c8f023bf6e6b85a0d3a7b1084fb",
-    "ruby/phone.py": "3baa062f62e77bceea117487b0bf353c37f28449e8a740b21c03ed6b2256b1d8",
+    "ruby/phone.py": "4424a617b2e8c50f50a15ac40aecd8d660ff7c663c331a3fdbb897fe11cc824c",
     "ruby/planning_boundary.py": "671a3c5586f8b9e3a4471b743d6c9310fb14e478530e4db3c3d5b47e58077333",
     "ruby/planning_dates.py": "2155c0f9d7dd2ed3d0051621c2e3cd36f55cb4bffc2f71d64a4c4e7113e66e1c",
     "ruby/planning_drafts.py": "94f639280ed4c140cae7627cfdf8ef2ece9ebbe96862d153b85e377aa3816440",
@@ -3679,7 +3679,7 @@ TICKTICK_TRUST = {
     "ruby/scanner.py": "666b778a6352870c51712edb4d3f80b5a4ca3e18156ee347703a195d7a3e5d72",
     "ruby/schedule.py": "61e12056c7e9ebc7bce33b4e15fb61b44ada8f5a7a312305348921bfa1680467",
     "ruby/secrets.py": "10a947c274e2c32ea4a3d88966a4484e5081cf856e84daf3efd75d0d30371cea",
-    "ruby/sender.py": "29f1575d2688e33ffa843180ab839756a9866091bf7a2ad96efe8992ad5d16c4",
+    "ruby/sender.py": "84407563d83bbbd5ca0a12a77d68ce3e5d567961e26fc572784c1d0b32081891",
     "ruby/snapshot.py": "0fd2bff90f0326d6272f64ff9b40d2a7c754cb1b0054ef02fe4d798c903b124e",
     "ruby/sqlite_observer.py": "ea6b6538ce5cd3101e62f58e4f3f80d19e6edd62923d04265565711e31873635",
     "ruby/stable_read.py": "ecd0470d102b12c08d6a8c976921e4826093a277f72ddf55af9a886b3a2f22be",

@@ -2,6 +2,42 @@
 
 See [Connect your own services](INTEGRATIONS.md) to preview, confirm or disable a Gmail or Todoist reader without manually editing JSON. For restricted Google accounts use the foreground option below instead.
 
+## If Google reads fail with `data_use_restricted`
+
+Hermes can mark a connector result with a data-use requirement. `no_training` means the model that receives the
+result must not train on it. The [ordinary readers](#ordinary-readers-unrestricted-responses-only) refuse every
+result that carries any requirement, `no_training` included: what they read goes into Ruby's records, snapshots and
+learned facts, and from there it can reach a model or a message channel. Ruby has no way to carry the requirement
+along, so it reads nothing instead. This is deliberate, and no Ruby setting changes it.
+
+Users have reported Google accounts connected through Hermes Connections where every Gmail and Calendar result
+carried exactly `no_training`. With such an account, neither ordinary Google reader can work, whatever the alias,
+lane or platform. Ruby records `data_use_restricted` for the source and collects nothing. A refused calendar also
+holds the entire scheduled check, so notes, weather and tasks stop too.
+
+What to do:
+
+1. Turn the ordinary Google readers off. From `core/`, with the profile's `HERMES_HOME` and Hermes Python, preview
+   each command, then repeat it with the `--confirm` code it prints:
+
+   ```sh
+   python -m ruby.integrations disable gmail
+   python -m ruby.integrations disable calendar
+   ```
+
+   You can also delete the `mail` and `calendar` sections from `collectors.json`. Scheduled checks resume on the
+   next tick.
+2. For Google counts, use the [private foreground check](#google-private-foreground-check) or the
+   [proactive brief](#google-proactive-brief-beta-4-opt-in-off-by-default). They accept exactly `no_training`
+   and nothing stricter. They show counts and fixed sentences only, never subjects or event titles.
+3. On a Mac, a Google calendar that you sync into Apple Calendar can be read through
+   [Almanac](PROVIDERS.md#almanac-on-macos) instead. That reads Apple Calendar on your Mac, not the Hermes
+   connector. There is no such option on Linux or Windows.
+
+`python -m ruby.integrations` (status) prints these steps whenever an ordinary Google reader is enabled. The
+offline test `core/tests/test_hosted_google_no_training.py` reproduces the refusal with the real Hermes dispatch and a
+simulated gateway. It has not been checked against a live Google account.
+
 ## Google: private foreground check
 
 For Google accounts with a no-training requirement, **omit mail and calendar from the scheduled configuration**.

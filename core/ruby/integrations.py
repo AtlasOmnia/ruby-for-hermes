@@ -12,7 +12,16 @@ from .collectors import config, hosted_read
 from .missions import permissions
 
 SOURCES = {"gmail": "mail", "todoist": "todoist"}
-LABELS = {"mail": "Gmail", "todoist": "Todoist"}
+OFF_ONLY = {"calendar": "calendar"}   # a hosted Google Calendar is set up by hand; this command only turns it off
+LABELS = {"mail": "Gmail", "calendar": "Google Calendar", "todoist": "Todoist"}
+GOOGLE_HELP = "docs/CONNECTORS.md#if-google-reads-fail-with-data_use_restricted"
+GOOGLE_REFUSED = (
+    "Google through Hermes: if checks report data_use_restricted, Hermes marked this account's results no-training.",
+    "Ruby's ordinary Gmail and Google Calendar readers refuse them by design, and a refused calendar holds every "
+    "scheduled check.",
+    "Turn them off with: python -m ruby.integrations disable gmail | python -m ruby.integrations disable calendar",
+    f"For counts only, use the private Google brief instead: {GOOGLE_HELP}",
+)
 
 
 class Refused(ValueError):
@@ -45,6 +54,8 @@ def status(data):
             state = "held"
         elif key == "todoist" and tasks:
             state = "another task provider selected"
+        if key == "calendar" and section is not None and section.get("provider") != "hermes":
+            continue   # an Almanac calendar is reported on the Almanac card, not here
         print(f"{label}: {state}")
     print("Apple Reminders (Mac):", "held" if "reminders" in held else
           "enabled in settings" if config.enabled(cfg, "reminders") else "not enabled")
@@ -52,13 +63,17 @@ def status(data):
     print("For notice destinations run: python rubyctl.py notices status")
     print("For hosted readers: python -m ruby.integrations gmail|todoist ALIAS personal|business|work")
     print("For Gmail counts without saving a reader: see docs/CONNECTORS.md (private foreground check).")
+    if any(cfg.get(key, {}).get("provider") == "hermes" and config.enabled(cfg, key) and key not in held
+           for key in ("mail", "calendar")):
+        for line in GOOGLE_REFUSED:
+            print(line)
 
 
 def plan(data, args):
     doc, cfg, held, revision = almanac_setup._read(data)
     disabling = args[0] == "disable"
-    if disabling and len(args) == 2 and args[1] in SOURCES:
-        key = SOURCES[args[1]]
+    if disabling and len(args) == 2 and (args[1] in SOURCES or args[1] in OFF_ONLY):
+        key = SOURCES.get(args[1]) or OFF_ONLY[args[1]]
         if cfg.get(key, {}).get("provider") != "hermes" or not config.enabled(cfg, key):
             raise Refused("No enabled hosted reader of that type.")
         doc[key]["enabled"] = False
@@ -85,7 +100,7 @@ def plan(data, args):
         if google_brief._is_profile(data, alias):
             raise Refused("Use a connector alias, not a profile name.")
     else:
-        raise Refused("Use gmail|todoist ALIAS LANE or disable gmail|todoist.")
+        raise Refused("Use gmail|todoist ALIAS LANE or disable gmail|calendar|todoist.")
     body = (json.dumps(doc, indent=2, allow_nan=False) + "\n").encode()
     if len(body) > config.MAX_SETTINGS:
         raise Refused("Settings too large.")
@@ -96,7 +111,7 @@ def plan(data, args):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
-    parser.add_argument("choice", nargs="*", help="gmail|todoist ALIAS LANE, or disable gmail|todoist")
+    parser.add_argument("choice", nargs="*", help="gmail|todoist ALIAS LANE, or disable gmail|calendar|todoist")
     parser.add_argument("--confirm")
     a = parser.parse_args(argv)
     try:
@@ -113,7 +128,10 @@ def main(argv=None):
                     what = "unread inbox metadata including subjects" if key == "mail" else "tasks including titles"
                     print(f"Enable {LABELS[key]} via Hermes: {a.choice[1]}, entire account as {a.choice[2]}.")
                     print(f"Scheduled runs can read {what}, even in practice. Existing processing and delivery rules apply.")
-                    print("Use only a trusted profile. Provider costs may apply. Not for restricted Google data.")
+                    print("Use only a trusted profile. Provider costs may apply.")
+                    if key == "mail":
+                        print("If its reads report data_use_restricted (a no-training label), this reader cannot "
+                              f"be used for the account: {GOOGLE_HELP}")
                 print("Repeat the same command with --confirm", code)
                 return 0
             if a.confirm != code or workspace() != data or plan(data, a.choice) != (key, body, code):

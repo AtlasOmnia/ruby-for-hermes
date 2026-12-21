@@ -949,7 +949,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--lane", dest="lanes", action="append", default=None,
                         help="missions enable: an origin lane (personal|business); repeat for both")
     args = parser.parse_args(argv)
-    return hands_cmd(Path(args.hermes_home).expanduser().resolve(), args.rest,
+    home = Path(args.hermes_home).expanduser().absolute()
+    reads_only = args.rest[:1] in (["status"], ["verify"]) or args.rest[:2] == ["missions", "status"]
+    if not reads_only and (refusal := rubyctl._redirected_home(home)):   # as ``rubyctl hands``: before any path is used
+        print(refusal)
+        return 2
+    return hands_cmd(home.resolve(), args.rest,
                      args.dry_run, args.as_json, args.force, args.activate, args.profile, args.lanes)
 
 

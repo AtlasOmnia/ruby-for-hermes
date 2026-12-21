@@ -2565,6 +2565,30 @@ def _redirected_home(home: Path) -> str | None:
     return "REFUSED: redirected Hermes home" + detail
 
 
+# What a redirected --hermes-home means for each command (the whole table: tests/test_redirected_home_table.py).
+# "refuse": never runs through one. "exempt": always runs (a stop must always work). "own": the command's own option
+# parser refuses. A tuple: the read-only forms (the first word after the command; None = no word) of a command whose
+# other forms change Ruby's state. A form that is not listed counts as state-changing.
+HOME_POLICY = {
+    "install": "refuse", "upgrade": "refuse", "reschedule": "refuse", "uninstall": "refuse", "status": "refuse",
+    "verify": "refuse", "hands": "refuse", "missions": "refuse", "patterns": "refuse", "digest": "refuse",
+    "bench-export": "refuse",
+    "hold": "exempt", "unhold": "exempt",
+    "goals": "own", "notices": "own", "relay": "own", "practice": "own", "context": "own", "providers": "own",
+    "facts": ("list", "show"), "mode": (None,), "level": (None,), "rhythm": (None, "status"),
+    "dayplan": (None, "status", "show", "titles"), "firewall": ("status",), "dream": ("status", "run"),
+    "questions": ("list",), "asks": ("list",), "intake": ("list", "status"), "deferrals": (None,), "bench": (None,),
+}
+
+
+def _reads_only(cmd: str, rest: list[str]) -> bool:
+    """True when ``cmd rest`` is one of the read-only forms in ``HOME_POLICY`` (never creates, migrates or writes)."""
+    forms = HOME_POLICY.get(cmd)
+    if not isinstance(forms, tuple) or (rest[0] if rest else None) not in forms:
+        return False
+    return not (cmd == "dayplan" and rest[0:1] == ["titles"] and len(rest) > 1)   # ``titles <kind> <value>`` writes
+
+
 PERMIT_OPTS = ("label", "model", "scope", "daily_requests", "daily_tokens", "daily_cost_usd", "reserve_usd", "confirm_permission",
                "switch_router")
 
@@ -3216,9 +3240,14 @@ def main() -> int:
     home = Path(a.hermes_home).expanduser().absolute()
     # Installer, scheduler and hands commands refuse a redirected --hermes-home (``hands undo`` only when its queue
     # comes from the home, i.e. without --data-dir); ``goals`` checks in goals_cmd. hold / unhold are unchanged.
+    # Every other command refuses too when it would change the store it finds through the home (``HOME_POLICY``);
+    # its read-only forms and an explicit --data-dir run as before.
     home_bound = ("install", "upgrade", "reschedule", "uninstall", "status", "verify", "hands", "missions")
-    if (a.cmd in home_bound and not (a.cmd == "hands" and a.rest[:1] == ["undo"] and a.data_dir)
-            and (refusal := _redirected_home(home))):
+    if a.cmd in home_bound:
+        checked = not (a.cmd == "hands" and a.rest[:1] == ["undo"] and a.data_dir)
+    else:
+        checked = HOME_POLICY.get(a.cmd) != "exempt" and not a.data_dir and not _reads_only(a.cmd, a.rest)
+    if checked and (refusal := _redirected_home(home)):
         print(refusal)
         return 2
     home = home.resolve()

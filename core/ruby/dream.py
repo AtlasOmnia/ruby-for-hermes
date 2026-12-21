@@ -57,7 +57,8 @@ Cron ``[ruby] Dream`` fires ``*/30 0-8,22-23 * * *``; code decides what a fire d
      deterministic genericness validator first. Two-phase like connect; evidence is idempotent per key.
   4. ``connect`` — one local-model pass over the day's new facts, open candidates and the next ``calendar_days`` of
      calendar (+ code-computed free evenings) proposing cross-source candidates. WORK / local-only inputs never reach
-     the prompt (they are kept only as validator context); every proposal must cite >= 2 rendered inputs from >= 2
+     the prompt (they are kept only as validator context), and neither does their timing: free evenings are left out
+     when a hidden event would change any of them; every proposal must cite >= 2 rendered inputs from >= 2
      source kinds and pass ``validate.validate`` exactly like a tick offer. Accepted ones are stored as open
      ``dream_connect`` candidates (``not_before`` = window end) — stored, never sent; the morning tick judges them.
      Inputs also include the open personal/business Todoist tasks of the latest tick snapshot (WORK / local-only tasks
@@ -746,7 +747,7 @@ def _connect_inputs(conn, night: str, cfg: dict, now: datetime, calendar_fn) -> 
     lo, _ = _day(night)
     tomorrow = date.fromisoformat(night) + timedelta(days=1)
     inp = {"facts": [], "candidates": [], "tasks": [], "calendar": [], "free_evenings": [], "hidden": [],
-           "work_excluded": 0, "calendar_error": 0}
+           "work_excluded": 0, "calendar_error": 0, "evenings_withheld": 0}
     for r in learned.active_facts(conn):
         if r["learned_at"] < lo:
             continue
@@ -791,15 +792,23 @@ def _connect_inputs(conn, night: str, cfg: dict, now: datetime, calendar_fn) -> 
         inp["calendar_error"] = 1
         events = []
     n = 0
+    shown = []
     for e in events:
         if _restricted(e.get("lane"), e.get("local_only")):
             inp["hidden"].append(e)
             inp["work_excluded"] += 1
             continue
         n += 1
+        shown.append(e)
         inp["calendar"].append({**e, "ref": f"E{n}", "key": str(e.get("ref") or f"event:{n}")})
+    # Free evenings come from the shown events only, and only while no hidden (WORK / local-only) event changes any
+    # of them: deriving them around a hidden event would show which evening it is on, and ignoring it would call a
+    # taken evening free. Otherwise no evening is claimed (availability unknown, like a calendar error).
+    evenings = _free_evenings(shown, tomorrow, int(k["calendar_days"]))
+    if evenings != _free_evenings(events, tomorrow, int(k["calendar_days"])):
+        inp["evenings_withheld"], evenings = 1, []
     if not inp["calendar_error"]:
-        for i, d in enumerate(_free_evenings(events, tomorrow, int(k["calendar_days"])), 1):
+        for i, d in enumerate(evenings, 1):
             inp["free_evenings"].append({"lane": "personal", "ref": f"V{i}", "key": f"evening:{d}", "date": d,
                                          "text": ""})
     inp["patterns"] = []
@@ -881,7 +890,7 @@ def stage_connect(conn, night: str, cfg: dict, now: datetime, ctx: dict) -> dict
                          "tasks": len(inp["tasks"]),
                          "calendar": len(inp["calendar"]), "free_evenings": len(inp["free_evenings"]),
                          "work_excluded": inp["work_excluded"], "calendar_error": inp["calendar_error"],
-                         "dropped_budget": 0},
+                         "evenings_withheld": inp["evenings_withheld"], "dropped_budget": 0},
               "proposed": 0, "stored": 0, "duplicates": 0, "rejected": {},
               "actions": {"stored": 0, "rejected": {}}}
     max_out = int(router.cfg.get("max_tokens", 1024))

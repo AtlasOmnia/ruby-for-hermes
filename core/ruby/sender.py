@@ -289,7 +289,7 @@ def _firewall_refusal(data) -> str | None:
 
 def send_text(creds: Credentials, text: str, transport, timeout: float = DEFAULT_TIMEOUT_S, *,
               now: datetime | None = None, data: Path | None = None, ref: str | None = None,
-              conn=None, imessage_only: bool = False, channel_binding=None) -> SendResult:
+              conn=None, imessage_only: bool = False, channel_binding=None, hold_gate: bool = True) -> SendResult:
     """One send attempt on the profile's channel. Telegram: one ``sendMessage``. iMessage: one journaled imsg send
     (``ref`` correlates it with the caller's claim row; with ``data`` a HOLD that appears after the caller's claim
     still stops it, and stops the fallback). A non-iMessage row (``refused_service``) trips the ``wrong_recipient``
@@ -300,7 +300,9 @@ def send_text(creds: Credentials, text: str, transport, timeout: float = DEFAULT
     data dir); a refusal is a known no-send (``state`` ``held``, reason ``firewall:<code>``), nothing is dispatched.
     W5 ``channel_binding`` (a ``ruby.channel_adapter.ChannelRoute``): after the same service-stop and firewall checks,
     the one attempt goes to that private chat through the reviewed host capability (:func:`_send_channel`) -- never
-    Telegram or iMessage, no fallback; any known no-send is ``held``."""
+    Telegram or iMessage, no fallback; any known no-send is ``held``. ``hold_gate=False`` (a phone-control
+    confirmation, which answers the HOLD it may just have written): ``data`` names the profile's workspace for the
+    service stop, firewall and stop records only; a HOLD does not hold the iMessage attempt."""
     stop_dir = _service_stop_dir(creds, data)
     if stop_dir == SERVICE_STOP_UNKNOWN:  # N3: stop location unknowable -> refuse (no listing: no known stop dir)
         return SendResult(False, reason=SERVICE_STOP_UNKNOWN, transport=None, state="refused")
@@ -322,7 +324,7 @@ def send_text(creds: Credentials, text: str, transport, timeout: float = DEFAULT
         return SendResult(False, reason="channel:unbound", transport=None, state="held")
     if creds.channel == "imessage":
         return _send_imsg(creds, text, transport, timeout, now=now, data=data, ref=ref, conn=conn,
-                          imessage_only=imessage_only)
+                          imessage_only=imessage_only, hold_gate=hold_gate)
     if imessage_only:      # Telegram is the only channel: a WORK-derived text is never sent there
         return SendResult(False, reason=HELD_WORK, transport=None, state="held")
     return _send_telegram(creds, text, transport, timeout)
@@ -377,7 +379,7 @@ def _send_native(creds: Credentials, route, *, data, ref, imessage_only: bool) -
 
 
 def _send_imsg(creds: Credentials, text: str, transport, timeout: float, *, now, data, ref, conn=None,
-               imessage_only: bool = False) -> SendResult:
+               imessage_only: bool = False, hold_gate: bool = True) -> SendResult:
     from .imsgcore import outbound
     cfg = creds.imsg
     tele = None
@@ -391,7 +393,7 @@ def _send_imsg(creds: Credentials, text: str, transport, timeout: float, *, now,
     def gate():  # re-checked by imsgcore after the claim and again right before a Telegram fallback
         if _service_stop_dir(creds, data) is not None:
             return "service_stop"
-        return "held" if data is not None and paths.hold_path(Path(data)).exists() else None
+        return "held" if hold_gate and data is not None and paths.hold_path(Path(data)).exists() else None
     m = _TAG.match(str(text))
     try:
         out = outbound.send(cfg, text, now=now or datetime.now(timezone.utc), correlation=m.group(1) if m else None,

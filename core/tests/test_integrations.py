@@ -127,3 +127,87 @@ def test_resume_preserves_options_and_rejects_replacement(profile, capsys, args,
     assert run(source, alias, "business") != 0
     assert run(*args, "--confirm", preview(capsys, *args)) == 0
     assert json.loads(path.read_text())[key] == {**section, "enabled": True}
+
+
+# Google accounts whose Hermes results carry a no-training label: every ordinary read is refused
+# (``data_use_restricted``, see tests/test_hosted_google_no_training.py). The setup output must say what to do.
+ANCHOR = "docs/CONNECTORS.md#if-google-reads-fail-with-data_use_restricted"
+GCAL = {"provider": "hermes", "account": "demo-cal", "connector_lane": "work"}
+GMAIL = {"provider": "hermes", "account": "demo-mail", "connector_lane": "work"}
+
+
+def status_text(profile, capsys, doc):
+    config.path(profile).write_text(json.dumps(doc))
+    capsys.readouterr()
+    assert run() == 0
+    return capsys.readouterr().out
+
+
+@pytest.mark.parametrize("doc", [{"calendar": GCAL}, {"mail": GMAIL}, {"mail": GMAIL, "calendar": GCAL}])
+def test_status_says_what_to_do_when_google_reads_are_refused(profile, capsys, doc):
+    text = status_text(profile, capsys, doc)
+    assert ("Google Calendar: enabled" in text) == ("calendar" in doc)
+    assert "data_use_restricted" in text and "no-training" in text
+    assert "holds every scheduled check" in text
+    assert "python -m ruby.integrations disable gmail" in text
+    assert "python -m ruby.integrations disable calendar" in text
+    assert ANCHOR in text
+    assert "demo-" not in text
+
+
+@pytest.mark.parametrize("doc", [{}, {"todoist": {"provider": "hermes", "account": "demo-tasks",
+                                                  "connector_lane": "work"}},
+                                 {"calendar": {**GCAL, "enabled": False}}])
+def test_status_without_an_enabled_google_reader_has_no_google_advice(profile, capsys, doc):
+    text = status_text(profile, capsys, doc)
+    assert "data_use_restricted" not in text
+
+
+def test_disable_calendar_turns_off_only_the_hosted_calendar(profile, capsys):
+    path = config.path(profile)
+    path.write_text(json.dumps({"calendar": GCAL, "mail": GMAIL}))
+    off = ("disable", "calendar")
+    code = preview(capsys, *off)
+    assert json.loads(path.read_text())["calendar"] == GCAL          # the preview writes nothing
+    assert run(*off, "--confirm", code) == 0
+    cfg = config.load(profile)
+    assert not config.enabled(cfg, "calendar") and config.enabled(cfg, "mail")
+    assert json.loads(path.read_text())["calendar"] == {**GCAL, "enabled": False}
+    assert run(*off) != 0                                              # nothing enabled left to turn off
+
+
+def test_disable_calendar_refuses_a_calendar_that_is_not_hosted(profile):
+    path = config.path(profile)
+    doc = {"calendar": {"lanes": {}}}
+    path.write_text(json.dumps(doc))
+    assert run("disable", "calendar") != 0
+    assert json.loads(path.read_text()) == doc
+
+
+def test_calendar_cannot_be_enabled_through_this_command(profile):
+    assert run("calendar", "demo-cal", "work") != 0
+    assert not list(profile.iterdir())
+
+
+def test_gmail_preview_names_the_refusal_and_where_to_go(profile, capsys):
+    preview(capsys, *MAIL)
+    assert run(*MAIL) == 0
+    text = capsys.readouterr().out
+    assert "data_use_restricted" in text and ANCHOR in text
+    preview(capsys, *TASK)
+    assert run(*TASK) == 0
+    assert "Google" not in capsys.readouterr().out
+
+
+def test_the_advice_anchor_exists_in_the_connector_guide():
+    import re
+    from conftest import REPO
+    guide = REPO.parent / "docs" / "CONNECTORS.md"
+    if not guide.is_file():
+        pytest.skip("docs/CONNECTORS.md is not part of this checkout")
+    slugs = set()
+    for line in guide.read_text(encoding="utf-8").splitlines():
+        if line.startswith("#"):
+            title = line.lstrip("#").strip().lower()
+            slugs.add(re.sub(r"[^\w\- ]", "", title).replace(" ", "-"))
+    assert ANCHOR.split("#", 1)[1] in slugs

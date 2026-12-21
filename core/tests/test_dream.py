@@ -568,6 +568,32 @@ def test_connect_work_inputs_never_reach_the_prompt(data_dir):
     assert cnt["inputs"]["work_excluded"] >= 3
 
 
+@pytest.mark.parametrize("hidden", [{"lane": "work"}, {"local_only": True}], ids=["work", "local_only"])
+def test_connect_free_evenings_never_show_when_a_hidden_event_is(data_dir, hidden):
+    """A WORK or local-only event is left out of the connect prompt, and so is its timing: free evenings are neither
+    derived around it (the missing evening would show where it is) nor from the shown events alone (that would call
+    a taken evening free). While a hidden event falls in an evening, the prompt is the same whichever evening it is
+    on and lists no free evening."""
+    conn = conn_(data_dir)
+    _connect_fixture(conn)
+    cfg = dream.parse_config({})
+
+    def calendar(day):
+        hidden_event = cal("h1", f"2026-11-{day}T19:00:00-05:00", title="Zephyrine late review",
+                           end=f"2026-11-{day}T20:00:00-05:00", **hidden)
+        return lambda now, days: [cal("e1", "2026-11-24T18:00:00-05:00", title="Gym class",
+                                      end="2026-11-24T19:00:00-05:00"), hidden_event]
+
+    first, second = (dream._connect_inputs(conn, NIGHT, cfg, FIRE, calendar(day)) for day in (25, 26))
+    assert dream._render(first, NIGHT) == dream._render(second, NIGHT)
+    assert first["free_evenings"] == [] and first["evenings_withheld"] == 1
+    assert "Zephyrine" not in json.dumps(dream._render(first, NIGHT))
+    # A hidden event outside the evenings says nothing about them: evenings are still offered (Gym takes the 24th).
+    daytime = dream._connect_inputs(conn, NIGHT, cfg, FIRE, _calendar)
+    assert [v["date"] for v in daytime["free_evenings"]] == [f"2026-11-{d}" for d in range(25, 31)]
+    assert daytime["evenings_withheld"] == 0
+
+
 def test_connect_uses_local_router_only(data_dir):
     (data_dir / "router.json").write_text(json.dumps({"model": MODEL, "base_url": "https://api.example.com"}))
     conn = conn_(data_dir)

@@ -28,6 +28,67 @@ Example `router.json` in the Ruby data directory (synthetic port and model id):
 
 To go back, remove `client` or set it to `"llama.cpp"`.
 
+## Recipes for Ollama and LM Studio
+
+Both servers offer the OpenAI-compatible `/v1` API this client uses. Run the server on the same machine as Ruby,
+listening on `127.0.0.1`. Then ask it which model ids it lists, and copy one id exactly into `model`:
+
+```sh
+curl -s http://127.0.0.1:11434/v1/models    # Ollama
+curl -s http://127.0.0.1:1234/v1/models     # LM Studio
+```
+
+Put the file in the Ruby data directory as `router.json`, then run Ruby in practice mode while you check it. These
+recipes pass Ruby's own config loader (`core/tests/test_local_inference_recipes.py`). They have not been run against
+a real Ollama or LM Studio server, so a reply shape this client refuses would show up as `invalid_output` (see
+[Known gaps and limitations](#known-gaps-and-limitations)).
+
+### Ollama
+
+Ollama listens on port 11434 by default. Model ids carry a tag, for example `qwen3:8b`. Pull the model first, then use
+the id exactly as `/v1/models` lists it:
+
+```json
+{
+  "schema": "ruby-router/v1",
+  "client": "openai-local",
+  "base_url": "http://127.0.0.1:11434",
+  "model": "qwen3:8b",
+  "temperature": 0.2,
+  "top_p": 0.9,
+  "max_tokens": 1024,
+  "connect_timeout_s": 5,
+  "total_timeout_s": 300
+}
+```
+
+### LM Studio
+
+Start the local server in LM Studio (port 1234 by default) and load the model you want Ruby to use. Use the id that
+`/v1/models` lists:
+
+```json
+{
+  "schema": "ruby-router/v1",
+  "client": "openai-local",
+  "base_url": "http://127.0.0.1:1234",
+  "model": "qwen3-8b",
+  "temperature": 0.2,
+  "top_p": 0.9,
+  "max_tokens": 1024,
+  "connect_timeout_s": 5,
+  "total_timeout_s": 300
+}
+```
+
+### What you get with either recipe
+
+Extraction, memory, asks (look-up questions), mail triage and anticipation send their requests to this server. Ruby's
+regular check-ins (judge ticks), the dream's model stage and scan recovery do **not** use the model in this mode,
+because a generic server cannot show that it is idle. For those, use llama.cpp with the default client. A server
+on another machine, a remote provider and any API key are refused by this client. A remote model needs the
+separate, explicitly approved [Hermes model route](HERMES-MODEL.md).
+
 ## What the client enforces
 
 | Area | Rule |

@@ -1,5 +1,12 @@
 # Changelog
 
+## Beta 11.1 source preview (0.11.1)
+
+- No change to the page or to what the backend does. The README now says that Controls needs a single dashboard
+  process (#2): a save is only accepted by the process that showed its review. With more than one worker, or after a
+  restart between the two steps, the page says the review was made by a different dashboard process and changes
+  nothing; reload and review again. Stock Hermes runs one dashboard process. Use with Ruby and feedback plugin 0.21.1.
+
 ## Beta 11 source preview (0.11.0)
 
 - Schedule shows, under the level cards, a plain sentence on what the chosen level does (Ruby's `level_does`), above

@@ -51,6 +51,11 @@ The check looks for an executable in `~/Applications/Almanac.app` or `/Applicati
 open Almanac, check permissions, read events or reminders, or contact Maps. **Detected** is not proof of access,
 compatibility or app identity. Use only an app you trust. Windows and Linux need no helper.
 
+**macOS permissions.** They belong to Almanac, not to Ruby or Hermes' Python, and are listed under **System Settings
+→ Privacy & Security**: **Calendars** for the Calendar and Travel sources, **Reminders** for the Reminders source.
+Ruby asks for neither. Which prompts Almanac shows, and whether its travel estimates also ask for Location Services,
+were not checked for this beta.
+
 Select **Turn on…** for a source, read the effects, then **Confirm**. Repeat only for the sources you want. Nothing here starts
 jobs or grants access. On subsequent reads Ruby can open Almanac in the background. These are read-only requests:
 
