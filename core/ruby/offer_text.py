@@ -497,3 +497,112 @@ def review(text, *, item, annotation, action_bound, want_ask, now, suggestion=No
     if suggestion:
         result = f"{result} {suggestion}"
     return result, ask, tuple(dict.fromkeys(codes))
+
+
+# Every check above reads English. ``recognised_english`` decides whether the model's wording is English at all, so
+# that wording those checks cannot read is not trusted (``judge_tick``). One English list, no list per language: common
+# words that are distinctly English count for it, other lower-case words count against it, and words that also belong
+# to other languages, names, numbers and the records' own titles count neither way. A short English fragment
+# ("Cello strings, rosin, tuner.") may hold no common word, but it has no unknown little words either, while other
+# languages are full of them ("ich", "que", "het"): a few unknown words need one such sign (or an accent or another
+# script) to be refused, ``_FOREIGN_SURE`` do not.
+_ENGLISH = frozenset((
+    "about above across add added address after afternoon again against aid aim air almost along already although "
+    "always and another answer answers any anyone anything apply appointment appointments approve approved are around "
+    "ask asked asks at attached attachment aunt away axe back bag bags bat be because beds before beg began begin "
+    "begins behind being below beside better between bib bid big bike bill bills bin birthday book booked books both "
+    "bottom bought bow boxes boy bread breakfast brings brother brought bud bug bun busy but buy buys by cab call "
+    "called calls can can't cancel canceled cancelled cannot car cat change changed changes charge charged check "
+    "checked checks child children chore chores church class clean cleaner cleaning clear clinic close closed closes "
+    "coffee cold confirm confirmed cop cost costs cot could couple cow cry cub cue cup cut dad day days december "
+    "dentist did dig dim dinner dip dishes doctor does dog doing done dot down draft drafts drive drop drop-off "
+    "dropped drops dry due during dye each ear earlier early easy eat egg eggs eight either elm empty end ends enough "
+    "errand errands evening ever every everyone everything expired expires expiring eye family february feed few fig "
+    "file files filing find finds finish finished first five fix fixed flight floor flowers flu fly fog folder follow "
+    "follow-up food for forms found four fox free friday friend friends from front gap garage garden gave get gets "
+    "gig girl give given gives goes going gone good got grass great groceries guy gym ham hard has have having "
+    "heading heads heads-up hello help hen here high him hip his hoe hold holds holiday home hot hour hours house how "
+    "husband hut ice if inbox instead into invoice it's its ivy jam january jar jaw jet july june just keep keeps "
+    "kept key keys kids kitchen knew know known knows lap laptop large last later laundry lawn lay leave leaves left "
+    "leg lesson let lets letter letters lid like liked likes lip lists little loan look looked looks lunch made make "
+    "makes many march may maybe meetings midnight might milk missing mom monday money month months mop morning move "
+    "moved moves much mud mug mum must my nap near need needed needs neighbor neighbour neither never new next night "
+    "nine nobody none noon not nothing now number nut oak october odd off office often oil okay old one only onto "
+    "opens order ordered orders other our ours out outstanding overdue owl own pack packed pad paid pair paper papers "
+    "paperwork party pay payment payments pays pea peg pen pending people perhaps phone pick pick-up picked picks "
+    "pickup picture pictures piece pig pill pit planned please prepare printer probably put puts quick quite rag rake "
+    "read reads ready receipt recycling refill reminder reminders renew renewal renews rent repair replace replied "
+    "replies reply reports return returned returns review reviews rib right road roof room rug run running runs rye "
+    "said same saturday saw say says schedule scheduled second see seen sees sell send sends sent seven several sew "
+    "shall she shelf shelves shop short shot should show showing shows shy sign signature signed since sip sister "
+    "sitting sky small snow sold some someone something sometimes soon sorry soy spy started starts store street "
+    "stuff submit submitted such sun sunday sunny supplies sure take taken takes tap task tasks taxes tea tell tells "
+    "ten than thank thanks that the their theirs them then there these they thin thing things think thinks third this "
+    "those though thought thread three through thursday tie time times to today toe together told tomorrow tonight "
+    "too took tow toward towards toy trash travel trip try tub tuesday tug turn two uncle unfinished unpaid unread "
+    "until up upcoming updated upon use very visit vow wait waiting waits walk wanted wants wash washed watering wax "
+    "weather wednesday weeks were wet what when where whether which while who whole whom whose why wife wifi wig "
+    "window windy with within without won work worked working works worse would write writes written wrong wrote yam "
+    "yard year years yes yesterday yet you your yours zip zoo").split())
+_SHARED = frozenset((
+    "a account act all also am an ant application april arm arrive arts as ash august bad ban bank bar bay bed bee "
+    "been best bet bit boot box bring budget bus cap code come dan date dates deadline den der des die dies do door "
+    "eens elf email even fan fast fat fee fees form full gas general gift go gum had half hand hat he her hotel i "
+    "important in inn is item items job kind kit late list log long lot low mad mail man map mat material me meeting "
+    "men message messages mine minutes moment more name net no normal note notes november of on once online open or "
+    "over page pan park part person photo photos pie pin place plan plant plants post pot prep price pro pub public "
+    "question questions rain ran rat rather raw real report rest ring rod row sad sale school september set side sit "
+    "six ski slot slots so son spa stand start still stop stops sum tab table tag tax taxi team test text texts "
+    "ticket tickets tin tip top tot total tour train under update us van vast vet via video want war warm was water "
+    "we week weekend wild will win winter").split())
+_ENGLISH_FORM = re.compile(r"(?:.{2}ing|.{3}ed|.{3}ly|'(?:s|ll|re|ve|d|m|t))$")
+_LETTERS = re.compile(r"[^\W\d_]+(?:'[^\W\d_]+)*(?!\w)")
+_OTHER_SCRIPT = re.compile(r"[^\W\d_A-Za-z\u00aa\u00ba\u00c0-\u024f\u1e00-\u1eff]")
+_SEGMENT = re.compile(r"(?<=[.!?])\s+|[。！？؟\r\n]+|\s*[—–;:()（）؛،,、]\s*|\s-\s")
+_ACCENT = re.compile(r"[^\W\d_A-Za-z]")
+_FOREIGN_MIN = 3        # this many words against, before a segment (or the whole text) can be refused
+_FOREIGN_SURE = 6
+_ENGLISH_SHARE = 0.25   # ... and fewer than this share of its counted words are English
+
+
+def recognised_english(text, item, records=()) -> bool:
+    """Can the model's ``text`` be read as English? False when any segment of it, or all of it together, has at least
+    ``_FOREIGN_MIN`` words that are not known English and hardly any that are. Titles of the shown records may be in
+    any language. A text with too few words to tell is True (it is treated as before)."""
+    text = " ".join(str(text or "").replace("’", "'").split())
+    fields = ("title", "subject", "payee", "location")
+    titles = {" ".join(str(rec.get(key) or "").replace("’", "'").split())
+              for rec in (item, *records) for key in fields}
+    for title in sorted(titles, key=len, reverse=True):
+        if len(title) >= 4:
+            text = re.sub(r"(?<!\w)" + re.escape(title) + r"(?!\w)", " ", text, flags=re.I)
+    own = {w for key in fields for w in _LETTERS.findall(str(item.get(key) or "").replace("’", "'").casefold())
+           if len(w) > 3}
+
+    def count(segment):
+        words = _LETTERS.findall(segment)
+        capitals = sum(w[0].isupper() for w in words)
+        english = against = names = signs = 0
+        for n, word in enumerate(words):
+            low, other = word.casefold(), len(_OTHER_SCRIPT.findall(word))
+            if word == "I" or low in _ENGLISH or _ENGLISH_FORM.search(low):
+                english += 1
+            elif (len(low) < 2 and not other) or low in _SHARED or low in own:   # vowel signs split some scripts
+                continue
+            elif other:   # another script, perhaps without spaces: about two characters a word
+                against += (other + 1) // 2
+                signs += 1
+            elif n and word[0].isupper() and capitals * 2 <= len(words):
+                names += 1
+            else:
+                against += 1
+                signs += len(word) <= 3 or "'" in word[:3] or bool(_ACCENT.search(word.replace("'", "")))
+        against += segment.count("¿") + segment.count("¡")
+        if not english and against > 1:   # with no English word around them, capitalised words are not just names
+            against += names
+        return english, against, signs
+
+    counts = [count(segment) for segment in _SEGMENT.split(text)]
+    counts.append(tuple(map(sum, zip(*counts))))
+    return not any(against >= (_FOREIGN_MIN if signs else _FOREIGN_SURE)
+                   and english < _ENGLISH_SHARE * (english + against) for english, against, signs in counts)

@@ -10,15 +10,39 @@ quiet hours, privacy and delivery rules before sending a message.
 A fresh install is **practice mode** with every scheduled job paused: Ruby prepares messages and stores them instead of
 sending them. Choosing Max does not turn on live messages.
 
-**Beta 11.2 source preview.** Start with the [Beta 11.2 changes](#beta-112-changes), the [Beta 11.1 fixes](#beta-111-fixes) and [levels, suggestions and web lookups](#levels-suggestions-and-web-lookups), then the [Beta 10.5 community updates](#beta-105-community-updates). [Try the follow-through demos](../README.md#try-follow-through-in-beta-102) to see grouped checks and simulated delivery recovery. The [offline action simulator](../README.md#try-the-beta-9-simulator) runs from source, not from your installed Ruby profile. This guide also covers features from Betas 6 through 8.
+**Beta 11.3 source preview.** Start with the [Beta 11.3 changes](#beta-113-changes), the [Beta 11.2 changes](#beta-112-changes), the [Beta 11.1 fixes](#beta-111-fixes) and [levels, suggestions and web lookups](#levels-suggestions-and-web-lookups), then the [Beta 10.5 community updates](#beta-105-community-updates). [Try the follow-through demos](../README.md#try-follow-through-in-beta-102) to see grouped checks and simulated delivery recovery. The [offline action simulator](../README.md#try-the-beta-9-simulator) runs from source, not from your installed Ruby profile. This guide also covers features from Betas 6 through 8.
 For the earlier tagged prerelease, see [Beta 5](https://github.com/AtlasOmnia/ruby-for-hermes/releases/tag/v0.1.0-beta.5).
 Platforms: macOS beta, [Linux and Docker](LINUX.md), and native Windows
 practice preview. See [CHANGELOG.md](../CHANGELOG.md). License: [MIT](../LICENSE).
 
 ## Levels, suggestions and web lookups
 
-Keep Ruby and its feedback plugin at 0.21.2 together with Controls 0.11.2. This preview includes the Beta 10.4 and
+Keep Ruby and its feedback plugin at 0.21.3 together with Controls 0.11.3. This preview includes the Beta 10.4 and
 10.5 changes below.
+
+### Beta 11.3 changes
+
+Update as in [Update](#update). Beta 11.3 adds one setting, and it is off until you turn it on.
+
+**If Ruby writes to you in a language other than English** (issue [#22](https://github.com/AtlasOmnia/ruby-for-hermes/issues/22)). Before a message goes out, Ruby removes
+sentences her model shouldn't write, such as a promise to do something nobody approved. Those checks only read English.
+To stop wording they can't read, add `"english_only": true` to `judge.json` in Ruby's data folder. It covers
+check-ins only. The daily briefs, day plan and digests can still contain unchecked wording in another language.
+
+With the setting on:
+
+- You usually get a short English reminder built from the task, bill or event itself, instead of the model's wording. An
+  item that can't be named safely, such as a mail or a task with a street address in its title, gets no message.
+- Questions in another language aren't asked. An event within the hour, or time to leave, is almost always still
+  sent as a reminder, if need be without its title. A health question isn't.
+- Titles can stay in any language. Messages written in English rarely change; now and then a short one made of unusual
+  words is replaced too.
+- It isn't complete. Short sentences in another language can still pass. A message that says "nothing urgent" in
+  another language can become a reminder, because Ruby can't read it.
+- On a day with a task set for a later time, Ruby may ask her model more often.
+
+Remove `english_only` from `judge.json` before you go back to 0.21.2 or older. Those versions refuse the setting and
+pause their check-ins.
 
 ### Beta 11.2 changes
 
@@ -209,7 +233,7 @@ how often Ruby checks in. `rubyctl.py status` reports the optional job and missi
 - Time zone: Ruby's schedule follows the zone saved in Ruby's settings, not the host's time zone. In Beta 5 and on a
   fresh install that is `America/New_York`. On this branch you can choose another zone; see
   [Change Ruby's time zone](#change-rubys-time-zone).
-- This branch includes the [Beta 11.2 changes](#beta-112-changes), the [Beta 11.1 fixes](#beta-111-fixes), [Beta 11 levels, suggestions and web lookups](#levels-suggestions-and-web-lookups), [Beta 10.5 community updates](#beta-105-community-updates), [Beta 10.4 TickTick support](https://github.com/AtlasOmnia/ruby-for-hermes/wiki/Beta-10.4-Preview), [Beta 10.3 integrations and feedback](https://github.com/AtlasOmnia/ruby-for-hermes/wiki/Beta-10.3-Preview), the [Beta 10.2 practice examples](../README.md#try-follow-through-in-beta-102), the [Beta 9 simulator](../core/docs/design/beta9-simulation.md), the [Beta 8 preview](#beta-8-preview), the [Beta 7 preview](#beta-7-preview) and [Beta 6 features](#beta-6-features-on-this-branch). Beta 5 added Missions.
+- This branch includes the [Beta 11.3 changes](#beta-113-changes), the [Beta 11.2 changes](#beta-112-changes), the [Beta 11.1 fixes](#beta-111-fixes), [Beta 11 levels, suggestions and web lookups](#levels-suggestions-and-web-lookups), [Beta 10.5 community updates](#beta-105-community-updates), [Beta 10.4 TickTick support](https://github.com/AtlasOmnia/ruby-for-hermes/wiki/Beta-10.4-Preview), [Beta 10.3 integrations and feedback](https://github.com/AtlasOmnia/ruby-for-hermes/wiki/Beta-10.3-Preview), the [Beta 10.2 practice examples](../README.md#try-follow-through-in-beta-102), the [Beta 9 simulator](../core/docs/design/beta9-simulation.md), the [Beta 8 preview](#beta-8-preview), the [Beta 7 preview](#beta-7-preview) and [Beta 6 features](#beta-6-features-on-this-branch). Beta 5 added Missions.
 - Beta 4 adds [optional Hermes connectors](CONNECTORS.md) and [Linux setup](LINUX.md).
 - Beta 3 adds deadline tracking, owner-approved corrections, checked Todoist changes, demo
   isolation and missed-check reporting. See

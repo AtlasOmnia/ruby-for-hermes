@@ -16,7 +16,7 @@ Ruby hasn't paid the bill. It’s telling you what needs attention. If you want 
 
 **Tried Ruby?** [Leave quick feedback](https://github.com/AtlasOmnia/ruby-for-hermes/issues/new?template=1-quick-feedback.yml). It takes about a minute, every field is optional, and good or bad both help.
 
-**Beta 11.2 source preview — levels, suggestions and web lookups.** The level you pick now changes what Ruby looks for, not only how often it may text. From Active up, Ruby can suggest a new day for a task, and with an optional extra profile it can look up event dates on the web. [What changed and how to update](docs/USER-GUIDE.md#levels-suggestions-and-web-lookups). Beta 11.2 works through the open community issues: [what changed](docs/USER-GUIDE.md#beta-112-changes). Use Ruby and feedback plugin 0.21.2 with Controls 0.11.2.
+**Beta 11.3 source preview — levels, suggestions and web lookups.** The level you pick now changes what Ruby looks for, not only how often it may text. From Active up, Ruby can suggest a new day for a task, and with an optional extra profile it can look up event dates on the web. [What changed and how to update](docs/USER-GUIDE.md#levels-suggestions-and-web-lookups). Beta 11.2 worked through the open community issues: [what changed](docs/USER-GUIDE.md#beta-112-changes). Beta 11.3 adds an [optional check](docs/USER-GUIDE.md#beta-113-changes) for people whose Ruby writes in another language. Use Ruby and feedback plugin 0.21.3 with Controls 0.11.3.
 
 **Beta 10.5 — community updates.** [What to check after updating](docs/USER-GUIDE.md#beta-105-community-updates): Hermes compatibility warnings, missed Day Driver prompts, scheduling suggestions and Hands failures.
 

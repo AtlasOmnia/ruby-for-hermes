@@ -109,6 +109,14 @@ F9 (second tuning round, after a real full-size profile ran at Max), live path o
   proposed action, day suggestion or lookup was accepted, code adds no ask line and the item is not time-critical by
   the code's own measure (``wake.time_critical``, never the model's flag), the offer ends ``guard_emptied`` /
   ``dropped``. Both endings are judged silences: the wake state advances, no offer or topic row is written.
+- Opt-in (``judge.json`` ``english_only``, off by default; nothing of it runs without): the checks on the model's
+  wording read English, so a wording that cannot be recognised as English
+  (``offer_text.recognised_english``; titles may be in any language) is not sent: an offer goes out as a wording built
+  from the record (``language`` in ``guard_codes``), a question ends ``guard_language`` / ``dropped`` unless the item
+  is time-critical, which is then reminded of the same way. An item without a name of its own (a mail has only its
+  sender's subject), or whose title no wording may repeat, ends ``guard_unnamed``; a time-critical one is sent
+  without its title (``untitled``). These silences keep the wake while a shown item is time-critical or a
+  shown task has a time later today. Every silence and delivery rule still applies.
 - Pilot: at most one sent judge-path message (offer or question) per rolling ``JUDGE_SPACING`` (60 min, between the
   checks' scheduled times: F11), at every
   level, unless the item is time-critical by the same code measure (``judge_spacing`` / ``dropped``). It is the last
@@ -212,6 +220,43 @@ def clean_model_text(text: str, item=None) -> str:
         out = out[m.end():]
         out = out[:1].upper() + out[1:]
     return " ".join(" ".join(s for s in _SENTENCE_RE.split(out) if not _REPLY_GO_RE.search(s)).split())
+
+
+def _unread(text: str, item: dict, refs: dict) -> bool:
+    """The model's wording is not recognisably English, so the checks on offers, promises, practice notes and reply
+    lines cannot read it (``offer_text.recognised_english``)."""
+    from . import offer_text
+    return not offer_text.recognised_english(text, item, refs.values())
+
+
+def _keeps_wake(p) -> bool:
+    """A shown item is time-critical, or a shown task has a time later today: a silence must not use up its wake."""
+    return any(wake.time_critical(a) or ("task_due_today" in a["buckets"] and a["minutes_until"] is not None)
+               for a in (p.annotations.get(ref) for ref in p.refs) if a)
+
+
+def _record_wording(item: dict, refs: dict, now: datetime, time_critical: bool) -> str:
+    """What replaces an unread wording: "" (the wording guard then writes its own named reminder, or WORK its fallback
+    wordings), except that a timed calendar event today or tomorrow says when and a leave-by names its event. Built from
+    the record alone; never for WORK-lane, local_only or pointer_only items."""
+    if validate.pointer_only(item):
+        return ""
+    if item.get("event_ref") and time_critical:
+        event = refs.get(item["event_ref"]) or {}
+        title = " ".join(str(event.get("title") or "").split())
+        return f"Time to leave for {title[:120]}." if title and not validate.pointer_only(event) else ""
+    when, _ = saferender._when(item, now) if item.get("source") == "calendar" else (None, "")
+    title = " ".join(str(item.get("title") or "").split())
+    return f"{title[:120]} — {when}." if title and when and when.startswith(("today at", "tomorrow at")) else ""
+
+
+def _untitled_wording(item: dict, now: datetime) -> str:
+    """For a time-critical item whose own title no deterministic wording may repeat (it reads like a claim or an
+    address): the bare fact and time, without the title. "" when the record gives neither."""
+    if item.get("event_ref"):
+        return "Time to leave for your next event."
+    when, _ = saferender._when(item, now) if item.get("source") == "calendar" else (None, "")
+    return f"You have an event {when}." if when and when.startswith(("today at", "tomorrow at")) else ""
 
 
 def _check_time(at: datetime) -> datetime:
@@ -841,6 +886,17 @@ def _run(conn, rec: dict, snapper: "_Snap", *, cfg: dict, jcfg: dict, router, no
     # naming applies on the live path to items that may be named at all (never WORK-lane, local_only, pointer_only)
     nameable = preview is None and not (item.get("lane") == "work" or item.get("local_only")
                                         or validate.pointer_only(item))
+    # Opt-in: a wording the English checks cannot read is never sent: an offer keeps its place with a wording built from the
+    # record (below), a question is not asked. Silence as judged, except that a time-critical item is still reminded of.
+    unread = jcfg.get("english_only") is True and _unread(j.text, item, p.refs)
+    if unread and j.decision == "question":
+        if not time_critical or j.category == "health":   # a health question never gains a wording naming the item
+            rec["guard_codes"] = ("language",)
+            if not _keeps_wake(p):
+                store.set_wake_state(conn, g.state, cur())
+            _finish(rec, j.decision, "guard_language", "dropped", cur())
+            return
+        j.decision = "offer"
     # Judge statements are about the selected record. Deterministic summaries
     # (e.g. Max resets) can legitimately describe many unrelated due dates.
     related = getattr(j, "related_refs", None) or ()
@@ -911,6 +967,8 @@ def _run(conn, rec: dict, snapper: "_Snap", *, cfg: dict, jcfg: dict, router, no
             _finish(rec, "failed", "validator:already_applied", "failed", cur())
             return
         action = None
+    if unread:
+        j.text = _record_wording(item, p.refs, cur(), time_critical)
     if j.decision == "offer":
         from . import am_dates
         j.text = am_dates.correct(j.text, to_local(now))
@@ -992,6 +1050,8 @@ def _run(conn, rec: dict, snapper: "_Snap", *, cfg: dict, jcfg: dict, router, no
             action = sugg = lookup = None
             base_text, ask, rec["guard_codes"] = guarded(plain, False, want_ask)
         unnamed = "unnamed" in rec["guard_codes"]
+        if unread:
+            rec["guard_codes"] = ("language", *rec["guard_codes"])
         if private_work:  # never let a rejected pointer fall through to the R6 title ladder
             v = validate.validate(base_text, kind="offer", item=item, records=records + snapper.restricted,
                                   home_addresses=jcfg["home_address"], employee_names=jcfg["employee_names"],
@@ -1082,10 +1142,26 @@ def _run(conn, rec: dict, snapper: "_Snap", *, cfg: dict, jcfg: dict, router, no
             rec.update(render_step=fresh[0][0], render_from_rule=v.rule)   # not tick columns (no schema change)
             action, text, ask, lookup = None, fresh[0][1], False, None
             v = validate.Verdict(True)
+    if unread and nameable and j.decision == "offer" and (
+            unnamed or "unsupported_only" in rec["guard_codes"] or text.startswith("Reminder: check this item")
+            or not (v.ok or v.rule == "nothing_needed")):
+        # The record's own wording cannot be sent either (its title reads like a claim or an address, or it has none).
+        # Time-critical: the bare fact without the title. Otherwise silence as judged: the same fixed wording would
+        # only be refused again at the next check.
+        if action is not None:
+            rec["action_outcome"] = "rejected:guard"
+        if lookup is not None:
+            rec["lookup"] = "rejected:guard"
+        bare = _untitled_wording(item, cur()) if time_critical else ""
+        if not bare or not revalidate(bare).ok:
+            if not _keeps_wake(p):
+                store.set_wake_state(conn, g.state, cur())
+            _finish(rec, j.decision, "guard_unnamed", "dropped", cur())
+            return
+        action, text, ask, lookup, unnamed = None, bare, False, None, False
+        j.text, rec["guard_codes"], v = bare, ("language", "untitled"), validate.Verdict(True)
     if not v.ok:
-        if v.rule == "nothing_needed" and preview is None and not any(
-                wake.time_critical(a) or ("task_due_today" in a["buckets"] and a["minutes_until"] is not None)
-                for a in (p.annotations.get(ref) for ref in p.refs) if a):
+        if v.rule == "nothing_needed" and preview is None and not _keeps_wake(p):
             # A judged silence: not asked again until something changes (an item that comes within the hour does).
             # While a shown item is time-critical, or a shown task has a time later today, the wake stays, so this
             # silence never uses up that item's one.
@@ -1108,7 +1184,8 @@ def _run(conn, rec: dict, snapper: "_Snap", *, cfg: dict, jcfg: dict, router, no
             # item is not time-critical by the code's measure: what is left only restates the item
             emptied = "guard_emptied"
         if emptied:
-            if emptied != "guard_unsupported":   # F12: a refused wording, not a judged silence: the wake stays
+            # F12: a refused wording, not a judged silence: the wake stays
+            if emptied != "guard_unsupported" and not (unread and _keeps_wake(p)):
                 store.set_wake_state(conn, g.state, cur())   # a judged silence: not asked again until something changes
             _finish(rec, j.decision, emptied, "dropped", cur())
             return

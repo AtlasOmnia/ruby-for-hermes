@@ -3,6 +3,12 @@
 All notable changes to Ruby for Hermes are listed here. Releases cover both components in this repository; each
 component also keeps its own version.
 
+## Beta 11.3 source preview — optional check for other languages
+
+Use Ruby and the feedback plugin 0.21.3 with Controls 0.11.3. See the [update guide](docs/USER-GUIDE.md#beta-113-changes).
+
+- Issue [#22](https://github.com/AtlasOmnia/ruby-for-hermes/issues/22): New, off by default: `"english_only": true` in `judge.json`. Ruby's checks on what her model writes read only English. With the setting on, check-in wording that isn't recognised as English is not sent: you usually get a short English reminder built from the item itself, and a question isn't asked. Without it, nothing changes. Daily briefs, the day plan and digests are not covered, and short sentences in another language can still pass.
+
 ## Beta 11.2 source preview — open community issues
 
 Use Ruby and the feedback plugin 0.21.2 with Controls 0.11.2. See the [update guide](docs/USER-GUIDE.md#beta-112-changes).

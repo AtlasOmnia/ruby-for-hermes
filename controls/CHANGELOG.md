@@ -1,5 +1,10 @@
 # Changelog
 
+## Beta 11.3 source preview (0.11.3)
+
+- No change to the page. The backend's list of trusted Ruby files matches Ruby 0.21.3. The new `english_only` setting has
+  no control on the page; edit `judge.json`. Use with Ruby and feedback plugin 0.21.3.
+
 ## Beta 11.2 source preview (0.11.2)
 
 - No change to the page. The backend's list of trusted Ruby files matches Ruby 0.21.2. The dream's separate model
