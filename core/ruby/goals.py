@@ -184,6 +184,7 @@ class Ctx:
     writable: bool                 # the switch is on
     tz: ZoneInfo
     _phrases: list | None = field(default=None, repr=False)
+    scan: int = SNAPSHOT_SCAN      # how many recent snapshots WORK phrases come from (-1 = every stored one)
 
     @property
     def at(self) -> str:
@@ -341,14 +342,16 @@ def _protected(r: dict) -> bool:
 def work_phrases(ctx: Ctx) -> list[str]:
     """Normalised titles / subjects (/ places) of protected records in the recent tick snapshots, each also without
     leading reply / forward markers ("Re: Fwd: ..."). A tripwire, not a wall: shorter than ``WORK_PHRASE_MIN``,
-    partial titles and records outside the last ``SNAPSHOT_SCAN`` snapshots are not caught."""
+    partial titles and records outside the last ``ctx.scan`` snapshots are not caught."""
     if ctx._phrases is None:
         out: set[str] = set()
-        for recs in _snapshots(ctx.conn):
+        seen: set[str] = set()     # most titles repeat in every snapshot
+        for recs in _snapshots(ctx.conn, ctx.scan):
             for r in recs:
                 if isinstance(r, dict) and _protected(r):
                     for k in WORK_FIELDS:
-                        if isinstance(r.get(k), str):
+                        if isinstance(r.get(k), str) and r[k] not in seen:
+                            seen.add(r[k])
                             for n in {_norm(r[k]), _norm(_strip_prefixes(r[k]))}:
                                 if len(n) >= WORK_PHRASE_MIN:
                                     out.add(n)
@@ -365,10 +368,10 @@ def check_work_text(ctx: Ctx, *texts) -> None:
                 raise GoalError("work_text")
 
 
-def _snapshots(conn):
+def _snapshots(conn, limit: int = SNAPSHOT_SCAN):
     try:
         rows = conn.execute("SELECT records FROM tick_snapshots ORDER BY captured_at DESC LIMIT ?",
-                            (SNAPSHOT_SCAN,)).fetchall()
+                            (limit,))
     except Exception:  # noqa: BLE001 — a store without snapshots: nothing to resolve against
         return
     for row in rows:

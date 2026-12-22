@@ -1220,6 +1220,10 @@ def test_r4_system_text_states_the_evidence_rule_the_code_checks(data_dir):
     # exists only from that list (never across lanes), and a commitment without related records is left out
     assert "\"exists\" uses only refs from that \"related\" list" in rule
     assert "A commitment whose \"related\" list is empty cannot be supported: leave it out." in rule
+    # issue #27: what the text fields and the two numbers mean (without it the model copied the menu line and rated 1 / 1)
+    assert "never copy the capability's description" in rule and "reusing their words" in rule
+    assert "1 very unlikely" in rule and "5 almost certain" in rule and "1 hardly" in rule and "5 going without it" in rule
+    assert "\"habit_refs\" stays empty when no habits are listed." in rule
     assert rule.rstrip().endswith("Reply with JSON only.")
     assert "slide" not in s.lower()
 
@@ -1227,8 +1231,8 @@ def test_r4_system_text_states_the_evidence_rule_the_code_checks(data_dir):
 def test_r4_rows_record_the_r4_prompt_version(data_dir):
     setup_night(data_dir)
     run(data_dir, H.Stub(H.replay_answer))
-    assert mod().PROMPT_VERSION == "p1-2"
-    assert {r["prompt_version"] for r in rows(data_dir) + rows(data_dir, "night")} == {"p1-2"}
+    assert mod().PROMPT_VERSION == "p1-3"
+    assert {r["prompt_version"] for r in rows(data_dir) + rows(data_dir, "night")} == {"p1-3"}
 
 
 def test_r4_live_shaped_answers_get_the_reject_code_that_names_the_missing_commitment_ref(data_dir):

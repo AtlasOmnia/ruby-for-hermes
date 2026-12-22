@@ -3,6 +3,15 @@
 All notable changes to Ruby for Hermes are listed here. Releases cover both components in this repository; each
 component also keeps its own version.
 
+## Beta 11.8 source preview — review Ruby's overnight ideas
+
+Use Ruby and the feedback plugin 0.21.8 with Controls 0.11.8. See the [update guide](docs/USER-GUIDE.md#beta-118-changes).
+
+- Issue [#27](https://github.com/AtlasOmnia/ruby-for-hermes/issues/27), first step: if Ruby's optional overnight pass is on, Ruby Controls shows the ideas it accepted, and you mark each one useful or not useful. Each idea is the exact sentence Ruby could offer: the item's own title and time with fixed words. Neither the sentence nor the model's words are stored. Ruby still sends none of these ideas.
+- The bar for sending later is set: at least 20 reviews over at least two weeks, with at least 70% marked useful. Reaching it turns nothing on. Sending isn't built yet, and it will be off by default.
+- Work items, local-only items and things Ruby picked up from conversations are left out of the review.
+- The overnight instructions now say what the model should write and what its ratings mean. Before, it copied the menu text, which Ruby's checks reject, and rated everything 1 out of 5. On 24 invented nights, each run four times with one local model, it went from finding 0 to 24 of 64 clear needs, with no idea for items that needed nothing. The checks themselves are unchanged.
+
 ## Beta 11.7 source preview — a first goal and topics
 
 Use Ruby and the feedback plugin 0.21.7 with Controls 0.11.7. See the [update guide](docs/USER-GUIDE.md#beta-117-changes).

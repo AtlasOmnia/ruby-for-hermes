@@ -27,6 +27,8 @@ What it does and does not do:
   the op's shape (a routine's description is stored data, never instructions), refuses secrets and protected work
   text, bounds what the engine returns and never schedules anything itself. A missing or broken engine leaves every
   other command and the old read-only Ideas view unchanged.
+* The overnight ideas (addendum ``docs/design/controls-contract-v5-prep.md``) can be read and marked useful or not
+  useful (``ruby.prepreview``); the only write is that answer.
 * Activity reads Hermes' own cron records for this profile, Ruby's tick log, outage record and source coverage
   (fixed codes and counts only, never raw errors or record content).
 * Every status / preview read of Ruby's store (Goals list / show / revision, the WORK tripwire, Steering use and mutes,
@@ -152,6 +154,8 @@ EMAIL_RULE = ("Never send an email autonomously. Every send requires explicit, p
 IDEAS_CONTRACT = "ruby-controls/v5-ideas"
 IDEAS_CONTRACT_SHA256 = "2b0a17b817629da4662677cd6aa142775a16d0ae522c30746dffde2686fa50ba"   # docs/design/controls-contract-v5-ideas.md
 IDEAS_ENGINE = "v1"
+PREP_CONTRACT = "ruby-controls/v5-prep"
+PREP_CONTRACT_SHA256 = "3f1ad31e981f79e66b514e7ed8468c8a07e2c12a995db9f81ac70e711731030e"   # docs/design/controls-contract-v5-prep.md
 IDEAS_OPS = {   # action -> the exact fields (all required, nothing else accepted)
     "create": ("recipe", "title", "description", "time", "days"),
     "edit": ("id", "recipe", "title", "description", "time", "days"),
@@ -527,6 +531,7 @@ def describe() -> dict:
            "codes": ["goals_off", "goals_config", "no_store", "store_version", "invalid:op", "invalid:field",
                      "invalid:goal", "stale_revision", "digest_mismatch", "steering_secret", "work_content",
                      "invalid:steering", "not_found", "wrong_profile", "unsafe_path"]}
+    out["prep_contract"] = {"schema": PREP_CONTRACT, "sha256": PREP_CONTRACT_SHA256}
     if eng is not None:   # only a Ruby whose package carries the engine names the addendum
         out["ideas_contract"] = {"schema": IDEAS_CONTRACT, "sha256": IDEAS_CONTRACT_SHA256}
         out["ideas"] = {"engine": IDEAS_ENGINE, "actions": {a: list(f) for a, f in IDEAS_OPS.items()},
@@ -1051,6 +1056,87 @@ def ideas_view(cron: dict, extra: dict | None = None) -> dict:
     return out
 
 
+# ---------------------------------------------------------------- the overnight ideas (review only)
+
+def _prep_on(data: Path) -> dict | None:
+    """``None`` when the overnight pass is on, else the view that says it is not."""
+    from ruby import anticipate
+    try:
+        cfg = anticipate.load_prep(data)
+    except anticipate.ConfigError:
+        return {"on": False, "code": "prep_config"}
+    return None if cfg is not None and cfg["mode"] != "off" else {"on": False}
+
+
+def _prep_withhold(conn, data: Path, now: datetime):
+    """Secrets and protected work phrases, checked on the full title. One context: its phrases are read once, from every
+    stored snapshot, because an idea can be reviewed for as long as those are kept."""
+    ctx = None if conn is None else goals.Ctx(conn=conn, data=data, now=now, actor="controls", writable=False,
+                                              tz=ZoneInfo("UTC"), scan=-1)
+
+    def withhold(title: str) -> bool:
+        if secrets.contains(title):
+            return True
+        try:
+            goals.check_work_text(ctx, title)
+        except goals.GoalError:
+            return True
+        return False
+    return withhold
+
+
+@contextlib.contextmanager
+def _prep_store(data: Path, now: datetime):
+    off = _prep_on(data)
+    if off:
+        raise Refusal(off.get("code") or "prep_off")
+    with controls.zone_scope(data, now), _store(data) as conn:
+        if conn is not None and store.schema_version(conn) != store.SCHEMA_VERSION:
+            raise Refusal("store_version")
+        yield conn
+
+
+def prep_state(data: Path, now: datetime) -> dict:
+    """The review's own read: apart from ``status``, because it goes through two weeks of snapshots."""
+    from ruby import prepreview
+    off = _prep_on(data)
+    if off:
+        return {"prep": off}
+    with _prep_store(data, now) as conn:
+        return {"prep": prepreview.view(conn, now, _prep_withhold(conn, data, now))}
+
+
+def prep_review(data: Path, payload: dict, now: datetime) -> dict:
+    from ruby import prepreview
+    for f in ("id", "answer"):
+        if f not in payload:
+            raise Refusal("invalid:field", field=f)
+    extra = set(payload) - {"id", "answer"}
+    if extra:
+        raise Refusal("invalid:field", field=sorted(extra)[0])
+    if type(payload["id"]) is not int or not 0 < payload["id"] < 1 << 53:
+        raise Refusal("invalid:field", field="id")
+    if payload["answer"] not in prepreview.ANSWERS:
+        raise Refusal("invalid:field", field="answer")
+    with _prep_store(data, now) as conn:
+        if not prepreview.can_answer(conn, payload["id"], now, _prep_withhold(conn, data, now)):
+            raise Refusal("not_found")
+    try:
+        conn = store.open_existing(data)
+        if conn is None:
+            raise Refusal("no_store")
+        try:
+            conn.execute("PRAGMA busy_timeout = 5000")
+            if not prepreview.save(conn, payload["id"], payload["answer"], now):
+                raise Refusal("not_found")
+            return {"kind": "prep", "saved": True, "id": payload["id"], "answer": payload["answer"],
+                    **prepreview.count(conn)}
+        finally:
+            conn.close()
+    except sqlite3.OperationalError:
+        raise Refusal("store_busy") from None
+
+
 # ---------------------------------------------------------------- ideas routines (engine bridge)
 
 @contextlib.contextmanager
@@ -1281,6 +1367,10 @@ def _dispatch(cmd: str, home: Path, data: Path, payload: dict) -> dict:
         return {"ok": True, **steering_preview(data, payload, now)}
     if cmd == "steering_save":
         return {"ok": True, **steering_save(data, payload, now)}
+    if cmd == "prep_state":
+        return {"ok": True, **prep_state(data, now)}
+    if cmd == "prep_review":
+        return {"ok": True, **prep_review(data, payload, now)}
     if cmd == "ideas_preview":
         return {"ok": True, **ideas_preview(home, data, payload, now)}
     if cmd == "ideas_save":

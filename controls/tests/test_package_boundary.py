@@ -14,7 +14,7 @@ BASE = "/api/plugins/ruby-controls"
 # Keep in step with scripts/package_files.txt (the single allowlist the packager and the runner both read).
 SHIP = {"plugin.yaml", "__init__.py", "README.md", "CHANGELOG.md", "LICENSE", "contract/controls-contract-v1.md",
         "contract/controls-contract-v2.md", "contract/controls-contract-v3.md", "contract/controls-contract-v4.md", "contract/controls-contract-v5.md",
-        "contract/controls-contract-v5-ideas.md", "dashboard/manifest.json", "dashboard/plugin_api.py", "desktop/plugin.js",
+        "contract/controls-contract-v5-ideas.md", "contract/controls-contract-v5-prep.md", "dashboard/manifest.json", "dashboard/plugin_api.py", "desktop/plugin.js",
         "dashboard/mission_trust.json"}
 # Documented public plugin surface (developer-guide/plugins/public-api.md: ``hermes_constants`` whole module).
 PUBLIC_HERMES = {"hermes_constants"}

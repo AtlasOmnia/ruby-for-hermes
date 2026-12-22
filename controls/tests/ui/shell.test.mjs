@@ -792,17 +792,17 @@ test('Feedback drops a displayed row on gateway change before a rating can be se
   assert.ok(!el.textContent.includes(output.text)); assert.equal(posts(ctx, feedbackPath).length, 1)
 })
 
-test('the shell asks nothing new of the backend: only the four reads until something is pressed', async () => {
+test('the shell asks nothing new of the backend: only reads until something is pressed', async () => {
   const { ctx, el } = await mount(ALL())
   for (const [place, sub] of EVERYWHERE) await nav.openPlace(el, place, sub)
   await poll(ctx)
   // Beta 8: Prep work also reads Ruby's personal meeting briefs state (GET only until something is pressed).
-  const known = ['/state', '/v5/state', '/missions/state', '/providers/state', '/notices', '/practice', '/proactive/state', '/ticktick']
+  const known = ['/state', '/v5/state', '/missions/state', '/providers/state', '/notices', '/practice', '/proactive/state', '/ticktick', '/prep/state']
   assert.deepEqual([...new Set(ctx.calls.map((c) => `${c.method} ${c.path}`))].filter((x) => !known.map((p) => `GET ${p}`).includes(x)), [])
   assert.match(SRC, /'\/state'/)
   const paths = [...new Set([...SRC.matchAll(/ctx\.rest\((?:'([^']+)'|`([^`]+)`)/g)].map((m) => m[1] || m[2]))].sort()
   assert.deepEqual(paths, ['/${kind}/commit', '/${kind}/preview', '/commit', '/control', '/control/intent', '/goals/show', '/missions/commit', '/missions/intent',
-    '/missions/state', '/notices', '/output-feedback', '/practice', '/preview', '/proactive/commit', '/proactive/intent', '/proactive/state', '/providers/commit', '/providers/intent', '/providers/state', '/state', '/ticktick', '/v5/state'])
+    '/missions/state', '/notices', '/output-feedback', '/practice', '/prep/review', '/prep/state', '/preview', '/proactive/commit', '/proactive/intent', '/proactive/state', '/providers/commit', '/providers/intent', '/providers/state', '/state', '/ticktick', '/v5/state'])
 })
 
 // ---- merge wiring (parent): Home's "For you" list and its links come from what the other places already read ----
@@ -814,6 +814,8 @@ test('forYouItems: prep work ready, then the Setup verdict; nothing for a sectio
   assert.deepEqual(one.map((x) => [x.key, x.tone, x.tag, x.text, x.actionLabel]), [['prep', 'ok', 'Ready', 'Something Ruby prepared is ready to read.', 'Open']])
   assert.equal(one[0].onAction, null, 'no link without a way to go there')
   assert.equal(mod.forYouItems({ ready: 3 })[0].text, '3 things Ruby prepared are ready to read.')
+  const night = mod.forYouItems({ night: 1, activity: act5 })
+  assert.deepEqual([night[0].key, night[0].tone, night[0].tag, night[0].text, night[0].actionLabel], ['night', null, 'To review', 'Ruby has 1 overnight idea for you to review.', 'Review'])
   const went = []
   const both = mod.forYouItems({ ready: 2, activity: act5, go: (p, s) => went.push([p, s]) })
   assert.deepEqual(both.map((x) => x.key), ['prep', 'health'])

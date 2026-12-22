@@ -25,6 +25,7 @@ CONTRACT_PINS = {   # shipped contract text -> the plugin_api.py constant that p
     "contract/controls-contract-v4.md": "CONTRACT_V4_SHA256",
     "contract/controls-contract-v5.md": "CONTRACT_V5_SHA256",
     "contract/controls-contract-v5-ideas.md": "IDEAS_CONTRACT_SHA256",
+    "contract/controls-contract-v5-prep.md": "PREP_CONTRACT_SHA256",
 }
 
 

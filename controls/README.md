@@ -1,4 +1,4 @@
-# Ruby Controls (plugin 0.11.7, Ruby for Hermes Beta 11.7 source preview)
+# Ruby Controls (plugin 0.11.8, Ruby for Hermes Beta 11.8 source preview)
 
 **TickTick:** [Connect the official server](../docs/TICKTICK.md) through Hermes, then use **Setup → Connections** to opt in to today’s unfinished tasks. Ruby does not edit them.
 
@@ -23,7 +23,7 @@ Apple Calendar, Reminders and Apple Maps travel times. Detection does not start 
 * `plugin.yaml` / `__init__.py` — agent half; registers **no** tool, hook or command (no model mutation path).
 * `dashboard/plugin_api.py` — routes under `/api/plugins/ruby-controls/`: `GET /state`, `POST /preview`,
   `POST /commit`, `POST /control/intent`, `POST /control`, and for v5 `GET /v5/state`, `POST /goals/show`,
-  `POST /goals/preview|commit`, `POST /steering/preview|commit`, `POST /ideas/preview|commit`, and for Missions
+  `POST /goals/preview|commit`, `POST /steering/preview|commit`, `POST /ideas/preview|commit`, `GET /prep/state` and `POST /prep/review` (one press, no intent: whether an overnight idea was useful), and for Missions
   (Beta 5) `GET /missions/state`, `POST /missions/intent`, `POST /missions/commit`. Auth: the host's
   documented mandatory plugin-route gate (401 before the route runs); no private Hermes import. Scope: the host's
   per-request profile home must be `profiles/ruby`; writes go through Ruby's installed entry scripts.

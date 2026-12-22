@@ -47,7 +47,7 @@ def _contract(client, auth):
 def test_state_reports_plugin_0_3_0_and_v3_policy(host):
     client, auth = host
     st = client.get(f"{BASE}/state", headers=auth).json()
-    assert st["version"] == "0.11.7"
+    assert st["version"] == "0.11.8"
     if st["contract"] not in ("ruby-controls/v3", "ruby-controls/v4"):
         assert "support_schedule" not in st["describe"]
         return

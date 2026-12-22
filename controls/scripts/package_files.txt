@@ -13,3 +13,4 @@ dashboard/mission_trust.json
 desktop/plugin.js
 contract/controls-contract-v5.md
 contract/controls-contract-v5-ideas.md
+contract/controls-contract-v5-prep.md

@@ -1,5 +1,11 @@
 # Changelog
 
+## Beta 11.8 source preview (0.11.8)
+
+- New: **Overnight ideas** under **Goals & routines → Routines**, and a line on Home when some are waiting. Shown only while
+  Ruby's overnight pass is on. New routes `GET /prep/state` and `POST /prep/review` (addendum `ruby-controls/v5-prep`) show the ideas and keep one
+  answer per idea; this sends nothing and turns nothing on. Use with Ruby and feedback plugin 0.21.8.
+
 ## Beta 11.7 source preview (0.11.7)
 
 - New: **Give Ruby a starting point**, a short step for a new user: one goal with its first step, one topic to mention and

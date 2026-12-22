@@ -57,7 +57,7 @@ from .schedule import current_zone, to_local, to_utc
 
 SCHEMA_ID = "ruby-prep/v1"
 NEED_SCHEMA_ID = "ruby-prep-need/v1"
-PROMPT_VERSION = "p1-2"          # R4: the system text states the evidence rule (p1-1 = r1-r3)
+PROMPT_VERSION = "p1-3"          # issue #27: what the text fields and ratings mean (p1-2 = the evidence rule, R4)
 PREP_DIR, PREP_FILE = "controls", "prep.json"
 PREP_MAX_BYTES = 16384
 MODES = ("off", "log")          # P1: log only. "suggest" and above belong to later phases and are refused here.
@@ -110,6 +110,18 @@ SYSTEM = (   # PLAN §3 "Contract", verbatim: general, no artifact-specific inst
     "\"related\" list that show the need; at least one of them must be a different kind of record than the commitment "
     "(a task needs a record that is not a task, a reply one that is not a mail). \"exists\" uses only refs from that "
     "\"related\" list too. A commitment whose \"related\" list is empty cannot be supported: leave it out. "
+    # p1-3 (issue #27): what the text fields and the two numbers mean. Without this the model copied the menu line
+    # into "need" (always rejected: ``no_shared_word``) and rated everything 1 and 1. The checks are unchanged.
+    "Something concrete is missing when a related record says to bring, prepare, confirm, decide or finish something "
+    "for the commitment and no listed record shows that it is done; an open task that belongs to the commitment "
+    "counts. A receipt, a newsletter, a thank-you or a plain reminder is not a gap. "
+    "\"need\" is one short sentence in your own words that says what to get ready for this commitment and names the "
+    "specific thing from the cited related records, reusing their words; never copy the capability's description. "
+    "\"missing\" says in a few words what does not exist yet. "
+    "\"likelihood\" is how likely this person is to need it: 1 very unlikely, 2 unlikely, 3 as likely as not, "
+    "4 likely, 5 almost certain. \"value\" is how much having it ready would help: 1 hardly, 2 a little, "
+    "3 clearly, 4 a lot, 5 going without it would cause a real problem. Judge each need on its own. "
+    "\"habit_refs\" stays empty when no habits are listed. "
     "Reply with JSON only."
 )
 EVIDENCE_MIN, EVIDENCE_MAX = 2, 6   # PLAN §3: the commitment plus 1-5 records (the schema's maxItems is EVIDENCE_MAX)
