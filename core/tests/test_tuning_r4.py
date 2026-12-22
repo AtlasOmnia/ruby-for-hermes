@@ -308,7 +308,8 @@ def test_the_question_rules_still_hold_for_a_rewritten_question(data_dir, qroot)
     first, _ = one_tick(data_dir, ask("bill:loan", LOANQ, "energy", "loan"), {"todoist": [TAX], "bills": [LOAN]},
                         now=CHECK, telegram=tg)
     assert (first["reason"], first["outcome"]) == ("sent", "sent"), first
-    row, _ = one_tick(data_dir, ask("todoist:110", TAXQ, "energy", "tax"), {"todoist": [TAX], "bills": [LOAN]},
+    row, _ = one_tick(data_dir, ask("todoist:110", TAXQ, "energy", "tax"),
+                      {"todoist": [{**TAX, "priority": "p2"}], "bills": [LOAN]},      # a real reason (issue #24)
                       now=CHECK + timedelta(minutes=90), telegram=tg)
     assert (row["decision"], row["reason"], row["outcome"]) == ("question", "question_category_cooldown",
                                                                 "dropped"), row

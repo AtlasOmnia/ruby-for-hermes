@@ -1,5 +1,5 @@
 """PLAN-R3 T3: the trusted Controls level on the live judge path (one read per tick, in ``rules_version`` and the
-prompt), Max wakes every check, per-call judge thinking, the Max deadline cap, and ``act`` handled as ``ask``.
+prompt), per-call judge thinking, the Max deadline cap, and ``act`` handled as ``ask``.
 
 Every test drives the real tick entry point (``tick.run``) with real Controls v4 files saved through
 ``controls.save``, a fake clock, a fake router transport (or fake Hermes host) and a fake Telegram. Records, refs and
@@ -163,20 +163,7 @@ def test_unknown_or_doubtful_settings_use_the_base_bytes(setup):
                                                   max_on=False)) is None     # disagreeing settings: base
 
 
-# ---------------------------------------------------------------- Max wakes every check
-
-def test_at_max_an_unchanged_snapshot_still_calls_the_model(setup):
-    data = setup()
-    save_level(data, "max")
-    m = Model()
-    run(T0, m)
-    assert len(m.posts) == 1 and LEVEL_LINE + "Max." in system(m.posts[0])
-    for i in (1, 2):
-        m = Model()
-        rec = run(T0 + timedelta(minutes=30 * i), m)
-        assert (rec["decision"], rec["gate"], rec["gate_reason"]) == ("model_silent", "wake", "every_check")
-        assert len(m.posts) == 1
-
+# ---------------------------------------------------------------- Max needs a real reason (tests/test_max_reason.py)
 
 def test_below_max_the_wake_gate_is_unchanged(setup):
     data = setup()

@@ -64,7 +64,9 @@ def _judged(data, text, ref, now, seconds, telegram):
     def slow(_n):
         clock.t += seconds
     m = Model(offer(text, ref=ref), on_post=slow)
-    return run(now, m, {"todoist": [PLANTS, SHELVES]}, clock=clock, telegram=telegram)
+    # issue #24: Max asks again only for a real reason, so the shelves task changes after the first check
+    shelves = SHELVES if ref == "todoist:102" else {**SHELVES, "priority": "p2"}
+    return run(now, m, {"todoist": [PLANTS, shelves]}, clock=clock, telegram=telegram)
 
 
 @pytest.mark.parametrize("first_s,second_s,jitter_s", [(40, 20, 0), (20, 40, 0), (0, 0, 0), (170, 5, 0), (5, 170, 0),

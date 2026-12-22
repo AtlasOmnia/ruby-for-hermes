@@ -3,6 +3,17 @@
 All notable changes to Ruby for Hermes are listed here. Releases cover both components in this repository; each
 component also keeps its own version.
 
+## Beta 11.4 source preview — a calmer Max
+
+Use Ruby and the feedback plugin 0.21.4 with Controls 0.11.4. See the [update guide](docs/USER-GUIDE.md#beta-114-changes).
+
+- Issue [#24](https://github.com/AtlasOmnia/ruby-for-hermes/issues/24): At Max, Ruby still checks every 30 minutes but asks her model only for a reason: a new or changed task, event or bill, mail that is flagged or looks like it needs a reply, a commitment with a due date, something within the hour, a new part of the day, a source that works again, or three hours without a look. Routine mail, notes and weather no longer count. Other levels are unchanged.
+- Issue [#24](https://github.com/AtlasOmnia/ruby-for-hermes/issues/24): At Max, the last 3 of 16 weekday texts (1 of 8 on a weekend day) are only for something that starts within the hour or time to leave. Suggestions still stop at 12 (6). Your plan and check-ins now stop at 13 (7); before, they could use all 16 (8). Once the day’s suggestions are used up, Ruby asks her model only about urgent items.
+- Pull request [#29](https://github.com/AtlasOmnia/ruby-for-hermes/pull/29): A message such as “Nothing urgent; the garage shelves can wait” is no longer sent, and an unchanged item that must stay on this computer is not judged again after such an answer.
+- The rule for Max was tested with invented data and a scripted model. The evaluation with a real model was not rerun.
+
+Thanks to [@coffeetoddler](https://github.com/coffeetoddler) for pull request [#29](https://github.com/AtlasOmnia/ruby-for-hermes/pull/29).
+
 ## Beta 11.3 source preview — optional check for other languages
 
 Use Ruby and the feedback plugin 0.21.3 with Controls 0.11.3. See the [update guide](docs/USER-GUIDE.md#beta-113-changes).

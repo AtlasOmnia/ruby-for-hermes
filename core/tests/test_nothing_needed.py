@@ -11,7 +11,7 @@ from datetime import timedelta
 import pytest
 
 from judge_helpers import cal, collectors, decision, mail, make_router, ready_script, task
-from send_helpers import FakeTelegram
+from send_helpers import FakeTelegram, write_env
 from test_context_judgment import go, put
 from test_day_suggestion import qroot  # noqa: F401
 from test_event_lookup import OTHER, SENTENCE, item as lookup_item, offer as lookup_offer, run as lookup_run
@@ -19,7 +19,7 @@ from test_event_lookup import world as lookup_world  # noqa: F401
 from test_r6_work_offer import WORK_CAL, WORK_MAIL, WORK_TASK, _offer
 from test_tick_judge import T0, run, setup  # noqa: F401  (setup = fixture)
 from test_tuning_r2 import PERMIT, SHELVES, TEMPLATE, offer, one_tick, question, texts, world
-from ruby import offer_text, tick
+from ruby import offer_text, store, tick
 
 SILENT = ("failed", "validator:nothing_needed", "nothing_needed")
 PERSONAL = task(1, "2026-11-23", title="Renew library card")
@@ -336,3 +336,82 @@ def test_a_task_with_a_time_on_another_day_does_not_keep_ruby_asking(setup):
     "Nothing urgent on the library card despite the missing form."])
 def test_a_fact_inside_the_subject_is_a_message(text):
     assert not offer_text.only_nothing_needed(text, PERSONAL)
+
+
+# ---------------------------------------------------------------- "the <item> can wait" beside nothing urgent (PR #29)
+
+@pytest.mark.parametrize("text", [
+    "Nothing urgent; the garage shelves can wait.",
+    "The garage shelves can wait; nothing urgent.",
+    "Nothing urgent; the garage shelves can wait for now.",
+])
+def test_nothing_urgent_with_named_item_can_wait_is_silence(data_dir, text):
+    assert offer_text.only_nothing_needed(text, SHELVES)
+    world(data_dir)
+    row, _ = one_tick(data_dir, offer(text, ref="todoist:103"), {"todoist": [SHELVES]})
+    assert outcome(row) == SILENT and texts(data_dir) == [], row
+
+
+@pytest.mark.parametrize("text", [
+    "The garage shelves can wait.",
+    "Nothing urgent; the garage shelves can wait until Friday.",
+    "Nothing urgent; the garage shelves can wait today.",
+])
+def test_can_wait_without_nothing_needed_or_with_a_date_is_a_message(text):
+    assert not offer_text.only_nothing_needed(text, SHELVES)
+
+
+# ---------------------------------------------------------------- local_only / pointer_only_template -> nothing_needed
+
+def _seed_local_candidate(data, *, ref="scan:abc", lane="work", text="Wants the audit binder finished before Thursday",
+                          due="2026-11-26", local_only=1):
+    conn = store.open_store(data)
+    try:
+        conn.execute(
+            "INSERT INTO candidates(item_ref, lane, source, status, created_at, kind, text, due, source_profile, "
+            "session_ref, message_ref, confidence, local_only) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            (ref, lane, "session_scan", "open", store.iso(T0), "deadline", text, due, lane, "s001", "m1", 0.9,
+             local_only),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+
+@pytest.mark.parametrize("mode", ["shadow", "pilot"])
+@pytest.mark.parametrize("text", [
+    "Nothing urgent on the audit binder.",
+    "No action needed on the audit binder.",
+])
+def test_local_only_work_nothing_needed_records_reason_and_advances_wake(setup, mode, text):
+    data = setup(mode=mode)
+    if mode == "pilot":
+        write_env(data, token="000:TEST", chat="999")
+    _seed_local_candidate(data)
+    tg = FakeTelegram()
+    r1, t1, c1 = make_router(ready_script(decision("offer", "scan:abc", text, lane="work")))
+    first = tick.run(now=T0, collectors=collectors({}), judge_router=r1, clock=c1.monotonic, transport=tg)
+    assert outcome(first) == SILENT, first
+    assert "render_step" not in first and _offer(data) == [] and tg.calls == []
+    assert len(t1.posts()) == 1
+    r2, t2, c2 = make_router(ready_script(decision("offer", "scan:abc", text, lane="work")))
+    second = tick.run(now=T0 + timedelta(minutes=30), collectors=collectors({}), judge_router=r2,
+                      clock=c2.monotonic, transport=tg)
+    assert second["reason"] == "no_change" and len(t2.posts()) == 0 and tg.calls == [], second
+
+
+@pytest.mark.parametrize("text", [
+    "Nothing urgent on the library card.",
+    "No action needed on the library card.",
+])
+def test_personal_local_only_nothing_needed_records_reason_and_advances_wake(setup, text):
+    setup()
+    item = {**PERSONAL, "local_only": True}
+    r1, t1, c1 = make_router(ready_script(decision("offer", item["ref"], text, lane="personal")))
+    first = tick.run(now=T0, collectors=collectors({"todoist": [item]}), judge_router=r1, clock=c1.monotonic)
+    assert outcome(first) == SILENT, first
+    assert len(t1.posts()) == 1
+    r2, t2, c2 = make_router(ready_script(decision("offer", item["ref"], text, lane="personal")))
+    second = tick.run(now=T0 + timedelta(minutes=30), collectors=collectors({"todoist": [item]}), judge_router=r2,
+                      clock=c2.monotonic)
+    assert second["reason"] == "no_change" and len(t2.posts()) == 0, second

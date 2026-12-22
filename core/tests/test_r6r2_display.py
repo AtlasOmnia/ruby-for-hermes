@@ -22,7 +22,8 @@ def test_rollup_shows_the_controls_day_cap_when_controls_governs(data):
     bands = _bands(data, et(MON, 14))
     assert set(bands) == {"weekday", "evening", "weekend"}
     for b in bands.values():
-        assert b == {"sent": 0, "cap": 12, "cap_scope": "day", "cap_source": "controls", "day_cap": 16, "reserve": 4}
+        assert b == {"sent": 0, "cap": 12, "cap_scope": "day", "cap_source": "controls", "day_cap": 16, "reserve": 1,
+                     "urgent": 3}
 
 
 def test_rollup_keeps_the_ramp_display_without_controls(data):

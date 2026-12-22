@@ -652,7 +652,8 @@ NOT_NOW_WHY = {"cites_held": "your pick cited a NOT NOW item, which made it part
                "cooldown": "you already messaged about it recently and nothing changed",
                "followup_cap": "you already followed up on it today",
                "acknowledged": "the user already acknowledged your message about it",
-               "muted": "the user said messages about it were not useful"}
+               "muted": "the user said messages about it were not useful",
+               "allowance_used": "only urgent messages can still go out today"}
 
 
 NOT_NOW_MAX = 40

@@ -360,6 +360,17 @@ def only_nothing_needed(text, item) -> bool:
     def filler(words):
         return not named(words) and all(w in _FILLER or (w in _DAYS and _CALM & set(words)) for w in words)
 
+    def can_wait(words):
+        for i in range(len(words) - 1):
+            if words[i] == "can" and words[i + 1] == "wait":
+                head, tail = words[:i], words[i + 2:]
+                return (
+                    bool(head) and named(head)
+                    and all(w in ("a", "an", "the", "this", "that", "your") or named([w]) for w in head)
+                    and all(w in _FILLER for w in tail)
+                )
+        return False
+
     def statement(clause):
         m = _NOTHING.search(clause)
         if m is None:
@@ -391,7 +402,7 @@ def only_nothing_needed(text, item) -> bool:
             for part in _TURN.split(clause):
                 if statement(part):
                     said = True
-                elif not filler(tokens(part)):
+                elif not (filler(tokens(part)) or can_wait(tokens(part))):
                     return False
     return said
 

@@ -11,8 +11,13 @@ Wake when any holds (reasons are reported in this fixed order):
 - ``source_recovery``     a source that had failed at the last judgment is healthy again;
 - ``profile_changed`` / ``rules_changed``  learned-profile hash or prompt/rules version differs;
 - ``max_silence``         ≥ ``max_silence_s`` (default 3 h) real time since the last judgment, in an active band;
-- ``every_check``         PLAN-R3 T3 (J10): the caller says every check wakes (the trusted Controls level is Max)
-                          and no other reason holds.
+- ``real_change``         issue #24, only with ``real_only`` (the trusted Controls level is Max), where it replaces
+                          ``material_change`` and ``profile_changed``: a new or changed record that can be a reason to
+                          speak up (:func:`real_change`). Other changes are kept for the next judgment: the state is
+                          not persisted, so none is lost, and ``max_silence`` picks them up;
+- ``time_near``           also only with ``real_only``: a leave-by is reached, or an event or timed task starts or is due
+                          within the hour. At every such check, so choosing another item first never loses it;
+                          the tick drops it when every such item is held back (already covered).
 Otherwise the tick is ``gated_silent`` with reason ``no_change``.
 
 All elapsed-time comparisons run in UTC (``schedule.to_utc``); "today" is the local calendar date. The gate only
@@ -32,6 +37,7 @@ from .schedule import current_zone, to_local, to_utc
 from .store import iso
 
 MAX_SILENCE_S = 3 * 3600
+SLOT_SLACK_S = 300          # the checks run on a 30 min grid; a judgment ends up to minutes after its own check began
 BUCKETS = ("event_2h", "event_60m", "leave_by", "task_due_today", "task_overdue", "bill_due_3d", "bill_due_today",
            "bill_overdue")
 TASK_SOURCES = ("todoist", "reminders", "session_scan")
@@ -43,7 +49,8 @@ def is_task_source(src) -> bool:
     return src in TASK_SOURCES or (isinstance(src, str) and NEUTRAL_TASK_SOURCE.fullmatch(src) is not None)
 TRAVEL_SOURCES = ("travel", "almanac_travel", "osrm_estimate")
 REASONS = ("first_run", "material_change", "time_bucket", "band_transition", "not_before_reached", "source_recovery",
-           "profile_changed", "rules_changed", "max_silence", "every_check")
+           "profile_changed", "rules_changed", "max_silence", "real_change",
+           "time_near")
 
 
 @dataclass
@@ -150,12 +157,30 @@ def record_hash(rec: dict) -> str:
                                      default=str).encode()).hexdigest()[:16]
 
 
+def real_change(rec: dict) -> bool:
+    """Issue #24: can this new or changed record be a reason to speak up at Max? Tasks, calendar events and bills; mail
+    that is flagged or looks like it needs a reply; a noted commitment, idea or intake item only when it has a due date.
+    Routine mail, notes, weather, travel times (a reached leave-by is a ``time_bucket``) and removed records are not."""
+    src = rec.get("source")
+    if src == "mail":
+        return bool(rec.get("flagged") or rec.get("needs_reply"))
+    if src in ("calendar", "bills") or (is_task_source(src) and src != "session_scan"):
+        return True
+    return src not in snapshot.DECISION_FIELDS and src not in TRAVEL_SOURCES and bool(rec.get("due"))
+
+
+def near(annotations: dict) -> set:
+    """Refs whose time is close: a reached leave-by, or an event or timed task within the next hour."""
+    return {ref for ref, a in annotations.items() if "leave_by" in a["buckets"]
+            or (a["minutes_until"] is not None and 0 <= a["minutes_until"] <= 60)}
+
+
 def _failed(coverage) -> list[str]:
     return sorted(c["source"] for c in coverage or [] if isinstance(c, dict) and not c.get("ok"))
 
 
 def evaluate(prev: dict | None, *, records: list, coverage, now: datetime, band: str | None, profile_hash: str,
-             rules_version: str, deferred=(), max_silence_s: float = MAX_SILENCE_S, every_check: bool = False) -> Gate:
+             rules_version: str, deferred=(), max_silence_s: float = MAX_SILENCE_S, real_only: bool = False) -> Gate:
     ann = annotate(records, now)
     bucket_keys = sorted(f"{ref}|{b}" for ref, a in ann.items() for b in a["buckets"])
     rhashes = {r.get("ref"): record_hash(r) for r in records}
@@ -168,7 +193,7 @@ def evaluate(prev: dict | None, *, records: list, coverage, now: datetime, band:
     changed = {ref for ref, h in rhashes.items() if old.get(ref) != h}
     last = datetime.fromisoformat(prev["evaluated_at"])
     reasons = []
-    if state["hash"] != prev.get("hash"):
+    if state["hash"] != prev.get("hash") and not real_only:
         reasons.append("material_change")
     if set(bucket_keys) - set(prev.get("buckets") or []):
         reasons.append("time_bucket")
@@ -178,14 +203,17 @@ def evaluate(prev: dict | None, *, records: list, coverage, now: datetime, band:
         reasons.append("not_before_reached")
     if set(prev.get("failed_sources") or []) - set(state["failed_sources"]):
         reasons.append("source_recovery")
-    if profile_hash != prev.get("profile_hash"):
+    if profile_hash != prev.get("profile_hash") and not real_only:
         reasons.append("profile_changed")
     if rules_version != prev.get("rules_version"):
         reasons.append("rules_changed")
-    if band is not None and (to_utc(now) - to_utc(last)).total_seconds() >= max_silence_s:
+    slack = SLOT_SLACK_S if real_only else 0     # at Max a check a few seconds early must not wait for the next one
+    if band is not None and (to_utc(now) - to_utc(last)).total_seconds() >= max_silence_s - slack:
         reasons.append("max_silence")
-    if not reasons and every_check is True:
-        reasons.append("every_check")
+    if real_only and any(r.get("ref") in changed and real_change(r) for r in records):
+        reasons.append("real_change")
+    if real_only and near(ann):
+        reasons.append("time_near")
     if not reasons:
         return Gate(False, ["no_change"], state, changed)
     return Gate(True, reasons, state, changed)

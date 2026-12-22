@@ -427,10 +427,12 @@ def test_a_statement_that_never_had_a_question_is_not_emptied(data_dir):
 # ================================================================ fault 5: one judge message per rolling hour
 
 def _two(data, second, records=None, telegram=None, gap=HALF):
+    # issue #24: Max asks again only for a real reason, so without its own records the second check has a changed task
+    later = records or {"todoist": [PLANTS, {**SHELVES, "priority": "p2"}]}
     records = records or {"todoist": [PLANTS, SHELVES]}
     first, _ = one_tick(data, offer(PLANTS_TEXT, ref="todoist:102"), records, telegram=telegram)
     assert first["outcome"] in ("prepared", "sent"), first
-    row, m = one_tick(data, second, records, now=T0 + gap, telegram=telegram)
+    row, m = one_tick(data, second, later, now=T0 + gap, telegram=telegram)
     return first, row, m
 
 
@@ -438,14 +440,14 @@ def test_a_second_message_inside_the_hour_is_spaced_out_and_stays_eligible(data_
     world(data_dir, mode="pilot")
     tg = FakeTelegram()
     first, row, m = _two(data_dir, offer(SHELVES_TEXT, ref="todoist:103"), telegram=tg)
-    assert first["outcome"] == "sent" and len(m.posts) == 1          # at Max the model is still asked
+    assert first["outcome"] == "sent" and len(m.posts) == 1          # a changed task: the model is asked
     assert (row["decision"], row["reason"], row["outcome"]) == ("offer", "judge_spacing", "dropped"), row
     assert len(tg.calls) == 1 and texts(data_dir) == [PLANTS_TEXT]
     # the spaced-out item keeps its eligibility: no offer, no topic row, and the wake state of the first tick
     assert [r["offer_id"] for r in q(data_dir, "SELECT DISTINCT offer_id FROM offer_topics")] == [1]
     before = wake_state(data_dir)["evaluated_at"]
     assert before == first["finished_at"]
-    row, _ = one_tick(data_dir, offer(SHELVES_TEXT, ref="todoist:103"), {"todoist": [PLANTS, SHELVES]},
+    row, _ = one_tick(data_dir, offer(SHELVES_TEXT, ref="todoist:103"), {"todoist": [PLANTS, {**SHELVES, "priority": "p2"}]},
                       now=T0 + 2 * HALF, telegram=tg)
     assert row["outcome"] == "sent" and len(tg.calls) == 2, row
     assert texts(data_dir) == [PLANTS_TEXT, SHELVES_TEXT] and wake_state(data_dir)["evaluated_at"] != before
@@ -472,6 +474,7 @@ def test_a_question_counts_and_is_spaced_like_an_offer(data_dir, qroot):
     first, _ = one_tick(data_dir, ask, records, telegram=tg)
     assert (first["decision"], first["reason"]) == ("question", "sent"), first
     ask2 = question("Is the watering can for the plants still in the shed?", "todoist:102", "watering-can")
+    records = {"todoist": [PLANTS, {**SHELVES, "priority": "p2"}]}     # a real reason to ask again (issue #24)
     row, _ = one_tick(data_dir, ask2, records, now=T0 + HALF, telegram=tg)
     assert (row["decision"], row["reason"]) == ("question", "judge_spacing"), row
     assert len(q(data_dir, "SELECT id FROM questions")) == 1          # a spaced-out question costs no budget

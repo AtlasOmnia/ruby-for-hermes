@@ -777,8 +777,8 @@ PROTECTED = {   # Beta 8 anchors; Beta 10.4 adds the TickTick gate in tick, stat
     "ruby/mission_bridge.py": "03f347762bfb2428adf6b87aca184774bdb4047b6a0bcc4a078dfefefb6624fd",
     "ruby/mission_issuer.py": "2ba5f63434318f61cc45555e9eef9caf23256244fa8aa3ba4a0d0fed3fa201e6",
     "ruby/missions/policy.py": "79b9fe12b29c482de1d47cdcd4aa2ef4e1fdeea45bd8d3c5c617e4ba9832a72f",
-    "../controls/dashboard/mission_trust.json": "f8e2a5ba4601c5bdeba5fe3e0ef33e5bd8b87a9e7fc4d138c7a906eb56b43fb4",
-    "../controls/dashboard/plugin_api.py": "fc99c9098f16798b34d661b43a9a315a18a7978634042cbc22ad7e621ca536cf",
+    "../controls/dashboard/mission_trust.json": "71c97a1c921e9bee223acb1c94b1223a99257a02d57df005463db5536c6f1f3c",
+    "../controls/dashboard/plugin_api.py": "73e3cb24df26d4c5dab3653a9bb8a4d91fb62e57ddb664f82437b36e579de0af",
     "tests/test_hands_isolation.py": "98dd9bfb0c5d01c05db76582c1be6662314bc8e75ba2ba106c69b31e008ba7f1",
 }
 

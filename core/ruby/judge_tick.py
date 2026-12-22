@@ -71,7 +71,8 @@ planning policy, ``task_sources.sync_snapshot`` writes its items to the dates le
 PLAN-R3 T3 (live path only; the synthetic preview keeps its own opt-in level): the trusted Controls level is read
 ONCE per tick (``tick_level``: the settings ``controls.begin_tick`` loaded for this tick; absent, invalid, doubtful,
 ``quiet`` / ``current`` / ``custom`` / ``off`` = base rules) and that one value sets ``rules_version`` (so a slider move
-wakes a fresh judgment), the prompt's rules, the wake gate (at ``max`` every check wakes, ``every_check``) and, at
+wakes a fresh judgment), the prompt's rules, the wake gate (at ``max`` only a real reason wakes, ``wake.real_change``;
+once only urgent texts are left today nothing else is judged, ``_spent``) and, at
 ``max``, the judge deadline (capped at ``judge.MAX_LEVEL_DEADLINE_S`` in every band; the tick lease is sized from the
 capped value, ``lease_ttl``). No record content can set it. If a fresh read after a judgment finds another level, the
 result is dropped (``failed`` / ``level_changed``): nothing is sent, the wake is not consumed and the next check judges
@@ -549,7 +550,11 @@ class _Snap:
             pass
         g = wake.evaluate(self.prev, records=records, coverage=snap["coverage"], now=now, band=self.band,
                           profile_hash=self.profile_hash, rules_version=self.rules, deferred=deferred,
-                          max_silence_s=float(self.jcfg["max_silence_h"]) * 3600, every_check=self.level == "max")
+                          max_silence_s=float(self.jcfg["max_silence_h"]) * 3600, real_only=self.level == "max")
+        if g.reasons == ["time_near"]:     # issue #24: not for something already covered or being handled
+            held = _held_back(self.conn, records, now, {"mode": "shadow" if self.shadow else "pilot"}, self.jcfg)
+            if wake.near(wake.annotate(records, now)) <= set(held):
+                g.wake, g.reasons = False, ["no_change"]
         self.lead = None
         due = self.preview.reconsider(self.prev, records) if self.preview is not None else None
         if self.preview is not None and self.preview.retained:
@@ -615,6 +620,9 @@ class _Snap:
 
 
 CAPTURED_DECISIONS = ("gated_silent", "model_silent", "offer", "question")
+# issue #24: delivery refusals about recent or used-up texts. At Max, which asks again only for a reason, they put the
+# wake back so the item is judged again at the next check (once the day is spent, ``_spent`` holds it instead).
+RETRY_AT_MAX = ("controls_gap", "spacing", "cap_reached")
 SEND_OUTCOMES = {"confirmed": ("sent", "sent"), "unconfirmed": ("unconfirmed", "unconfirmed")}
 
 
@@ -668,7 +676,7 @@ def _run(conn, rec: dict, snapper: "_Snap", *, cfg: dict, jcfg: dict, router, no
     if not g.wake:
         _finish(rec, "gated_silent", "no_change", "silent", now)
         return
-    hb = _held_back(conn, records, now, cfg, jcfg)
+    hb = _spent(conn, records, now, cfg, snapper.level, _held_back(conn, records, now, cfg, jcfg))
     if _all_held(records, hb, rec):  # tick focus: nothing offerable now -> no router wait, no model call
         _finish(rec, "gated_silent", _held_reason(hb), "silent", now)
         return
@@ -697,7 +705,7 @@ def _run(conn, rec: dict, snapper: "_Snap", *, cfg: dict, jcfg: dict, router, no
         if not g.wake:
             _finish(rec, "gated_silent", "no_change", "silent", cur())
             return
-        hb = _held_back(conn, records, cur(), cfg, jcfg)
+        hb = _spent(conn, records, cur(), cfg, snapper.level, _held_back(conn, records, cur(), cfg, jcfg))
         if _all_held(records, hb, rec):
             _finish(rec, "gated_silent", _held_reason(hb), "silent", cur())
             return
@@ -819,7 +827,7 @@ def _run(conn, rec: dict, snapper: "_Snap", *, cfg: dict, jcfg: dict, router, no
             if not g.wake:
                 _finish(rec, "gated_silent", "no_change", "silent", cur())
                 return
-            hb = _held_back(conn, records, cur(), cfg, jcfg)
+            hb = _spent(conn, records, cur(), cfg, snapper.level, _held_back(conn, records, cur(), cfg, jcfg))
             if _all_held(records, hb, rec):
                 _finish(rec, "gated_silent", _held_reason(hb), "silent", cur())
                 return
@@ -845,6 +853,8 @@ def _run(conn, rec: dict, snapper: "_Snap", *, cfg: dict, jcfg: dict, router, no
                 rec["gate_reason"] = _gate_note(rec.get("gate_reason"), "refocus")
                 continue
             why = _focus_block(conn, j, p.refs.get(j.item_ref), records, cur(), cfg, jcfg)
+            if not why and hb.get(j.item_ref) == "allowance_used":     # issue #24: an urgent item may be waiting
+                why = "allowance_used"
             if why:  # tick focus: the pick is cooling down / being handled -> judge once more without it
                 refocused = True
                 if j.item_ref not in hb and any(r in hb for r in (getattr(j, "related_refs", None) or [])):
@@ -1056,7 +1066,10 @@ def _run(conn, rec: dict, snapper: "_Snap", *, cfg: dict, jcfg: dict, router, no
             v = validate.validate(base_text, kind="offer", item=item, records=records + snapper.restricted,
                                   home_addresses=jcfg["home_address"], employee_names=jcfg["employee_names"],
                                   lane_label=label)
-            if not v.ok:
+            if not v.ok and not (
+                says_nothing and v.rule == "pointer_only_template"
+                and action is None and lookup is None and not ask
+            ):
                 rec["validator_rule"] = v.rule
                 _finish(rec, "failed", f"validator:{v.rule}", "failed", cur())
                 return
@@ -1110,14 +1123,15 @@ def _run(conn, rec: dict, snapper: "_Snap", *, cfg: dict, jcfg: dict, router, no
         v = revalidate(text) if nameable else validate.validate(
             text, kind=j.decision, item=item, records=vrecords, home_addresses=jcfg["home_address"],
             employee_names=jcfg["employee_names"], lane_label=label)
-    if (v.ok and _NOTHING_NEEDED_RE.search(text) and not re.search(r"[?？؟]", text) and action is None
-            and lookup is None):
+    if ((v.ok or v.rule == "pointer_only_template") and _NOTHING_NEEDED_RE.search(text)
+            and not re.search(r"[?？؟]", text) and action is None and lookup is None):
         # F8 (worth a message), judge path only: a text that itself says nothing is pressing or needed, with no
         # question and no proposal the user can accept, is silence. Kept out of validate.py, which every other sender
         # (digest, day plan, rhythm) shares and which stays byte-pinned. F11 (G3-6): a proposal counts only when code
         # bound one (an action, a day suggestion rides on one, or a lookup), never by the words of the text.
         v = validate.Verdict(False, "nothing_needed")
-    if says_nothing and (v.ok or _work_offer(item)) and action is None and lookup is None and not ask:
+    if (says_nothing and (v.ok or _work_offer(item) or v.rule == "pointer_only_template") and action is None
+            and lookup is None and not ask):
         # The same silence when the wording guard rewrote (or, for WORK, the validator refused) that text. ``ask`` is
         # the question code itself added to it.
         v = validate.Verdict(False, "nothing_needed")
@@ -1293,6 +1307,8 @@ def _run(conn, rec: dict, snapper: "_Snap", *, cfg: dict, jcfg: dict, router, no
     if not reason and context_used and not ctx.current():   # read again right before the message is stored and sent
         reason = "context_changed"
         store.restore_wake_state(conn, snapper.prev, at)
+    if reason in RETRY_AT_MAX and snapper.level == "max":     # issue #24: too soon after another text, not refused
+        store.restore_wake_state(conn, snapper.prev, at)
     if reason:
         _finish(rec, j.decision, reason, "dropped", at)
         return
@@ -1339,6 +1355,8 @@ def _run(conn, rec: dict, snapper: "_Snap", *, cfg: dict, jcfg: dict, router, no
         # asks again as soon as iMessage can take it (a leave-by while its bucket lasts), not after the 3 h silence
         store.restore_wake_state(conn, snapper.prev, at)
         rec["gate_reason"] = _gate_note(rec.get("gate_reason"), "rearmed_held")
+    elif out == "refused:global_cap" and snapper.level == "max":     # issue #24: the same, found by the send budget
+        store.restore_wake_state(conn, snapper.prev, at)
     if j.decision == "question" and out not in SEND_OUTCOMES:  # never reached the user: not an open question
         questions.discard(conn, oid)
     if out in SEND_OUTCOMES:  # it (may have) reached the user: the topic's cooldown starts
@@ -1607,6 +1625,23 @@ def _held_back(conn, records: list, now: datetime, cfg: dict, jcfg: dict | None)
         return out
     except Exception:  # noqa: BLE001
         return {}
+
+
+def _spent(conn, records: list, now: datetime, cfg: dict, level, held: dict) -> dict:
+    """Issue #24, live at Max: once the day's texts that are not kept for urgent items are used up, every record that is
+    not time-critical by the code's own measure is held too, so the model is not asked for a message that could not go
+    out. The wake is not consumed. Never raises (the send budget still enforces everything)."""
+    if level != "max" or cfg.get("mode") != "pilot":
+        return held
+    try:
+        if not caps.offers_spent(conn, now):
+            return held
+        none_left = caps.offers_spent(conn, now, urgent=True)
+        ann = wake.annotate(records, now)
+    except Exception:  # noqa: BLE001
+        return held
+    return {**held, **{ref: "allowance_used" for ref, a in ann.items()
+                       if isinstance(ref, str) and ref not in held and (none_left or not wake.time_critical(a))}}
 
 
 def _all_held(records: list, held: dict, rec: dict) -> bool:

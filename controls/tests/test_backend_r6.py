@@ -17,7 +17,7 @@ def _r6_ruby() -> bool:
 def test_state_passes_rubys_limits_through(host, ruby_ws, monkeypatch):
     client, auth = host
     st = client.get(f"{BASE}/state", headers=auth).json()
-    assert st["version"] == "0.11.3"
+    assert st["version"] == "0.11.4"
     if st.get("contract") != "ruby-controls/v4":
         assert "limits" not in st["status"]
         return
@@ -32,7 +32,10 @@ def test_state_passes_rubys_limits_through(host, ruby_ws, monkeypatch):
         assert "limits" not in stat
         return
     lim = stat["limits"]
-    if "reserve" in lim:    # Ruby R6: cap = the tick nudges' share, 4 of Max's 16 kept
+    if "urgent" in lim:     # issue #24: of the 4 of Max's 16 that offers leave, 3 are for urgent offers only
+        assert (lim["source"], lim["level"], lim["cap"], lim["day_cap"], lim["reserve"], lim["urgent"], lim["hour_cap"],
+                lim["spacing_min"]) == ("controls", "max", 12, 16, 1, 3, 4, 20)
+    elif "reserve" in lim:  # Ruby R6: cap = the tick nudges' share, 4 of Max's 16 kept
         assert (lim["source"], lim["level"], lim["cap"], lim["day_cap"], lim["reserve"], lim["hour_cap"],
                 lim["spacing_min"]) == ("controls", "max", 12, 16, 4, 4, 20)
     else:                   # an earlier Ruby R6 (no reserve)

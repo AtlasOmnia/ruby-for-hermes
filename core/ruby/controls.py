@@ -1378,7 +1378,8 @@ def limits_view(data: Path, eff: Effective, now: datetime, counters: dict) -> di
     lim.update(mode=cfg.get("mode"), hard_ceiling=dict(sb.HARD_CEILING),
                global_budget={"source": "controls" if caps.controls_authoritative(eff) else "installed",
                               "day_cap": counters.get("day_cap"), "hour_cap": counters.get("hour_cap"),
-                              "reserve": caps.reserve_for(counters.get("day_cap"))
+                              "reserve": max(0, caps.reserve_for(counters.get("day_cap"))
+                                             - caps.urgent_for(counters.get("day_cap"), eff.max_on))
                               if caps.controls_authoritative(eff) else 0,
                               "counted_today": counters.get("counted_today"),
                               "counted_hour": counters.get("counted_hour")})
@@ -1505,8 +1506,8 @@ def with_schedule(saved: dict | None, schedule: dict | None, now: datetime) -> d
 
 # PLAN-R3 T8: what each level does besides its numbers, in plain words (``describe_v4()["level_does"]``). Text only:
 # nothing reads it to decide. Sources: judge rules ruby/prompt.py (TEMPLATE_LEVELS, LEVEL_TEXT; quiet keeps the base
-# rules), questions a day ruby/questions.py (LEVEL_DAILY_MAX), day suggestions ruby/judge_tick.py (_suggest), Max asking
-# the model at every check ruby/judge_tick.py (every_check). Doubtful settings decide with Quiet's rules (level_of).
+# rules), questions a day ruby/questions.py (LEVEL_DAILY_MAX), day suggestions ruby/judge_tick.py (_suggest), what is
+# a reason to ask at Max ruby/wake.py (real_change). Doubtful settings decide with Quiet's rules (level_of).
 # Spacing: ruby/judge_tick.py (JUDGE_SPACING, live only; practice mode is not spaced). Time-critical: ruby/wake.py.
 _LIVE_SPACING = (" When Ruby is live, its own suggestions and questions are at least an hour apart unless an event "
                  "starts within the hour or it is time to leave.")
@@ -1518,7 +1519,7 @@ LEVEL_DOES = {
               "May suggest a new day for a Todoist task while Todoist changes are at ask." + _LIVE_SPACING,
     "close": "Tries to move one open item forward on most checks. At most 3 questions a day. May suggest a new day "
              "for a Todoist task while Todoist changes are at ask." + _LIVE_SPACING,
-    "max": "Asks Ruby's model on every check for the most useful thing to ask about or offer. At most 3 questions a "
+    "max": "Looks for the most useful thing to ask about or offer whenever there is a real reason. At most 3 questions a "
            "day. May suggest a new day for a Todoist task while Todoist changes are at ask." + _LIVE_SPACING,
 }
 

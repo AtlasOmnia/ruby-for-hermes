@@ -144,7 +144,8 @@ def build(conn, now: datetime, cfg: dict, hold: bool, jcfg: dict | None = None) 
                          " AND created_at >= ? AND created_at < ?", (band.name, *SENT_STATES, lo, hi)).fetchone()[0]
         if lim["source"] == "controls":   # one day cap over the whole local day, not a cap per band
             sent_by_band[band.name] = {"sent": n, "cap": lim["cap"], "cap_scope": "day", "cap_source": "controls",
-                                       "day_cap": lim["day_cap"], "reserve": lim["reserve"]}   # cap = ticks' share
+                                       "day_cap": lim["day_cap"], "reserve": lim["reserve"],   # cap = ticks' share
+                                       **({"urgent": lim["urgent"]} if "urgent" in lim else {})}
         else:
             sent_by_band[band.name] = {"sent": n, "cap": caps.cap_for(band, cfg["mode"], cfg["ramp"])}
 

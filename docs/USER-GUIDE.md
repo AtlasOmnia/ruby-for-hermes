@@ -10,15 +10,35 @@ quiet hours, privacy and delivery rules before sending a message.
 A fresh install is **practice mode** with every scheduled job paused: Ruby prepares messages and stores them instead of
 sending them. Choosing Max does not turn on live messages.
 
-**Beta 11.3 source preview.** Start with the [Beta 11.3 changes](#beta-113-changes), the [Beta 11.2 changes](#beta-112-changes), the [Beta 11.1 fixes](#beta-111-fixes) and [levels, suggestions and web lookups](#levels-suggestions-and-web-lookups), then the [Beta 10.5 community updates](#beta-105-community-updates). [Try the follow-through demos](../README.md#try-follow-through-in-beta-102) to see grouped checks and simulated delivery recovery. The [offline action simulator](../README.md#try-the-beta-9-simulator) runs from source, not from your installed Ruby profile. This guide also covers features from Betas 6 through 8.
+**Beta 11.4 source preview.** Start with the [Beta 11.4 changes](#beta-114-changes), the [Beta 11.3 changes](#beta-113-changes), the [Beta 11.2 changes](#beta-112-changes), the [Beta 11.1 fixes](#beta-111-fixes) and [levels, suggestions and web lookups](#levels-suggestions-and-web-lookups), then the [Beta 10.5 community updates](#beta-105-community-updates). [Try the follow-through demos](../README.md#try-follow-through-in-beta-102) to see grouped checks and simulated delivery recovery. The [offline action simulator](../README.md#try-the-beta-9-simulator) runs from source, not from your installed Ruby profile. This guide also covers features from Betas 6 through 8.
 For the earlier tagged prerelease, see [Beta 5](https://github.com/AtlasOmnia/ruby-for-hermes/releases/tag/v0.1.0-beta.5).
 Platforms: macOS beta, [Linux and Docker](LINUX.md), and native Windows
 practice preview. See [CHANGELOG.md](../CHANGELOG.md). License: [MIT](../LICENSE).
 
 ## Levels, suggestions and web lookups
 
-Keep Ruby and its feedback plugin at 0.21.3 together with Controls 0.11.3. This preview includes the Beta 10.4 and
+Keep Ruby and its feedback plugin at 0.21.4 together with Controls 0.11.4. This preview includes the Beta 10.4 and
 10.5 changes below.
+
+### Beta 11.4 changes
+
+Update as in [Update](#update). There is nothing to turn on. If you use Max, Ruby behaves differently after the update
+(issue [#24](https://github.com/AtlasOmnia/ruby-for-hermes/issues/24)):
+
+- **Max needs a reason.** Ruby still checks every 30 minutes, but asks her model only when there is
+  [a reason to](#what-each-level-does). Routine mail, notes and weather no longer count. If nothing changes, she
+  considers your items again after three hours.
+- **Room for urgent items.** At Max, the last 3 of the 16 texts on a weekday (1 of 8 on a weekend day) are only for
+  an event that starts within the hour or time to leave. A task due within the hour doesn't count as urgent, but it is a
+  reason to ask. Suggestions still stop at 12 (6 on a weekend day), and your
+  plan and check-ins now stop at 13 (7). Before, those could use all 16.
+- **No wasted requests.** Once the day's suggestions are used up, Ruby asks her model only about urgent items.
+- **More messages that say nothing stay unsent** (pull request [#29](https://github.com/AtlasOmnia/ruby-for-hermes/pull/29)), at every level: for example "Nothing
+  urgent; the garage shelves can wait."
+
+Max can be much quieter than before on a day when little changes: if two new tasks arrive together, Ruby may bring up the
+second one three hours later. To have her look again sooner, set `max_silence_h` in `judge.json`, for example to `1`.
+The setting applies to every level.
 
 ### Beta 11.3 changes
 
@@ -85,7 +105,8 @@ The full list and credits are in [CHANGELOG.md](../CHANGELOG.md).
 - **Levels change Ruby's rules.** Quiet keeps Ruby's original rules. Balanced, Active, Close and Max each tell Ruby's
   model what is worth a message at that level. Questions a day go from 1 to 3. See
   [What each level does](#what-each-level-does).
-- **Max asks on every check.** At Max, Ruby asks its model on every 30-minute check, even when nothing changed.
+- **Max looks most often.** Until Beta 11.4, Ruby asked its model on every 30-minute check at Max. Now it needs
+  [a reason](#beta-114-changes).
 - **One message an hour from Ruby's model.** In pilot mode, offers and questions from Ruby's model are at least an
   hour apart at every level, unless an event starts within 60 minutes or it is time to leave.
 - **Day suggestions** from Active up. See [Day suggestions](#day-suggestions).
@@ -105,7 +126,7 @@ Follow [Upgrading](#upgrading). Upgrading Ruby doesn't install the optional prep
 - `"$HERMES_PY" core/rubyctl.py status` shows the same mode as before.
 - On **Schedule**, pick one of the five level cards. A sentence on what that level does appears under the cards.
 - Above Quiet, Ruby judges once more on its first check, because the rules changed.
-- In practice mode at Max, Ruby may prepare a message on most checks. Practice mode applies neither the hourly spacing
+- In practice mode at Max, Ruby may prepare more messages than it would send. Practice mode applies neither the hourly spacing
   nor the daily caps, so it doesn't show how often pilot mode would text you. Question limits still apply.
 - If you use the llama.cpp client, Ruby's judge now asks for thinking. Calls take longer. Add `"thinking": false` to
   `judge.json` in Ruby's data folder to turn it off.
@@ -233,7 +254,7 @@ how often Ruby checks in. `rubyctl.py status` reports the optional job and missi
 - Time zone: Ruby's schedule follows the zone saved in Ruby's settings, not the host's time zone. In Beta 5 and on a
   fresh install that is `America/New_York`. On this branch you can choose another zone; see
   [Change Ruby's time zone](#change-rubys-time-zone).
-- This branch includes the [Beta 11.3 changes](#beta-113-changes), the [Beta 11.2 changes](#beta-112-changes), the [Beta 11.1 fixes](#beta-111-fixes), [Beta 11 levels, suggestions and web lookups](#levels-suggestions-and-web-lookups), [Beta 10.5 community updates](#beta-105-community-updates), [Beta 10.4 TickTick support](https://github.com/AtlasOmnia/ruby-for-hermes/wiki/Beta-10.4-Preview), [Beta 10.3 integrations and feedback](https://github.com/AtlasOmnia/ruby-for-hermes/wiki/Beta-10.3-Preview), the [Beta 10.2 practice examples](../README.md#try-follow-through-in-beta-102), the [Beta 9 simulator](../core/docs/design/beta9-simulation.md), the [Beta 8 preview](#beta-8-preview), the [Beta 7 preview](#beta-7-preview) and [Beta 6 features](#beta-6-features-on-this-branch). Beta 5 added Missions.
+- This branch includes the [Beta 11.4 changes](#beta-114-changes), the [Beta 11.3 changes](#beta-113-changes), the [Beta 11.2 changes](#beta-112-changes), the [Beta 11.1 fixes](#beta-111-fixes), [Beta 11 levels, suggestions and web lookups](#levels-suggestions-and-web-lookups), [Beta 10.5 community updates](#beta-105-community-updates), [Beta 10.4 TickTick support](https://github.com/AtlasOmnia/ruby-for-hermes/wiki/Beta-10.4-Preview), [Beta 10.3 integrations and feedback](https://github.com/AtlasOmnia/ruby-for-hermes/wiki/Beta-10.3-Preview), the [Beta 10.2 practice examples](../README.md#try-follow-through-in-beta-102), the [Beta 9 simulator](../core/docs/design/beta9-simulation.md), the [Beta 8 preview](#beta-8-preview), the [Beta 7 preview](#beta-7-preview) and [Beta 6 features](#beta-6-features-on-this-branch). Beta 5 added Missions.
 - Beta 4 adds [optional Hermes connectors](CONNECTORS.md) and [Linux setup](LINUX.md).
 - Beta 3 adds deadline tracking, owner-approved corrections, checked Todoist changes, demo
   isolation and missed-check reporting. See
@@ -517,8 +538,9 @@ A pause always wins. No level, not even Max, sends anything while Ruby is paused
 | Close | Keeps up evenings and weekends too | 12 / 6 |
 | Max | Right alongside you all day | 16 / 8 |
 
-These are ceilings, not targets. On Max, Ruby reserves four weekday messages (two on weekends) for your plan and
-check-ins. Startup limits can be lower. To see Ruby's own numbers for a level, open **Show the exact numbers**.
+These are ceilings, not targets. On Max, suggestions can use up to 12 on a weekday (6 on a weekend day). One
+more is kept for your plan and check-ins, and the last 3 (1 on a weekend day) are only for something that starts within
+the hour or time to leave. At the other levels, a quarter of the day is kept for your plan and check-ins. Startup limits can be lower. To see Ruby's own numbers for a level, open **Show the exact numbers**.
 
 The limits count Ruby's texts together, such as suggestions, questions, rhythm briefs, day-plan pings, follow-ups
 and check-ins. On top of them, at every level the suggestions and questions Ruby decides to send on its own are at
@@ -551,10 +573,14 @@ Besides the numbers above, the level changes the rules Ruby's model decides with
 | Balanced | A message when something clearly needs you soon, such as an item due today or tomorrow that still needs your step. | 1 | No |
 | Active | Looks a few days ahead, including items you keep putting off, and sends a message when one would clearly help. | 2 | Yes |
 | Close | Expects to send a message on most checks, to help move one open item forward. | 3 | Yes |
-| Max | On every check, looks for the most useful thing to ask about or offer for one item, and stays silent only when there is truly nothing. | 3 | Yes |
+| Max | When there is a reason to, looks for the most useful thing to ask about or offer for one item, and stays silent only when there is truly nothing. | 3 | Yes |
 
-- Below Max, Ruby asks its model only when its usual checks see a reason. At Max it asks on every check, even when
-  nothing changed, and each judgment is given at most 25 minutes.
+- Ruby asks its model only when a check sees a reason. Below Max, almost any change counts, including new mail. At Max,
+  these count: a new or changed task, event or bill; mail that is flagged or looks like it needs a reply; a noted
+  commitment with a due date; something within the hour or time to leave; a new part of the day; a source that works
+  again; and three hours without a look. Other changes wait until the next time it asks, including weather alerts,
+  finished tasks and cancelled events.
+- At Max, each judgment is given at most 25 minutes.
 - When Ruby cannot be sure which level is in force (settings missing or unreadable, closed hours, an Installed or
   custom level, Max flags that disagree), it uses Quiet's rules.
 - No level gives Ruby a new permission. Every level shares the same safety rules, and nothing it suggests happens

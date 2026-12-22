@@ -31,6 +31,10 @@
   to ``support_budget.HARD_CEILING`` (18 weekday / 9 weekend / 4 per hour / >= 20 min gap), asserted at import over
   every level. Unchanged: per-hour cap, quiet hours, busy, DND, HOLD / STOP, first-day guard, validator, reserved
   brief / plan / digest, confirm limit, support sub-limits, shadow (uncapped).
+- Issue #24 (owner decision 2026-12-22), Max only: the last 3 of a weekday's 16 texts (1 of a weekend day's 8) are
+  for urgent offers (a leave-by or an event within the hour, by the code's own measure). Everything else counted,
+  day-plan nudges and agreed check-ins included, stops at 13 / 7; other offers still stop at 12 / 6. An urgent offer
+  may use the whole day cap. The hour cap and the gap apply to it as before.
 """
 from __future__ import annotations
 
@@ -93,6 +97,8 @@ def send_decision(now: datetime, band: Band | None, sent_in_band: int, last_sent
     spacing = MIN_SPACING
     if limits is not None and limits.get("source") == "controls":
         cap, spacing = limits["cap"], timedelta(minutes=limits["spacing_min"])
+        if time_critical and limits.get("urgent"):   # issue #24: an urgent offer may use the whole day cap at Max
+            cap = limits["day_cap"]
     if cap is not None and sent_in_band >= cap:
         return False, "cap_reached"
     if not (time_critical or last_sent_at is None or to_utc(now) - to_utc(last_sent_at) >= spacing):
@@ -110,7 +116,7 @@ def _hard(n: dict) -> dict:
 # R6 r2 (owner, 2026-12-05): while the Controls level governs, a share of the day's texts is kept for day-plan nudges
 # and agreed check-ins. Tick offers (and hands reports) may use at most day cap - reserve, and so may every other
 # counted kind except RESERVE_KINDS; the reserved brief / plan / digest slots (RESERVED, uncounted) are unchanged.
-# Max: 16 a weekday -> 4 kept, 12 for ticks; 8 a weekend day -> 2 kept, 6 for ticks. Every level: 25 %, rounded down
+# Max: 16 a weekday -> 12 for ticks; 8 a weekend day -> 6 for ticks (what they leave: URGENT_SHARE). Every level: 25 %, rounded down
 # (0 below a cap of 4). One constant; 0 turns it off. The legacy ramp fallback keeps no reserve.
 RESERVE_SHARE = 0.25
 RESERVE_KINDS = ("ping", "checkin", "conversation")    # day-plan nudges (kind ``ping``) + agreed check-ins
@@ -118,6 +124,14 @@ RESERVE_KINDS = ("ping", "checkin", "conversation")    # day-plan nudges (kind `
 
 def reserve_for(cap) -> int:
     return int(cap * RESERVE_SHARE) if isinstance(cap, int) and cap >= 4 else 0
+
+
+URGENT_SHARE = 3 / 16     # issue #24, Max only: 3 of 16 on a weekday, 1 of 8 on a weekend day
+
+
+def urgent_for(cap, max_on) -> int:
+    """How many of the day's ``cap`` texts only an urgent offer may use."""
+    return int(cap * URGENT_SHARE) if max_on is True and isinstance(cap, int) else 0
 
 
 def _reserve_now(conn, now: datetime, cap: int) -> int:
@@ -128,6 +142,16 @@ def _reserve_now(conn, now: datetime, cap: int) -> int:
     except Exception:  # noqa: BLE001
         return 0
     return reserve_for(cap) if controls_authoritative(eff) else 0
+
+
+def _urgent_now(conn, now: datetime, cap: int) -> int:
+    """:func:`urgent_for` while the Controls level governs (any doubt: 0)."""
+    try:
+        from . import controls
+        eff, _ = controls.for_conn(conn, now)
+    except Exception:  # noqa: BLE001
+        return 0
+    return urgent_for(cap, eff.max_on) if controls_authoritative(eff) else 0
 
 
 def controls_authoritative(eff) -> bool:
@@ -152,6 +176,9 @@ def limits_for(eff, now: datetime, band: Band | None, mode: str | None, ramp: st
         lim = {"source": "controls", "level": "max" if eff.max_on else eff.nudges_level, "scope": "day",
                "cap": n[day_key] - r, "day_cap": n[day_key], "reserve": r, "reserve_kinds": list(RESERVE_KINDS),
                "hour_cap": n["hour"], "spacing_min": n["gap_min"]}
+        if eff.max_on:      # issue #24: part of what offers leave is for urgent offers only, the rest for the plan
+            lim["urgent"] = urgent_for(n[day_key], True)
+            lim["reserve"] = max(0, r - lim["urgent"])
     else:
         cap = None
         if mode in MODES and ramp in RAMPS:
@@ -291,21 +318,35 @@ def release_unsent(conn, *, surface: str, ref, now: datetime) -> bool:
     return True
 
 
+def offers_spent(conn, now: datetime, urgent: bool = False) -> bool:
+    """Issue #24: at Max, has today used up every text an offer (an urgent one: the whole day cap) may take? Read
+    only."""
+    with _scope(conn, now):
+        used = _global_used(conn, now)
+        cap = used["day_cap"]
+        kept = _urgent_now(conn, now, cap)
+        return bool(kept) and used["counted_today"] >= cap - (0 if urgent else
+                                                             max(kept, _reserve_now(conn, now, cap)))
+
+
 def global_claim(conn, now: datetime, *, surface: str, kind: str, ref=None, channel: str | None = None,
-                 reply_at: datetime | None = None) -> str | None:
+                 reply_at: datetime | None = None, urgent: bool = False) -> str | None:
     """Check the global budget and record the send in the same write transaction. ``None`` = allowed (a ledger row
     now exists); otherwise the refusal reason (``global_day_cap`` | ``global_hour_cap`` | ``confirm_cap`` | ...).
 
     S18: ``channel`` (``telegram`` | ``imessage``; ``None`` = the installed Telegram path) never changes the budget:
     every channel claims from this one ledger. Support kinds (``reset`` / ``checkin`` / ``conversation``) are always
-    counted, add their sub-limits (:func:`_support_block`), and ``conversation`` needs the user's bound ``reply_at``."""
+    counted, add their sub-limits (:func:`_support_block`), and ``conversation`` needs the user's bound ``reply_at``.
+    ``urgent`` (issue #24): the code's own time-critical measure of a stored offer; at Max it may use the whole day cap."""
     if now.tzinfo is None:
         raise ValueError("naive datetime")
     with _scope(conn, now):
-        return _global_claim(conn, now, surface=surface, kind=kind, ref=ref, channel=channel, reply_at=reply_at)
+        return _global_claim(conn, now, surface=surface, kind=kind, ref=ref, channel=channel, reply_at=reply_at,
+                             urgent=urgent)
 
 
-def _global_claim(conn, now: datetime, *, surface: str, kind: str, ref, channel, reply_at) -> str | None:
+def _global_claim(conn, now: datetime, *, surface: str, kind: str, ref, channel, reply_at,
+                  urgent: bool = False) -> str | None:
     from . import support_budget as sb
     if channel is not None and channel not in sb.CHANNELS:
         return "unknown_channel"
@@ -340,7 +381,9 @@ def _global_claim(conn, now: datetime, *, surface: str, kind: str, ref, channel,
                     counted = 0
             if counted:
                 u = global_used(conn, now)
-                cap = u["day_cap"] - (0 if kind in RESERVE_KINDS else _reserve_now(conn, now, u["day_cap"]))
+                kept = _urgent_now(conn, now, u["day_cap"])
+                cap = u["day_cap"] - (0 if urgent and kept else kept if kind in RESERVE_KINDS else
+                                      max(kept, _reserve_now(conn, now, u["day_cap"])))
                 why = ("global_day_cap" if u["counted_today"] >= cap else
                        "global_hour_cap" if u["counted_hour"] >= u["hour_cap"] else
                        controls.gap_block(conn, now, kind=kind))

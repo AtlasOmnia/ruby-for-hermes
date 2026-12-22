@@ -86,7 +86,7 @@ test('fixtures are real Ruby R6 output with the limits block', () => {
   assert.match(readFileSync(new URL('./fixtures/r6/SOURCE.txt', import.meta.url), 'utf8'), /R6 status limits/)
   const s = fx6('status-max-weekday')
   // cap = the tick nudges' share, day_cap = the Controls day cap, reserve = kept for the plan
-  assert.deepEqual([s.limits.source, s.limits.level, s.limits.cap, s.limits.day_cap, s.limits.reserve, s.limits.hour_cap, s.limits.spacing_min], ['controls', 'max', 12, 16, 4, 4, 20])
+  assert.deepEqual([s.limits.source, s.limits.level, s.limits.cap, s.limits.day_cap, s.limits.reserve, s.limits.urgent, s.limits.hour_cap, s.limits.spacing_min], ['controls', 'max', 12, 16, 1, 3, 4, 20])
 })
 
 test('in force right now: Max from the schedule until 10 pm with Ruby\u2019s numbers; the level card says Outside your schedule', async () => {
@@ -94,7 +94,7 @@ test('in force right now: Max from the schedule until 10 pm with Ruby\u2019s num
   const { el, root } = await mount(makeCtx({ '/state': state(fx6('status-max-weekday')) }))
   try {
     const t = q(el, '[data-in-force]').textContent
-    assert.equal(t, 'Right now: Max (from your schedule, until 10 pm) \u00b7 up to 16 texts today (nudges up to 12, 4 kept for your plan and check-ins), 4 an hour, at least 20 min apart')
+    assert.equal(t, 'Right now: Max (from your schedule, until 10 pm) \u00b7 up to 16 texts today (nudges up to 12, 1 kept for your plan and check-ins, 3 for urgent items), 4 an hour, at least 20 min apart')
     assert.equal(checkedLevel(el), 'close')                             // the everyday level still shows Close ...
     assert.match(q(el, '[data-slider-label]').textContent, /^Outside your schedule/)   // ... and says where it applies
     const card = q(el, '[data-rc=levels]')
@@ -107,7 +107,7 @@ test('in force: weekend Max says up to 8 on a weekend day; evening still the day
   atClock('2026-12-12T11:00:00-05:00')
   let m = await mount(makeCtx({ '/state': state(fx6('status-max-weekend')) }))
   try {
-    assert.match(q(m.el, '[data-in-force]').textContent, /Max \(from your schedule, until 10 pm\) \u00b7 up to 8 texts on a weekend day \(nudges up to 6, 2 kept for your plan and check-ins\), 4 an hour/)
+    assert.match(q(m.el, '[data-in-force]').textContent, /Max \(from your schedule, until 10 pm\) \u00b7 up to 8 texts on a weekend day \(nudges up to 6, 1 kept for your plan and check-ins, 1 for urgent items\), 4 an hour/)
   } finally { await act(async () => m.root.unmount()) }
   atClock('2026-12-07T20:30:00-05:00')
   m = await mount(makeCtx({ '/state': state(fx6('status-max-evening')) }))
@@ -219,5 +219,6 @@ test('r2: the reserve clause appears only when Ruby reports a reserve (an earlie
   const base = { source: 'controls', level: 'max', cap: 16, hour_cap: 4, spacing_min: 20, weekend: false }
   assert.equal(mod.reserveText(base), '')                                           // no day_cap / reserve fields
   assert.equal(mod.reserveText({ ...base, cap: 3, day_cap: 3, reserve: 0 }), '')    // a cap below 4 keeps none
-  assert.equal(mod.reserveText({ ...base, cap: 12, day_cap: 16, reserve: 4 }), ' (nudges up to 12, 4 kept for your plan and check-ins)')
+  assert.equal(mod.reserveText({ ...base, cap: 12, day_cap: 16, reserve: 4 }), ' (nudges up to 12, 4 kept for your plan and check-ins)')   // Ruby 0.21.3 and older
+  assert.equal(mod.reserveText({ ...base, cap: 12, day_cap: 16, reserve: 1, urgent: 3 }), ' (nudges up to 12, 1 kept for your plan and check-ins, 3 for urgent items)')
 })

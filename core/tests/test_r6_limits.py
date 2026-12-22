@@ -91,7 +91,8 @@ def test_offer_cap_is_the_controls_day_cap_for_each_level(data, level, day, hh):
     why, lim = _gate(data, now)
     assert why is None, (level, why)
     assert lim and (lim["source"], lim["scope"], lim["cap"], lim["level"]) == ("controls", "day", cap, level)
-    assert lim["day_cap"] == _cap(level, day) and lim["reserve"] == _cap(level, day) - cap
+    assert lim["day_cap"] == _cap(level, day) and lim["reserve"] + lim.get("urgent", 0) == _cap(level, day) - cap
+    assert ("urgent" in lim) == (level == "max")                            # issue #24: only Max keeps urgent texts
     conn = store.open_store(data)
     _offers(conn, et(day, 8, 30), 1)
     conn.close()
@@ -261,7 +262,8 @@ def test_status_shows_the_limit_in_force(data):
     lim = st["limits"]
     assert (lim["source"], lim["level"], lim["cap"], lim["hour_cap"], lim["spacing_min"]) == \
         ("controls", "max", 12, 4, 20)                                   # R6 r2: the tick share (was 16)
-    assert (lim["day_cap"], lim["reserve"]) == (16, 4) and lim["global_budget"]["reserve"] == 4
+    # issue #24 recorded pin edit (was: reserve 4): 3 of those 4 are for urgent offers only
+    assert (lim["day_cap"], lim["reserve"], lim["urgent"]) == (16, 1, 3) and lim["global_budget"]["reserve"] == 1
     assert lim["band"] == "evening" and lim["scope"] == "day" and lim["weekend"] is False
     assert lim["hard_ceiling"] == sb.HARD_CEILING and lim["mode"] == "pilot"
     assert lim["global_budget"]["source"] == "controls" and lim["global_budget"]["day_cap"] == 16

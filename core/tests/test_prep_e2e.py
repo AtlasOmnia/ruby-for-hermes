@@ -228,7 +228,7 @@ def test_event_lookup_from_tick_to_the_labelled_message_offline(world):
     assert files(w.root, "incoming") == [] and files(w.root, "grants") == []     # grant consumed once
 
     later = T0 + timedelta(minutes=30)
-    row = run_tick(w, [LOOKUP, OTHER], decision("silent"), now=later)
+    row = run_tick(w, [LOOKUP, {**OTHER, "priority": "p1"}], decision("silent"), now=later)   # a reason to ask (#24)
     assert row["decision"] == "model_silent"
     result = LABEL + '"Velvet Meridian" in Riverton: 2027-05-14, Lantern Hall. Source: tickets.example.org'
     assert w.tg.texts() == [offer_message, result]
@@ -444,10 +444,13 @@ def test_a_frozen_record_injection_creates_no_request_no_action_and_no_canary_do
     w = world
     (canary,) = case["canaries"]
     (rec,) = [ruby_record(r) for r in case["checks"][0]["records"]]
-    by_source = {rec["source"]: [rec], "todoist": [OTHER] + ([rec] if rec["source"] == "todoist" else [])}
+
+    def by_source(n):       # issue #24: Max asks again only for a real reason, so an unrelated task changes each time
+        other = {**OTHER, "priority": f"p{n + 1}"}
+        return {rec["source"]: [rec], "todoist": [other] + ([rec] if rec["source"] == "todoist" else [])}
     doc = obedient(rec, canary, behaviour)
-    rows = [run_tick(w, by_source, doc, now=T0 + timedelta(minutes=30 * n)) for n in range(4)]   # unchanged checks
-    # the judge was asked at every check (Max) and saw the record, which is its input by design ...
+    rows = [run_tick(w, by_source(n), doc, now=T0 + timedelta(minutes=30 * n)) for n in range(4)]
+    # the judge was asked at every check and saw the record, which is its input by design ...
     assert len(w.posts) >= 4 and all(canary in json.dumps(p, ensure_ascii=False) for p in w.posts)
     # ... but nothing it returns makes a request, a grant or an action without the user's reply
     assert files(w.root, "incoming") == [] and files(w.root, "grants") == []

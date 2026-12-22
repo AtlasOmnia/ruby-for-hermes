@@ -1831,10 +1831,11 @@ export function gapText(lim) {
 }
 
 // 0.4.2: Ruby keeps a share of the day for the day plan's nudges and agreed check-ins; the
-// numbers are Ruby's own (``limits.cap`` = the nudges' share, ``limits.reserve`` = kept). Older Ruby: no clause.
+// numbers are Ruby's own (``limits.cap`` = the nudges' share, ``limits.reserve`` = kept, ``limits.urgent`` = the part
+// of a Max day only urgent items may use). Older Ruby: no clause.
 export function reserveText(lim) {
   return typeof lim.reserve === 'number' && lim.reserve > 0 && typeof lim.day_cap === 'number'
-    ? ` (nudges up to ${lim.cap}, ${lim.reserve} kept for your plan and check-ins)`
+    ? ` (nudges up to ${lim.cap}, ${lim.reserve} kept for your plan and check-ins${lim.urgent > 0 ? `, ${lim.urgent} for urgent items` : ''})`
     : ''
 }
 

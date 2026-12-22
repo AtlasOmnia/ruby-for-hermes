@@ -475,7 +475,7 @@ def deliver_offer(conn, offer_id: int, *, data: Path, now: datetime, transport, 
     ``refused:native_not_current``, nothing written). No credentials, no onboarding line, no send: the claim ends
     ``unconfirmed`` / ``native:pending`` (budget counted, same-text dedupe applies, no receipt, no alert)."""
     report = report or default_reporter(conn, now)
-    row = conn.execute("SELECT id, tag, text, state, shadow, expires_at, lane FROM offers WHERE id = ?",
+    row = conn.execute("SELECT id, tag, text, state, shadow, expires_at, lane, time_critical FROM offers WHERE id = ?",
                        (offer_id,)).fetchone()
     if row is None:
         return "refused:unknown_offer"
@@ -547,7 +547,8 @@ def deliver_offer(conn, offer_id: int, *, data: Path, now: datetime, transport, 
             report(tag, "no_credentials")
             return "refused:no_credentials"
     from . import caps
-    why = caps.global_claim(conn, now, surface="offer", kind=claim_kind, ref=tag)   # S17: one budget, every surface
+    why = caps.global_claim(conn, now, surface="offer", kind=claim_kind, ref=tag,   # S17: one budget, every surface
+                            urgent=claim_kind == "offer" and bool(row["time_critical"]))
     if why is not None:
         _expire(conn, offer_id, now, why)
         return "refused:global_cap"

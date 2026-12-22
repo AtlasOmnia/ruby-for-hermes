@@ -29,8 +29,10 @@ def test_every_level_reports_its_reserve(data, level):
         st = controls.status(data, et(day, 14))["limits"]
         n = sb.clamp(sb.NUDGES) if level == "max" else controls.NUDGES[level]
         day_cap = n["weekend" if day == SAT else "weekday"]
-        assert (st["day_cap"], st["reserve"], st["cap"]) == (day_cap, caps.reserve_for(day_cap),
-                                                             day_cap - caps.reserve_for(day_cap))
+        urgent = st.get("urgent", 0)      # issue #24: at Max 3 / 1 of what offers leave is for urgent offers only
+        assert urgent == ((3 if day == MON else 1) if level == "max" else 0)
+        assert (st["day_cap"], st["reserve"] + urgent, st["cap"]) == (day_cap, caps.reserve_for(day_cap),
+                                                                      day_cap - caps.reserve_for(day_cap))
 
 
 def _ledger(conn, day, n, kind="offer", surface="offer"):
@@ -41,10 +43,10 @@ def _ledger(conn, day, n, kind="offer", surface="offer"):
                      (caps._iso(at), at.date().isoformat(), surface, kind, f"x{i}"))
 
 
-def _claim(data, now, kind, surface):
+def _claim(data, now, kind, surface, **kw):
     conn = store.open_store(data)
     try:
-        return caps.global_claim(conn, now, surface=surface, kind=kind, ref="probe")
+        return caps.global_claim(conn, now, surface=surface, kind=kind, ref="probe", **kw)
     finally:
         conn.close()
 
@@ -59,7 +61,14 @@ def test_max_ticks_stop_at_their_share_and_the_reserve_still_takes_plan_nudges_a
     assert _claim(data, now, "offer", "offer") == "global_day_cap"          # ticks: 12 / 6 used
     assert _claim(data, now, "rhythm", "rhythm") == "global_day_cap"        # unreserved kinds too
     assert _claim(data, now, "ping", "dayplan") is None                     # a day-plan nudge from the reserve
-    assert _claim(data, now + timedelta(minutes=30), "checkin", "followups") is None   # an agreed check-in
+    # issue #24 recorded pin edit (was: a check-in still fits): 13 / 7 used, the rest is for urgent offers only
+    assert _claim(data, now + timedelta(minutes=30), "checkin", "followups") == "global_day_cap"
+    assert _claim(data, now + timedelta(minutes=30), "ping", "dayplan") == "global_day_cap"
+    assert _claim(data, now + timedelta(minutes=30), "offer", "offer") == "global_day_cap"
+    left = 0
+    while _claim(data, now + timedelta(minutes=30 * (left + 1)), "offer", "offer", urgent=True) is None:
+        left += 1
+    assert left == (3 if day == MON else 1)
 
 
 def test_the_reserve_itself_ends_at_the_day_cap(data):
@@ -100,4 +109,5 @@ def test_busy_monday_ticks_stop_at_12_then_a_plan_nudge_and_a_checkin_still_go(t
     later = datetime(2026, 11, 23, 18, 0, tzinfo=ET)
     assert _claim(d, later, "offer", "offer") == "global_day_cap"
     assert _claim(d, later, "ping", "dayplan") is None
-    assert _claim(d, later + timedelta(minutes=30), "checkin", "followups") is None
+    assert _claim(d, later + timedelta(minutes=30), "checkin", "followups") == "global_day_cap"      # issue #24: 13
+    assert _claim(d, later + timedelta(minutes=30), "offer", "offer", urgent=True) is None

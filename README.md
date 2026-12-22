@@ -16,7 +16,7 @@ Ruby hasn't paid the bill. It’s telling you what needs attention. If you want 
 
 **Tried Ruby?** [Leave quick feedback](https://github.com/AtlasOmnia/ruby-for-hermes/issues/new?template=1-quick-feedback.yml). It takes about a minute, every field is optional, and good or bad both help.
 
-**Beta 11.3 source preview — levels, suggestions and web lookups.** The level you pick now changes what Ruby looks for, not only how often it may text. From Active up, Ruby can suggest a new day for a task, and with an optional extra profile it can look up event dates on the web. [What changed and how to update](docs/USER-GUIDE.md#levels-suggestions-and-web-lookups). Beta 11.2 worked through the open community issues: [what changed](docs/USER-GUIDE.md#beta-112-changes). Beta 11.3 adds an [optional check](docs/USER-GUIDE.md#beta-113-changes) for people whose Ruby writes in another language. Use Ruby and feedback plugin 0.21.3 with Controls 0.11.3.
+**Beta 11.4 source preview — levels, suggestions and web lookups.** The level you pick now changes what Ruby looks for, not only how often it may text. From Active up, Ruby can suggest a new day for a task, and with an optional extra profile it can look up event dates on the web. [What changed and how to update](docs/USER-GUIDE.md#levels-suggestions-and-web-lookups). Beta 11.2 worked through the open community issues: [what changed](docs/USER-GUIDE.md#beta-112-changes). Beta 11.3 adds an [optional check](docs/USER-GUIDE.md#beta-113-changes) for people whose Ruby writes in another language. Beta 11.4 makes [Max calmer](docs/USER-GUIDE.md#beta-114-changes). Use Ruby and feedback plugin 0.21.4 with Controls 0.11.4.
 
 **Beta 10.5 — community updates.** [What to check after updating](docs/USER-GUIDE.md#beta-105-community-updates): Hermes compatibility warnings, missed Day Driver prompts, scheduling suggestions and Hands failures.
 
@@ -217,7 +217,7 @@ model doesn’t make a lookup private. [Exactly what goes where](SECURITY.md#opt
 | Balanced | Something that clearly needs you soon | 1 | No |
 | Active | A few days ahead, including things you keep putting off | 2 | Yes |
 | Close | One open item to move forward on most checks | 3 | Yes |
-| Max | The most useful thing to ask about or offer, on every 30-minute check | 3 | Yes |
+| Max | The most useful thing to ask about or offer, whenever there is a reason to | 3 | Yes |
 
 - To use Max only at some hours, keep a calmer level and add a Max time under **Busier or calmer times**. To use it
   for a while, choose **Stay close** on **Home**.

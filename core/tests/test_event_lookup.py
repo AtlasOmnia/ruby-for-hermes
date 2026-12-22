@@ -181,7 +181,8 @@ def test_the_lookup_variant_is_used_only_when_the_prep_profile_is_installed(worl
               ]
     for n, doubt in enumerate(doubts, 1):
         doubt()
-        _, _, t = run([item(), OTHER], decision("silent"), now=T0 + timedelta(hours=n))
+        # issue #24: Max asks again only for a real reason, so the other task changes
+        _, _, t = run([item(), {**OTHER, "priority": f"p{n}"}], decision("silent"), now=T0 + timedelta(hours=n))
         assert system(t).startswith("Ruby judgment prompt judge-v8+day_suggestion\n"), n
         assert "event_lookup" not in json.dumps(body(t)["response_format"]), n
 
@@ -306,7 +307,7 @@ def test_the_city_may_be_the_one_user_set_prep_city(world):
     (data / "prep_lookup.json").write_text(json.dumps({"schema": "ruby-prep-lookup/v1", "city": "Riverton"}))
     with closing(store.open_store(data)) as conn, conn:
         conn.execute("DELETE FROM offer_topics")
-    row, tg, t = run([rec, OTHER], offer(), now=T0 + timedelta(minutes=60))   # F9: an hour apart (was 30 minutes)
+    row, tg, t = run([rec, {**OTHER, "priority": "p1"}], offer(), now=T0 + timedelta(minutes=60))   # F9: an hour apart (was 30 minutes)
     assert "lookup city set by the user: Riverton" in user(t)
     assert row["lookup"] == "offered" and SENTENCE in tg.texts()[0]
     out = go(data, delivered(data, row["offer_id"]), now=T0 + timedelta(minutes=65))

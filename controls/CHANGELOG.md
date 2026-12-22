@@ -1,5 +1,10 @@
 # Changelog
 
+## Beta 11.4 source preview (0.11.4)
+
+- **Schedule** shows how many of Max's texts are only for urgent items. The backend's list of trusted Ruby files matches
+  Ruby 0.21.4. Use with Ruby and feedback plugin 0.21.4.
+
 ## Beta 11.3 source preview (0.11.3)
 
 - No change to the page. The backend's list of trusted Ruby files matches Ruby 0.21.3. The new `english_only` setting has
