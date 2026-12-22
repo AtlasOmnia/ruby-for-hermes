@@ -9,7 +9,7 @@ consent. Follow [the shutdown order](docs/MISSIONS.md#stopping-and-rolling-back)
 
 ## Supported versions
 
-Ruby for Hermes is a pre-release beta. Only the latest source preview (Beta 11.5: Ruby 0.21.5, Controls 0.11.5)
+Ruby for Hermes is a pre-release beta. Only the latest source preview (Beta 11.6: Ruby 0.21.6, Controls 0.11.6)
 receives fixes. The last tagged prerelease, `v0.1.0-beta.5`, no longer does.
 
 ## Reporting a vulnerability
@@ -207,6 +207,13 @@ profile's own cache (`cache/web`), as they do for any Hermes web call.
 Calendar, Reminders, Apple Mail and Apple Notes are read locally: Calendar and Reminders through a separate macOS
 helper app that is not part of this repository, Mail's index read-only, Notes through its scripting interface. Ruby
 sends no telemetry or analytics. Ruby Controls makes no network request of its own.
+
+The opt-in [wider mail search](docs/USER-GUIDE.md#find-bills-youve-already-opened) reads more of Mail's index: subject
+lines from the last 30 days in every folder except Sent, Drafts, Outbox and Trash. For mail that looks like a bill and
+isn't in spam, it also reads the start of the message file for its sender-check headers, unless mail bodies are off. The
+model you configured gets the kind (bill, renewal or deadline), date, account name and read state, not the subject,
+sender or folder. From spam it gets only a count. The message Ruby sends you does quote the subject, sender and folder.
+It is kept with her other messages, and like them it is given to the chat model when you talk to Ruby. The search is read-only.
 
 ## Known limitations
 

@@ -71,13 +71,14 @@ CANDIDATE_FIELDS = ("lane", "due", "kind", "intake_deadline")
 # S14.4: text-free decision-field values kept with each topic row (the thread "since" diff; nearer-time lift). Text
 # fields are kept only as an 8-hex hash, so the row stays text-free; the clock-derived ``overdue`` is left out.
 DIFF_FIELDS = ("due", "priority", "start", "end", "all_day", "next_due", "amount", "status", "depart_by", "minutes",
-               "unread", "flagged", "needs_reply", "eligible")
+               "unread", "flagged", "needs_reply", "eligible", "matches", "mail_check")
 HASHED_FIELDS = ("title", "project", "payee", "location", "subject")
 TIME_FIELDS = ("due", "start", "next_due", "depart_by")
 ESCALATION = ("due_3h", "task_overdue", "bill_overdue", "event_60m", "leave_by")
 DUE_SOON_MIN = 180
 DEFAULT_THREAD_DAYS = 7
 MAX_KEYS = 12
+FIND_DAYS = 90    # issue #28: the longest search window (``collectors.config.WIDER_BOUNDS``)
 _SLUG = re.compile(r"[^a-z0-9_-]+")
 
 
@@ -289,6 +290,37 @@ def _acknowledged(conn, keys: list[str], marks: str, cur_fn, now: datetime, shad
     return False
 
 
+def finds_today(conn, now: datetime, shadow: bool) -> int:
+    """How many wider-search finds (not counts) were raised in the counted local day."""
+    start = store.iso(to_utc(store.counted_day(conn, now)[0]))
+    rows = conn.execute("SELECT topic, state FROM offer_topics WHERE shadow = ? AND created_at >= ? "
+                        "AND topic LIKE 'mail:%'", (int(shadow), start)).fetchall()
+    return len({r[0] for r in rows if (_json(r[1]).get("f") or {}).get("mail_check") in ("bill", "renewal", "deadline")})
+
+
+def find_held(conn, item: dict | None, now: datetime, shadow: bool) -> bool:
+    """Issue #28: a wider-search find stays in view for weeks and Ruby can't tell when it is dealt with, so it is raised
+    once, whatever changes on the record. A spam or failed-check count comes back after a week, and only when it grew
+    or the last mention is older than the search window. Mail that turns ordinary again (marked unread) stays held.
+    Not held: one the user put off and is owed a check-in on."""
+    if not isinstance(item, dict) or item.get("source") != "mail":
+        return False
+    row = conn.execute("SELECT created_at, state FROM offer_topics WHERE topic = ? AND shadow = ? "
+                       "ORDER BY created_at DESC, id DESC LIMIT 1", (item.get("ref"), int(shadow))).fetchone()
+    was = (_json(row[1]).get("f") or {}).get("mail_check") if row is not None else None
+    if row is None or not (item.get("mail_check") or was):
+        return False
+    from . import commitments
+    if commitments.due_open(conn, [item.get("ref")], now, shadow):
+        return False
+    age = to_utc(now) - to_utc(store.parse_iso(row[0]))
+    if "matches" not in item:
+        return age < timedelta(days=FIND_DAYS)
+    last = (_json(row[1]).get("f") or {}).get("matches")
+    grew = not isinstance(last, int) or item["matches"] > last
+    return age < timedelta(days=7) or (age < timedelta(days=30) and not grew)
+
+
 def block_reason(conn, *, item: dict, trigger: str | None, records: list, now: datetime, shadow: bool,
                  cooldown_days: float, mute_days: float, ack_days: float = 0, ack_due_nudge: bool = True,
                  related=None, max_followups: int = 0, thread_days: float = DEFAULT_THREAD_DAYS) -> str | None:
@@ -321,6 +353,8 @@ def block_reason(conn, *, item: dict, trigger: str | None, records: list, now: d
     from . import commitments  # S14.4: an owed check-in (passed commitment, item still open) is not cooled down
     if commitments.due_open(conn, keys, now, shadow):
         return cap()
+    if find_held(conn, item, now, shadow):
+        return "cooldown"
     if ack_days > 0 and _acknowledged(conn, keys, marks, cur_fn, now, shadow, min(float(ack_days), MAX_ACK_DAYS),
                                       bool(ack_due_nudge)):
         return "acknowledged"

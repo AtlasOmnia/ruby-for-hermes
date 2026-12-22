@@ -62,6 +62,29 @@ class ConfigError(ValueError):
     pass
 
 
+# ``mail.wider`` (issue #28, ``mail_wider``). Checked here because Controls runs this file without the mail readers.
+WIDER_DEFAULTS = {"enabled": False, "days": 30, "limit": 15, "spam_folders": [], "skip_folders": []}
+WIDER_BOUNDS = {"days": (1, 90), "limit": (1, 50)}
+
+
+def parse_wider(given) -> dict:
+    if not isinstance(given, dict):
+        raise ConfigError("mail.wider must be an object")
+    given = {k: v for k, v in given.items() if not str(k).startswith("_")}
+    if set(given) - set(WIDER_DEFAULTS):
+        raise ConfigError(f"mail.wider: only {sorted(WIDER_DEFAULTS)} are allowed")
+    out = {**WIDER_DEFAULTS, **given}
+    if type(out["enabled"]) is not bool:
+        raise ConfigError("mail.wider.enabled must be true or false")
+    for key, (lo, hi) in WIDER_BOUNDS.items():
+        if type(out[key]) is not int or not lo <= out[key] <= hi:
+            raise ConfigError(f"mail.wider.{key} must be a whole number from {lo} to {hi}")
+    for key in ("spam_folders", "skip_folders"):
+        if not isinstance(out[key], list) or not all(isinstance(x, str) and x.strip() for x in out[key]):
+            raise ConfigError(f"mail.wider.{key} must be a list of folder names")
+    return out
+
+
 def _absolute_path(key: str, value) -> str:
     if not isinstance(value, str) or not value or not Path(value).is_absolute():
         raise ConfigError(f"{key} must be an absolute path")
@@ -174,6 +197,8 @@ def parse(doc) -> dict:
             for key in ("mail_home", "accounts_db"):
                 if key in given:
                     sec[key] = _absolute_path(f"mail.{key}", given[key])
+            if "wider" in given:   # issue #28: opt-in; no key at all unless the owner wrote one
+                sec["wider"] = parse_wider(given["wider"])
         for key in MAPPING_KEYS.get(source, ()):
             mapping = sec.get(key)
             if not isinstance(mapping, dict):

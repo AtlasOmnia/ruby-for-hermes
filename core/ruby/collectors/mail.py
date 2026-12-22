@@ -207,6 +207,7 @@ def collect(cfg: dict, now: datetime, *, open_index=None, accounts=None, load_bo
     if accounts is None:
         accounts = lambda uuids: default_accounts(uuids, accounts_db)
     bcfg = cfg.get("bodies") or {}
+    wide = (cfg.get("wider") or {}).get("enabled") is True   # issue #28: the opt-in search in ``mail_wider``
 
     def body() -> base.Result:
         base.admit(cfg)
@@ -229,7 +230,7 @@ def collect(cfg: dict, now: datetime, *, open_index=None, accounts=None, load_bo
                     urls[rowid] = url
                     if parsed[2].rsplit("/", 1)[-1].casefold() == "inbox":
                         boxes[rowid] = parsed[1]
-            if not boxes:
+            if not boxes and not wide:
                 return base.Result([], base.coverage(SOURCE, True, None, 0))
             cols = {r[1] for r in conn.execute("PRAGMA table_info(messages)")}
             list_col = "m.list_id_hash" if "list_id_hash" in cols else "NULL"
@@ -245,6 +246,19 @@ def collect(cfg: dict, now: datetime, *, open_index=None, accounts=None, load_bo
                    "WHERE m.deleted = 0 AND m.date_received >= ? AND (m.read = 0 OR m.flagged = 1) "
                    "GROUP BY m.ROWID ORDER BY m.date_received DESC, m.ROWID DESC LIMIT ?")
             rows = conn.execute(sql, [*boxes, *boxes, since, int(cfg.get("limit", 200))]).fetchall()
+            extra, detail = [], None
+            if wide:
+                from . import mail_wider
+                try:
+                    section = {**cfg, "wider": mail_wider.parse(cfg["wider"])}
+                    heads = loader
+                    if load_body is None and isinstance(loader, EmlxLoader):   # headers only
+                        heads = EmlxLoader(loader.mail_dir)
+                        heads.MAX_BYTES = mail_wider.FILE_BYTES
+                    extra, detail = mail_wider.search(conn, section, now, urls=urls, accounts=accounts, load=heads,
+                                                      seen={r[0] for r in rows})
+                except Exception as exc:  # noqa: BLE001 — reported as not checked; the ordinary mail is kept
+                    extra, detail = [], mail_wider.failure(exc)
         finally:
             conn.close()
 
@@ -271,7 +285,9 @@ def collect(cfg: dict, now: datetime, *, open_index=None, accounts=None, load_bo
                 sender_role=role, sender_domain=base.clip(domain, 80), subject=base.clip(full_subject, 160),
                 subject_hash=subject_hash(subject or ""), received=when, unread=not read, flagged=bool(flagged),
                 needs_reply=needs_reply, pointer_only=lane == "work", untrusted_content=True, **fields))
+        records += extra
         records.sort(key=lambda r: r["ref"])
-        return base.Result(records, base.coverage(SOURCE, True, None, len(records)))
+        cov = base.coverage(SOURCE, True, None, len(records))
+        return base.Result(records, mail_wider.attach(cov, detail) if detail is not None else cov)
 
     return base.guarded(SOURCE, body)

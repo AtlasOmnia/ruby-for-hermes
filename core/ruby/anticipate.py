@@ -494,7 +494,7 @@ def _pool(conn, snap: list[dict], now: datetime) -> list[dict]:
             out.append({"key": r["ref"], "kind": "task", "lane": lane, "text": r.get("title") or "",
                         "day": _day(r.get("due")), "view": {"kind": "task", "lane": lane, "title": _free(v.get("title")),
                                                             "due": v.get("due"), "priority": v.get("priority")}})
-        elif src == "mail":
+        elif src == "mail" and not r.get("mail_check"):   # issue #28: an unverified find is never prep context
             out.append({"key": r["ref"], "kind": "mail", "lane": lane, "text": r.get("subject") or "", "day": None,
                         "view": {"kind": "mail", "lane": lane, "subject": _free(v.get("subject")),
                                  "sender_role": v.get("sender_role"), "received": v.get("received")}})

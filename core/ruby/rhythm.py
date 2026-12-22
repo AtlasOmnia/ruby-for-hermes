@@ -52,6 +52,7 @@ from time import monotonic as _monotonic
 from . import am_reconcile
 from . import (__version__, cooldown, findings, handling, judge, judge_tick, learned, planning_outlook, paths, prompt, saferender,
                sender, snapshot, steering, store, validate, wake)
+from .collectors import mail_wider
 from .schedule import WEEKDAY_LANES, current_zone, band_at, to_local, weekday_lane_ok
 from . import hours as _h
 
@@ -587,10 +588,12 @@ def _learned_quiet(conn, now: datetime) -> bool:
     return learned_quiet(conn, now)
 
 
-def _wrap_input(conn, records: list, ok_sources: set, local_date: str, now: datetime) -> list:
-    personal = [r for r in records if r.get("lane") == "personal" and not _restricted(r)]
-    present = {r.get("ref") for r in records}
-    earlier = [r for r in _today_shown(conn, local_date) if r.get("lane") == "personal" and not _restricted(r)]
+def _wrap_input(conn, records: list, ok_sources: set, local_date: str, now: datetime, present=None) -> list:
+    # issue #28: a mail find that is gone was not necessarily handled, so the wrap-up never lists one
+    personal = [r for r in records if r.get("lane") == "personal" and not _restricted(r) and not mail_wider.is_find(r)]
+    present = {r.get("ref") for r in records} if present is None else present
+    earlier = [r for r in _today_shown(conn, local_date) if r.get("lane") == "personal" and not _restricted(r)
+               and not mail_wider.is_find(r)]
     earlier_refs = {r.get("ref") for r in earlier}
     done = [dict(r, wrap_status="done") for r in earlier
             if r.get("ref") not in present and str(r.get("ref")).split(":", 1)[0] in ok_sources]
@@ -727,6 +730,11 @@ def _silent(reason: str, **kw) -> dict:
     return {"outcome": "silent", "silent_reason": reason, "consumed": 1, **kw}
 
 
+def _mail_check_text(item: dict, ok) -> str | None:
+    """Issue #28: the code-built line for a wider-search find; the model's own words about it are never used."""
+    return mail_wider.choose(item, lambda s: len(s) <= MAX_WHY and ok(s), brief=True)
+
+
 def _absence_safe(item: dict, now: datetime) -> str | None:
     """REVIEW B1 (§7.1): the wording for a verified item whose model text claimed an absence over a coverage gap --
     the existing deterministic ``saferender`` title + due phrase only (no pointer template: it names the work lane).
@@ -772,7 +780,9 @@ def _run(conn, pk: int, run_id: str, slot: str, *, data, rcfg, ccfg, jcfg, route
         cands, _ = judge_tick.candidate_records(conn, now, intake_cfg, band=band)
     except Exception:  # noqa: BLE001
         cands, cands_ok = [], False      # §7.1: a failed read is "couldn't check", never a verified zero
-    records = [r for r in snap["records"] + cands if isinstance(r, dict)]
+    found = mail_wider.trim(conn, snap["records"], now, shadow=mode != "live", ccfg=ccfg,
+                            work=sender.work_deliverable(data, route, router), band=band)   # issue #28
+    records = [r for r in found + cands if isinstance(r, dict)]
     if not weekday_lane_ok(band):  # S14.1 band rule, in code: no work lanes outside the weekday band
         records = [r for r in records if r.get("lane") not in WEEKDAY_LANES]
     out: dict = {}
@@ -789,7 +799,9 @@ def _run(conn, pk: int, run_id: str, slot: str, *, data, rcfg, ccfg, jcfg, route
         if not inputs:
             return _silent("no_change", **out)
     else:
-        inputs = _wrap_input(conn, records, ok_sources, local_date, now)
+        # what is still there is read before ``trim``: a find already raised is not gone (issue #28)
+        inputs = _wrap_input(conn, records, ok_sources, local_date, now,
+                             present={r.get("ref") for r in snap["records"] + cands if isinstance(r, dict)})
         if not inputs:
             return _silent("nothing_to_wrap")
     facts = judge_tick._facts(conn)
@@ -855,10 +867,33 @@ def _run(conn, pk: int, run_id: str, slot: str, *, data, rcfg, ccfg, jcfg, route
     local = to_local(now)
     slid_prose = []
     shown = []
+    finds_left = mail_wider.DAY_CAP - cooldown.finds_today(conn, now, shadow)   # issue #28
     for it in kept:
         item = refs[it["ref"]]
-        rendered = False
-        if not verified and findings.absence_claim(it["why"]):   # §7.1: no "nothing else" over a coverage gap
+        rendered = found = mail_wider.is_find(item)
+        if not found and mail_wider.cites_find(it["related_refs"], refs):   # issue #28: the text here is the model's
+            it["related_refs"] = [ref for ref in it["related_refs"] if not mail_wider.is_find(refs.get(ref))]
+            from . import offer_text
+            safe = _absence_safe(item, now) or offer_text.untitled_reminder(item, local)   # code-built, no model words
+            if safe is None:
+                dropped["validator"] += 1
+                continue
+            it["why"], rendered = safe, True
+        if found:
+            if item["mail_check"] in mail_wider.KINDS:
+                if finds_left <= 0:
+                    dropped["limit"] += 1
+                    continue
+                finds_left -= 1
+            it["related_refs"] = []
+            safe = _mail_check_text(item, lambda s: validate.validate(
+                s, kind="offer", item=item, records=vrecords, home_addresses=jcfg["home_address"],
+                employee_names=jcfg["employee_names"], lane_label=label).ok)
+            if safe is None:
+                dropped["validator"] += 1
+                continue
+            it["why"] = safe
+        elif not verified and findings.absence_claim(it["why"]):   # §7.1: no "nothing else" over a coverage gap
             dropped["absence"] += 1
             safe = None if slot == "wrap" else _absence_safe(item, now)
             if safe is None:
@@ -869,7 +904,7 @@ def _run(conn, pk: int, run_id: str, slot: str, *, data, rcfg, ccfg, jcfg, route
             it["why"] = am_dates.correct(original, local)
             if len(it["why"]) > MAX_WHY:
                 return {**out, "outcome": "failed", "reason": "invalid:overlength"}
-        if it["ref"] in reconciliation and validate.validate(
+        if not found and it["ref"] in reconciliation and validate.validate(
                 it["why"], kind="offer", item=item, records=vrecords, home_addresses=jcfg["home_address"],
                 employee_names=jcfg["employee_names"], lane_label=label).ok:
             it["why"] = am_reconcile.wording(it["why"], it["ref"], reconciliation)
@@ -883,7 +918,7 @@ def _run(conn, pk: int, run_id: str, slot: str, *, data, rcfg, ccfg, jcfg, route
         if slot != "wrap" and _cooled(conn, item, it["related_refs"], records, now, shadow, jcfg):
             dropped["cooldown"] += 1
             continue
-        dropped["absence_rendered"] += rendered
+        dropped["absence_rendered"] += rendered and not found
         shown.append(it)
         if it["status"] == "slid":
             slid_prose.append(original)
@@ -929,6 +964,7 @@ def _run(conn, pk: int, run_id: str, slot: str, *, data, rcfg, ccfg, jcfg, route
     if slot == "brief":
         miss = findings.fault_line(gaps, findings.open_faults(conn, gaps["failed"], now), now)
         partial = findings.partial_line(gaps.get("partial", ()))
+        wider_miss = mail_wider.failed_line(snap["coverage"])
         history_gap = section and section["gaps"]
         if clear_day:
             if withheld:
@@ -939,9 +975,14 @@ def _run(conn, pk: int, run_id: str, slot: str, *, data, rcfg, ccfg, jcfg, route
                 header = HEADERS[slot]
             else:
                 notes.append(findings.checked_line(gaps, now))
+                unchecked = mail_wider.not_checked_line(snap["coverage"])   # None unless the wider search is on
+                if unchecked:
+                    notes.append(unchecked)
         notes.extend(section["lines"] if section else ())
         if miss:
             notes.append(miss)
+        if wider_miss:
+            notes.append(wider_miss)
         if partial:
             notes.append(partial)
         if history_gap:

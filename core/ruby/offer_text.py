@@ -207,6 +207,29 @@ def _due_text(item, now):
     return ("was due " if past else "due ") + day + clock
 
 
+def untitled_reminder(item, now, *, clock=True) -> str | None:
+    """Issue #28: the code-built reminder for an item without a title: a bill by its payee and due, a leave-by by its
+    time, an email (or a check-in promised on one) as a fixed line, because its subject is the sender's. None for
+    anything else, and for an item no wording may name. ``clock=False``: no time in it, for a check-in, whose
+    wording guard takes a leave-by time for pressure."""
+    if item.get("lane") == "work" or item.get("local_only") or item.get("pointer_only"):
+        return None
+    if item.get("source") == "mail":
+        return "An email needs a look."
+    if item.get("source") == "commitment" and any(str(r).startswith("mail:") for r in item.get("cited_refs") or ()):
+        return "You planned to get back to an email."
+    if item.get("event_ref") and item.get("depart_by"):
+        if not clock:
+            return "Check when you need to leave for your next event."
+        try:
+            at = datetime.fromisoformat(item["depart_by"]).astimezone(now.tzinfo)
+        except (TypeError, ValueError, OverflowError):
+            return None
+        return f"Leave by {at.hour % 12 or 12}:{at.minute:02d} {'AM' if at.hour < 12 else 'PM'} for your next event."
+    text, named = _reminder(_name(item), _due_text(item, now), _MAX) if item.get("source") == "bills" else ("", False)
+    return text if named else None
+
+
 def name_item(wording, *, item, now, suggestion=None):
     """F9: make sure a guarded wording names its item -> (wording, code). ``None``: it already does. ``renamed``: it
     did not (the guard removed the sentence that named the item and kept one that says "it"), so the deterministic

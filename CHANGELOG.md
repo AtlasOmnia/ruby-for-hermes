@@ -3,6 +3,12 @@
 All notable changes to Ruby for Hermes are listed here. Releases cover both components in this repository; each
 component also keeps its own version.
 
+## Beta 11.6 source preview — bills you've already opened
+
+Use Ruby and the feedback plugin 0.21.6 with Controls 0.11.6. See the [update guide](docs/USER-GUIDE.md#beta-116-changes).
+
+- Issue [#28](https://github.com/AtlasOmnia/ruby-for-hermes/issues/28): New, off by default: `"wider": {"enabled": true}` in the `mail` section of `collectors.json`. Ruby then also looks for bills, renewals and deadlines in Apple Mail that you already opened or that were filed in another folder, for the last 30 days. Spam is only counted, and mail that failed its sender check is normally treated the same way. Bills in work mail are raised only if Ruby texts by iMessage, without a Telegram fallback, and uses a local model. `python -m ruby.mail_scope` lists which folders are checked and which are not. See [the guide](docs/USER-GUIDE.md#find-bills-youve-already-opened). Tested with invented mail only, not with a real mailbox.
+
 ## Beta 11.5 source preview — an alert when checks stop
 
 Use Ruby and the feedback plugin 0.21.5 with Controls 0.11.5. See the [update guide](docs/USER-GUIDE.md#beta-115-changes).

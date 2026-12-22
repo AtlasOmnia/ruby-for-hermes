@@ -1,6 +1,6 @@
 # Ruby
 
-A local-first, generic proactive assistant for Hermes (Beta 11.5 source preview, Ruby 0.21.5: macOS beta and Windows practice preview). On a schedule, deterministic
+A local-first, generic proactive assistant for Hermes (Beta 11.6 source preview, Ruby 0.21.6: macOS beta and Windows practice preview). On a schedule, deterministic
 code builds a situation snapshot (calendar, tasks, reminders, weather, travel time, bills, recent conversations with
 the user's other, optional assistants); a local model decides whether one short offer is worth sending now; Ruby
 sends it on its own Telegram bot (or iMessage, when bound) and learns from the user's emoji reactions.
@@ -222,7 +222,8 @@ prepared `find.json`, `reminders.json` and `travel.json` files instead of starti
 [Hermes connectors](../docs/CONNECTORS.md) can supply Gmail unread inbox metadata, Google Calendar and
 Todoist tasks in a named profile. These experimental reads do not add a Google sign-in to Ruby.
 
-- **Local mail** uses Apple Mail's index and `.emlx` files. Google accounts in Apple Mail were not tested.
+- **Local mail** uses Apple Mail's index and `.emlx` files. Google accounts in Apple Mail were not tested. An opt-in
+  [wider search](../docs/USER-GUIDE.md#find-bills-youve-already-opened) also looks for bills in read mail and other folders.
 - **Local calendar** uses Almanac. Google calendars in Apple Calendar were not tested.
 - **Contacts:** there is no contacts collector.
 - The Day Driver's optional `calendar_id` (`<id>@group.calendar.google.com`) is handed to a separate calendar

@@ -140,6 +140,19 @@ def imsg_binding(profile_home: Path):
     return cfg
 
 
+def work_deliverable(data, channel_binding=None, router=None) -> bool:
+    """Can a check that shows WORK content produce a message at all? Only with a model that may see it (never a cloud
+    route: the router refuses the whole request) and over Ruby's own iMessage binding (owner decision 3). A binding with
+    a Telegram fallback doesn't count: a text that saw WORK content loses that fallback while iMessage is down."""
+    if channel_binding is not None or getattr(getattr(router, "hermes", None), "location", None) == "cloud":
+        return False
+    try:
+        cfg = imsg_binding(paths.profile_home(Path(data) if data is not None else None))
+        return cfg is not None and cfg.fallback != "telegram"
+    except (CredentialsError, OSError):
+        return False
+
+
 def load_credentials(profile_home: Path) -> Credentials:
     cfg = imsg_binding(profile_home)
     if cfg is not None:

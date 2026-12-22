@@ -163,7 +163,7 @@ def real_change(rec: dict) -> bool:
     Routine mail, notes, weather, travel times (a reached leave-by is a ``time_bucket``) and removed records are not."""
     src = rec.get("source")
     if src == "mail":
-        return bool(rec.get("flagged") or rec.get("needs_reply"))
+        return bool(rec.get("flagged") or rec.get("needs_reply") or rec.get("mail_check"))   # issue #28: a find
     if src in ("calendar", "bills") or (is_task_source(src) and src != "session_scan"):
         return True
     return src not in snapshot.DECISION_FIELDS and src not in TRAVEL_SOURCES and bool(rec.get("due"))

@@ -68,6 +68,8 @@ def ok_ref_prefixes(coverage) -> set:
             continue
         if c.get("task_contract") is not None and (c.get("complete") is not True or c.get("windowed") is True):
             continue    # a provider-neutral task source vouches for its absences only when its answer was complete
+        if isinstance(c.get("wider"), dict) and c.get("complete") is False:
+            continue    # issue #28: a failed or cut mail search says nothing about what is gone
         if c.get("source") == "todoist":
             prefix = c.get("ref_prefix", "todoist")
             if prefix in TODOIST_REF_PREFIXES:
@@ -227,6 +229,10 @@ def build(cfg: dict, now: datetime, *, collectors: dict | None = None, task_bind
     cov = sorted((base.coverage(s, bool(res.coverage.get("ok")), res.coverage.get("error"), len(res.records))
                   for s, res in results.items()), key=lambda c: c["source"])
     for c in cov:
+        if c["source"] == "mail" and isinstance(results["mail"].coverage.get("wider"), dict):  # issue #28: codes only
+            c["wider"] = results["mail"].coverage["wider"]
+            if results["mail"].coverage.get("complete") is False:
+                c["complete"] = False
         if c["source"] == "todoist":
             c["ref_prefix"] = todoist_ref_prefix(cfg)
         elif c["source"] in task_labels:

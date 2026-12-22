@@ -1351,7 +1351,7 @@ MIGRATIONS: list[str] = [
     """,
 ]
 SNAPSHOT_RETENTION_DAYS = 14  # spec §3
-SNAPSHOT_DROP_FIELDS = ("body",)  # spec §4: mail bodies are never persisted
+SNAPSHOT_DROP_FIELDS = ("body", "find")  # spec §4: mail bodies are never persisted; nor (issue #28) a find's details
 # spec §4 notes rule: note text (title, folder, body) is never persisted; only the pointer ref + title hash stay.
 SNAPSHOT_DROP_BY_SOURCE = {"notes_obsidian": ("body", "title", "folder"), "notes_apple": ("body", "title", "folder")}
 # Decisions that evaluated (consumed) a slot; failed / skipped / held / leased ticks never consume eligibility.

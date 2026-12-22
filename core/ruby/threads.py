@@ -89,7 +89,8 @@ def collect(conn, records: list, now: datetime, *, shadow: bool, days: int = DEF
     """ref -> {"status", "messages": [...], "commitment"} for the records Ruby already messaged about."""
     if not days or days <= 0:
         return {}
-    by_ref = {r.get("ref"): r for r in records or [] if isinstance(r, dict) and isinstance(r.get("ref"), str)}
+    by_ref = {r.get("ref"): r for r in records or [] if isinstance(r, dict) and isinstance(r.get("ref"), str)
+              and not r.get("mail_check")}   # issue #28: the earlier text quotes the find; the model never sees it
     if not by_ref:
         return {}
     since = store.iso(to_utc(now) - timedelta(days=float(days)))

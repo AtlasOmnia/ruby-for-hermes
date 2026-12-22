@@ -620,7 +620,7 @@ def _related(c: dict, records: list) -> list:
             continue
         # mail only from a known person (as anticipate admits reply candidates); never quote a line carrying a
         # link, an instruction or control characters, whoever sent it
-        if r.get("source") == "mail" and r.get("sender_role") != "person":
+        if r.get("source") == "mail" and (r.get("sender_role") != "person" or r.get("mail_check")):
             continue
         text = r.get("title") if r.get("source") == "todoist" else r.get("subject") if r.get("source") == "mail" \
             else None

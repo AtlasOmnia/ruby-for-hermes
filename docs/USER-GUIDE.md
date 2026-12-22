@@ -10,15 +10,21 @@ quiet hours, privacy and delivery rules before sending a message.
 A fresh install is **practice mode** with every scheduled job paused: Ruby prepares messages and stores them instead of
 sending them. Choosing Max does not turn on live messages.
 
-**Beta 11.5 source preview.** Start with the [Beta 11.5 changes](#beta-115-changes), the [Beta 11.4 changes](#beta-114-changes), the [Beta 11.3 changes](#beta-113-changes), the [Beta 11.2 changes](#beta-112-changes), the [Beta 11.1 fixes](#beta-111-fixes) and [levels, suggestions and web lookups](#levels-suggestions-and-web-lookups), then the [Beta 10.5 community updates](#beta-105-community-updates). [Try the follow-through demos](../README.md#try-follow-through-in-beta-102) to see grouped checks and simulated delivery recovery. The [offline action simulator](../README.md#try-the-beta-9-simulator) runs from source, not from your installed Ruby profile. This guide also covers features from Betas 6 through 8.
+**Beta 11.6 source preview.** Start with the [Beta 11.6 changes](#beta-116-changes), the [Beta 11.5 changes](#beta-115-changes), the [Beta 11.4 changes](#beta-114-changes), the [Beta 11.3 changes](#beta-113-changes), the [Beta 11.2 changes](#beta-112-changes), the [Beta 11.1 fixes](#beta-111-fixes) and [levels, suggestions and web lookups](#levels-suggestions-and-web-lookups), then the [Beta 10.5 community updates](#beta-105-community-updates). [Try the follow-through demos](../README.md#try-follow-through-in-beta-102) to see grouped checks and simulated delivery recovery. The [offline action simulator](../README.md#try-the-beta-9-simulator) runs from source, not from your installed Ruby profile. This guide also covers features from Betas 6 through 8.
 For the earlier tagged prerelease, see [Beta 5](https://github.com/AtlasOmnia/ruby-for-hermes/releases/tag/v0.1.0-beta.5).
 Platforms: macOS beta, [Linux and Docker](LINUX.md), and native Windows
 practice preview. See [CHANGELOG.md](../CHANGELOG.md). License: [MIT](../LICENSE).
 
 ## Levels, suggestions and web lookups
 
-Keep Ruby and its feedback plugin at 0.21.5 together with Controls 0.11.5. This preview includes the Beta 10.4 and
+Keep Ruby and its feedback plugin at 0.21.6 together with Controls 0.11.6. This preview includes the Beta 10.4 and
 10.5 changes below.
+
+### Beta 11.6 changes
+
+Update as in [Update](#update). Nothing changes until you turn it on: Ruby can now
+[look for bills you've already opened](#find-bills-youve-already-opened) in Apple Mail
+(issue [#28](https://github.com/AtlasOmnia/ruby-for-hermes/issues/28)).
 
 ### Beta 11.5 changes
 
@@ -260,7 +266,7 @@ how often Ruby checks in. `rubyctl.py status` reports the optional job and missi
 - Time zone: Ruby's schedule follows the zone saved in Ruby's settings, not the host's time zone. In Beta 5 and on a
   fresh install that is `America/New_York`. On this branch you can choose another zone; see
   [Change Ruby's time zone](#change-rubys-time-zone).
-- This branch includes the [Beta 11.5 changes](#beta-115-changes), the [Beta 11.4 changes](#beta-114-changes), the [Beta 11.3 changes](#beta-113-changes), the [Beta 11.2 changes](#beta-112-changes), the [Beta 11.1 fixes](#beta-111-fixes), [Beta 11 levels, suggestions and web lookups](#levels-suggestions-and-web-lookups), [Beta 10.5 community updates](#beta-105-community-updates), [Beta 10.4 TickTick support](https://github.com/AtlasOmnia/ruby-for-hermes/wiki/Beta-10.4-Preview), [Beta 10.3 integrations and feedback](https://github.com/AtlasOmnia/ruby-for-hermes/wiki/Beta-10.3-Preview), the [Beta 10.2 practice examples](../README.md#try-follow-through-in-beta-102), the [Beta 9 simulator](../core/docs/design/beta9-simulation.md), the [Beta 8 preview](#beta-8-preview), the [Beta 7 preview](#beta-7-preview) and [Beta 6 features](#beta-6-features-on-this-branch). Beta 5 added Missions.
+- This branch includes the [Beta 11.6 changes](#beta-116-changes), the [Beta 11.5 changes](#beta-115-changes), the [Beta 11.4 changes](#beta-114-changes), the [Beta 11.3 changes](#beta-113-changes), the [Beta 11.2 changes](#beta-112-changes), the [Beta 11.1 fixes](#beta-111-fixes), [Beta 11 levels, suggestions and web lookups](#levels-suggestions-and-web-lookups), [Beta 10.5 community updates](#beta-105-community-updates), [Beta 10.4 TickTick support](https://github.com/AtlasOmnia/ruby-for-hermes/wiki/Beta-10.4-Preview), [Beta 10.3 integrations and feedback](https://github.com/AtlasOmnia/ruby-for-hermes/wiki/Beta-10.3-Preview), the [Beta 10.2 practice examples](../README.md#try-follow-through-in-beta-102), the [Beta 9 simulator](../core/docs/design/beta9-simulation.md), the [Beta 8 preview](#beta-8-preview), the [Beta 7 preview](#beta-7-preview) and [Beta 6 features](#beta-6-features-on-this-branch). Beta 5 added Missions.
 - Beta 4 adds [optional Hermes connectors](CONNECTORS.md) and [Linux setup](LINUX.md).
 - Beta 3 adds deadline tracking, owner-approved corrections, checked Todoist changes, demo
   isolation and missed-check reporting. See
@@ -1185,6 +1191,60 @@ zone, and the monitor can alert too early.
 If you pause Ruby's job with `hermes cron pause`, the monitor treats that as an outage. Pause Ruby itself instead, or turn
 the monitor off. Turn it off before you go back to a Ruby version that doesn't have it. `uninstall` turns
 it off; if you scheduled the command yourself, remove that entry yourself.
+
+### Find bills you've already opened
+
+Off by default, Apple Mail on a Mac only. Normally Ruby sees inbox mail from the last 24 hours that is unread or
+flagged. The wider search also looks for bills, renewals and deadlines you have already opened, or that were filed in
+another folder. To turn it on, add `wider` to the `mail` section of `collectors.json`:
+
+```json
+"mail": {"wider": {"enabled": true}}
+```
+
+Keep the settings already in your `mail` section. Set `enabled` to `false`, or remove `wider`, to turn it off.
+
+| Setting | Default | What it does |
+|---|---|---|
+| `days` | 30 | How far back to look, 1 to 90 days, read or unread |
+| `limit` | 15 | Most emails to consider at a time per privacy category (personal, business, work), 1 to 50 |
+| `skip_folders` | none | Folder names never to search |
+| `spam_folders` | none | Extra folder names to treat as spam |
+
+- **Folders:** every folder except Sent, Drafts, Outbox and Trash, in every account not set to `ignore`.
+- **Spam is only a number.** Ruby may say that two messages in spam look like bills. She never says who sent them or
+  what they say, and her model gets only the count. Common spam folder names are recognised in several languages, but not
+  every name. **Before you turn this on, run the command below with `--preview`** and look for your spam folder under “Counted only”. If
+  it isn't there, add it to `spam_folders`.
+- **Nothing found is presented as genuine.** The message about an email Ruby found is a fixed wording, not her model's.
+  It says the sender isn't verified and the bill may already be handled. Her model learns that a possible bill came in
+  and when, not its subject, sender or folder. If you then chat with Ruby, the message she sent is part of that chat, as
+  with any of her messages. Mail with a failed sender check is normally only counted, like spam. A convincing
+  fake can still pass that check.
+- **Links are disarmed.** Web addresses and phone numbers are removed from the quoted subject, and the sender is shown
+  like `citypower[.]example`, so your phone doesn't turn it into a link.
+- **Each email is raised once,** and at most three a day. A text about one never uses up the day's last
+  text if your limit is two or more. A spam count returns after a week at the earliest, and only if it has grown or a month
+  has passed.
+- **Read-only.** Nothing is marked, moved or changed.
+- **Work mail needs iMessage and a local model.** Ruby sends anything about work only by iMessage, and her checks and
+  briefs never show it to a cloud model. Without both, or if you set Telegram as the fallback for iMessage, bills found in work mail, or in an account you haven't given a category, are not raised. If Ruby delivers to
+  Hermes inbox notifications, only bills in personal mail are.
+
+To see which folders are checked, counted or not checked, run this from Ruby's folder with her profile set. Add
+`--preview` to see how it would be with the search on, without turning it on:
+
+```bash
+python -m ruby.mail_scope
+```
+
+On a day with nothing to report, the morning brief also names what was not checked in mail.
+
+Limits: Ruby looks at the subject line only and knows English terms, so a bill titled “Hello from Example Energy” is
+missed, and some other mail may be taken for a bill. In a test on 52 made-up bill subjects written without seeing her
+rules, she found 32, and she wrongly flagged 17 of 52 other emails. Treat this as an extra net, not a full check. In a message
+about something else, her model could still refer loosely to “a bill email”; it doesn't know which one. She can't tell whether a bill was paid. The sender check is skipped
+if you turned mail bodies off or Mail hasn't stored the message on your Mac.
 
 ## Safe by default
 

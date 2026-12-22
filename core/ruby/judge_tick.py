@@ -144,7 +144,7 @@ from . import am_reconcile, schedule_evidence
 from . import (acting, actions, caps, changes, commitments, controls, cooldown, findings, handling, judge, learned,
                local_chat, planning_policy, patterns, prompt, questions, saferender, sender, snapshot, steering, store,
                suggestions, task_sources, threads, validate, wake)
-from .collectors import base
+from .collectors import base, mail_wider
 from .router import Router
 from .schedule import WEEKDAY_LANES, current_zone, band_at, to_local, to_utc, weekday_lane_ok
 
@@ -482,9 +482,35 @@ def _live_today(conn, now: datetime) -> int:
                         "AND created_at < ?", (store.iso(lo), store.iso(hi))).fetchone()[0]
 
 
+def _finds_fit(conn, cfg: dict, now: datetime) -> bool:
+    """Issue #28: may a check-in be about a wider-search mail find? Old mail never takes the day's last text: with a
+    limit of two or more, one always stays for everything else. Same limits as ``_delivery_block``, and the ledger every
+    surface shares (its rows don't expire as offers do). Never raises."""
+    if cfg.get("mode") == "shadow":
+        return True
+    try:
+        band = band_at(now)
+        today = _live_today(conn, now)
+        lim = caps.offer_limits(conn, cfg, band, now)
+        day = lim["source"] == "controls"
+        cap = lim["cap"] if day else caps.cap_for(band, cfg["mode"], cfg["ramp"])
+        sent = today if day else _pilot_counts(conn, band.name, now)[0]
+        if not day and cap < 2:   # the evening's only text
+            return False
+        if caps.first_day_block(cfg, now, today + 1):
+            return False
+        used = caps.global_used(conn, now)
+        total = used["day_cap"]
+        total -= max(caps._urgent_now(conn, now, total), caps._reserve_now(conn, now, total))
+        return cap - sent >= min(2, cap) and total - used["counted_today"] >= min(2, total)
+    except Exception:  # noqa: BLE001 — unknown limits: the other messages come first
+        return False
+
+
 class _Snap:
     def __init__(self, conn, rec, ccfg, collectors, jcfg, band_name, intake_cfg=None, shadow=False, task_binding=None,
-                 level=None, suggest=False, lookup=False):
+                 level=None, suggest=False, lookup=False, finds=None):
+        self.finds = finds or {}   # issue #28: which mail finds this check may offer (``mail_wider.trim``)
         self.conn, self.rec, self.ccfg, self.collectors, self.jcfg, self.band, self.intake_cfg = (
             conn, rec, ccfg, collectors, jcfg, band_name, intake_cfg)
         self.task_binding = task_binding
@@ -535,11 +561,13 @@ class _Snap:
         except Exception:  # noqa: BLE001 — a marker problem never breaks a tick
             pass
         cands, deferred = candidate_records(self.conn, now, self.intake_cfg, band=self.band)
-        records = snap["records"] + cands
+        found = mail_wider.trim(self.conn, snap["records"], now, shadow=self.shadow, ccfg=self.ccfg,
+                                band=self.band, **self.finds)   # issue #28
+        records = found + cands
         try:  # S14 spec §17: ``deferrals`` record feature in hint mode only; a failure never breaks a tick
             records = changes.annotate(self.conn, records, self.jcfg, now, shadow=self.shadow)
         except Exception:  # noqa: BLE001
-            records = snap["records"] + cands
+            records = found + cands
         if self.suggest:   # T4: code-computed candidate days on eligible records (only code sets the field)
             records = suggestions.annotate(records, now)
         self.last_records = records
@@ -630,10 +658,14 @@ def run(conn, rec: dict, *, cfg: dict, ccfg: dict, jcfg: dict, router, now: date
         held=lambda: False, data=None, transport=None, capture: bool = True, intake_cfg: dict | None = None,
         task_binding=None, channel_binding=None, try_brief=None, tick_start=None, preview=None) -> None:
     band_name = band_at(now).name
+    from . import native_offers
     level = None if preview is not None else tick_level(conn, data, now)   # T3: live path only, read once
     snapper = _Snap(conn, rec, ccfg, collectors, jcfg, band_name, intake_cfg, shadow=cfg.get("mode") == "shadow",
                     task_binding=task_binding, level=level, suggest=_suggest(conn, level, cfg, data),
-                    lookup=_lookup(level, data, now))
+                    lookup=_lookup(level, data, now),
+                    finds={"work": sender.work_deliverable(data, channel_binding, router),
+                           "personal_only": isinstance(channel_binding, native_offers.NativeRoute),
+                           "fits": _finds_fit(conn, cfg, now)})
     try:
         _run(conn, rec, snapper, cfg=cfg, jcfg=jcfg, router=router, now=now, clock=clock, held=held, data=data,
              transport=transport, band_name=band_name, channel_binding=channel_binding,
@@ -839,6 +871,13 @@ def _run(conn, rec: dict, snapper: "_Snap", *, cfg: dict, jcfg: dict, router, no
                 _finish(rec, "failed", "context_retry", "failed", cur())
                 return
             continue
+        # Issue #28: a message about another item that cites a mail find keeps its place, but the text is the model's own
+        # and the find is unverified. The citation goes (so a held find never holds the other item) and the text below
+        # is the item's own code-built reminder.
+        cited_find = (j.outcome == "ok" and not mail_wider.is_find(p.refs.get(j.item_ref))
+                      and mail_wider.cites_find(getattr(j, "related_refs", None), p.refs))
+        if cited_find:
+            j.related_refs = [ref for ref in j.related_refs if not mail_wider.is_find(p.refs.get(ref))]
         # refocus needs a second request still unspent: after a stale-snapshot re-judge (2 requests) it is barred, but
         # a long pre-judge wait (rejudged set before any request) leaves it available
         if (j.outcome == "ok" and j.decision in ("offer", "question") and not refocused and requests == 1
@@ -879,7 +918,25 @@ def _run(conn, rec: dict, snapper: "_Snap", *, cfg: dict, jcfg: dict, router, no
     rec["item_ref"] = j.item_ref
     item = {**p.refs[j.item_ref], "_today": to_local(now).date()}
     lead_at = to_local(now)   # F13: the code-built lead writes the due as of the check's local time
-    j.text = clean_model_text(j.text, item=item)   # F9: no model-written label, practice note, reply line
+    # Issue #28: about a wider-search find the model only picks. Code writes the text and nothing else rides on it.
+    found = mail_wider.is_find(item)
+    if found:
+        j.trigger, j.related_refs = "mail_check", []
+        spare = steering.learned_flag(conn, rec.get("coverage"), cur(), dropped_by_source=p.dropped_by_source)
+        j.decision, j.proposed_action, j.day_suggestion, j.event_lookup, j.ask_when = "offer", None, None, None, False
+        j.text = mail_wider.choose(item, lambda s: len(
+            actions.with_line(s, spare) if spare else s) <= prompt.MAX_TEXT and validate.validate(
+            s, kind="offer", item=item, records=records + snapper.restricted, home_addresses=jcfg["home_address"],
+            employee_names=jcfg["employee_names"], lane_label=label).ok)
+        if j.text is None:
+            rec["validator_rule"] = "mail_check"
+            _finish(rec, "failed", "validator:mail_check", "failed", cur())
+            return
+        rec["render_step"] = "mail_check"
+    elif cited_find:
+        j.text, j.ask_when = "", False   # always an offer: a question carries no citations (``judge.judge``)
+    else:
+        j.text = clean_model_text(j.text, item=item)   # F9: no model-written label, practice note, reply line
     model_text = j.text
     # the code's own measure (``wake.time_critical``: a leave-by, or an event within the hour); never the model's flag
     time_critical = bool(j.time_critical) and not bool(item.get("intake_source"))
@@ -894,11 +951,11 @@ def _run(conn, rec: dict, snapper: "_Snap", *, cfg: dict, jcfg: dict, router, no
         else:
             j.decision = "offer"
     # naming applies on the live path to items that may be named at all (never WORK-lane, local_only, pointer_only)
-    nameable = preview is None and not (item.get("lane") == "work" or item.get("local_only")
+    nameable = preview is None and not found and not (item.get("lane") == "work" or item.get("local_only")
                                         or validate.pointer_only(item))
     # Opt-in: a wording the English checks cannot read is never sent: an offer keeps its place with a wording built from the
     # record (below), a question is not asked. Silence as judged, except that a time-critical item is still reminded of.
-    unread = jcfg.get("english_only") is True and _unread(j.text, item, p.refs)
+    unread = cited_find or (not found and jcfg.get("english_only") is True and _unread(j.text, item, p.refs))
     if unread and j.decision == "question":
         if not time_critical or j.category == "health":   # a health question never gains a wording naming the item
             rec["guard_codes"] = ("language",)
@@ -910,7 +967,7 @@ def _run(conn, rec: dict, snapper: "_Snap", *, cfg: dict, jcfg: dict, router, no
     # Judge statements are about the selected record. Deterministic summaries
     # (e.g. Max resets) can legitimately describe many unrelated due dates.
     related = getattr(j, "related_refs", None) or ()
-    rule = ("completed_action_claim" if validate.CLAIM_RE.search(j.text) else
+    rule = None if found else ("completed_action_claim" if validate.CLAIM_RE.search(j.text) else
             schedule_evidence.refusal(j.text, item, list(p.refs.values()), related_refs=related))
     if rule == "unconfirmed_deadline" and j.decision in ("offer", "question") and nameable:
         # F12: the wording guard removes what the evidence check refuses (``offer_text.without_unsupported``) and the
@@ -979,7 +1036,9 @@ def _run(conn, rec: dict, snapper: "_Snap", *, cfg: dict, jcfg: dict, router, no
         action = None
     if unread:
         j.text = _record_wording(item, p.refs, cur(), time_critical)
-    if j.decision == "offer":
+        if cited_find and not j.text and item.get("source") != "bills":   # a bill is named by the wording guard below
+            j.text = offer_text.untitled_reminder(item, lead_at, clock=False) or ""
+    if j.decision == "offer" and not found:
         from . import am_dates
         j.text = am_dates.correct(j.text, to_local(now))
         if len(j.text) > prompt.MAX_TEXT:
@@ -990,7 +1049,7 @@ def _run(conn, rec: dict, snapper: "_Snap", *, cfg: dict, jcfg: dict, router, no
     base_text = j.text
     unnamed = False   # F9: the guarded wording cannot name its item (``offer_text.name_item``)
     sugg = action.get("suggestion") if action is not None else (lookup or {}).get("sentence")   # T4 / T6b
-    if j.decision == "offer" and j.item_ref in p.reconciliation and validate.validate(
+    if j.decision == "offer" and not found and j.item_ref in p.reconciliation and validate.validate(
             j.text, kind="offer", item=item, records=records + snapper.restricted,
             home_addresses=jcfg["home_address"], employee_names=jcfg["employee_names"], lane_label=label).ok:
         base_text = am_reconcile.wording(j.text, j.item_ref, p.reconciliation)
@@ -998,7 +1057,7 @@ def _run(conn, rec: dict, snapper: "_Snap", *, cfg: dict, jcfg: dict, router, no
     # ..."): the wording guard reads the suggestion itself, which the record's own text grounds, and the lead stays.
     lead = base_text[:-len(j.text)] if base_text != j.text and base_text.endswith(j.text) else ""
     ask = False
-    if j.decision == "offer":
+    if j.decision == "offer" and not found:
         from . import offer_text
 
         private_work = _work_offer(item) and shadow_mode and (
@@ -1102,7 +1161,9 @@ def _run(conn, rec: dict, snapper: "_Snap", *, cfg: dict, jcfg: dict, router, no
     def revalidate(text: str):  # Same checks for ladder selection and the final send claim.
         # The wording guard's own ``Reminder: <name> — <due>.`` lead is built by code from this record and the check's
         # time alone; the evidence check reads the rest (the model's sentences and every added line).
-        rule = schedule_evidence.refusal(_without_reminder(text, item, lead_at), item, records, related_refs=related)
+        # A find's text is code-built and quotes the subject as unverified: it claims no deadline (issue #28).
+        rule = None if found else schedule_evidence.refusal(_without_reminder(text, item, lead_at), item, records,
+                                                            related_refs=related)
         if rule:
             return validate.Verdict(False, rule)
         return validate.validate(text, kind=j.decision, item=item, records=vrecords,
@@ -1276,7 +1337,7 @@ def _run(conn, rec: dict, snapper: "_Snap", *, cfg: dict, jcfg: dict, router, no
                     reason = "stale_evidence"
                 elif j.item_ref not in refreshed.refs or schedule_evidence.refusal(
                         # F12: a rewritable item is checked on the text that will be sent, the code-built lead aside
-                        _without_reminder(text, item, lead_at) if nameable else j.text,
+                        "" if found else _without_reminder(text, item, lead_at) if nameable else j.text,
                         {**refreshed.refs[j.item_ref], "_today": to_local(at).date()},
                         list(refreshed.refs.values()), related_refs=related):
                     reason = "stale_evidence"

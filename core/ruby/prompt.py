@@ -634,10 +634,11 @@ def _allocate(sizes: dict, order: list, budget: int) -> dict:
 
 
 def render_record(rec: dict, annotation: dict | None, changed: bool) -> str:
-    # fp: S10 drift hash; evidence_sources: S17 R6 provenance tokens — metadata for code, not content for the model
+    # fp: S10 drift hash; evidence_sources: S17 R6 provenance tokens — metadata for code, not content for the model;
+    # find: issue #28, the unverified subject, sender and folder of a wider-search find -- for code's own wording only
     # R6 r3 (review R2 finding 1): a WORK-lane record is serialized without any place field
     # (``validate.model_view``): the model never sees a WORK calendar event's location (nor a WORK leave-by record's)
-    payload = {k: v for k, v in validate.model_view(rec).items() if k not in ("fetched_at", "fp", "evidence_sources")}
+    payload = {k: v for k, v in validate.model_view(rec).items() if k not in ("fetched_at", "fp", "evidence_sources", "find")}
     if rec.get("source") == "dream_connect":
         payload["schedule_status"] = "suggestion only; not booked, accepted or due"
     payload.update(annotation or {"buckets": [], "minutes_until": None})
