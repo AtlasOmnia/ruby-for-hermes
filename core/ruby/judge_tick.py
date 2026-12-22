@@ -996,7 +996,10 @@ def _run(conn, rec: dict, snapper: "_Snap", *, cfg: dict, jcfg: dict, router, no
             v = validate.validate(base_text, kind="offer", item=item, records=records + snapper.restricted,
                                   home_addresses=jcfg["home_address"], employee_names=jcfg["employee_names"],
                                   lane_label=label)
-            if not v.ok:
+            if not v.ok and not (
+                says_nothing and v.rule == "pointer_only_template"
+                and action is None and lookup is None and not ask
+            ):
                 rec["validator_rule"] = v.rule
                 _finish(rec, "failed", f"validator:{v.rule}", "failed", cur())
                 return
@@ -1050,14 +1053,14 @@ def _run(conn, rec: dict, snapper: "_Snap", *, cfg: dict, jcfg: dict, router, no
         v = revalidate(text) if nameable else validate.validate(
             text, kind=j.decision, item=item, records=vrecords, home_addresses=jcfg["home_address"],
             employee_names=jcfg["employee_names"], lane_label=label)
-    if (v.ok and _NOTHING_NEEDED_RE.search(text) and not re.search(r"[?？؟]", text) and action is None
-            and lookup is None):
+    if ((v.ok or v.rule == "pointer_only_template") and _NOTHING_NEEDED_RE.search(text)
+            and not re.search(r"[?？؟]", text) and action is None and lookup is None):
         # F8 (worth a message), judge path only: a text that itself says nothing is pressing or needed, with no
         # question and no proposal the user can accept, is silence. Kept out of validate.py, which every other sender
         # (digest, day plan, rhythm) shares and which stays byte-pinned. F11 (G3-6): a proposal counts only when code
         # bound one (an action, a day suggestion rides on one, or a lookup), never by the words of the text.
         v = validate.Verdict(False, "nothing_needed")
-    if says_nothing and (v.ok or _work_offer(item)) and action is None and lookup is None and not ask:
+    if says_nothing and (v.ok or _work_offer(item) or v.rule == "pointer_only_template") and action is None and lookup is None and not ask:
         # The same silence when the wording guard rewrote (or, for WORK, the validator refused) that text. ``ask`` is
         # the question code itself added to it.
         v = validate.Verdict(False, "nothing_needed")
