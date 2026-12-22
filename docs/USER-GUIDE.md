@@ -10,15 +10,23 @@ quiet hours, privacy and delivery rules before sending a message.
 A fresh install is **practice mode** with every scheduled job paused: Ruby prepares messages and stores them instead of
 sending them. Choosing Max does not turn on live messages.
 
-**Beta 11.6 source preview.** Start with the [Beta 11.6 changes](#beta-116-changes), the [Beta 11.5 changes](#beta-115-changes), the [Beta 11.4 changes](#beta-114-changes), the [Beta 11.3 changes](#beta-113-changes), the [Beta 11.2 changes](#beta-112-changes), the [Beta 11.1 fixes](#beta-111-fixes) and [levels, suggestions and web lookups](#levels-suggestions-and-web-lookups), then the [Beta 10.5 community updates](#beta-105-community-updates). [Try the follow-through demos](../README.md#try-follow-through-in-beta-102) to see grouped checks and simulated delivery recovery. The [offline action simulator](../README.md#try-the-beta-9-simulator) runs from source, not from your installed Ruby profile. This guide also covers features from Betas 6 through 8.
+**Beta 11.7 source preview.** Start with the [Beta 11.7 changes](#beta-117-changes), the [Beta 11.6 changes](#beta-116-changes), the [Beta 11.5 changes](#beta-115-changes), the [Beta 11.4 changes](#beta-114-changes), the [Beta 11.3 changes](#beta-113-changes), the [Beta 11.2 changes](#beta-112-changes), the [Beta 11.1 fixes](#beta-111-fixes) and [levels, suggestions and web lookups](#levels-suggestions-and-web-lookups), then the [Beta 10.5 community updates](#beta-105-community-updates). [Try the follow-through demos](../README.md#try-follow-through-in-beta-102) to see grouped checks and simulated delivery recovery. The [offline action simulator](../README.md#try-the-beta-9-simulator) runs from source, not from your installed Ruby profile. This guide also covers features from Betas 6 through 8.
 For the earlier tagged prerelease, see [Beta 5](https://github.com/AtlasOmnia/ruby-for-hermes/releases/tag/v0.1.0-beta.5).
 Platforms: macOS beta, [Linux and Docker](LINUX.md), and native Windows
 practice preview. See [CHANGELOG.md](../CHANGELOG.md). License: [MIT](../LICENSE).
 
 ## Levels, suggestions and web lookups
 
-Keep Ruby and its feedback plugin at 0.21.6 together with Controls 0.11.6. This preview includes the Beta 10.4 and
+Keep Ruby and its feedback plugin at 0.21.7 together with Controls 0.11.7. This preview includes the Beta 10.4 and
 10.5 changes below.
+
+### Beta 11.7 changes
+
+Update as in [Update](#update). Your goals, your notes and whether they are on stay as they are. Ruby Controls has a short
+step to [give Ruby a starting point](#give-ruby-a-starting-point)
+(issue [#26](https://github.com/AtlasOmnia/ruby-for-hermes/issues/26)): new users see it on Home, and everyone can open
+it from **Setup**. If it says that goals or topics are turned off, see
+[Turn goals and topics on or off](#turn-goals-and-topics-on-or-off). A brand-new install starts with both on.
 
 ### Beta 11.6 changes
 
@@ -266,7 +274,7 @@ how often Ruby checks in. `rubyctl.py status` reports the optional job and missi
 - Time zone: Ruby's schedule follows the zone saved in Ruby's settings, not the host's time zone. In Beta 5 and on a
   fresh install that is `America/New_York`. On this branch you can choose another zone; see
   [Change Ruby's time zone](#change-rubys-time-zone).
-- This branch includes the [Beta 11.6 changes](#beta-116-changes), the [Beta 11.5 changes](#beta-115-changes), the [Beta 11.4 changes](#beta-114-changes), the [Beta 11.3 changes](#beta-113-changes), the [Beta 11.2 changes](#beta-112-changes), the [Beta 11.1 fixes](#beta-111-fixes), [Beta 11 levels, suggestions and web lookups](#levels-suggestions-and-web-lookups), [Beta 10.5 community updates](#beta-105-community-updates), [Beta 10.4 TickTick support](https://github.com/AtlasOmnia/ruby-for-hermes/wiki/Beta-10.4-Preview), [Beta 10.3 integrations and feedback](https://github.com/AtlasOmnia/ruby-for-hermes/wiki/Beta-10.3-Preview), the [Beta 10.2 practice examples](../README.md#try-follow-through-in-beta-102), the [Beta 9 simulator](../core/docs/design/beta9-simulation.md), the [Beta 8 preview](#beta-8-preview), the [Beta 7 preview](#beta-7-preview) and [Beta 6 features](#beta-6-features-on-this-branch). Beta 5 added Missions.
+- This branch includes the [Beta 11.7 changes](#beta-117-changes), the [Beta 11.6 changes](#beta-116-changes), the [Beta 11.5 changes](#beta-115-changes), the [Beta 11.4 changes](#beta-114-changes), the [Beta 11.3 changes](#beta-113-changes), the [Beta 11.2 changes](#beta-112-changes), the [Beta 11.1 fixes](#beta-111-fixes), [Beta 11 levels, suggestions and web lookups](#levels-suggestions-and-web-lookups), [Beta 10.5 community updates](#beta-105-community-updates), [Beta 10.4 TickTick support](https://github.com/AtlasOmnia/ruby-for-hermes/wiki/Beta-10.4-Preview), [Beta 10.3 integrations and feedback](https://github.com/AtlasOmnia/ruby-for-hermes/wiki/Beta-10.3-Preview), the [Beta 10.2 practice examples](../README.md#try-follow-through-in-beta-102), the [Beta 9 simulator](../core/docs/design/beta9-simulation.md), the [Beta 8 preview](#beta-8-preview), the [Beta 7 preview](#beta-7-preview) and [Beta 6 features](#beta-6-features-on-this-branch). Beta 5 added Missions.
 - Beta 4 adds [optional Hermes connectors](CONNECTORS.md) and [Linux setup](LINUX.md).
 - Beta 3 adds deadline tracking, owner-approved corrections, checked Todoist changes, demo
   isolation and missed-check reporting. See
@@ -655,6 +663,40 @@ the page says "Saved. Ruby follows this from its next check-in."
 Not everything uses the bar. Small additions, such as a new goal, a step or a note, apply with one press. Anything
 that is hard to undo asks you first, right next to the button you pressed. Deleting a goal, turning on a routine and
 changing a connection all work that way.
+
+### Give Ruby a starting point
+
+The first time you open Ruby Controls, Home offers **Give Ruby a starting point**. You can add one goal with its first
+step, one topic Ruby should mention and one topic she should leave alone. Leave out anything you like.
+
+1. Select **Get started**, or **Not now** to skip it. Skipping changes nothing in Ruby.
+2. Fill in what you want and select **See what will be saved**.
+3. Read the exact text, then select **Yes, save this**. Nothing is saved before that.
+
+To open it again, go to **Setup** and select **Open** under **First goal and topics**. It only adds: goals and topics you
+already have stay as they are. If you wrote your notes in your own layout, it leaves them alone; edit them under **Style**.
+Saving gives Ruby no new permissions, starts no jobs, changes no message limits and sends nothing. The Hermes app remembers
+on that computer that you skipped the card.
+
+Topics guide what Ruby says; they don't block a subject completely. Ruby uses goals in
+day planning and in the **Morning summary** routine, if you have those on.
+
+### Turn goals and topics on or off
+
+A brand-new install starts with goals and the **What Ruby should bring up** notes on. If you installed Ruby before
+Beta 11.7, they may be off; updating doesn't change that. In a terminal, in the folder of Ruby's checkout:
+
+```
+HERMES_PY=~/.hermes/hermes-agent/venv/bin/python
+"$HERMES_PY" core/rubyctl.py goals on
+"$HERMES_PY" core/rubyctl.py notes on
+```
+
+On Windows, use `& "$env:LOCALAPPDATA\hermes\hermes-agent\venv\Scripts\python.exe" core\rubyctl.py goals on`. In
+Docker, use the Python and the `--hermes-home` option from the [Linux guide](LINUX.md).
+
+Use `off` to turn either one off again. Your goals and notes are kept. While goals are on, you can also change them with
+`rubyctl.py goals`. While notes are on, Ruby's check-ins and daily messages use them. `notes status` shows which it is.
 
 ### Goals and routines
 

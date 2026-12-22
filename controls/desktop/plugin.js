@@ -593,6 +593,18 @@ const CSS = `
 /* lane b repair: the new goal's kind label sits beside its select; disabled editor fields read as locked. */
 .rc .rc-b-add>label.rc-b-kind{font-size:13px;color:var(--ui-text-secondary)}
 .rc [data-rc=topics] :is(input,textarea):disabled{opacity:.6;cursor:not-allowed}
+/* First goal and topics */
+.rc-shell .rc [data-rc=start]>h2:focus{outline:none}
+.rc [data-rc=start] h3{font-size:14px;font-weight:600;margin:16px 0 4px}
+.rc [data-rc=start] label{display:block;margin:8px 0 3px}
+.rc [data-rc=start] :is(input,select){width:100%;min-width:0;box-sizing:border-box;min-height:34px;padding:6px 9px;border:1px solid var(--ui-stroke-secondary);border-radius:6px;background:var(--ui-bg-editor);color:var(--ui-text-primary);font:inherit}
+.rc [data-rc=start]>.rc-row{margin-top:14px}
+.rc .rc-start-two{display:grid;grid-template-columns:minmax(0,1fr) 180px;gap:0 12px}
+.rc dl.rc-start-list{display:block;margin:10px 0 12px;border:1px solid var(--ui-stroke-tertiary);border-radius:8px}
+.rc .rc-start-list>div{padding:9px 12px}
+.rc .rc-start-list>div+div{border-top:1px solid var(--ui-stroke-tertiary)}
+.rc .rc-start-list dd{font-weight:600}
+@container rcpane (max-width:610px){.rc .rc-start-two{grid-template-columns:minmax(0,1fr)}}
 /* lane:c */
 .rc .rc-c-rows{display:flex;flex-direction:column;min-width:0}
 .rc .rc-c-item{min-width:0;padding:12px 0;border-top:1px solid var(--ui-stroke-tertiary)}
@@ -3162,6 +3174,7 @@ export function ControlsRoot({ ctx }) {
       setPvs((cur) => (cur ? { ...cur, stale: x.code || 'unreachable' } : null))
     } finally { pflight.current -= 1 }
   }, [ctx])
+  const start = useStart({ ctx, v5, profile, reload: load5 })   // the first goal and topics step: offered on Home, kept under Setup
   useEffect(() => {
     seq.current += 1
     mseq.current += 1
@@ -3247,8 +3260,8 @@ export function ControlsRoot({ ctx }) {
   const settings = e(ControlsPage, { key: 'page', ctx, place: shown, hosted, onCaps, api: page, forYou: hosted ? forYou : [], go: hosted ? go : null })
   const kids = shown === 'helps' ? [onPrep ? e(MissionsPanel, { key: 'ms', ctx, m: ms.m, stale: ms.stale || null, reload: loadMs }) : v5Panel(shownSub === 'routines' ? 'ideas' : 'goals'), settings]
     : shown === 'style' ? [settings, v5Panel('steering')]
-      : shown === 'setup' ? [v5Panel('activity'), livePv ? e(ProvidersPanel, { key: 'pv', ctx, p: pvs.p, stale: pvs.stale || null, reload: loadPv }) : null, settings]
-        : [settings]
+      : shown === 'setup' ? [live5 ? e(StartSetup, { key: 'start', start }) : null, v5Panel('activity'), livePv ? e(ProvidersPanel, { key: 'pv', ctx, p: pvs.p, stale: pvs.stale || null, reload: loadPv }) : null, settings]
+        : [hosted && live5 ? e(StartHome, { key: 'start', start, go }) : null, settings]
   return e('div', hosted ? { className: 'rc-shell', 'data-view': shown, 'data-sub': shownSub || undefined } : {}, bar, head, subBar, off,
     e('div', { className: 'rc-place', 'data-place': shown }, kids.filter(Boolean)))
 }
@@ -4068,6 +4081,358 @@ function SteeringTab({ desc, s, busy, frozen = false, stale = false, run, slot, 
         e('p', { className: 'rc-muted', 'data-rc': 'topics-use' }, s.mechanism)) : null),
     bMutes(s.mutes))
 }
+// ---- First goal and topics (issue #26): a short, skippable step for a new user. It keeps nothing of its own: a goal and
+// its first step go through the goals preview and commit, topics through the notes preview and commit, all after one
+// confirm that shows the exact text. It has no route, no job, no permission and no setting. Only "hide the card on
+// Home" is remembered, by the Hermes app on this computer (ctx.storage), never by Ruby.
+const START_HIDE = 'start.hidden'
+const START_EMPTY = { title: '', category: 'other', step: '', tell: '', never: '' }
+const START_TOPIC_MAX = 200
+const START_CLI = '~/.hermes/hermes-agent/venv/bin/python core/rubyctl.py'
+const startHidden = (ctx) => { try { return !!(ctx.storage && ctx.storage.get(START_HIDE, false)) } catch { return false } }
+const startHide = (ctx) => { try { if (ctx.storage) ctx.storage.set(START_HIDE, true) } catch { /* the card is offered again next time */ } }
+// Offered on Home only to someone who has never had a goal or a notes page (a Ruby with no store yet has had neither).
+export function startIsNew(st) {
+  const g = st && st.goals; const s = st && st.steering
+  const none = !!g && (g.ok ? g.goals.length === 0 && g.revision === 0 : g.code === 'no_store')
+  return none && !!s && s.ok === true && s.exists === false
+}
+// The notes page as the two lists, or null when it is written in its own way: then this step never touches it. A page
+// Ruby's save would tidy (trailing blank lines) counts as its own way too, so what is there stays byte for byte.
+export function startLists(s) {
+  if (!s || !s.ok || s.too_long || typeof s.text !== 'string') return null
+  const m = topicsParse(s.text)
+  return m && !s.text.includes('\r') && (s.text === '' || s.text === `${s.text.trimEnd()}\n`) ? m : null
+}
+// -> { text, add } (the whole page with the new topics at the end of their lists), or { error }.
+export function startTopics(s, { tell, never }, max) {
+  const m = startLists(s)
+  if (!m) return { error: s && s.ok ? 'Your notes are written in their own way, so this step leaves them alone. Add the topic under Style.' : 'Ruby did not report on your notes, so the topics can\u2019t be saved right now.' }
+  const same = (a, b) => a.toLowerCase() === b.toLowerCase()
+  const want = { tell: topicClean(tell), never: topicClean(never) }
+  if (want.tell && want.never && same(want.tell, want.never)) return { error: 'The same topic can\u2019t be both mentioned and left alone. Change one of them.' }
+  const add = {}
+  for (const [k, other] of [['tell', 'never'], ['never', 'tell']]) {
+    if (!want[k]) continue
+    if (m[other].some((t) => same(t, want[k]))) return { error: `\u201c${want[k]}\u201d is already under \u201c${other === 'tell' ? 'Tell me about' : 'Never tell me about'}\u201d. Change it under Style, or choose another topic.` }
+    if (!m[k].some((t) => same(t, want[k]))) add[k] = want[k]
+  }
+  const text = topicsText({ tell: add.tell ? [...m.tell, add.tell] : m.tell, never: add.never ? [...m.never, add.never] : m.never, extra: m.extra })
+  if (text.length > max) return { error: 'Your notes are full. Shorten them under Style first.' }
+  return { text, add }
+}
+const START_PART = { goal: 'your goal', step: 'the first step', topics: 'the topics' }
+const startAnd = (xs) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`)
+const startCap = (t) => t[0].toUpperCase() + t.slice(1)
+// Why one part was refused, without a "Nothing was changed": other parts of the same save may have been kept.
+const startWhy = (x) => {
+  const t = x && V5_CODE_TEXT[x.code]
+  return t ? t.replace(/\s*Nothing was changed(; try again)?\./, '').trim() : null
+}
+// What the page says after a save that did not finish. parts: [{ key, state: 'saved' | 'no' | 'unsure', why }]
+export function startOutcome(parts) {
+  const of = (state) => parts.filter((p) => p.state === state).map((p) => START_PART[p.key])
+  const was = (xs, not = '') => `${startCap(startAnd(xs))} ${xs.length > 1 || xs[0] === START_PART.topics ? 'were' : 'was'}${not}`
+  const saved = of('saved'); const no = of('no'); const unsure = of('unsure')
+  const out = []
+  if (saved.length) out.push(`${was(saved)} saved.`)
+  if (no.length) out.push(saved.length || unsure.length ? `${was(no, ' not')} saved.` : 'Nothing was saved.')
+  if (unsure.length) out.push(`Ruby did not confirm ${startAnd(unsure)}.`)
+  const why = [...new Set(parts.map((p) => p.why).filter(Boolean))]
+  out.push(...why)
+  out.push(unsure.length ? 'Try again checks what was saved first, so nothing is saved twice.' : saved.length ? 'Try again to save only what is missing.' : 'You can try again.')
+  return out.join(' ')
+}
+
+// The step's state belongs to the plugin (one per ctx), not to the page: a confirmed save finishes, and its outcome and
+// any unsaved text are still there, when the user goes to another place or leaves Ruby Controls and comes back.
+const START_CLOSED = { phase: 'closed', form: START_EMPTY, review: null, error: null, note: null, busy: false }
+const startStores = new WeakMap()
+function startStore(ctx) {
+  let q = startStores.get(ctx)
+  if (!q) {
+    // flight: 'check' | 'save' while one runs. run: a newer one drops an older check's answer. moved: the user changed
+    // the screen, so its heading takes focus. shown: the card is on screen.
+    q = { s: { ...START_CLOSED, hidden: startHidden(ctx) }, subs: new Set(), flight: false, run: 0, epoch: null, profile: null, moved: false, shown: false }
+    q.set = (patch) => { q.s = { ...q.s, ...patch }; q.subs.forEach((f) => f()) }
+    startStores.set(ctx, q)
+  }
+  return q
+}
+// A save that kept (or may have kept) only part of what was confirmed.
+const startCut = (r) => !!r && r.parts.some((p) => p.state !== 'no') && r.parts.some((p) => p.state !== 'saved')
+const startEpoch = () => (typeof gatewayActivationEpoch === 'function' ? gatewayActivationEpoch() : 0)
+
+function useStart({ ctx, v5, profile, reload }) {
+  const q = startStore(ctx)
+  const [, draw] = useState(0)
+  useEffect(() => { const f = () => draw((n) => n + 1); q.subs.add(f); f(); return () => { q.subs.delete(f) } }, [q])
+  const st = v5 && !v5.off ? v5.st : null
+  const desc = v5 && !v5.off ? v5.desc : null
+  const stale = !!(v5 && v5.stale)
+  const { phase, form, review, hidden } = q.s
+  const goalOk = !!(st && st.goals && st.goals.ok && st.goals.writable)
+  const topicsOk = !!(st && startLists(st.steering))
+  // Another profile starts clean. A save on its way stops before its next write and keeps its outcome to show later.
+  useEffect(() => {
+    if (q.profile !== null && q.profile !== profile && q.flight !== 'save' && q.s.phase !== 'failed' && !startCut(q.s.review)) { q.run += 1; q.flight = false; q.set({ ...START_CLOSED }) }
+    q.profile = profile
+  }, [q, profile])
+  const preview = (kind, body) => ctx.rest(`/${kind}/preview`, { method: 'POST', body: { target_profile: TARGET, ...body } })
+  const refused = (x) => ({ code: x && x.code ? String(x.code) : null, text: (x && V5_CODE_TEXT[x.code]) || B_REFUSED })
+  const go = (patch) => { q.moved = true; q.set(patch) }
+  const reset = (patch) => { q.run += 1; q.flight = false; go({ ...START_CLOSED, ...patch }) }
+  // After a save the form holds only what was left out of it; closed otherwise means an empty form.
+  const open = () => { if (!q.flight && (phase === 'closed' || phase === 'done')) go({ ...START_CLOSED, form, phase: 'form' }) }
+  const close = () => { if (!q.flight) reset(phase === 'done' ? { form } : {}) }
+  const skip = () => { if (q.flight !== 'save') { startHide(ctx); reset({ hidden: true, note: 'skipped' }) } }
+  const back = () => { if (!q.flight) go({ review: null, error: null, phase: 'form' }) }
+  const change = (k, v) => { if (!q.flight) q.set({ form: { ...q.s.form, [k]: v }, error: null }) }
+  // What can be saved right now: text in a part Ruby cannot take at the moment stays on the form and is left out.
+  const text = { title: goalOk ? topicClean(form.title) : null, step: goalOk ? topicClean(form.step) : null, tell: topicsOk ? topicClean(form.tell) : null, never: topicsOk ? topicClean(form.never) : null }
+  const stepAlone = !!text.step && !text.title
+  const can = !q.s.busy && !stale && !stepAlone && !!(text.title || text.tell || text.never)
+  // Ask Ruby to check the text (nothing is written) and show exactly what she would keep.
+  const check = async () => {
+    if (q.flight || !can) return
+    q.flight = 'check'
+    const n = ++q.run
+    q.epoch = startEpoch()
+    q.set({ busy: true, error: null })
+    const left = { ...form, ...(text.title ? { title: '', category: 'other', step: '' } : {}), ...(topicsOk ? { tell: '', never: '' } : {}) }
+    const fail = (x) => { if (n === q.run) { q.flight = false; q.set({ busy: false, error: x }) } }
+    try {
+      const next = { goal: null, step: null, topics: null, before: [], slug: null, parts: [], left }
+      if (text.title) {
+        if (startHas(st.goals, text.title)) return fail({ text: START_HAS })
+        // The step can only be added to a goal that exists, so Ruby checks its words here as this goal's "why" (the same
+        // rules for text; a preview, never saved) and it is shown the way she would keep it.
+        const pv = await preview('goals', opBody('create', { title: text.title, category: form.category, why: text.step }))
+        if (!previewPlainOk(pv, 'goals') || !pv.normalized || (text.step && !bStr(pv.normalized.why))) return fail(refused(pv))
+        next.goal = { title: pv.normalized.title, category: pv.normalized.category }
+        next.before = st.goals.goals.map((g) => g.slug)
+        next.parts.push({ key: 'goal', state: 'no' })
+        if (text.step) { next.step = pv.normalized.why; next.parts.push({ key: 'step', state: 'no' }) }
+      }
+      if (text.tell || text.never) {
+        const t = startTopics(st.steering, text, desc.steering.max_chars)
+        if (t.error) return fail({ text: t.error })
+        if (t.add.tell || t.add.never) {
+          const pv = await preview('steering', { text: t.text })
+          if (!previewPlainOk(pv, 'steering') || pv.normalized !== t.text) return fail(refused(pv))
+          next.topics = t.add
+          next.parts.push({ key: 'topics', state: 'no' })
+        }
+      }
+      if (n !== q.run) return undefined
+      if (!next.parts.length) return fail({ text: 'Ruby already has this. There is nothing to save.' })
+      q.flight = false
+      go({ busy: false, review: next, phase: 'review' })
+      q.moved = q.shown
+    } catch (err) { return fail(refused(parseRestError(err))) }
+    return undefined
+  }
+  const fresh = async () => {
+    const r = await ctx.rest('/v5/state')
+    if (!(r && r.v5 && r.v5.ok)) throw new Error('unreachable')
+    return r.v5.status
+  }
+  // Each part: a fresh preview that must say exactly what was confirmed, then a look at what Ruby holds NOW, then the
+  // commit. The commit carries the base of that preview, so if anything lands after the look (an earlier try whose
+  // answer was lost, another window), Ruby refuses it as stale instead of keeping the same thing twice.
+  // -> null when Ruby has it, else { code, why }.
+  const write = {
+    goal: async (r, send) => {
+      const body = opBody('create', r.goal)
+      const pv = await preview('goals', body)
+      if (!previewPlainOk(pv, 'goals') || pv.normalized.title !== r.goal.title || pv.normalized.category !== r.goal.category) return pv
+      const g = (await fresh()).goals
+      if (!g.ok) throw new Error('unreachable')
+      const find = (gs) => gs.find((x) => x.title === r.goal.title && x.category === r.goal.category && !r.before.includes(x.slug))
+      const hit = find(g.goals)
+      if (hit) { r.slug = hit.slug; return null }
+      if (startHas(g, r.goal.title)) return { why: START_HAS }
+      const got = await send('goals', pv, body)
+      const mine = bStr(got.goal) ? { slug: got.goal } : find((await fresh()).goals.goals)
+      if (!mine) throw new Error('unreachable')
+      r.slug = mine.slug
+      return null
+    },
+    step: async (r, send) => {
+      const body = opBody('milestone_add', { goal: r.slug, title: r.step })
+      const pv = await preview('goals', body)
+      if (!previewPlainOk(pv, 'goals') || pv.normalized.title !== r.step || pv.normalized.goal !== r.slug) return pv
+      const g = (await ctx.rest('/goals/show', { method: 'POST', body: { target_profile: TARGET, goal: r.slug } })).goal
+      if (g.title !== r.goal.title) return { why: 'Ruby has no goal with that name now, so the step has nowhere to go.' }
+      if (!g.milestones.some((m) => m.title === r.step)) await send('goals', pv, body)
+      return null
+    },
+    topics: async (r, send) => {
+      const s = (await fresh()).steering   // the page as it is now: a note added meanwhile stays
+      const t = startTopics(s, { tell: r.topics.tell, never: r.topics.never }, r.max)
+      if (t.error) return { why: t.error }
+      if (!t.add.tell && !t.add.never) return null
+      const pv = await preview('steering', { text: t.text })
+      if (!previewPlainOk(pv, 'steering') || pv.normalized !== t.text) return pv
+      if (pv.base_sha !== s.sha) return { code: 'stale_revision' }
+      await send('steering', pv, { text: t.text })
+      return null
+    }
+  }
+  const save = async () => {
+    if (q.flight || !review || stale || !desc) return
+    // Hermes connected again (a profile switch does that too), so this may be another Ruby: nothing more is sent on the
+    // old confirm. Before anything was sent the text is checked once more; a save that was cut short shows what is still
+    // missing and asks again.
+    if (q.epoch !== startEpoch()) {
+      if (review.parts.every((p) => p.state === 'no')) go({ phase: 'form', review: null, error: { text: 'Hermes connected again since Ruby checked this. Your text is kept; check it once more.' } })
+      else {
+        q.epoch = startEpoch()
+        const again = phase === 'review'   // already asking: say why the press did nothing, and leave focus where it is
+        ;(again ? q.set : go)({ phase: 'review', error: { text: again ? 'Hermes connected again, so nothing was sent. Select \u201cYes, save this\u201d once more.' : 'Hermes connected again before Ruby confirmed everything. This is what she has not confirmed yet. Confirm it to save it to the Ruby you are connected to now; what is already there is not saved twice.' } })
+      }
+      return
+    }
+    q.flight = 'save'
+    go({ busy: true, phase: 'saving', error: null })
+    const r = { ...review, max: desc.steering.max_chars, parts: review.parts.map((p) => ({ ...p })) }
+    const here = () => host.state.profile.get() === TARGET && q.epoch === startEpoch()
+    let code = null
+    for (const p of r.parts) {
+      if (p.state === 'saved') continue
+      p.why = null
+      const no = p.state === 'unsure' ? 'unsure' : 'no'   // a refusal now says nothing about an earlier try that got no answer
+      if (!here() || (p.key === 'step' && !r.slug)) continue
+      let sent = false
+      const send = (kind, pv, body) => {
+        if (!here()) throw new Error('left')
+        sent = true
+        const base = kind === 'goals' ? { base_revision: pv.base_revision } : { base_sha: pv.base_sha }
+        return ctx.rest(`/${kind}/commit`, { method: 'POST', body: { target_profile: TARGET, intent: pv.intent, digest: pv.digest, ...base, ...body } })
+      }
+      try {
+        const bad = await write[p.key](r, send)
+        p.state = bad ? no : 'saved'
+        if (bad) { p.why = bad.why || startWhy(bad); code = code || bad.code || null }
+      } catch (err) {
+        const x = parseRestError(err)
+        code = code || x.code
+        // Only a refusal Ruby gave (a 4xx with a code) means "not saved". No answer, or a failure on the way, does not.
+        const refusal = x.status >= 400 && x.status < 500 && bStr(x.code)
+        p.state = sent && !refusal ? 'unsure' : no
+        if (refusal) p.why = startWhy(x)
+      }
+    }
+    await reload()
+    q.flight = false
+    q.moved = q.shown
+    if (r.parts.every((p) => p.state === 'saved')) { startHide(ctx); q.set({ busy: false, review: r, hidden: true, phase: 'done', form: r.left }); return }
+    q.set({ busy: false, review: r, error: { text: startOutcome(r.parts), code }, phase: 'failed' })
+  }
+  return { ...q.s, q, desc, st, stale, goalOk, topicsOk, stepAlone, can, open, close, skip, change, check, save, back,
+    offer: !!st && !hidden && phase === 'closed' && startIsNew(st) }
+}
+const START_HAS = 'You already have this goal. Open Goals & routines to change it or add a step.'
+const startHas = (g, title) => g.goals.some((x) => x.status === 'active' && x.title.toLowerCase() === title.toLowerCase())
+
+const startWrap = (...kids) => e('div', { className: 'rc', role: 'region', 'aria-label': 'First goal and topics' }, ...kids)
+const START_SKIPPED = 'Skipped. Nothing was changed. You can open this again from Setup.'
+// Focus goes to what replaced the pressed button, once, and only after a press here: opening a place never takes it.
+function useStartFocus(q, key) {
+  const ref = useRef(null)
+  useEffect(() => { if (q.moved && ref.current) { q.moved = false; ref.current.focus() } }, [q, key])
+  return ref
+}
+function StartHome({ start, go }) {
+  const said = useStartFocus(start.q, String(start.note))
+  if (start.offer) {
+    return startWrap(e('section', { className: 'rc-card', 'aria-label': 'Give Ruby a starting point', 'data-rc': 'start-offer' },
+      e('h2', null, 'Give Ruby a starting point'),
+      e('p', null, 'Tell Ruby one goal, one topic to mention and one topic to leave alone. You can leave any of them out.'),
+      e('div', { className: 'rc-row' },
+        e('button', { type: 'button', 'data-kind': 'primary', 'data-rc': 'start-go', onClick: () => { start.open(); go('setup') } }, 'Get started'),
+        e('button', { type: 'button', 'data-rc': 'start-not-now', onClick: start.skip }, 'Not now'))))
+  }
+  return start.note ? startWrap(e('div', { className: 'rc-msg rc-b-msg', 'data-tone': 'ok', role: 'status', 'data-rc': 'start-skipped', tabIndex: -1, ref: said }, START_SKIPPED)) : null
+}
+
+function StartSetup({ start }) {
+  const { phase, form, review, error, busy, desc, st, stale, q, goalOk, topicsOk } = start
+  const head = useStartFocus(q, phase)
+  useEffect(() => { q.shown = true; return () => { q.shown = false } }, [q])
+  const h2 = (t) => e('h2', { ref: head, tabIndex: -1 }, t)
+  const card = (...kids) => startWrap(e('section', { className: 'rc-card', 'aria-label': 'First goal and topics', 'data-rc': 'start', 'data-phase': phase }, ...kids))
+  const problem = error ? e('div', { className: 'rc-msg rc-b-msg', 'data-tone': 'warn', role: 'alert', 'data-rc': 'start-error', 'data-code': error.code || undefined }, error.text) : null
+  const say = (key, text, cmd) => e('div', { className: 'rc-msg rc-b-msg', 'data-tone': 'warn', 'data-rc': key, id: `rc-${key}` }, e('span', null, text),
+    cmd ? e('p', null, 'To turn that on, run this in a terminal, in the folder of Ruby\u2019s checkout: ', e('code', null, `${START_CLI} ${cmd}`), ' (on Windows or in Docker, see the user guide)') : null)
+  const paused = stale ? say('start-stale', 'Ruby Controls could not refresh from Ruby. Your text is kept, and saving is paused until Ruby answers again.') : null
+  if (phase === 'closed') {
+    return card(h2('First goal and topics'),
+      e('p', null, 'Add a goal with its first step, a topic Ruby should mention and a topic she should leave alone.'),
+      start.note ? e('div', { className: 'rc-msg rc-b-msg', 'data-tone': 'ok', role: 'status', 'data-rc': 'start-skipped' }, START_SKIPPED) : null,
+      e('div', { className: 'rc-row' }, e('button', { type: 'button', 'data-kind': 'primary', 'data-rc': 'start-open', onClick: start.open }, 'Open')))
+  }
+  if (phase === 'done') {
+    return card(h2('First goal and topics'), e('div', { className: 'rc-msg rc-b-msg', 'data-tone': 'ok', role: 'status', 'data-rc': 'start-saved' }, 'Saved.'),
+      e('p', null, 'To change these later, open ', e('strong', null, 'Goals & routines'), ' for the goal, or ', e('strong', null, 'Style'), ' for the topics.'),
+      ['title', 'step', 'tell', 'never'].some((k) => topicClean(form[k])) ? e('p', { className: 'rc-muted', 'data-rc': 'start-left' }, 'Text that couldn\u2019t be saved is still in the form for now.') : null,
+      e('div', { className: 'rc-row' }, e('button', { type: 'button', 'data-rc': 'start-close', onClick: start.close }, 'Close')))
+  }
+  if (phase === 'failed') {
+    const some = review.parts.some((p) => p.state !== 'no')
+    return card(h2('First goal and topics'), problem, paused,
+      e('div', { className: 'rc-row' }, e('button', { type: 'button', 'data-kind': 'primary', 'data-rc': 'start-retry', disabled: busy || stale, onClick: start.save }, 'Try again'),
+        some ? null : e('button', { type: 'button', 'data-rc': 'start-back', onClick: start.back }, 'Go back'),
+        e('button', { type: 'button', 'data-rc': 'start-close', onClick: start.close }, 'Close')))
+  }
+  if (phase === 'review' || phase === 'saving') {
+    const t = review.topics || {}
+    const left = (k) => review.parts.some((p) => p.key === k && p.state !== 'saved')
+    const some = startCut(review)   // part of it is (or may be) saved: no way back to the form, and no "nothing was changed"
+    const rows = [left('goal') ? ['Goal', `${review.goal.title} (${bCap(review.goal.category)})`] : null, left('step') ? [left('goal') ? 'First step' : `First step for \u201c${review.goal.title}\u201d`, review.step] : null,
+      left('topics') && t.tell ? ['Tell me about', t.tell] : null, left('topics') && t.never ? ['Never tell me about', t.never] : null].filter(Boolean)
+    return card(h2('Save this?'), e('p', null, 'This is the exact text Ruby will keep.'),
+      e('dl', { className: 'rc-start-list', 'data-rc': 'start-list' }, ...rows.map(([k, v]) => e('div', { key: k }, e('dt', null, k), e('dd', null, v)))),
+      e('p', { className: 'rc-muted' }, 'Goals and topics you already have stay as they are. The topics guide what Ruby says; they don\u2019t block a subject completely. Ruby uses the goal in day planning and the Morning summary routine, if you have them on.'),
+      e('p', { className: 'rc-muted' }, 'Saving gives Ruby no new permissions, starts no jobs, changes no message limits and sends nothing.'),
+      problem, paused,
+      e('div', { className: 'rc-row' },
+        e('button', { type: 'button', 'data-kind': 'primary', 'data-rc': 'start-save', disabled: busy || stale, onClick: start.save }, 'Yes, save this'),
+        some ? e('button', { type: 'button', 'data-rc': 'start-close', disabled: busy, onClick: start.close }, 'Close') : e('button', { type: 'button', 'data-rc': 'start-back', disabled: busy, onClick: start.back }, 'Go back'),
+        some ? null : e('button', { type: 'button', 'data-rc': 'start-skip', disabled: busy, onClick: start.skip }, 'Skip')))
+  }
+  const g = st ? st.goals : null
+  const s = st ? st.steering : null
+  const goalNote = goalOk ? null : g && g.ok ? say('start-goals-off', 'Goals are turned off in Ruby, so a goal can\u2019t be saved here yet. You can still add topics.', 'goals on')
+    : g && (g.code === 'no_store' || g.code === 'goals_config') ? say('start-goals-off', 'Ruby isn\u2019t ready to keep goals, so a goal can\u2019t be saved here yet. You can still add topics.', 'goals on')
+      : say('start-goals-off', 'Ruby did not report on your goals, so a goal can\u2019t be saved here right now.')
+  const topicNote = !topicsOk ? say('start-notes-own', startTopics(s, form, 0).error)
+    : s.switch === undefined || s.switch === 'on' ? null : say('start-notes-off', 'Ruby\u2019s check-ins aren\u2019t using your topics yet. You can save them now, but they have no effect on check-ins until that is turned on.', 'notes on')
+  const f = (k) => {
+    const topic = k === 'tell' || k === 'never'
+    return { value: form[k], disabled: busy || !(topic ? topicsOk : goalOk), 'aria-describedby': (topic ? topicNote && topicNote.props.id : goalNote && goalNote.props.id) || undefined,
+      onChange: (ev) => start.change(k, ev.target.value), onKeyDown: k === 'category' ? undefined : bEnter(start.check) }
+  }
+  const cats = desc ? ['other', ...desc.goals.categories.filter((k) => k !== 'other')] : ['other']
+  return card(h2('Give Ruby a starting point'),
+    e('p', null, 'Fill in what you like and leave the rest blank. Nothing is saved until you confirm it on the next screen.'),
+    paused, goalNote,
+    e('h3', null, 'A goal'),
+    e('div', { className: 'rc-start-two' },
+      e('div', null, e('label', { htmlFor: 'rc-s-title' }, 'What do you want to achieve?'), e('input', { id: 'rc-s-title', maxLength: desc ? desc.goals.title_max : 120, placeholder: 'For example: read one book a month', ...f('title') })),
+      e('div', null, e('label', { htmlFor: 'rc-s-cat' }, 'What is it about?'), e('select', { id: 'rc-s-cat', ...f('category') }, ...cats.map((k) => e('option', { key: k, value: k }, bCap(k)))))),
+    e('label', { htmlFor: 'rc-s-step' }, 'What is the first step?'),
+    e('input', { id: 'rc-s-step', maxLength: desc ? desc.goals.milestone_max : 160, placeholder: 'For example: choose the first book', ...f('step') }),
+    start.stepAlone ? e('p', { className: 'rc-muted', role: 'status', 'data-rc': 'start-step-alone' }, 'A first step needs a goal. Add the goal, or clear the step.') : null,
+    e('h3', null, 'Topics'), topicNote,
+    e('label', { htmlFor: 'rc-s-tell' }, 'What should Ruby mention?'), e('input', { id: 'rc-s-tell', maxLength: START_TOPIC_MAX, placeholder: 'For example: birthdays coming up', ...f('tell') }),
+    e('label', { htmlFor: 'rc-s-never' }, 'What should Ruby leave alone?'), e('input', { id: 'rc-s-never', maxLength: START_TOPIC_MAX, placeholder: 'For example: sports scores', ...f('never') }),
+    problem,
+    e('div', { className: 'rc-row' },
+      e('button', { type: 'button', 'data-kind': 'primary', 'data-rc': 'start-check', disabled: !start.can, onClick: start.check }, 'See what will be saved'),
+      e('button', { type: 'button', 'data-rc': 'start-skip', onClick: start.skip }, 'Skip')))
+}
+
 // What the user muted, as Ruby reports it (kind, where it came from and when; never the muted item itself).
 function bMutes(mu) {
   const m = mu || {}
@@ -4096,9 +4461,10 @@ export function healthLines(a, nowMs = Date.now()) {
   const lastText = last !== undefined ? `Last ran ${bStamp(new Date(last).toISOString(), nowMs)}.` : null
   const nextAt = next !== undefined ? bStamp(new Date(next).toISOString(), nowMs) : null
   const fine = !!cron && cron.ok !== false && !broken.length && jobs.length > 0
+  const first = mh.code === 'no_ticks'   // Ruby has not run a check yet: nothing is known, nothing is wrong
   const model = { key: 'model', title: 'Ruby\u2019s thinking',
-    tone: mh.state === 'ok' ? 'ok' : mh.state ? 'bad' : 'unknown',   // Ruby counts every reported state but ok as a problem
-    text: mh.summary || (mh.state === 'ok' ? 'The AI model is answering.' : mh.state ? 'Ruby could not check its AI model.' : 'Ruby did not report on its AI model.'),
+    tone: mh.state === 'ok' ? 'ok' : mh.state && !first ? 'bad' : 'unknown',   // Ruby counts every other reported state as a problem
+    text: mh.summary || (first ? 'Ruby has not run her first check yet.' : mh.state === 'ok' ? 'The AI model is answering.' : mh.state ? 'Ruby could not check its AI model.' : 'Ruby did not report on its AI model.'),
     more: mh.state && mh.state !== 'ok' && mh.since ? `Since ${bStamp(mh.since, nowMs)}. ${bCount(mh.failed_checks || 0, 'check')} failed.` : null }
   const inbox = { key: 'inbox', title: 'Reading your inbox',
     tone: !ib ? 'unknown' : ib.state === 'ok' ? 'ok' : ['dark', 'failed'].includes(ib.state) ? 'bad' : ib.state === 'not_configured' ? 'none' : 'unknown',

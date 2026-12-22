@@ -30,6 +30,8 @@ export function makeCtx(id) {
     register: (c) => { registered.push(c); return () => {} },
     registerMany: (cs) => { cs.forEach((c) => registered.push(c)); return () => {} },
     onDispose: (f) => disposers.push(f),
+    storage: { get: (k, d) => { const raw = localStorage.getItem(`hermes.plugin.${id}.${k}`); return raw === null ? d : JSON.parse(raw) },
+      set: (k, v) => localStorage.setItem(`hermes.plugin.${id}.${k}`, JSON.stringify(v)), remove: (k) => localStorage.removeItem(`hermes.plugin.${id}.${k}`) },
     setInterval: (f, ms) => { const t = setInterval(f, ms); return () => clearInterval(t) },
     setTimeout: (f, ms) => { const t = setTimeout(f, ms); return () => clearTimeout(t) },
     rest: async (path, opts = {}) => {

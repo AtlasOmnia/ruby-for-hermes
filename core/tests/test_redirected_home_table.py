@@ -63,6 +63,11 @@ TABLE = [
     ("refuse", MAIN, None, ("missions", "recover")),
     # --- own option sets
     ("refuse", MAIN, None, ("goals", "list")),
+    ("refuse", MAIN, None, ("goals", "on")),
+    ("refuse", MAIN, None, ("goals", "off")),
+    ("refuse", MAIN, None, ("notes", "status")),
+    ("refuse", MAIN, None, ("notes", "on")),
+    ("refuse", MAIN, None, ("notes", "off")),
     ("refuse", MAIN, None, ("goals", "create", "--title", "Run a 10k", "--category", "health")),
     ("refuse", OWN, None, ("context", "status")),
     ("refuse", OWN, None, ("context", "enable")),

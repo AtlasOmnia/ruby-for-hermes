@@ -37,6 +37,9 @@ Run with Hermes' own Python so the supported cron store API (file-locked, same a
   ~/.hermes/hermes-agent/venv/bin/python rubyctl.py goals list|show|create|update|progress|note|milestone-add|milestone-done
                  |complete|delete [options as ruby_goals.py] | import [--apply]   (Goals Slice 1; P0 import dry run by
                  default) [--json] [--data-dir DIR]
+  ~/.hermes/hermes-agent/venv/bin/python rubyctl.py goals on|off   (let goals be added and changed; off keeps them readable)
+  ~/.hermes/hermes-agent/venv/bin/python rubyctl.py notes status|on|off   (whether Ruby's check-ins and daily messages use
+                 the "What Ruby should bring up" notes). A brand-new install starts with both on; upgrade changes neither
 
 Native Windows: the same commands with Hermes' Windows layout (default home %LOCALAPPDATA%\\hermes, venv\\Scripts):
   & "$env:LOCALAPPDATA\\hermes\\hermes-agent\\venv\\Scripts\\python.exe" core\\rubyctl.py status
@@ -692,6 +695,69 @@ def _install_mode_plan(data: Path, shadow: bool, live: bool = False) -> str:
     return "mode shadow (practice mode, install default; live needs `install --live` or `mode pilot`)"
 
 
+# The two owner switches of Goals and of the "What Ruby should bring up" notes. Controls never writes them.
+GUIDANCE = {"goals": "goals", "notes": "steering"}
+
+
+def _guidance_switch(kind: str) -> tuple[str, str]:
+    from ruby import goals, steering
+    return (goals.SWITCH_FILE, goals.SCHEMA_ID) if kind == "goals" else (steering.SWITCH_FILE, steering.SWITCH_SCHEMA)
+
+
+def _guidance_mode(data: Path, kind: str) -> str:
+    """``on`` / ``off`` / ``invalid`` as Ruby itself reads the switch."""
+    from ruby import goals, steering
+    if kind == "goals":
+        try:
+            return goals.load_switch(data)
+        except goals.GoalError:
+            return "invalid"
+    mode = steering.switch(data)
+    return mode if mode in steering.MODES else "invalid"
+
+
+def _set_guidance(data: Path, kind: str, mode: str) -> None:
+    from ruby import controls
+    name, schema = _guidance_switch(kind)
+    controls._atomic_write(controls._cdir(data, create=True), name, {"schema": schema, "mode": mode})
+
+
+def _never_had_ruby(P: dict) -> bool:
+    """Nothing Ruby keeps is here, not even one file: only then does install turn Goals and the notes on. Uninstall
+    leaves ``controls/``, ``goals/`` and the notes page in the workspace, so a reinstall is not new."""
+    from ruby import goals, steering
+    names = (*state_names(), "controls", goals.GOALS_DIR, steering.FILE)
+    return not any(os.path.lexists(P["data"] / n) for n in names) and not os.path.lexists(P["profile"] / "ruby-archive")
+
+
+def _open_guidance_store(data: Path) -> None:
+    """The store a goal needs, created empty when there is none. Called before ``controls/`` exists: opening a store
+    makes the workspace owner-only only while it holds nothing but Ruby's own files. Never through a link."""
+    from ruby import controls, store
+    p = store.db_path(data)
+    if os.path.lexists(p):
+        if not stat.S_ISREG(os.lstat(p).st_mode):
+            raise controls.ControlsError("unsafe_path")
+        if os.lstat(p).st_size:   # an empty file is a creation that was cut short: finished below
+            return
+    store.open_store(data).close()
+
+
+def _start_guidance(data: Path) -> str:
+    """Brand-new install: an empty store and both switches on. A failure here never fails the install: it leaves both
+    as the commands can still set them, and says so."""
+    import sqlite3
+    from ruby import controls
+    try:
+        _open_guidance_store(data)
+        for kind in GUIDANCE:
+            _set_guidance(data, kind, "on")
+    except (controls.ControlsError, OSError, sqlite3.Error) as exc:
+        return (f"goals and notes: could not be turned on ({type(exc).__name__}); "
+                "run `rubyctl.py goals on` and `rubyctl.py notes on` after the install")
+    return "goals and notes: on (new install)"
+
+
 def _scheduler_safe(P: dict) -> bool:
     """Fail closed: every scheduler-touching command (install, upgrade, reschedule, uninstall, status, verify) first
     proves Ruby's scheduler guard can read the profile cron store safely. A guard that cannot even load on this
@@ -763,6 +829,9 @@ def install(home: Path, dry: bool, shadow: bool = False, live: bool = False, act
         return 2
     plan = [f"copy {src.relative_to(REPO)} -> {dst}" for dst, src in targets(P).items()]
     plan.append(f"config: {_install_mode_plan(P['data'], shadow, live)}")
+    new_here = _never_had_ruby(P)
+    if new_here:
+        plan.append("goals and notes: on (new install); turn off with `goals off` / `notes off`")
     if production:   # planning firewall: strict production policy + store binding, checked before anything is written
         from ruby import planning_boundary
         ok, lines = planning_boundary.provision(P["data"], datetime.now().astimezone(), dry=True)
@@ -802,6 +871,8 @@ def install(home: Path, dry: bool, shadow: bool = False, live: bool = False, act
         print("\n".join(lines))
         if not ok:
             return 2
+    if new_here:
+        print(_start_guidance(P["data"]))
     for dst_s, src in targets(P).items():
         dst = Path(dst_s)
         dst.parent.mkdir(parents=True, exist_ok=True)
@@ -2636,7 +2707,7 @@ HOME_POLICY = {
     "verify": "refuse", "hands": "refuse", "missions": "refuse", "patterns": "refuse", "digest": "refuse",
     "bench-export": "refuse",
     "hold": "exempt", "unhold": "exempt",
-    "goals": "own", "notices": "own", "monitor": "own", "relay": "own", "practice": "own", "context": "own", "providers": "own",
+    "goals": "own", "notes": "own", "notices": "own", "monitor": "own", "relay": "own", "practice": "own", "context": "own", "providers": "own",
     "facts": ("list", "show"), "mode": (None,), "level": (None,), "rhythm": (None, "status"),
     "dayplan": (None, "status", "show", "titles"), "firewall": ("status",), "dream": ("status", "run"),
     "questions": ("list",), "asks": ("list",), "intake": ("list", "status"), "deferrals": (None,), "bench": (None,),
@@ -3082,10 +3153,48 @@ def notices_main(argv: list[str]) -> int:
     return 0
 
 
-def goals_cmd(argv: list[str]) -> int:
+GUIDANCE_SAYS = {
+    ("goals", "on"): "Goals are on: you can add and change goals in Ruby Controls or with `rubyctl.py goals`.",
+    ("goals", "off"): "Goals are off: saved goals are kept and can be read, but not added or changed.",
+    ("notes", "on"): "Notes are on: Ruby's check-ins and daily messages use \"What Ruby should bring up\".",
+    ("notes", "off"): "Notes are off: Ruby's check-ins and daily messages do not use \"What Ruby should bring up\". The text is kept.",
+}
+
+
+def _guidance_cmd(data: Path, kind: str, verb: str, as_json: bool) -> int:
+    """``goals on|off`` and ``notes status|on|off``: one switch file, nothing else (``goals on`` also creates the
+    empty store of an installed Ruby that has not run a check yet)."""
+    import sqlite3
+    from ruby import controls, store
+    code = None
+    if not (data / "manifest.json").is_file():
+        code = "not_installed"
+    elif verb != "status":
+        try:
+            store._private(data)
+            if (kind, verb) == ("goals", "on"):
+                _open_guidance_store(data)
+            if _guidance_mode(data, kind) != verb:
+                _set_guidance(data, kind, verb)
+        except controls.ControlsError as exc:
+            code = exc.code
+        except (OSError, sqlite3.Error):
+            code = "write_failed"
+    mode = _guidance_mode(data, kind) if code is None else None
+    if code is None and mode == "invalid":
+        code = f"{GUIDANCE[kind]}_config"
+    if as_json:
+        print(json.dumps({"ok": True, "switch": mode} if code is None else {"ok": False, "code": code}, sort_keys=True))
+    else:
+        print(GUIDANCE_SAYS[kind, mode] if code is None else f"REFUSED: {code}")
+    return 0 if code is None else 2
+
+
+def goals_cmd(argv: list[str], kind: str = "goals") -> int:
     """Goals Slice 1 for the operator: the same verbs as ``ruby_goals.py`` (actor ``controls``: the human, so every
     write is ``told``) plus ``import [--apply]`` of P0 goal folders (dry run by default). Never creates or migrates the
-    store; writes need ``controls/goals.json`` on. Human lines, or ``--json`` for the document."""
+    store; writes need ``controls/goals.json`` on. Human lines, or ``--json`` for the document. ``on`` / ``off`` set
+    that switch; ``kind="notes"`` is the ``notes`` command (only the switch of the notes page)."""
     import ruby_goals
 
     rest, opts, i = [], {"--data-dir": None, "--hermes-home": None}, 0
@@ -3109,6 +3218,11 @@ def goals_cmd(argv: list[str]) -> int:
         return 2
     home = home.resolve()
     data = Path(opts["--data-dir"]).expanduser() if opts["--data-dir"] else paths(home)["data"]
+    if len(rest) == 1 and rest[0] in (("on", "off") if kind == "goals" else ("status", "on", "off")):
+        return _guidance_cmd(data, kind, rest[0], as_json)
+    if kind == "notes":
+        print("usage: rubyctl.py notes status|on|off [--json] [--data-dir DIR]")
+        return 2
     doc, _rc = ruby_goals.run_safe(rest, actor="controls", data=data)
     if as_json:
         print(json.dumps(doc, sort_keys=True))
@@ -3117,7 +3231,7 @@ def goals_cmd(argv: list[str]) -> int:
         print("\n".join(lines) if lines else "no goals")
     elif doc.get("code") == "usage":
         print("usage: rubyctl.py goals list|show|create|update|progress|note|milestone-add|milestone-done|complete|"
-              "delete|import [options] [--json] [--data-dir DIR]   (options: see ruby_goals.py)")
+              "delete|import|on|off [options] [--json] [--data-dir DIR]   (options: see ruby_goals.py)")
     else:
         print(f"REFUSED: {doc['code']}")
     return 0 if doc.get("ok") else 2
@@ -3245,6 +3359,8 @@ def main() -> int:
         return practice_main(sys.argv[2:])
     if sys.argv[1:2] == ["goals"]:   # its own option set (goal options would trip the shared parser below)
         return goals_cmd(sys.argv[2:])
+    if sys.argv[1:2] == ["notes"]:   # the switch of the "What Ruby should bring up" notes
+        return goals_cmd(sys.argv[2:], kind="notes")
     if sys.argv[1:2] == ["notices"]:   # W2 native notices: its own option set, the ruby profile only
         return notices_main(sys.argv[2:])
     if sys.argv[1:2] == ["monitor"]:   # opt-in check monitor (monitorctl): its own option set

@@ -650,7 +650,7 @@ def _argv(n: dict) -> list[str]:
     argv = [VERB.get(n["op"], n["op"])]
     for k, v in n.items():
         if k != "op":
-            argv += [FLAG[k], v]
+            argv.append(f"{FLAG[k]}={v}")   # one word, so a text that starts with "-" is never read as an option
     return argv + ["--provenance", "told"]
 
 
@@ -985,6 +985,8 @@ def _store_activity(data: Path, now: datetime) -> dict:
             out["model_health"] = outage.view(conn if _has(conn, "model_outage") else None, now)
         except Exception as exc:  # noqa: BLE001 — fixed code only
             out["model_health"] = {"state": "unknown", "code": f"internal:{type(exc).__name__}"}
+        if out["ticks"]["ok"] and not out["ticks"]["recent"]:   # a store from install: nothing has checked the model yet
+            out["model_health"] = {"state": "unknown", "code": "no_ticks"}
         return out
 
 
@@ -1020,7 +1022,8 @@ def activity_view(home: Path, data: Path, now: datetime) -> dict:
     act = _store_activity(data, now)
     red = [j["name"] for j in cron["jobs"] if j["red"]]
     failing = [j["name"] for j in cron["jobs"] if j["state"] == "failed"]
-    alerts = len(failing) + (1 if act["model_health"].get("state") not in ("ok", None) else 0) \
+    mh = act["model_health"]   # before Ruby's first check nothing is known about the model, and nothing is wrong
+    alerts = len(failing) + (1 if mh.get("state") not in ("ok", None) and mh.get("code") != "no_ticks" else 0) \
         + (1 if act["inbox"].get("state") in ("dark", "failed") else 0)
     return {"cron": cron, **act, "red_jobs": red, "failing_jobs": failing, "alerts": alerts}
 

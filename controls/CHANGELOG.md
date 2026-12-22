@@ -1,5 +1,12 @@
 # Changelog
 
+## Beta 11.7 source preview (0.11.7)
+
+- New: **Give Ruby a starting point**, a short step for a new user: one goal with its first step, one topic to mention and
+  one to leave alone. Home offers it only to someone who has never had a goal or a notes page; **First goal and topics**
+  under Setup opens it at any time. It uses the goals and notes routes that were already there and saves after one confirm
+  that shows the exact text. Skipping changes nothing in Ruby. Use with Ruby and feedback plugin 0.21.7.
+
 ## Beta 11.6 source preview (0.11.6)
 
 - No change to the page. The backend's list of trusted Ruby files matches Ruby 0.21.6. The wider mail search has no control

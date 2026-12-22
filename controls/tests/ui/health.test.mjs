@@ -251,3 +251,11 @@ test('Ruby reported no activity at all: plain words, no card, nothing sent', asy
   none(hook(el, 'health'))
   assert.ok(![...ctx.calls, ...ctx2.calls].some((c) => c.method === 'POST'))
 })
+
+test('before Ruby\u2019s first check the model is not known, which is neither fine nor a problem', () => {
+  const a = { alerts: 0, model_health: { state: 'unknown', code: 'no_ticks' }, inbox: { state: 'unknown', code: 'no_ticks' }, cron: { ok: true, jobs: [] }, ticks: { ok: true, recent: [] } }
+  const lines = mod.healthLines(a)
+  assert.deepEqual([lines[0].tone, lines[0].text], ['unknown', 'Ruby has not run her first check yet.'])
+  assert.deepEqual(mod.healthVerdict(a, lines), { tone: 'none', text: 'Not sure' })
+  assert.equal(mod.healthLines({ ...a, model_health: { state: 'unknown', code: 'internal:X' } })[0].tone, 'bad')
+})

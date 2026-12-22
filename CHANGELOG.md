@@ -3,6 +3,16 @@
 All notable changes to Ruby for Hermes are listed here. Releases cover both components in this repository; each
 component also keeps its own version.
 
+## Beta 11.7 source preview — a first goal and topics
+
+Use Ruby and the feedback plugin 0.21.7 with Controls 0.11.7. See the [update guide](docs/USER-GUIDE.md#beta-117-changes).
+
+- Issue [#26](https://github.com/AtlasOmnia/ruby-for-hermes/issues/26): Ruby Controls offers a new user a short step for one goal and its first step, one topic Ruby should mention and one she should leave alone. It shows the exact text and saves it only after you confirm. You can skip it, and open it again from Setup. It grants no permission, starts no job, changes no message limit and sends nothing.
+- A brand-new install now starts with Goals and the “What Ruby should bring up” notes on, and with an empty Ruby database so a goal can be saved before the first check. Before, both were off and nothing said how to turn them on. Upgrading changes neither, and neither does installing where an earlier install left Ruby's database, goals, notes or Controls settings. New commands: `rubyctl.py goals on|off` and `rubyctl.py notes status|on|off`.
+- A goal or step that is one word starting with a hyphen (“-5kg”) can now be saved in Ruby Controls.
+- On a new install, until Ruby's first check, Ruby Controls says it doesn't know yet how her AI model is doing, instead of reporting a problem.
+- Tested with invented goals in throwaway profiles.
+
 ## Beta 11.6 source preview — bills you've already opened
 
 Use Ruby and the feedback plugin 0.21.6 with Controls 0.11.6. See the [update guide](docs/USER-GUIDE.md#beta-116-changes).

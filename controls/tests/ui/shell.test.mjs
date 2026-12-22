@@ -187,7 +187,7 @@ test('v4 + v5: all five places; Goals & routines holds Goals and Routines, no Pr
   assert.equal(q(el, '.rc-shell').dataset.sub, 'routines')
   await assert.rejects(nav.openSub(el, 'prep'), /sub-section "prep" is not offered/)
   await nav.openPlace(el, 'setup')
-  assert.deepEqual(regions(el), ['Is everything working', 'Ruby Controls'])
+  assert.deepEqual(regions(el), ['First goal and topics', 'Is everything working', 'Ruby Controls'])
   none(q(el, '.rc-shell').dataset.sub, 'data-sub only under Goals & routines')
 })
 
@@ -222,7 +222,7 @@ test('+ providers: Setup holds Activity, then Choices, then the limits and permi
   let { el } = await mount(ALL())
   assert.deepEqual(nav.places(el), ['home', 'schedule', 'helps', 'style', 'setup'])
   await nav.openPlace(el, 'setup')
-  assert.deepEqual(regions(el), ['Is everything working', 'Ruby Connections', 'Ruby Controls'])
+  assert.deepEqual(regions(el), ['First goal and topics', 'Is everything working', 'Ruby Connections', 'Ruby Controls'])
   assert.deepEqual([...el.querySelectorAll('[data-rc=settings] details.rc-card.rc-fold[aria-label]')].map((s) => s.getAttribute('aria-label')), ['Limits that never change', 'Permissions'])
   assert.ok(q(el, '[data-rc=notices]') && q(el, '[data-rc=provider-limits]'), 'the Choices panel came whole')
 
@@ -241,7 +241,7 @@ test('older Ruby with v5, Missions and providers: the v1-v3 page only under Home
   assert.ok(legacy())
   assert.deepEqual(regions(el), ['Ruby Controls'])
   for (const [place, sub, want] of [['helps', 'goals', ['Ruby Goals']], ['helps', 'routines', ['Ruby Routines']], ['helps', 'prep', ['Ruby Prep work']],
-    ['style', null, ['What Ruby should bring up']], ['setup', null, ['Is everything working', 'Ruby Connections']]]) {
+    ['style', null, ['What Ruby should bring up']], ['setup', null, ['First goal and topics', 'Is everything working', 'Ruby Connections']]]) {
     await nav.openPlace(el, place, sub)
     none(legacy(), `no v1-v3 page under ${place}`)
     none(q(el, '[data-v4=true]'))
@@ -534,7 +534,7 @@ test('a failed settings read after v4 was seen keeps Schedule and says so there;
   none(q(el, '[data-rc=opts-levels]'))
   assert.match(q(el, '.rc-msg[data-tone=bad]').textContent, /not available for this profile \(503: ruby_unavailable\)/)
   await nav.openPlace(el, 'setup')
-  assert.deepEqual(regions(el), ['Is everything working', 'Ruby Connections'], 'Setup keeps what does not need the settings')
+  assert.deepEqual(regions(el), ['First goal and topics', 'Is everything working', 'Ruby Connections'], 'Setup keeps what does not need the settings')
   await nav.openPlace(el, 'schedule')
   fail = false; await poll(ctx)
   assert.equal(level(el), 'close')

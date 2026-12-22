@@ -1,4 +1,4 @@
-# Ruby Controls (plugin 0.11.6, Ruby for Hermes Beta 11.6 source preview)
+# Ruby Controls (plugin 0.11.7, Ruby for Hermes Beta 11.7 source preview)
 
 **TickTick:** [Connect the official server](../docs/TICKTICK.md) through Hermes, then use **Setup → Connections** to opt in to today’s unfinished tasks. Ruby does not edit them.
 
@@ -160,7 +160,10 @@ Try Ruby and this page first with nothing sent on your behalf. These steps touch
 5. Goals, Routines (Ruby's Ideas) and "What Ruby should bring up" (Ruby's Steering page) are checked by Ruby in the
    same way before anything is written. Small additions, such as a new goal or a step, apply in one press; the rest
    asks first (see [The page](#the-page)). Goals stay read-only until Ruby's goals switch is on (Controls never
-   turns it on). A routine never installs, schedules or runs anything until you press **Turn it on** for the named
+   turns it on; a new install starts with it on, and `rubyctl.py goals on` does it for an existing one). A new user is
+   offered **Give Ruby a starting point** on Home: one goal with its first step, one topic to mention and one to leave
+   alone, saved the same way after one confirm. It can be skipped, and **First goal and topics** under Setup opens it
+   again. A routine never installs, schedules or runs anything until you press **Turn it on** for the named
    schedule; a custom routine's words are stored and shown, never run.
 6. When you are ready, leave practice mode only through Ruby's own named opt-ins: `rubyctl.py install --live` on a
    fresh install, or `rubyctl.py mode pilot` plus resuming Ruby's paused jobs on an existing one. This page never
