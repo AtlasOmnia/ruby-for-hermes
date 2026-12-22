@@ -850,12 +850,13 @@ def _plan_body(conn, plan_id: str, row: dict, *, mode, dcfg, jcfg, ccfg, router,
 _MARKS = ",".join("?" * len(PINGED))
 
 
-def _would_pings(conn, local_date: str) -> list:
+def _would_pings(conn, now: datetime) -> list:
     """Today's day-driver pings that count toward the caps: shadow would-pings and live sends (the plan message is
     part of the brief and never counts)."""
+    today, params = store.on_day(now)
     return [_dt(r["at"]) for r in conn.execute(
-        f"SELECT at FROM day_events WHERE local_date = ? AND kind = 'ping' AND outcome IN ({_MARKS}) AND "
-        f"ping_kind != '{PLAN_OFFER}' ORDER BY id", (local_date, *PINGED))]
+        f"SELECT at FROM day_events WHERE {today} AND kind = 'ping' AND outcome IN ({_MARKS}) AND "
+        f"ping_kind != '{PLAN_OFFER}' ORDER BY id", (*params, *PINGED))]
 
 
 def _accepted(plan, conn=None) -> bool:
@@ -884,7 +885,7 @@ def _ping(conn, plan, b, ping_kind: str, text: str, now: datetime, dcfg: dict, b
         elif live is None or not live.ok():
             reason = "held"                            # HOLD / Ruby stepped down to shadow: never send
     if reason is None:
-        reason = cadence.check(now, pings=_would_pings(conn, plan["local_date"]), caps=dcfg["caps"], busy_now=busy_now,
+        reason = cadence.check(now, pings=_would_pings(conn, now), caps=dcfg["caps"], busy_now=busy_now,
                                backoff_at=_dt(plan["backoff_at"]), backoff_budget=plan["backoff_budget"])
     counts["pings" if reason is None else "suppressed"] += 1
     if reason is not None or plan["mode"] != "live":
@@ -1241,7 +1242,7 @@ def _backoff(conn, plan, now: datetime, dcfg: dict) -> None:
         elif r["ignored_at"] is not None:
             streak += 1
     if streak >= int(dcfg["caps"]["backoff_after_ignored"]):
-        budget = cadence.backoff_budget(now, pings=_would_pings(conn, plan["local_date"]), caps=dcfg["caps"])
+        budget = cadence.backoff_budget(now, pings=_would_pings(conn, now), caps=dcfg["caps"])
         _update(conn, "day_plans", plan["id"], {"backoff_at": store.iso(now), "backoff_budget": budget})
 
 
@@ -1414,7 +1415,7 @@ def _conflict_ask(conn, plan, blocks: list, now: datetime, dcfg: dict, busy_now:
         elif live is None or not live.ok():
             reason = "held"
     if reason is None:
-        reason = cadence.check(now, pings=_would_pings(conn, plan["local_date"]), caps=dcfg["caps"], busy_now=busy_now,
+        reason = cadence.check(now, pings=_would_pings(conn, now), caps=dcfg["caps"], busy_now=busy_now,
                                backoff_at=_dt(plan["backoff_at"]), backoff_budget=plan["backoff_budget"])
     counts["pings" if reason is None else "suppressed"] += 1
     if reason is not None or plan["mode"] != "live":

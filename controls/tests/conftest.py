@@ -8,6 +8,8 @@ so nothing may import ``hermes_cli`` before this conftest has checked the scope.
 from __future__ import annotations
 
 import os
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -34,6 +36,17 @@ def pytest_collection_modifyitems(config, items):
         want = getattr(item.module, "LAUNCH_PROFILE", "ruby")
         if want != LAUNCH:
             item.add_marker(pytest.mark.skip(reason=f"needs launch profile {want} (runner runs it separately)"))
+
+
+def live_wal_readable() -> bool:
+    """Whether Ruby's confined observer can read a store with a live WAL here: macOS, or Linux with Landlock."""
+    if sys.platform != "linux":
+        return sys.platform == "darwin"
+    core = Path(os.environ["RC_RUBY_CORE"])
+    p = subprocess.run([sys.executable, "-B", "-c", "from observer_probe import OBSERVED; print(OBSERVED)"], text=True,
+                       env={"PATH": "/usr/bin:/bin", "PYTHONPATH": os.pathsep.join((str(core), str(core / "tests")))},
+                       capture_output=True, check=True, timeout=30)
+    return p.stdout.strip() == "True"
 
 
 @pytest.fixture(scope="session")

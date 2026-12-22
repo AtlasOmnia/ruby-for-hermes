@@ -30,6 +30,11 @@ under the workspace lock and grants only for that code: a declined, stale or cha
 creates ``router.json`` for the Hermes client when there is none, keeps an identical one, and replaces any other
 router only with ``switch_router=True``, after saving its exact bytes in ``router-switch.json`` so
 :func:`rollback_router` can restore them. :func:`revoke_model_permission` ends the grant.
+
+Dream permission. The overnight dream uses the chosen model only with its own grant (``model_binding.DreamConsentStore``),
+previewed and confirmed the same way (:func:`permit_dream_preview`, :func:`permit_dream`) for the route, label and
+model ``router.json`` already names; it never changes ``router.json``. It ends with :func:`revoke_dream_permission`,
+and whenever the model choice or the model permission ends.
 """
 from __future__ import annotations
 
@@ -471,12 +476,15 @@ def disconnect(data, role: str) -> dict:
                 raise SetupError("unsafe_storage") from None
         if choices is None:                             # role == "all" over malformed settings
             _write(data, {})
+            _end_dream_permission(data)
             return {"result": "disconnected", "removed": [], "reset_invalid": True}
         removed = sorted(choices) if role == "all" else [role] if role in choices else []
         if removed:
             _write(data, {r: c for r, c in choices.items() if r not in removed})
         if ticktick and "tasks" not in removed:
             removed.append("tasks")
+        if role in ("model", "all"):
+            _end_dream_permission(data)
         if not removed:
             return {"result": "unchanged", "removed": []}
     return {"result": "disconnected", "removed": removed, "reset_invalid": False}
@@ -701,15 +709,78 @@ def permit(data, inventory, profile, key, *, account, model, scopes, limits, con
     return {"result": "granted", "route": key, "router": action}
 
 
-def revoke_model_permission(data) -> str:
-    """End Ruby's model permission (``withdrawn``; ``none`` when there was none). Needs no host. ``router.json`` is left
-    as it is: without the permission the Hermes client refuses every request and nothing falls back."""
-    if not os.path.lexists(Path(data) / mb.CONSENT_FILE):
+def _permit_dream_state(data, inventory, profile, key, account, model, limits) -> dict:
+    s = _permit_state(data, inventory, profile, key, account, model, hm.OVERNIGHT_SCOPES, limits)
+    if s["plan"]["action"] != "keep":
+        raise SetupError("permit_model_first")   # the dream only ever uses the route router.json already names
+    return s
+
+
+def permit_dream_preview(data, inventory, profile, key, *, account, model, limits) -> dict:
+    """What letting the overnight dream use the selected model ``key`` would allow; writes nothing."""
+    s = _permit_dream_state(data, inventory, profile, key, account, model, limits)
+    out = {"route": key, "location": s["adapter"].location, "disclosure": s["disclosure"],
+           "router": dict(s["plan"], text=_router_text(s["plan"])), "confirm_permission": s["confirm"]}
+    if "tasks" in load(data):
+        out["note"] = "A saved task choice holds the overnight dream, so this permission has no effect until you " \
+                      "disconnect it."
+    return out
+
+
+def permit_dream(data, inventory, profile, key, *, account, model, limits, confirm, now: datetime) -> dict:
+    """Grant the previewed dream permission, re-derived under the workspace lock as in :func:`permit`. The check-in
+    permission and ``router.json`` are left alone."""
+    if confirm is None:
+        raise SetupError("confirm_permission")
+    if now.tzinfo is None:
+        raise ValueError("naive datetime")
+    with _Locked(data):
+        s = _permit_dream_state(data, inventory, profile, key, account, model, limits)
+        if confirm != s["confirm"]:
+            raise SetupError("permission_mismatch")
+        try:
+            mb.DreamConsentStore(data).grant(
+                route=s["adapter"], account=account, model=model, profile=profile, scopes=s["scopes"], limits=limits,
+                confirmed_sha256=s["disclosure_sha256"], inventory=inventory, now=now)
+        except hm.Refused as exc:
+            raise SetupError(str(exc)) from None
+        except ValueError:
+            raise SetupError("unavailable") from None
+    return {"result": "granted", "route": key, "router": "keep"}
+
+
+def _revoke(consents, data) -> str:
+    if not os.path.lexists(Path(data) / consents.FILE):
         return "none"
     try:
-        return "withdrawn" if mb.ConsentStore(data).revoke() else "none"
+        return "withdrawn" if consents(data).revoke() else "none"
     except hm.Refused as exc:
         raise SetupError(str(exc)) from None
+
+
+def revoke_dream_permission(data) -> str:
+    """End the overnight dream's permission only (``withdrawn`` or ``none``). Needs no host."""
+    return _revoke(mb.DreamConsentStore, data)
+
+
+def _end_dream_permission(data) -> None:
+    """For :func:`disconnect`: its callers withdraw the check-in permission only after it succeeds, so a damaged dream
+    permission file withdraws that one here before the error is reported."""
+    try:
+        revoke_dream_permission(data)
+    except SetupError:
+        _revoke(mb.ConsentStore, data)
+        raise
+
+
+def revoke_model_permission(data) -> str:
+    """End Ruby's model permission (``withdrawn``; ``none`` when there was none), and the dream's with it. Needs no
+    host. ``router.json`` is left as it is: without the permission the Hermes client refuses every request and nothing
+    falls back."""
+    try:
+        return _revoke(mb.ConsentStore, data)
+    finally:
+        revoke_dream_permission(data)
 
 
 def rollback_router(data) -> dict:
@@ -740,7 +811,14 @@ def rollback_router(data) -> dict:
     return {"result": "rolled_back", "router": router, "removed": removed, "model_permission": perm}
 
 
-def permission_state(data, inventory, profile) -> str | None:
+def dream_permission_state(data, inventory, profile) -> str | None:
+    """:func:`permission_state` for the overnight dream's own permission; also ``None`` when it was never given."""
+    if not os.path.lexists(Path(data) / mb.DREAM_CONSENT_FILE):
+        return None
+    return permission_state(data, inventory, profile, consents=mb.DreamConsentStore)
+
+
+def permission_state(data, inventory, profile, *, consents=mb.ConsentStore) -> str | None:
     """The selected model's permission, as Controls reports it: ``None`` (no selected model or no host), ``granted``,
     ``missing``, ``stale``, ``other_route``, ``unverified`` or ``unreadable``. Creates no file."""
     if inventory is None:
@@ -748,13 +826,13 @@ def permission_state(data, inventory, profile) -> str | None:
     rec = load(data).get("model")
     if rec is None or _row_state("model", rec, inventory)[0] != "selected":
         return None
-    path = Path(data) / mb.CONSENT_FILE
+    path = Path(data) / consents.FILE
     if not os.path.lexists(path):
         return "missing"
     if not profile or not os.path.lexists(str(path) + ".lock"):
         return "unverified"
     try:
-        consent = mb.ConsentStore(data).load(profile)
+        consent = consents(data).load(profile)
     except hm.Refused as exc:
         return {"no_choice": "missing", "consent_stale": "stale",
                 "consent_outdated": "stale"}.get(str(exc), "unreadable")

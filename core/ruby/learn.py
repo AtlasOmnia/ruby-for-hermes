@@ -30,7 +30,7 @@ import json
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from . import patterns, store, validate
+from . import local_chat, patterns, secrets, store, validate
 from .schedule import to_utc
 
 # A sweep or cleared reaction is absence of a rating, never a veto of another source.
@@ -172,7 +172,7 @@ def mine_reschedules(conn, lo: str, hi: str, bulk_min: int, *, known_recurrence_
             continue
         before = g["before"]
         overdue = sum(1 for r in before if r.get("overdue")) * 2 >= len(before)
-        work = lane == "work" or any(r.get("local_only") or r.get("pointer_only") for r in before)
+        work = lane not in ("personal", "business") or any(r.get("local_only") or r.get("pointer_only") for r in before)
         src = before[0].get("source")
         where = {"overdue": True} if overdue else {"due_within_days": 7}
         sig = {"source": src, "where": where, "min_count": int(bulk_min)}
@@ -183,7 +183,7 @@ def mine_reschedules(conn, lo: str, hi: str, bulk_min: int, *, known_recurrence_
                "offer_shape": patterns.WORK_SHAPE if work else patterns.OFFER_SHAPES[need],
                "action_type": "todoist.reschedule" if src == "todoist" and not work
                               and not any(str(r.get("ref")).startswith("todoist_mcp:") for r in before) else None,
-               "lane_scope": ["work"] if work else [lane if lane in patterns.LANES else "personal"]}
+               "lane_scope": ["work"] if work else [lane]}
         day = lo[:10]
         key = "miss:resched:" + day + ":" + hashlib.sha256(f"{lane}|{project}".encode()).hexdigest()[:12]
         out.append((pat, key))
@@ -293,6 +293,33 @@ def default_sessions(data: Path):
 
 # ---------- the stage ----------
 
+def may_leave(p: dict) -> bool:
+    """May this pattern be shown to a Hermes route? Not when any part of it is about WORK, or its free words hold
+    what Ruby recognises as a secret."""
+    return bool(p["lane_scope"]) and "work" not in p["lane_scope"] and p["need_type"] != "work_pointer" and \
+        all((s.get("where") or {}).get("lane") != "work" for s in p["signals"]) and \
+        not any(secrets.contains(p[k]) for k in ("need_type", "offer_shape"))
+
+
+def route_reason(res) -> str:
+    """Why a Hermes request gave no answer (codes only): ``refused:<code>`` was never sent or never used."""
+    return res.error if str(res.error).startswith("refused:") else f"router:{res.outcome}:{res.error}"[:80]
+
+
+def message_budget(router, chars: int) -> int:
+    """``chars``, within the longest message the openai-local client sends: it refuses a longer one whole."""
+    return min(chars, local_chat.MAX_MESSAGE_CHARS) if getattr(router, "local", False) else chars
+
+
+def reply_shape(router, key: str, schema: dict) -> str:
+    """The answer's shape in words, for a client whose server may not enforce the schema: openai-local sends it but
+    the server can ignore it, hermes does not send it. Empty for llama.cpp, whose prompt stays as it was."""
+    if not getattr(router, "local", False) and getattr(router, "hermes", None) is None:
+        return ""
+    return f' The reply is one JSON object whose only top-level key is "{key}", matching this JSON schema: ' + \
+        json.dumps(schema)
+
+
 def collect(conn, night: str, cfg: dict, now: datetime, ctx: dict, lo: str, hi: str, data: Path) -> dict:
     """Reads + at most one router call here; ``apply`` writes. G1: with ``ctx["model_only"]`` (a later fire retrying a
     model call that could not reach the model) the same read-only summary is rebuilt for the prompt, but ``apply``
@@ -331,13 +358,17 @@ def collect(conn, night: str, cfg: dict, now: datetime, ctx: dict, lo: str, hi: 
         counts.setdefault("deny_term_by_source", dict.fromkeys(patterns.DENY_SOURCES, 0))
         counts.pop("retry", None)
         counts.pop("regate", None)
-    summary = []
-    for pid, label, _ in evidence:
-        p = patterns.get(conn, pid)
-        if p:
-            summary.append(patterns.summary_line(p, label))
-    summary += [patterns.summary_line(p, label) for p, label, _ in proposals]
-    summary += [patterns.summary_line(p, "missed") for p, _ in resched + asked + deferred]
+    seen = [(p, label) for pid, label, _ in evidence if (p := patterns.get(conn, pid))]
+    seen += [(p, label) for p, label, _ in proposals]
+    seen += [(p, "missed") for p, _ in resched + asked + deferred]
+    known = None
+    hosted = ctx.get("hosted")   # the purpose of an allowed Hermes route, which must never see a WORK pattern
+    if hosted:
+        active = patterns.active(conn)
+        before = len(seen) + len(active)
+        seen, known = [x for x in seen if may_leave(x[0])], [p for p in active if may_leave(p)]
+        counts["model"]["work_excluded"] = before - len(seen) - len(known)
+    summary = [patterns.summary_line(p, label) for p, label in seen]
     model_props, tokens = [], None
     router = ctx.get("router")
     if not k["model"] or int(k["max_proposals"]) <= 0:
@@ -351,20 +382,26 @@ def collect(conn, night: str, cfg: dict, now: datetime, ctx: dict, lo: str, hi: 
     elif ctx.get("gate") in ("offline", "model_missing"):
         counts["model"]["skipped"] = ctx["gate"]
     else:
-        budget = max(1000, int(cfg["stages"]["learn"]["tokens"]) * 3)
+        budget = message_budget(router, max(1000, int(cfg["stages"]["learn"]["tokens"]) * 3))
         body = {"observations": summary[:60],
                 "known": [{"need_type": p["need_type"], "when": patterns.describe_signals(p["signals"])}
-                          for p in patterns.active(conn)[:20]]}
+                          for p in (patterns.active(conn) if known is None else known)[:20]]}
         text = json.dumps(body, sort_keys=True)
         while len(text) > budget and body["observations"]:
             body["observations"].pop()
             text = json.dumps(body, sort_keys=True)
-        res = router.complete([{"role": "system", "content": patterns.PROPOSE_SYSTEM},
-                               {"role": "user", "content": text}], patterns.propose_schema(),
+        schema = patterns.propose_schema()
+        route = {"purpose": hosted, "restricted": not all(may_leave(p) for p in [x[0] for x in seen] + known)} \
+            if hosted else {}
+        res = router.complete([{"role": "system", "content": patterns.PROPOSE_SYSTEM
+                                + reply_shape(router, "patterns", schema)},
+                               {"role": "user", "content": text}], schema,
                               schema_name="ruby_learn", deadline_s=max(0.0, float(ctx["deadline_s"]())),
-                              transport_retries=1)  # S14.3: one re-send after a pre-response transport error
+                              transport_retries=1, **route)  # S14.3: one re-send after a pre-response transport error
         tokens = (res.tokens_in or 0) + (res.tokens_out or 0)
         counts["model"].update(outcome=res.outcome, model=res.model, latency_ms=res.latency_ms)
+        if hosted and res.outcome not in ("ok", "invalid_output"):
+            counts["model"]["error"] = route_reason(res)
         if getattr(res, "endpoint", None):   # R7: which local chain entry answered (router.json ``fallbacks``)
             counts["model"]["endpoint"] = res.endpoint
         if getattr(res, "attempts", None):   # R7: every chain entry tried / passed over (labels, outcomes, codes)

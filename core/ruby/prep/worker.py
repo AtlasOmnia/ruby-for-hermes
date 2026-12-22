@@ -272,7 +272,7 @@ def _save_work(data: Path, doc: dict, sources: list[dict]) -> None:
     with os.fdopen(fd, "w", encoding="utf-8") as fh:
         json.dump({"request_id": doc["request_id"], "grant_id": doc["grant_id"], "sources": sources}, fh,
                   ensure_ascii=False)
-    os.replace(temp, _work_path(data, doc["request_id"]))
+    authority.replace(temp, _work_path(data, doc["request_id"]))
 
 
 def _drop_work(data: Path, rid: str) -> None:

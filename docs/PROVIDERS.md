@@ -122,7 +122,9 @@ python rubyctl.py providers status
 python rubyctl.py providers select <role> <key> [--confirm-cloud CODE]
 python rubyctl.py providers permit model <key> --label L --model M --scope judge [--scope dream] \
     --daily-requests N --daily-tokens N [--daily-cost-usd C --reserve-usd R] [--confirm-permission CODE] [--switch-router]
-python rubyctl.py providers revoke model
+python rubyctl.py providers permit dream <key> --label L --model M --daily-requests N --daily-tokens N \
+    --daily-cost-usd C --reserve-usd R [--confirm-permission CODE]
+python rubyctl.py providers revoke <model|dream>
 python rubyctl.py providers rollback router
 python rubyctl.py providers disconnect <tasks|model|messages|all>
 python rubyctl.py providers resume-collector <todoist|reminders>
@@ -168,6 +170,10 @@ One flow, from the owner's terminal, with nothing to hand-edit:
    (`{"schema", "client": "hermes", "model", "hermes": {"route", "account"}}`).
 4. **Use.** The tick's `provider_runtime` builds the Hermes router from that grant. Every request still re-checks the
    route, the choice, the budget and `RUBY_NO_NETWORK`.
+
+This permission does not cover the overnight dream, which stays off while a model is chosen. `permit dream` is a
+separate, optional permission, and **overnight content may then leave this computer**. Read
+[what it sends](HERMES-MODEL.md#the-overnight-dream-off-by-default) first.
 
 `--label` is your own name for this model choice. It is kept in Ruby only (`router.json`'s `hermes.account` field and
 the budget key), it is never sent to Hermes or the provider, and it does not choose an account: Hermes uses the

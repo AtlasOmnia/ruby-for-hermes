@@ -179,7 +179,8 @@ def test_complete_sends_one_bounded_plain_chat_to_loopback_only():
                                                            ("POST", PORT, "/v1/chat/completions")]
     body = json.loads(t.calls[1][3])
     assert body == {"model": MODEL, "messages": MSGS, "stream": False, "max_tokens": 1024, "temperature": 0.2,
-                    "top_p": 0.9}
+                    "top_p": 0.9, "response_format": {"type": "json_schema", "json_schema": {
+                        "name": "ruby_x", "strict": True, "schema": SCHEMA}}}
     for m, p, path, b, ct, tt in t.calls:
         assert ct == 5.0 and tt <= 300.0
     assert res.sampler == {"client": "openai-local", "temperature": 0.2, "top_p": 0.9, "max_tokens": 1024}
@@ -313,7 +314,7 @@ def test_wait_ready_fails_closed_without_waiting_but_wait_available_succeeds():
     res = r.wait_ready(600, offline_grace_s=0)
     assert (res.outcome, res.error, res.wait_reason) == ("busy_timeout", "idle_unprovable", "idle_unprovable")
     assert clock.sleeps == [] and len(t.calls) == 1
-    assert r.wait_ready(0).outcome == "busy_timeout"   # scan_recovery's zero-deadline gate
+    assert r.wait_ready(0).outcome == "busy_timeout"   # also with a zero deadline
     assert r.wait_available(600).outcome == "ok"
     assert r.status() == {"state": "available"}
 

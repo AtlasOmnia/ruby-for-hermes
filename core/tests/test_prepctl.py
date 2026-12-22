@@ -120,10 +120,15 @@ def checkout(tmp_path_factory):
     return core, agent
 
 
+def windows_env(home) -> dict:
+    """What a child Python needs on Windows; nothing elsewhere."""
+    return {"SYSTEMROOT": os.environ["SYSTEMROOT"], "USERPROFILE": str(home)} if os.name == "nt" else {}
+
+
 def ctl(checkout, home: Path, *args: str) -> subprocess.CompletedProcess:
     core, agent = checkout
     env = {"PATH": "/usr/bin:/bin", "HOME": str(home.parent), "TMPDIR": str(home.parent),
-           "HERMES_AGENT_DIR": str(agent), "PYTHONDONTWRITEBYTECODE": "1"}
+           "HERMES_AGENT_DIR": str(agent), "PYTHONDONTWRITEBYTECODE": "1", **windows_env(home.parent)}
     return subprocess.run([sys.executable, "-B", str(core / "prepctl.py"), *args, "--hermes-home", str(home)],
                           capture_output=True, text=True, timeout=120, cwd=str(home.parent), env=env)
 
@@ -357,7 +362,7 @@ def _file_list(checkout, module: str) -> set[str]:
     code = f"import json, sys; sys.path.insert(0, sys.argv[1]); import {module}; print(json.dumps(sorted({module}.sources())))"
     core, _agent = checkout
     out = subprocess.run([sys.executable, "-I", "-B", "-c", code, str(core)], capture_output=True, text=True,
-                         timeout=60, cwd=str(core.parent), env={"PATH": "/usr/bin:/bin", "HOME": str(core.parent)})
+                         timeout=60, cwd=str(core.parent), env={"PATH": "/usr/bin:/bin", "HOME": str(core.parent), **windows_env(core.parent)})
     assert out.returncode == 0, out.stderr[-600:]
     return set(json.loads(out.stdout))
 
@@ -418,7 +423,7 @@ def test_prep_profile_package_closure_is_complete_and_imports_standalone(checkou
             "import ruby; assert not {'ddgs', 'firecrawl', 'tools', 'tools.web_tools', 'hermes_cli'} & set(sys.modules); "
             "assert 'ruby.store' not in sys.modules and 'ruby.prep.collect' not in sys.modules; print(ruby.__file__)")
     out = subprocess.run([sys.executable, "-I", "-B", "-c", code, str(scripts)], cwd=tmp_path, capture_output=True,
-                         text=True, timeout=60, env={"PATH": "/usr/bin:/bin", "HOME": str(tmp_path)})
+                         text=True, timeout=60, env={"PATH": "/usr/bin:/bin", "HOME": str(tmp_path), **windows_env(tmp_path)})
     assert out.returncode == 0, out.stderr[-600:]
     assert out.stdout.strip().startswith(str(scripts))
 

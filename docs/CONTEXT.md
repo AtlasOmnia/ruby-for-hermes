@@ -2,8 +2,12 @@
 
 Ruby can keep a small, local store of **inert context**: short items you hand it on purpose, such as a commitment
 from your notes or a summary of a conversation you exported yourself. Context is **off by default**. Nothing is
-collected automatically, nothing is sent anywhere, and an item never carries a permission, an action or a delivery
-right. Ruby never reads an item's text as an instruction.
+collected automatically, and an item never carries a permission, an action or a delivery right. Ruby never treats an
+item's text as an instruction.
+
+Storing an item doesn't show it to any model. A second setting, also off by default, lets Ruby's check-ins read live
+items with a model on this computer: see [Let check-ins read context](#let-check-ins-read-context-off-by-default).
+Conversation summaries are never shown to a model, with or without it.
 
 Everything below runs locally through `rubyctl.py context …` (or the standalone `core/ruby_context.py` with
 `RUBY_DATA=<workspace>`). Each call prints one JSON line on stdout and nothing on stderr. Exit `0` = done, `1` =
@@ -115,6 +119,56 @@ On **native Windows** the same rules are checked with the Windows security model
 On any other platform every context command is refused `unsupported_platform` before a lock module is loaded, and
 nothing is created.
 
+## Let check-ins read context (off by default)
+
+Add `"read_context": true` to `judge.json` in Ruby's data folder. Ruby then shows live items to its own local model
+when a check-in decides whether anything is worth a message. Remove the line or set it to `false` to stop. Without it,
+none of this code runs and the prompt is the same as before. Enabling the context store doesn't turn this on.
+
+**Which model.** Only one on this computer: the `llama.cpp` or `openai-local` client with a numeric loopback address
+(`127.0.0.1` or `::1`; not the name `localhost`) and no `api_key_env`. A model chosen through Hermes, a private-network
+address and an endpoint with a key never get context. If Ruby falls back to such an endpoint, that request goes out
+without it. Ruby can't see what listens behind a loopback address. If you tunnel that port to another computer or run
+a proxy on it, your context goes there.
+
+**Which items.** Live `commitment`, `preference` and `development` items from allowed sources, newest observation
+first: at most 8 items, 400 characters each and 3,000 characters together. With the `openai-local` client, a very full
+snapshot can leave no room for context; that check then runs without it and nothing says so. Never shown: conversation summaries (any
+`conversation` item and any id starting `conv:`; no setting changes this), items marked `done`, and items that look
+like they hold a password or token.
+
+**What Ruby does with them.** The items are background, marked as untrusted data. They can't be the subject of a
+message. When the model has seen context, Ruby keeps only its decision and which task, event or bill it picked. Code
+writes the message from that record, for example `Renew energy plan — due tomorrow.`, and drops the model's wording and
+anything else it returned. If code has no wording for the pick (a question, a mail, a work or private item), Ruby asks
+the model once more without context and uses that answer in the usual way. So expect plainer messages, and sometimes a
+second model request, while context is in use.
+
+**What is kept.** No item text, id or hash is written to Ruby's database, snapshots, check-in records, logs, learned
+facts, benchmarks or exports, and none is sent to chat or the overnight dream. What remains is the effect: that Ruby
+did or didn't send a reminder about one of your own tasks, and when. The model server you run may keep its own logs or
+prompt cache. Ruby doesn't control those.
+
+**Stopping.** Ruby reads the setting and the store again right before each request, after the answer, and right before
+a message is stored and sent. After `delete`, `revoke`, `disable`, `feedback --label done` or expiry, an item is out of
+the next request. An answer that is already on its way is thrown away. There is no clean-up job because there is no
+copy. Two things are not undone: a reminder already sent, and a check that stayed quiet. After a quiet check Ruby looks
+again when something changes, or after `max_silence_h` (3 hours by default). Adding or refreshing an item doesn't start
+a check by itself.
+
+**Finished is not forgotten.** Marking an item `done`, or letting it expire, stops Ruby from showing it. A 👍 or 👎 you
+gave Ruby's own message stays, because it is about your task and holds nothing from the item. `revoke` and `delete`
+also leave that rating alone, and remove the item, its text and the marks stored with it.
+
+**Live messages go by iMessage only.** Items have no lane, and Ruby treats content of unknown lane as work. A message
+decided with context is therefore sent by iMessage and never falls back to Telegram, and so are later messages about
+the same item while the first one is still in the prompt (`thread_days`, 7 by default). In live mode without an
+iMessage connection, Ruby doesn't read context at all and messages go out as before. Practice mode reads it either way.
+
+If Ruby can't use the store (for example `unsafe_storage`), the check-in runs without context and doesn't say so. Check
+with `rubyctl.py context status`. Ruby 0.21.1 and older refuse a `judge.json` that has `read_context` and pause their
+checks, so remove the line before you go back.
+
 ## Item shape: `ruby-context/v1`
 
 Exactly these keys: `schema` (`"ruby-context/v1"`), `source` (must equal `--source`), `id`
@@ -159,6 +213,8 @@ The command reads stdin only, opens no file or database, starts no process and m
   importing.
 - One object per call; there is no batch import, no watch mode and no scheduled import.
 - Conversation items are stored for local review only: they do not feed suggestions, check-ins, prompts or models.
+- Reading context in check-ins was tested with invented items and written-in-advance model answers. How well a real
+  model uses it was not measured.
 - An item imported with `import` under an id starting `conv:` shares the identity of a summary with the same
   conversation id from the same source.
 - Windows: Ruby does not repair a loose ACL. A workspace whose inherited ACL lets another account write is

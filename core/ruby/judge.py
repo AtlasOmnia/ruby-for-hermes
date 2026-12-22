@@ -74,6 +74,7 @@ DEFAULTS = {
     "max_followups_per_day": 2,   # S14.4: follow-ups per topic per local day (1–10)
     "thinking": True,             # PLAN-R3 T3 (J4): judge requests ask for thinking (llama.cpp client only)
     "reply_tokens": MAX_TOKENS_CEILING,  # T3: the judge's own reply budget per call, so thinking cannot truncate it
+    "read_context": False,        # opt-in: a loopback model may see live local context (docs/CONTEXT.md)
 }
 _TAG = re.compile(r"\[[A-Za-z][A-Za-z0-9_-]*\]|</?think>", re.I)
 
@@ -97,6 +98,8 @@ def parse_config(doc) -> dict:
         raise ConfigError("ack_due_nudge must be a boolean")
     if not isinstance(cfg["thinking"], bool):
         raise ConfigError("thinking must be a boolean")
+    if not isinstance(cfg["read_context"], bool):
+        raise ConfigError("read_context must be a boolean")
     v = cfg["reply_tokens"]
     if isinstance(v, bool) or not isinstance(v, int) or not 16 <= v <= MAX_TOKENS_CEILING:
         raise ConfigError(f"reply_tokens must be an integer in [16, {MAX_TOKENS_CEILING}]")

@@ -63,7 +63,7 @@ import sqlite3
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from . import hold_lock, native_offers, paths, store
+from . import hold_lock, native_offers, paths, store, win_io
 from .schedule import to_utc
 
 SCHEMA = "ruby-host-relay/v1"
@@ -189,7 +189,7 @@ def _write(data: Path, doc: dict) -> None:
             stream.write(json.dumps(doc, sort_keys=True, ensure_ascii=True).encode())
             stream.flush()
             os.fsync(fd)
-        os.replace(tmp, p)
+        win_io.replace(tmp, p)
     except Exception:
         tmp.unlink(missing_ok=True)
         raise

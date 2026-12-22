@@ -43,6 +43,7 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import Any, Callable, Mapping, Optional, Protocol, runtime_checkable
 
+from ruby import win_io as _win_io
 from ruby.hands import authority as _authority
 from ruby.hands import protocol as _protocol
 from ruby.missions import permissions as _permissions
@@ -1481,7 +1482,7 @@ class SimDir:
                     _permissions.check_file(str(target), private=True)
                 except _permissions.UnsafeStorage as exc:
                     _unsafe(exc)
-            os.replace(tmp, target)
+            _win_io.replace(tmp, target)
             _fsync_dir(str(target.parent))
         finally:
             if os.path.lexists(tmp):

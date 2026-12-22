@@ -29,7 +29,7 @@ import unicodedata
 from datetime import datetime, timedelta
 
 from . import learned, store
-from .schedule import band_at, local_day_bounds, to_utc
+from .schedule import band_at, to_utc
 
 DAILY_MAX = 1
 LEVEL_DAILY_MAX = {"quiet": 1, "balanced": 1, "active": 2, "close": 3, "max": 3}   # PLAN-R3 J5
@@ -48,7 +48,7 @@ def question_key(text: str) -> str:
 
 
 def questions_asked_today(conn: sqlite3.Connection, now: datetime) -> int:
-    lo, hi = local_day_bounds(now)
+    lo, hi = store.counted_day(conn, now)
     return conn.execute("SELECT count(*) FROM offers WHERE kind = 'question' AND created_at >= ? AND created_at < ?",
                         (store.iso(lo), store.iso(hi))).fetchone()[0]
 

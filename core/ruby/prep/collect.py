@@ -144,7 +144,8 @@ def issue_request(conn, data, *, item: dict, params: dict, source, now: datetime
     expires = now + pp.REQUEST_TTL
     rid = "prep-" + secrets.token_hex(12)
     with ps.tx(conn):
-        n = conn.execute("SELECT count(*) FROM prep_requests WHERE local_date = ?", (day,)).fetchone()[0]
+        today, on = store.on_day(now, "created_at")
+        n = conn.execute(f"SELECT count(*) FROM prep_requests WHERE {today}", on).fetchone()[0]
         if n >= DAILY_REQUEST_CAP:
             raise IssueError("daily_cap")
         try:

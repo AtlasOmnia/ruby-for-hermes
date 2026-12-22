@@ -248,8 +248,9 @@ def violation(conn, data: Path, code: str, now: datetime) -> dict:
 
 def budget_used(conn, action_type: str, now: datetime) -> dict:
     """Today's (local day) proposals and their task count for one type — the brain-side budget input."""
+    today, params = store.on_day(now, "created_at")
     row = conn.execute("SELECT count(*) n, coalesce(sum(task_count), 0) t FROM proposals WHERE action_type = ? "
-                       "AND local_date = ?", (action_type, to_local(now).date().isoformat())).fetchone()
+                       f"AND {today}", (action_type, *params)).fetchone()
     return {"requests": int(row["n"]), "tasks": int(row["t"])}
 
 

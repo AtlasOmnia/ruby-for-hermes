@@ -175,9 +175,10 @@ def test_origin_outside_stdlib_or_symlinked_fails_closed(tmp_path, monkeypatch, 
     monkeypatch.setitem(observer._WORKER_STDLIB, key, list(observer._WORKER_STDLIB[key]) + ['../escape.py'])
     with pytest.raises(ValueError, match='observer_runtime_unpinned'):
         observer._runtime_files()
-    # darwin reaches the unpinned runtime and refuses it; every other platform refuses earlier, before any runtime
-    # file is listed or a worker is launched. Either way the exact refusal code is asserted.
-    refused = 'observer_unavailable' if DARWIN else 'observer_confinement_unavailable'
+    # darwin and Linux reach the unpinned runtime and refuse it; every other platform refuses earlier, before any
+    # runtime file is listed or a worker is launched. Either way the exact refusal code is asserted.
+    monkeypatch.setattr(observer, '_LINUX_STDLIB', {key: ['../escape.py']})
+    refused = 'observer_unavailable' if sys.platform in ('darwin', 'linux') else 'observer_confinement_unavailable'
     with pytest.raises(sqlite3.OperationalError, match=f'^{refused}$'):
         observer.ReadOnlyConnection(db)
     fake = tmp_path / 'fake-stdlib'

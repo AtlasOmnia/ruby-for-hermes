@@ -36,7 +36,7 @@ import tempfile
 from datetime import datetime
 from pathlib import Path
 
-from . import store, validate
+from . import store, validate, win_io
 from .schedule import to_local, to_utc
 
 EMOJI_LABELS = {"👍": "useful", "❤": "useful", "🔥": "useful", "💯": "useful", "👎": "not_useful", "💩": "not_useful",
@@ -521,5 +521,5 @@ def export_bench(conn, path: Path) -> dict:
     with os.fdopen(fd, "w", encoding="utf-8") as fh:  # ensure_ascii=False lines: never the locale codec
         fh.write("// Shadow-digest labels exported by Ruby (real snapshot content: workspace only, never the repo)\n")
         fh.write("".join(x + "\n" for x in lines))
-    os.replace(tmp, path)
+    win_io.replace(tmp, path)
     return counts

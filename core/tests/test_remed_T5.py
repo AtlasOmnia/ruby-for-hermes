@@ -232,11 +232,21 @@ def test_manifest_escape_refused_with_outside_unchanged(tmp_path, cmd):
 
 # ---------------------------------------------------------------- symlinked plugin / package directories
 
+def hermes_layout(profile: Path) -> None:
+    """Import Hermes' cron store for *profile*, as rubyctl does first: some Hermes versions then create their own
+    standard folders and ``SOUL.md`` there. Done before a snapshot, any later change is Ruby's."""
+    env = {k: v for k, v in os.environ.items() if k not in STRIP}
+    env.update({"HERMES_HOME": str(profile), "PYTHONPATH": str(AGENT)})
+    subprocess.run([str(PY) if PY.exists() else sys.executable, "-c", "from cron import jobs"], check=True,
+                   capture_output=True, timeout=120, cwd=str(profile), env=env)
+
+
 @pytest.mark.parametrize("rel", ["plugins", "plugins/ruby_feedback", "scripts/ruby/collectors"])
 def test_install_refuses_symlinked_target_dir(tmp_path, rel):
     home = tmp_path / "home"
     out = outside_sentinels(tmp_path)
     profile = new_profile(home)
+    hermes_layout(profile)
     link = profile / rel
     link.parent.mkdir(parents=True, exist_ok=True)
     link.symlink_to(out, target_is_directory=True)

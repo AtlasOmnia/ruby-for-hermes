@@ -4,8 +4,8 @@ Order, once the slot is due and judgment is configured (``collectors.json`` + ``
 1. Snapshot (S2) + open session-scan candidates (S3) -> one record list; a partial calendar skips (``skipped_source``).
 2. Wake gate (``wake.evaluate``) against the last *successfully judged* state. No wake -> ``gated_silent`` and no
    router traffic at all.
-3. §8 wait-for-busy: ``router.wait_ready`` up to the band deadline (``judge.json`` ``deadlines_s``; the tick keeps its
-   single-flight lease meanwhile). Deadline passed -> ``skipped_busy``; offline -> ``skipped_offline`` — S14.3: only
+3. §8 wait-for-busy: ``router.wait_ready`` (openai-local and hermes: ``router.wait_available``, see below) up to the
+   band deadline (``judge.json`` ``deadlines_s``; the tick keeps its single-flight lease meanwhile). Deadline passed -> ``skipped_busy``; offline -> ``skipped_offline`` — S14.3: only
    after re-polling an offline router for ``offline_grace_s`` (default 90 s, never past the band deadline; the count
    is recorded as ``offline_retries``). After a wait
    longer than ``rejudge_after_s`` (5 min) the snapshot is re-collected at the real current time and re-gated.
@@ -16,7 +16,8 @@ Order, once the slot is due and judgment is configured (``collectors.json`` + ``
    (``rejudged``).
 5. Invalid output -> ``failed`` (``invalid:<reason>``); offer/question -> ``validate.validate`` (lane policy; S13.1: the
    WORK context includes WORK-lane / local_only learned facts, ``validate.fact_records``) ->
-   rejection ``failed`` (``validator:<rule>``). Neither advances the wake state; neither consumes the slot.
+   rejection ``failed`` (``validator:<rule>``). Neither advances the wake state (the
+   ``nothing_needed`` silence does, see F9); neither consumes the slot.
 6. A usable judgment (silent, or a validated offer/question) advances the wake state (``last_evaluated_hash``).
 7. Delivery gates *after* validation, at the real post-wait time: HOLD re-checked (``held``), band unchanged (``band_changed``), not expired,
    question rules (S6 ``ruby/questions.py``: ≤ 1/day ``question_budget``, never overnight, never the same normalized
@@ -55,7 +56,12 @@ Beta 6 model4: with an explicit Hermes model route (``router.json`` ``"client": 
 ``hermes_model.HermesModel``) step 3 waits with ``router.wait_available`` (no GPU / slot / idle claim; every revocation,
 budget and network check runs there) and step 4 names its scope (``purpose="judge"``) and the prompt's WORK /
 local-only taint (``restricted``), so a cloud route refuses a tainted snapshot before any request. A refusal ends the
-tick ``failed`` / ``router:error:refused:<code>``; nothing is judged and nothing falls back. Other clients are unchanged.
+tick ``failed`` / ``router:error:refused:<code>``; nothing is judged and nothing falls back.
+Opt-in ``openai-local`` client (Ollama, LM Studio, ...): step 3 also waits with ``router.wait_available``. The server can
+show that the model is available, never that it is idle, so nothing here records a free slot; the GPU lease, offline
+grace, deadlines, retries and skip reasons are those of the llama.cpp client. A snapshot too long for one message of
+that client is rendered again with a smaller budget (``_local_chars``); the dropped records are counted as usual.
+The llama.cpp client is unchanged.
 Beta 6 runtime6: ``run(task_binding=..., channel_binding=...)`` come from the user's saved choices
 (``ruby.provider_runtime``). A task binding joins the snapshot (``snapshot.build(task_binding=)``) and, after the
 planning policy, ``task_sources.sync_snapshot`` writes its items to the dates ledger; a channel binding is passed to
@@ -94,6 +100,11 @@ F9 (second tuning round, after a real full-size profile ran at Max), live path o
   wording leads and the kept sentences follow (``renamed`` in ``guard_codes``); if the item cannot be named that way
   the offer ends ``guard_unnamed`` / ``dropped`` (F11: unless the item is time-critical by the code's measure; then
   the guarded wording is sent unchanged, as before F9). Never for WORK-lane, local_only or pointer_only items.
+- The nothing-needed silence is decided on the model's own text, before the wording guard can rewrite it
+  (``offer_text.only_nothing_needed``): a text that only says nothing is urgent or needed, or that was only a practice
+  note or reply line, is not sent. Never for an item that is time-critical by the code's measure, nor when code bound
+  a proposal or added its own question. The wake state advances, unless a shown item is time-critical or a
+  shown task has a time later today.
 - At a template level (Balanced and above), when the guard removed every question and proposal of a text, no
   proposed action, day suggestion or lookup was accepted, code adds no ask line and the item is not time-critical by
   the code's own measure (``wake.time_critical``, never the model's flag), the offer ends ``guard_emptied`` /
@@ -105,6 +116,10 @@ F9 (second tuning round, after a real full-size profile ran at Max), live path o
   reports, mission offers, follow-ups, replies, rhythm briefs and day-plan pings neither count nor are held. Practice
   (shadow) mode is not spaced (pinned: shadow has no cap or spacing); its questions already count toward the
   per-level daily cap (``questions.questions_asked_today`` counts practice and pilot rows alike).
+- Local context (``judge.json`` ``read_context``, off by default; ``ruby.context_judge``, docs/CONTEXT.md): the first
+  request may show live context items to a loopback model. Only its decision and item are used, with a message written
+  by code; otherwise the tick asks once more without context (``context_retry``). If a shown item is gone before the
+  message is stored, it is dropped (``context_changed``) and the wake state from before the judgment is restored.
 The tick row gets gate decision/reason, wait/polls, hashes, sampler, tokens, latency and refs — never offer text,
 record content or prompts.
 """
@@ -118,11 +133,11 @@ from pathlib import Path
 
 from . import am_reconcile, schedule_evidence
 from . import (acting, actions, caps, changes, commitments, controls, cooldown, findings, handling, judge, learned,
-               planning_policy, patterns, prompt, questions, saferender, sender, snapshot, steering, store,
+               local_chat, planning_policy, patterns, prompt, questions, saferender, sender, snapshot, steering, store,
                suggestions, task_sources, threads, validate, wake)
 from .collectors import base
 from .router import Router
-from .schedule import WEEKDAY_LANES, current_zone, band_at, local_day_bounds, to_local, to_utc, weekday_lane_ok
+from .schedule import WEEKDAY_LANES, current_zone, band_at, to_local, to_utc, weekday_lane_ok
 
 QUESTION_REPEAT_DAYS = questions.REPEAT_DAYS
 CANDIDATE_LIMIT = 50
@@ -407,7 +422,7 @@ def questions_left(conn, now: datetime, level=None) -> int:
 
 
 def _pilot_counts(conn, band_name: str, now: datetime) -> tuple[int, datetime | None]:
-    lo, hi = local_day_bounds(now)
+    lo, hi = store.counted_day(conn, now)
     n = conn.execute("SELECT count(*) FROM offers WHERE shadow = 0 AND band = ? AND state != 'expired' "
                      "AND created_at >= ? AND created_at < ?", (band_name, store.iso(lo), store.iso(hi))).fetchone()[0]
     last = conn.execute("SELECT max(created_at) FROM offers WHERE shadow = 0 AND state != 'expired'").fetchone()[0]
@@ -416,7 +431,7 @@ def _pilot_counts(conn, band_name: str, now: datetime) -> tuple[int, datetime | 
 
 def _live_today(conn, now: datetime) -> int:
     """Live texts today across all bands (same counting as the per-band caps) — the first-day guard's input."""
-    lo, hi = local_day_bounds(now)
+    lo, hi = store.counted_day(conn, now)
     return conn.execute("SELECT count(*) FROM offers WHERE shadow = 0 AND state != 'expired' AND created_at >= ? "
                         "AND created_at < ?", (store.iso(lo), store.iso(hi))).fetchone()[0]
 
@@ -616,8 +631,9 @@ def _run(conn, rec: dict, snapper: "_Snap", *, cfg: dict, jcfg: dict, router, no
     rec.update(wait_ms=0, polls=0, rejudged=0, tokens_in=0, tokens_out=0, offline_retries=0, transport_retries=0)
     grace = float(jcfg.get("offline_grace_s", judge.DEFAULTS["offline_grace_s"]))  # S14.3; capped by remaining()
     hermes = isinstance(router, Router) and router.hermes is not None   # Beta 6 model4 (see the docstring)
+    local = isinstance(router, Router) and router.local   # openai-local: available, never provably idle
     try:
-        pre = (router.wait_available if hermes else router.wait_ready)(remaining(), offline_grace_s=grace)
+        pre = (router.wait_available if hermes or local else router.wait_ready)(remaining(), offline_grace_s=grace)
     except Exception as exc:  # noqa: BLE001
         _finish(rec, "failed", f"router:error:{type(exc).__name__}", "failed", cur())
         return
@@ -651,8 +667,14 @@ def _run(conn, rec: dict, snapper: "_Snap", *, cfg: dict, jcfg: dict, router, no
     think_kw, think_note = judge.call_settings(router, jcfg)   # T3: per-call thinking + reply budget
 
     promote = ()
+    ctx = None
+    if jcfg.get("read_context") is True and preview is None:   # opt-in local context; nothing of it runs without
+        from . import context_judge
+        ctx = context_judge.start(router, data, shadow=snapper.shadow, channel_binding=channel_binding)
+        if ctx is not None:
+            ctx.clock = cur
 
-    def build_view(records, g, hb):
+    def build_view(records, g, hb, chars=None):
         if promote:
             # NOT NOW caps before sorting. Reorder only the render input, never
             # the ordinary exclusions used to select rows for reassessment.
@@ -670,7 +692,7 @@ def _run(conn, rec: dict, snapper: "_Snap", *, cfg: dict, jcfg: dict, router, no
         return prompt.build(records, cur(), band=band_name, facts=snapper.facts, changed=g.changed,
                          preferences=ceff.preferences_prompt() if ceff is not None else None,
                          questions_left=questions_left(conn, cur(), snapper.level),
-                         max_chars=int(jcfg["snapshot_chars"]),
+                         max_chars=int(jcfg["snapshot_chars"]) if chars is None else chars,
                          hints=_hints(conn, records, cur(), jcfg), hint_k=int(jcfg["pattern_hints"]),
                          hint_chars=int(jcfg["pattern_hint_chars"]), lane_label=label,
                          profile_chars=int(jcfg.get("profile_chars", prompt.PROFILE_CHARS)), threads=th,
@@ -682,6 +704,8 @@ def _run(conn, rec: dict, snapper: "_Snap", *, cfg: dict, jcfg: dict, router, no
 
     while True:
         p = build_view(records, g, hb)
+        if local and len(p.messages[-1]["content"]) > local_chat.MAX_MESSAGE_CHARS:
+            p = build_view(records, g, hb, _local_chars(p, steer))
         if preview is not None:
             if not snapper.shadow or isinstance(router, Router):
                 raise ValueError("not synthetic practice")
@@ -702,6 +726,9 @@ def _run(conn, rec: dict, snapper: "_Snap", *, cfg: dict, jcfg: dict, router, no
                    profile_facts_shown=p.profile_facts_shown, profile_chars=p.profile_chars,  # S14.1: counts only
                    thread_items_shown=p.thread_items_shown, thread_chars=p.thread_chars)     # S14.4: counts only
         route_kw = {"purpose": "judge", "restricted": bool(p.work_taint)} if hermes else {}
+        ctx = ctx if requests == 0 else None   # a second request never carries context
+        if ctx is not None:
+            route_kw["prepare"] = ctx.prepare
         j = judge.judge(router, p, remaining(), offline_grace_s=grace, transport_retries=1, **route_kw, **think_kw)
         requests += 1
         r = j.result
@@ -752,6 +779,13 @@ def _run(conn, rec: dict, snapper: "_Snap", *, cfg: dict, jcfg: dict, router, no
                 _finish(rec, "gated_silent", _held_reason(hb), "silent", cur())
                 return
             continue
+        own_text = j.text   # what the model wrote, before a settled context answer gets the code's wording
+        if ctx is not None and ctx.shown and j.outcome == "ok" and not ctx.settle(j, p.refs, to_local(cur())):
+            rec["gate_reason"] = _gate_note(rec.get("gate_reason"), "context_retry")
+            if remaining() <= 0:   # not used and no time to ask again: the wake is not consumed
+                _finish(rec, "failed", "context_retry", "failed", cur())
+                return
+            continue
         # refocus needs a second request still unspent: after a stale-snapshot re-judge (2 requests) it is barred, but
         # a long pre-judge wait (rejudged set before any request) leaves it available
         if (j.outcome == "ok" and j.decision in ("offer", "question") and not refocused and requests == 1
@@ -790,10 +824,20 @@ def _run(conn, rec: dict, snapper: "_Snap", *, cfg: dict, jcfg: dict, router, no
     rec["item_ref"] = j.item_ref
     item = {**p.refs[j.item_ref], "_today": to_local(now).date()}
     lead_at = to_local(now)   # F13: the code-built lead writes the due as of the check's local time
-    j.text = clean_model_text(j.text, item=item) or j.text   # F9: no model-written label, practice note, reply line
+    j.text = clean_model_text(j.text, item=item)   # F9: no model-written label, practice note, reply line
     model_text = j.text
     # the code's own measure (``wake.time_critical``: a leave-by, or an event within the hour); never the model's flag
     time_critical = bool(j.time_critical) and not bool(item.get("intake_source"))
+    # Decided on the model's own text, before the wording guard turns "Nothing urgent ..." into a reminder. A text that
+    # was only a practice note or reply line is empty here and says nothing either.
+    from . import offer_text
+    says_nothing = not time_critical and offer_text.only_nothing_needed(
+        clean_model_text(own_text, item=item), item)
+    if j.decision == "question" and not j.text and time_critical:   # nothing is asked: the item's own reminder instead
+        if j.category == "health":   # a health question never gains a wording that names the item
+            says_nothing = True
+        else:
+            j.decision = "offer"
     # naming applies on the live path to items that may be named at all (never WORK-lane, local_only, pointer_only)
     nameable = preview is None and not (item.get("lane") == "work" or item.get("local_only")
                                         or validate.pointer_only(item))
@@ -1013,6 +1057,10 @@ def _run(conn, rec: dict, snapper: "_Snap", *, cfg: dict, jcfg: dict, router, no
         # (digest, day plan, rhythm) shares and which stays byte-pinned. F11 (G3-6): a proposal counts only when code
         # bound one (an action, a day suggestion rides on one, or a lookup), never by the words of the text.
         v = validate.Verdict(False, "nothing_needed")
+    if says_nothing and (v.ok or _work_offer(item)) and action is None and lookup is None and not ask:
+        # The same silence when the wording guard rewrote (or, for WORK, the validator refused) that text. ``ask`` is
+        # the question code itself added to it.
+        v = validate.Verdict(False, "nothing_needed")
     if not v.ok and v.rule != "nothing_needed" and j.decision == "offer" and _work_offer(item):
         # F11 (G3-8): a text that itself says nothing is needed is silence for WORK too, never a fallback wording.
         # R6: a WORK-lane offer whose model wording fails the validator falls back to the deterministic wordings
@@ -1035,6 +1083,13 @@ def _run(conn, rec: dict, snapper: "_Snap", *, cfg: dict, jcfg: dict, router, no
             action, text, ask, lookup = None, fresh[0][1], False, None
             v = validate.Verdict(True)
     if not v.ok:
+        if v.rule == "nothing_needed" and preview is None and not any(
+                wake.time_critical(a) or ("task_due_today" in a["buckets"] and a["minutes_until"] is not None)
+                for a in (p.annotations.get(ref) for ref in p.refs) if a):
+            # A judged silence: not asked again until something changes (an item that comes within the hour does).
+            # While a shown item is time-critical, or a shown task has a time later today, the wake stays, so this
+            # silence never uses up that item's one.
+            store.set_wake_state(conn, g.state, cur())
         rec["validator_rule"] = v.rule
         _finish(rec, "failed", f"validator:{v.rule}", "failed", cur())
         return
@@ -1157,6 +1212,10 @@ def _run(conn, rec: dict, snapper: "_Snap", *, cfg: dict, jcfg: dict, router, no
         # before this judgment is put back, so the item stays eligible at a later check.
         reason = "judge_spacing"
         store.restore_wake_state(conn, snapper.prev, at)
+    context_used = ctx is not None and bool(ctx.shown)
+    if not reason and context_used and not ctx.current():   # read again right before the message is stored and sent
+        reason = "context_changed"
+        store.restore_wake_state(conn, snapper.prev, at)
     if reason:
         _finish(rec, j.decision, reason, "dropped", at)
         return
@@ -1165,7 +1224,7 @@ def _run(conn, rec: dict, snapper: "_Snap", *, cfg: dict, jcfg: dict, router, no
     # shown in YOUR EARLIER MESSAGES that was WORK or of unknown taint), or a WORK item -- also for a deterministic
     # fallback wording chosen on this call. R6 r4 (review R3 finding 1): stored with the offer's topic rows ("u"), so a
     # later prompt that replays this text knows it (``threads.collect``, ``sender.offer_taint``)
-    taint = bool(p.work_taint) or item.get("lane") == "work"
+    taint = bool(p.work_taint) or item.get("lane") == "work" or context_used   # a context item has no lane: as WORK
     shadow = cfg["mode"] == "shadow"
     oid = store.create_offer(conn, tag=store.next_offer_tag(conn), lane=item["lane"], item_ref=j.item_ref, text=text,
                              now=at, band=band_name, candidate_id=item.get("candidate_id"), tick_id=rec["tick_id"],
@@ -1609,6 +1668,15 @@ def _follow_through_block(conn, ceff, j, item: dict, at: datetime, cfg: dict, jc
         if row is not None:
             return "controls_one_thing"
     return None
+
+
+def _local_chars(p, steer) -> int:
+    """The snapshot budget that makes the user message fit one openai-local message: that client's limit less
+    everything in the message that is not a record (``prompt.build`` itself takes the steering section off)."""
+    text = p.messages[-1]["content"]
+    shown = sum(len(line) for line in text.split("\n") if line.startswith("<record ref="))
+    own = len(steer) if steer and p.steering_shown else 0
+    return max(0, local_chat.MAX_MESSAGE_CHARS - (len(text) - shown) + own - 64)   # 64: the counts line may grow
 
 
 def _skip(rec: dict, outcome: str, why, now: datetime) -> None:

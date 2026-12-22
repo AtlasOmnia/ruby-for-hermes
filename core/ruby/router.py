@@ -49,12 +49,13 @@
   ``api_key_env`` and ``context_limit_tokens`` must be empty / null, the llama.cpp-only knobs (``top_k``,
   ``enable_thinking``, ``models_path``, ``slots_path``) must stay at their defaults and ``allow_load_when_idle`` must be
   false or unset. Availability is ``GET /v1/models`` (the model or an alias advertised; a llama.cpp router status is
-  honoured, nothing is loaded); ``/slots`` is never called. Requests are the plain bounded chat of ``local_chat`` (no
-  ``response_format``, tools or thinking switch; the schema is enforced client-side) sent through ``local_transport``
+  honoured, nothing is loaded); ``/slots`` is never called. Requests are the plain bounded chat of ``local_chat`` with
+  the schema as ``response_format`` (no tools or thinking switch; the schema is enforced client-side too) sent through ``local_transport``
   (fixed numeric loopback, no proxy, redirect, credential or compression; bounded bodies; ``RUBY_NO_NETWORK=1``
   refused before any socket). Because a free slot cannot be proven, :meth:`Router.wait_ready` (the idle gate of the
-  judge tick, dream and scan recovery) fails closed with ``busy_timeout`` / ``idle_unprovable``; :meth:`complete` and
-  :meth:`Router.wait_available` need availability only. No fallback of any kind exists in this mode.
+  dream) fails closed with ``busy_timeout`` / ``idle_unprovable``; :meth:`complete` and
+  :meth:`Router.wait_available` (the judge tick and scan recovery) need availability only. No fallback of any kind
+  exists in this mode.
 - Beta 6 model4 explicit Hermes model route (``"client": "hermes"``; see ``hermes_model`` and docs/HERMES-MODEL.md).
   ``router.json`` names only ``model`` and ``hermes: {route, account}`` (reviewed aliases); every URL, host, key, chain,
   lease-path and llama.cpp knob must stay unset. The request goes to an in-memory ``hermes_model.HermesModel`` the
@@ -954,7 +955,7 @@ class Router:
     def complete(self, messages: list[dict], schema: dict, schema_name: str = "ruby", deadline_s: float = 0.0, *,
                  offline_grace_s: float | None = None, transport_retries: int = 0, purpose: str | None = None,
                  restricted: bool = True, thinking: bool | None = None,
-                 max_tokens: int | None = None) -> RouterResult:
+                 max_tokens: int | None = None, prepare=None) -> RouterResult:
         """One schema-constrained completion. ``offline_grace_s`` is passed to ``wait_ready``. S14.3:
         ``transport_retries`` (0 or 1) re-sends the request once after a transport error that happened *before any
         response* (RemoteDisconnected, ConnectionReset, refused, connect/first-byte timeout), after ``wait_ready``
@@ -967,7 +968,9 @@ class Router:
         override there is refused (``error`` / ``override_unsupported``) before anything is sent. F9: a call with
         ``thinking=True`` may ask for up to ``THINKING_TOKENS_CEILING``; the chain's context-limit check counts the
         override as before. A reply that ends with ``finish_reason`` ``length`` and no parseable answer is
-        ``invalid_output`` / ``truncated`` (any other unparseable reply stays ``unparseable``)."""
+        ``invalid_output`` / ``truncated`` (any other unparseable reply stays ``unparseable``). ``prepare(endpoint,
+        messages, max_tokens)`` returns the messages to send; it is called right before every POST, after all waiting,
+        with the endpoint client that sends it. The hermes client refuses it (``override_unsupported``)."""
         try:
             over = {}
             if thinking is not None or max_tokens is not None:
@@ -979,6 +982,8 @@ class Router:
                 if self.hermes is not None or self.local:
                     return RouterResult("error", error="override_unsupported", sampler=self.sampler)
                 over = {k: v for k, v in (("enable_thinking", thinking), ("max_tokens", max_tokens)) if v is not None}
+            if self.hermes is not None and prepare is not None:
+                return RouterResult("error", error="override_unsupported", sampler=self.sampler)
             if self.hermes is not None:
                 return self._complete_hermes(messages, schema, deadline_s, offline_grace_s, purpose, restricted)
             retries = max(0, min(1, int(transport_retries)))
@@ -986,10 +991,11 @@ class Router:
                 end = self.clock() + max(0.0, float(deadline_s))
                 need = estimate_prompt_tokens(messages) + int(over.get("max_tokens", self.cfg["max_tokens"]))
                 res = self._run_chain(end, offline_grace_s, need, lambda ep, left, grace, cap: ep._complete(
-                    messages, schema, schema_name, left, grace, retries, cap, over), request=True)
+                    messages, schema, schema_name, left, grace, retries, cap, over, prepare), request=True)
                 self.answered[res.endpoint or "none"] = self.answered.get(res.endpoint or "none", 0) + 1
                 return res
-            return self._complete(messages, schema, schema_name, deadline_s, offline_grace_s, retries, None, over)
+            return self._complete(messages, schema, schema_name, deadline_s, offline_grace_s, retries, None, over,
+                                  prepare)
         except Exception as exc:  # noqa: BLE001 — never raise into the tick
             return RouterResult("error", error=type(exc).__name__, sampler=self.sampler)
 
@@ -1083,9 +1089,9 @@ class Router:
         return res
 
     def _complete(self, messages, schema, schema_name, deadline_s, offline_grace_s=None, retries=0,
-                  busy_cap_s=None, over=None) -> RouterResult:
+                  busy_cap_s=None, over=None, prepare=None) -> RouterResult:
         if self.local:
-            return self._complete_local(messages, schema, deadline_s, offline_grace_s, retries)
+            return self._complete_local(messages, schema, schema_name, deadline_s, offline_grace_s, retries, prepare)
         end = self.clock() + max(0.0, float(deadline_s))
         res = self.wait_ready(deadline_s, offline_grace_s) if busy_cap_s is None else \
             self._wait_one(deadline_s, offline_grace_s, busy_cap_s)
@@ -1101,6 +1107,8 @@ class Router:
             "chat_template_kwargs": {"enable_thinking": c["enable_thinking"]},
         }
         while True:
+            if prepare is not None:
+                body["messages"] = prepare(self, messages, int(c["max_tokens"]))
             t0 = self.clock()
             try:
                 code, doc = self._send("POST", c["base_url"] + "/v1/chat/completions", body,
@@ -1155,7 +1163,8 @@ class Router:
         res.data = data
         return res
 
-    def _complete_local(self, messages, schema, deadline_s, offline_grace_s=None, retries=0) -> RouterResult:
+    def _complete_local(self, messages, schema, schema_name, deadline_s, offline_grace_s=None, retries=0,
+                        prepare=None) -> RouterResult:
         """Beta 6 T3 openai-local completion: availability (never an idle claim), one bounded plain chat through the
         loopback transport, the strict ``local_chat`` reply check, then the same client-side JSON-schema validation
         as the llama.cpp client. The S14.3 rule is kept: at most one re-send, only after a transport error before any
@@ -1170,7 +1179,7 @@ class Router:
         try:
             url, body = local_chat.build_request(port=self.port, model=c["model"], messages=messages,
                                                  max_tokens=int(c["max_tokens"]), temperature=c["temperature"],
-                                                 top_p=c["top_p"])
+                                                 top_p=c["top_p"], schema=schema, schema_name=schema_name)
         except ValueError:
             res.outcome, res.error = "error", "request_invalid"
             return res
@@ -1178,6 +1187,15 @@ class Router:
             res.outcome, res.error = "error", "request_invalid"
             return res
         while True:
+            if prepare is not None:
+                try:
+                    _, body = local_chat.build_request(
+                        port=self.port, model=c["model"], messages=prepare(self, messages, int(c["max_tokens"])),
+                        max_tokens=int(c["max_tokens"]), temperature=c["temperature"], top_p=c["top_p"],
+                        schema=schema, schema_name=schema_name)
+                except ValueError:   # too large with the addition
+                    res.outcome, res.error = "error", "request_invalid"
+                    return res
             t0 = self.clock()
             try:
                 code, raw = self._local("POST", body, c["connect_timeout_s"], c["total_timeout_s"])

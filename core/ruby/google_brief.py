@@ -49,7 +49,7 @@ import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from . import paths
+from . import paths, win_io
 from .collectors import base
 
 FILE_NAME = "google_brief.json"
@@ -503,7 +503,7 @@ def _write_state(d: Path, doc: dict) -> None:
             os.fsync(fd)
         finally:
             os.close(fd)
-        os.replace(tmp, d / STATE_NAME)
+        win_io.replace(tmp, d / STATE_NAME)
         ok = True
     except OSError:
         pass

@@ -14,7 +14,10 @@ How a routine works, enforced in code:
   supported store API (``cron.jobs.create_job`` / ``update_job`` / ``pause_job`` / ``remove_job``,
   inside ``use_cron_store(home)``; never a raw ``jobs.json`` edit). The job is ``no_agent`` with the fixed script
   ``ruby_ideas_run.py`` (profile ``scripts/``), an empty prompt, no toolsets, local success and failure routes,
-  no catch-up beyond Hermes' minimum tick tolerance and Ruby's clock zone pinned. No outbound messages.
+  no catch-up beyond Hermes' minimum tick tolerance and the routine's time zone pinned. No outbound messages.
+* A routine runs on the zone in its row (``timezone``; absent = America/New_York, the only zone earlier versions had). A
+  new routine takes the zone saved in Controls. A saved zone reaches existing routines only through
+  ``rubyctl reschedule`` (:func:`move_routine`).
 * Ownership binds ID, creation stamp, opaque name and the full configuration, excluding only known bookkeeping.
   Browse and preview use strict, non-repairing snapshots. Approved mutations compare again under the Hermes
   store lock. Interrupted two-store operations stop pending operator reconciliation; no tag-based cleanup.
@@ -40,7 +43,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from . import hours, planning_drafts
+from . import hours, planning_drafts, schedule
 from . import win_io
 from .win_io import fcntl  # POSIX module (None on Windows): the identity Hermes' cron.jobs must share
 
@@ -124,10 +127,9 @@ def _now() -> datetime:
 
 
 def tz_name(data=None, now: datetime | None = None) -> str:
-    """Ruby's trusted local zone. No ``data``: the legacy runtime zone (Ideas routines and their cron jobs stay on
-    it). With ``data``: the Controls v4 ``hours.timezone`` that ``controls.effective(data, now)`` resolved, else the
-    legacy zone (v1-v3 or absent settings). Never taken from a request; ``IdeasError`` when a v4 zone is not a valid
-    IANA zone or the stored v4 settings are invalid (``fail_closed``: never the legacy zone in their place)."""
+    """Ruby's trusted local zone. No ``data``: the legacy runtime zone (routines whose row names no zone). With
+    ``data``: the Controls v4 ``hours.timezone`` that ``controls.effective(data, now)`` resolved, else the legacy zone
+    (v1-v3 or absent settings). Never taken from a request; ``IdeasError`` when a v4 zone is not a valid IANA zone or the stored v4 settings are invalid (``fail_closed``: never the legacy zone in their place)."""
     if data is None:
         return hours.RUNTIME_TZ
     if not isinstance(now, datetime) or now.utcoffset() is None:
@@ -153,6 +155,16 @@ def effective_tz_name(eff) -> str:
 
 def _tz() -> ZoneInfo:
     return ZoneInfo(tz_name())
+
+
+def routine_zone(r: dict) -> str:
+    return r.get("timezone") or tz_name()
+
+
+def _in_zone(r: dict, zone: str) -> dict:
+    """The row in ``zone``. America/New_York is stored as no zone at all: the record earlier versions wrote and read."""
+    row = {k: v for k, v in r.items() if k != "timezone"}
+    return row if zone == tz_name() else {**row, "timezone": zone}
 
 
 def _canon(doc) -> bytes:
@@ -299,7 +311,8 @@ def _valid_routine(r) -> bool:
             and isinstance(r.get("description"), str) and isinstance(r.get("time"), str)
             and TIME_RE.match(r["time"]) is not None and isinstance(r.get("days"), str)
             and DAYS_RE.match(r["days"]) is not None and isinstance(r.get("enabled"), bool)
-            and (r.get("job_id") is None or isinstance(r.get("job_id"), str)))
+            and (r.get("job_id") is None or isinstance(r.get("job_id"), str))
+            and ("timezone" not in r or isinstance(r["timezone"], str)))
 
 
 def load_registry(data: Path) -> dict:
@@ -464,10 +477,10 @@ def cron_capability(cj) -> dict:
                         f"Ruby.") if bad else None}
 
 
-def _parse_schedule(cj, expr: str) -> dict:
+def _parse_schedule(cj, expr: str, zone: str) -> dict:
     """The supported form only (see :data:`CRON_INTERFACE`); a TypeError from inside it propagates."""
     if _parse_schedule_form(cj.parse_schedule) == "zoned":
-        return cj.parse_schedule(expr, timezone=tz_name())
+        return cj.parse_schedule(expr, timezone=zone)
     return cj.parse_schedule(expr)
 
 
@@ -585,10 +598,10 @@ def schedule_expr(t: str, days: str) -> str:
     return f"{int(mm)} {int(hh)} * * {dow}"
 
 
-def schedule_words(t: str, days: str) -> str:
+def schedule_words(t: str, days: str, zone: str = hours.RUNTIME_TZ) -> str:
     when = ("every day" if days == "daily" else "every weekday (Monday to Friday)" if days == "weekdays"
             else f"every {DAY_NAMES[days.split(':')[1]]}")
-    return f"{when} at {t} ({tz_name()})"
+    return f"{when} at {t} ({zone})"
 
 
 def job_name(r: dict) -> str:
@@ -618,7 +631,8 @@ def ownership(r: dict, jobs: dict) -> tuple[str, dict | None]:
     if job is None:
         return "missing", None
     expr = schedule_expr(r["time"], r["days"])
-    want = dict(_FIXED, id=r["job_id"], name=job_name(r), created_at=r.get("job_created_at"), timezone=tz_name(),
+    want = dict(_FIXED, id=r["job_id"], name=job_name(r), created_at=r.get("job_created_at"),
+                timezone=routine_zone(r),
                 schedule=dict(kind="cron", expr=expr, display=expr), schedule_display=expr, repeat={"times": None},
                 skills=[], skill=None, model=None, provider=None, base_url=None, monitor_script=None, monitor_url=None,
                 monitor_state=None, context_from=None, origin=None, workdir=None)
@@ -655,15 +669,15 @@ def _runnable(cj, job: dict | None) -> bool | None:
         return None
 
 
-def _next_run_words(cj, home: Path, expr: str) -> str | None:
+def _next_run_words(cj, home: Path, expr: str, zone: str) -> str | None:
     try:
         with cj.use_cron_store(home):
-            nxt = cj.compute_next_run(_parse_schedule(cj, expr), timezone=tz_name())
+            nxt = cj.compute_next_run(_parse_schedule(cj, expr, zone), timezone=zone)
     except (OSError, ValueError, OverflowError):   # no next run; a TypeError (API drift) is never hidden here
         return None
     if not nxt:
         return None
-    dt = datetime.fromisoformat(nxt).astimezone(_tz())
+    dt = datetime.fromisoformat(nxt).astimezone(ZoneInfo(zone))
     return dt.strftime("%A %Y-%m-%d at %H:%M")
 
 
@@ -764,22 +778,23 @@ def _plan(cj, home: Path, data: Path, reg: dict, jobs: dict, n: dict, now: datet
     if act == "create":
         if len(reg["routines"]) >= MAX_ROUTINES:
             raise IdeasError("limit")
-        expr = schedule_expr(n["time"], n["days"])
-        nxt = _next_run_words(cj, home, expr)
+        expr, zone = schedule_expr(n["time"], n["days"]), tz_name(data, now)
+        nxt = _next_run_words(cj, home, expr, zone)
         if not nxt:
             raise IdeasError("scheduler_unavailable")
-        eff = [f"Schedule {_quote(n['title'])}: {schedule_words(n['time'], n['days'])}, next slot after approval "
+        eff = [f"Schedule {_quote(n['title'])}: {schedule_words(n['time'], n['days'], zone)}, next slot after approval "
                f"(currently {nxt}). No backfill.",
                f"What it does: {CAPABILITIES[n['recipe']][1]}",
                DESTINATION, MECHANISM]
         if n["description"]:
             eff.append(f"Your words {_quote(n['description'])} are kept as a note shown with the result; Ruby does "
                        f"not follow them as instructions.")
-        return eff, {"expr": expr, "job_id": None}
+        return eff, {"expr": expr, "job_id": None, "zone": zone}
     r = _find(reg, n["id"])
     state, job = ownership(r, jobs)
     name = _quote(r["title"])
-    when = schedule_words(r["time"], r["days"])
+    zone = routine_zone(r)               # a saved zone reaches an existing routine only through `rubyctl reschedule`
+    when = schedule_words(r["time"], r["days"], zone)
     if act == "remove":
         if state == "ok":
             eff = [f"Remove {name} ({when}) and delete its Hermes cron job {r['job_id']}.",
@@ -808,7 +823,7 @@ def _plan(cj, home: Path, data: Path, reg: dict, jobs: dict, n: dict, now: datet
         if running:
             raise IdeasError("no_change")
         expr = schedule_expr(r["time"], r["days"])
-        nxt = _next_run_words(cj, home, expr)
+        nxt = _next_run_words(cj, home, expr, zone)
         if not nxt:
             raise IdeasError("scheduler_unavailable")
         return ([f"Resume {name}: {when}, next run {nxt}.",
@@ -824,7 +839,7 @@ def _plan(cj, home: Path, data: Path, reg: dict, jobs: dict, n: dict, now: datet
         raise IdeasError("no_change")
     expr = schedule_expr(n["time"], n["days"])
     eff = [*(f"Change {change}." for change in changes), f"Routine: {name}.",
-           f"New schedule: {schedule_words(n['time'], n['days'])}." if expr != schedule_expr(r["time"], r["days"])
+           f"New schedule: {schedule_words(n['time'], n['days'], zone)}." if expr != schedule_expr(r["time"], r["days"])
            else f"Schedule unchanged: {when}.",
            f"What it does: {CAPABILITIES[n['recipe']][1]}", DESTINATION]
     eff.append("It stays running on the schedule above." if running
@@ -948,6 +963,8 @@ def _apply(cj, home: Path, data: Path, reg: dict, jobs: dict, n: dict, core: dic
     row = dict(before) if before else {"id": _new_id(reg), "enabled": True, "created_at": _stamp(_now())}
     if act in ("create", "edit"):
         row.update({k: n[k] for k in ("recipe", "title", "description", "time", "days")})
+    if act == "create":
+        row = _in_zone(row, core["zone"])
     if act == "edit":
         row["enabled"] = core["running"]
     elif act in ("pause", "resume"):
@@ -983,7 +1000,7 @@ def _apply(cj, home: Path, data: Path, reg: dict, jobs: dict, n: dict, core: dic
             _drop_result(data, row["id"])
         else:
             if act == "create":
-                job = cj.create_job(schedule=core["expr"], name=job_name(row), timezone=tz_name(), **_FIXED)
+                job = cj.create_job(schedule=core["expr"], name=job_name(row), timezone=core["zone"], **_FIXED)
                 if job["id"] in latest:
                     raise IdeasError("scheduler_error")
                 row.update(job_id=job["id"], job_created_at=job["created_at"])
@@ -1006,6 +1023,74 @@ def _apply(cj, home: Path, data: Path, reg: dict, jobs: dict, n: dict, core: dic
         _finish(data, reg, digest)
 
 
+# ---------------------------------------------------------------- time zone (``rubyctl reschedule``)
+
+def zone_moves(reg: dict, zone: str) -> list[dict]:
+    """The routines not on ``zone`` yet, plus one whose earlier move was interrupted. Read-only."""
+    pending = reg.get("pending") or {}
+    half = pending.get("id") if pending.get("action") == "move" else None
+    return [r for r in reg["routines"] if routine_zone(r) != zone or r["id"] == half]
+
+
+def move_state(reg: dict, r: dict, jobs: dict) -> str:
+    """``ok`` when :func:`move_routine` may move ``r``, else the refusal code. Read-only. The job must be exactly the
+    approved one, or the one an interrupted move of this routine was writing."""
+    pending = reg.get("pending")
+    rows = [r]
+    if pending is not None:
+        if pending.get("action") != "move":
+            return "registry_pending"
+        if pending.get("id") == r["id"] and _valid_routine(pending.get("after")):
+            rows.append(pending["after"])
+    states = [ownership(x, jobs) for x in rows]
+    job = states[0][1]
+    if job is None:
+        return "job_missing"
+    if all(state != "ok" for state, _ in states) or (job["enabled"] and not r["enabled"]):
+        return "job_drift"
+    return "ok"
+
+
+def move_routine(cj, home: Path, rid: str, zone: str) -> None:
+    """Put one existing routine on ``zone``: same clock time and days, same routine, job, approval, results and paused
+    state. Uses the same recorded intent as :func:`_apply`: a run cut off in between dispatches nothing, and the next
+    call finishes from whichever side the job is on. A job changed outside Ruby is refused and left alone."""
+    hours.zone(zone)
+    data = _data(home)
+    with _locked(data):
+        reg = load_registry(data)
+        before = _find(reg, rid)
+        with store_transaction(cj, home) as jobs:
+            state = move_state(reg, before, jobs)
+            pending = reg.get("pending")
+            if state == "ok" and pending is not None and pending["id"] != rid:
+                state = "registry_pending"           # finish the interrupted routine first
+            if state != "ok":
+                if state != "registry_pending" and pending is not None and pending["id"] == rid:
+                    _save_registry(data, dict(reg, pending=None))   # its job is gone or was changed since: only this
+                raise IdeasError(state)                             # routine stays off, the others work again
+            job, row = jobs[before["job_id"]], _in_zone(before, zone)
+            _save_registry(data, dict(reg, pending={"action": "move", "id": rid, "before": before, "after": row,
+                                                    "digest": None}))
+            try:
+                cj.update_job(row["job_id"], {"schedule": schedule_expr(row["time"], row["days"]), "timezone": zone,
+                                              "next_run_at": None})
+            except Exception:  # noqa: BLE001 — fixed code only; the check below decides what happened
+                pass
+            row["updated_at"] = row["eligible_after"] = _now().astimezone(timezone.utc).isoformat()
+            current = snapshot(home)
+            status, saved = ownership(row, current)
+            if (status != "ok" or not saved or saved["enabled"] is not job["enabled"]
+                    or (saved["enabled"] and not saved.get("next_run_at"))):
+                if pending is None and _canon(current.get(row["job_id"])) == _canon(job):
+                    _save_registry(data, reg)        # the scheduler changed nothing: neither did this
+                raise IdeasError("scheduler_error")
+            reg["routines"][reg["routines"].index(before)] = row
+            reg["pending"] = None
+            reg["seq"] += 1
+            _save_registry(data, reg)
+
+
 def _drop_result(data: Path, rid: str) -> None:
     d = _dir(data, create=False)
     if d is None:
@@ -1020,8 +1105,8 @@ def _drop_result(data: Path, rid: str) -> None:
 
 def due_slot(r: dict, now: datetime) -> datetime | None:
     """The routine's scheduled local instant within the last ``RUN_WINDOW`` (today or just before midnight), or
-    ``None``. Slot instants are computed on Ruby's clock; comparisons are in UTC."""
-    tz = _tz()
+    ``None``. Slot instants are computed in the routine's zone; comparisons are in UTC."""
+    tz = hours.zone(routine_zone(r))
     hh, mm = (int(x) for x in r["time"].split(":"))
     local = now.astimezone(tz)
     for day in (local.date(), local.date() - timedelta(days=1)):
@@ -1053,7 +1138,7 @@ def _has(conn, table: str) -> bool:
 
 def _hm(iso_text: str | None) -> str | None:
     try:
-        return datetime.fromisoformat(iso_text).astimezone(_tz()).strftime("%a %H:%M") if iso_text else None
+        return schedule.to_local(datetime.fromisoformat(iso_text)).strftime("%a %H:%M") if iso_text else None
     except (TypeError, ValueError):
         return None
 
@@ -1088,7 +1173,7 @@ def _add_goals(d, gs: list[dict]) -> list[str]:
 
 
 def _r_morning(d, conn, data: Path, r: dict, now: datetime) -> None:
-    local = now.astimezone(_tz())
+    local = schedule.to_local(now)
     d.verified("today", "clock", "now", "day")
     d.line("Morning summary for {today} (read-only).")
     gs = _goals(conn)
@@ -1159,7 +1244,7 @@ def _r_bills(d, conn, data: Path, r: dict, now: datetime) -> None:
     # The tick's short lookback and clipped row count would give a false all-clear here. The collector
     # already parses and sorts the whole table before slicing; keep its eligibility and masking rules.
     res = bills.collect({**sec, "horizon_days": POLICY["horizon_days"],
-                         "overdue_days": now.astimezone(_tz()).date().toordinal() - 1, "limit": sys.maxsize}, now)
+                         "overdue_days": schedule.to_local(now).date().toordinal() - 1, "limit": sys.maxsize}, now)
     if not res.coverage.get("ok"):
         d.missing("register", "readable Bills Register",
                   "Check that the Bills Register file is in place and keeps its table format.")
@@ -1260,6 +1345,12 @@ WITHHELD = "This result was withheld: it would have shown a figure Ruby couldn't
 def build_result(data: Path, r: dict, now: datetime) -> str:
     """The draft boundary: the only text a routine result can carry is a rendered grounded draft, or the fixed
     withheld line (a fixed code, never data) when a builder tried to show an unsupported figure."""
+    zone = routine_zone(r)       # dates and times in the text are the routine's own
+    with schedule.scoped(None if zone == tz_name() else {**hours.DEFAULT, "timezone": zone}):
+        return _build_result(data, r, now)
+
+
+def _build_result(data: Path, r: dict, now: datetime) -> str:
     recipe = r["recipe"]
     source = _ro(data) if recipe in ("morning-plan", "savings-check-in") else contextlib.nullcontext()
     try:
@@ -1366,7 +1457,7 @@ def _claimed_slot(r: dict, jobs: dict, now: datetime) -> str | None:
         slot = due_slot(r, now)
         scheduled = _instant(dispatch["scheduled_at"])
         if (slot is None or scheduled != slot.astimezone(timezone.utc)
-                or scheduled.astimezone(_tz()).strftime("%H:%M") != r["time"]
+                or scheduled.astimezone(slot.tzinfo).strftime("%H:%M") != r["time"]
                 or scheduled <= max(_instant(r["eligible_after"]), _instant(job["created_at"]))
                 or (job.get("last_run_at") and _instant(job["last_run_at"]) >= scheduled)
                 or not scheduled <= _instant(dispatch["dispatched_at"]) <= _instant(claim["at"]) <= now.astimezone(timezone.utc)
@@ -1400,7 +1491,9 @@ def run_due(home: Path, now: datetime) -> dict:
             if key is None:
                 continue
             prev = results.get(r["id"], {})
-            if prev.get("slot") == key:
+            # Date and clock time without the offset: a date that comes round again after a move to a zone further
+            # west has already had its run.
+            if str(prev.get("slot"))[:16] == key[:16]:
                 skipped += 1
                 continue
             if _held(data, now):

@@ -77,8 +77,8 @@ RUBY_NO_NETWORK=1 PYTHONPATH=/opt/data/home/.local/lib/python3.14/site-packages 
   Hermes **git checkout** runs `git` when it is imported (to work out its own version), so with a git checkout those
   tests fail with `blocked: ['subprocess.Popen']`. A contributor running Hermes 1.0.3 found that a copy of the
   checkout without its `.git` folder passes; this is a limit of the test, not a Ruby failure.
-- `tests/test_ideas_engine.py::test_active_wal_protected_text_not_ignored_or_changed` expects the refusal described
-  under [Read-only store limits](#read-only-store-limits) on Linux.
+- The tests of the confined reader (`tests/test_sqlite_observer_linux.py` and others) skip where the requirements under
+  [Conversation scan and live stores](#conversation-scan-and-live-stores) are not met.
 
 ## What does not work on Linux
 
@@ -88,14 +88,41 @@ RUBY_NO_NETWORK=1 PYTHONPATH=/opt/data/home/.local/lib/python3.14/site-packages 
   - **Calendar / Reminders helper app (`almanac`)**: the native `Almanac.app` bridge uses `/usr/bin/open` on macOS. On non-`darwin` (unless `almanac.json_dir` is configured for local JSON fixtures) it collects nothing and reports `unsupported_platform`.
 - **Clock**: `America/New_York` is the default. On `main`, [choose a time zone and reschedule existing jobs](USER-GUIDE.md#change-rubys-time-zone). Use the Linux interpreter `"$HERMES_PY"` above and append `--hermes-home "$HERMES_ROOT"` to each `rubyctl.py` command.
 - **Local model only**: the default llama.cpp client accepts loopback URLs (`127.0.0.1`, `::1`, `localhost`) and private IP literals that you list in `allowed_hosts`, never a DNS name or a public address. The opt-in [`openai-local` client](LOCAL-INFERENCE.md) accepts `http://127.0.0.1:<port>` only.
-- **Conversation scan**: Hermes session stores in WAL mode (Hermes' default) are read only through the macOS `sandbox-exec` observer. On Linux the scan refuses them with `observer_confinement_unavailable` and reads no conversations.
 
 Linux options include Telegram, Obsidian notes (`notes_obsidian`) and the local model router. We did not test live delivery or mail access on Linux. The Apple Mail index requires a Mac. See [connector notes](CONNECTORS.md).
-## Read-only store limits
 
-The Ideas engine refuses to preview a routine while the Ruby store has an active WAL or SHM file on Linux.
-Its separate content check requires a macOS-only confined reader for that case. Retry when the store is idle;
-never delete database sidecars. The Controls dashboard can still show committed records via its private snapshot.
+## Conversation scan and live stores
+
+Hermes keeps its session stores in SQLite WAL mode. Ruby reads such a store only in a separate process that the kernel
+stops from writing files and using the network ([design](../core/SQLITE-OBSERVER.md#linux)). On Linux this needs:
+
+- Linux 6.2 or newer with **Landlock** enabled (ABI 3 or newer) and seccomp. No root and no extra package. In a
+  container, the host's kernel counts, and the container's seccomp profile must allow the Landlock calls (Docker's
+  current default does).
+- x86_64 or aarch64.
+- CPython 3.11, 3.12, 3.13 or 3.14 as the interpreter that runs Ruby. Other versions are refused.
+
+What was tested, with synthetic stores:
+
+- aarch64, Linux 7.2: Docker's `python` images 3.11.18, 3.12.16, 3.13.18 and 3.14.11.
+- x86_64, Linux 6.6 (Ubuntu 24.04 in WSL2, Landlock ABI 3): Ubuntu's Python 3.12.3, and a standalone 3.11.15 build
+  installed by `uv`.
+- Not tested: a standalone 3.14 build on Linux, such as the one in the Hermes container, Python 3.13 or 3.14 on x86_64,
+  and a real Hermes store.
+
+Check the kernel and the interpreter (prints the Landlock ABI, or `-1` when it is missing):
+
+```bash
+"$HERMES_PY" -c "import ctypes, sys; print(sys.version.split()[0], 'Landlock ABI', ctypes.CDLL(None).syscall(444, None, 0, 1))"
+```
+
+Without these, Ruby refuses the store and reads no conversations; everything else works. A missing or too old Landlock is
+`observer_confinement_unavailable`, an interpreter outside the list is `observer_unavailable`, and the scan reports
+`db_error`. A store whose writer is not running (no `-wal` and `-shm` files beside it) is refused on every platform.
+
+The Ideas engine uses the same reader to check a routine while Ruby's own store is in use. Where the reader is
+unavailable it refuses the preview: retry when the store is idle, and never delete database sidecars. The Controls
+dashboard can still show committed records via its private snapshot.
 
 ## Optional Missions
 

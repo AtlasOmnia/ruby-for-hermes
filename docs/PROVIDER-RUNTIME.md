@@ -158,7 +158,8 @@ rather than allowed to fall back:
 4. **Model setup.** A compatible host must supply `ctx.llm` and route-specific plugin permissions. The CLI then
    supports preview, explicit grants and reversible router switching. The scheduled host does not supply this yet.
 5. **Separate jobs.** Digest delivery and legacy feedback are fenced while a message choice is saved or disconnected.
-   A model or task choice holds the legacy dream job. STOP remains available. State archives include channel state,
+   A task choice holds the legacy dream job. A model choice holds it too, unless the user gave the dream
+   [its own permission](HERMES-MODEL.md#the-overnight-dream-off-by-default). STOP remains available. State archives include channel state,
    model consent, budget records and the router rollback record.
 6. **Other remaining gaps.****
    - Day-plan and outcomes tracking are Todoist-only.

@@ -5,7 +5,7 @@ from datetime import timedelta
 
 import pytest
 from conftest import et
-from ruby import asks, extract, learned, router, scan_tick, scanner, store
+from ruby import asks, extract, learned, local_chat, local_transport, router, scan_tick, scanner, store
 from test_tick_scan import setup, FakeRouter
 
 NOW = et(2026, 11, 23, 10)
@@ -434,3 +434,112 @@ def test_successful_cli_uses_exact_target_no_tick_or_send(env, monkeypatch, caps
     assert mod.main(["--data-dir", str(d), "--slot", SLOT, "--session-only", "--apply"]) == 0
     assert json.loads(capsys.readouterr().out)["scope"] == "session-only"
     assert len(recovery_rows(c)) == 1
+
+
+# ---------- the openai-local client: its own loopback transport, the same bounds ----------
+
+LOCAL_CFG = {"client": "openai-local", "base_url": "http://127.0.0.1:18080", "model": "synthetic"}
+LOCAL_REPLY = json.dumps({"choices": [{"index": 0, "finish_reason": "stop", "message": {
+    "role": "assistant", "content": '{"items": []}'}}]}).encode()
+
+
+def local_server(monkeypatch, d, *, models=("synthetic",), get=None, post=None):
+    """``router.json`` selects openai-local; the stock loopback transport is replaced at its lowest seam."""
+    (d / "router.json").write_text(json.dumps(LOCAL_CFG))
+    seen = []
+    def request(method, port, path, body, connect_timeout, total_timeout):
+        assert port == 18080 and 0 < connect_timeout <= 5 and 0 < total_timeout <= 300
+        seen.append((method, path, connect_timeout, total_timeout))
+        if method == "GET":
+            if get:
+                get(len(seen))
+            return 200, json.dumps({"data": [{"id": m} for m in models]}).encode()
+        if post:
+            post()
+        return 200, LOCAL_REPLY
+    monkeypatch.setattr(local_transport, "request", request)
+    monkeypatch.setattr(router, "http_transport", lambda *a, **kw: pytest.fail("llama.cpp transport used"))
+    return seen
+
+
+def test_openai_local_recovery_runs_over_its_own_transport(env, monkeypatch):
+    mod = subject(monkeypatch)
+    c, d = env
+    seen = local_server(monkeypatch, d)
+    out = mod.recover_sessions(c, d, slot=SLOT)
+    assert (out["outcome"], out["reason"]) == ("ok", "session_only")
+    assert [v[:2] for v in seen][:3] == [("GET", "/v1/models"), ("GET", "/v1/models"), ("POST", "/v1/chat/completions")]
+    assert {v[:2] for v in seen[3:]} == {("GET", "/v1/models")}   # one availability check for each further store
+    assert store.get_watermark(c, "default") is not None
+    assert len(recovery_rows(c)) == 1 and "idle" not in json.dumps(recovery_rows(c)[0], default=str)
+    n = len(seen)
+    assert mod.recover_sessions(c, d, slot=SLOT)["reason"] == "already_recovered" and len(seen) == n
+
+
+def test_openai_local_recovery_time_left_bounds_every_call(env, monkeypatch):
+    mod = subject(monkeypatch)
+    c, d = env
+    monkeypatch.setattr(mod, "MAX_SECONDS", 4)
+    seen = local_server(monkeypatch, d)
+    assert mod.recover_sessions(c, d, slot=SLOT)["outcome"] == "ok"
+    assert len(seen) >= 3 and all(connect <= 4 and total <= 4 for _, _, connect, total in seen)
+
+
+def test_openai_local_recovery_without_the_model_reads_nothing(env, monkeypatch):
+    mod = subject(monkeypatch)
+    c, d = env
+    seen = local_server(monkeypatch, d, models=("other",))
+    monkeypatch.setattr(scanner, "read_store", lambda *a, **kw: pytest.fail("read before availability"))
+    assert mod.recover_sessions(c, d, slot=SLOT)["outcome"] == "model_missing"
+    assert len(seen) == 1 and store.get_watermark(c, "default") is None
+
+
+def test_openai_local_recovery_does_not_wait_for_an_offline_server(env, monkeypatch):
+    mod = subject(monkeypatch)
+    c, d = env
+    def down(_n):
+        raise ConnectionRefusedError()
+    seen = local_server(monkeypatch, d, get=down)
+    monkeypatch.setattr(scanner, "read_store", lambda *a, **kw: pytest.fail("read before availability"))
+    assert mod.recover_sessions(c, d, slot=SLOT)["outcome"] == "offline"
+    assert len(seen) == 1
+
+
+@pytest.mark.parametrize("name,reason", [("HOLD", "held"), ("GPU_LEASE", "gpu_lease")])
+@pytest.mark.parametrize("when", ["before send", "during send"])
+def test_openai_local_recovery_revoked_around_the_request(env, monkeypatch, name, reason, when):
+    mod = subject(monkeypatch)
+    c, d = env
+    def revoke(*_):
+        (d / name).write_text("on")
+    hook = {"get": lambda n: revoke() if n == 2 else None} if when == "before send" else {"post": revoke}
+    seen = local_server(monkeypatch, d, **hook)
+    assert mod.recover_sessions(c, d, slot=SLOT)["reason"] == reason
+    assert [v[0] for v in seen].count("POST") == (when == "during send")
+    assert store.get_watermark(c, "default") is None
+
+
+def test_openai_local_recovery_held_after_the_last_check_sends_nothing(env, monkeypatch):
+    mod = subject(monkeypatch)
+    c, d = env
+    seen = local_server(monkeypatch, d)
+    build = local_chat.build_request
+    def held_while_building(**kw):
+        if seen:   # the config check also builds one request, before anything is polled
+            (d / "HOLD").write_text("on")
+        return build(**kw)
+    monkeypatch.setattr(local_chat, "build_request", held_while_building)
+    assert mod.recover_sessions(c, d, slot=SLOT)["reason"] == "held"
+    assert [v[0] for v in seen] == ["GET", "GET"] and store.get_watermark(c, "default") is None
+
+
+def test_openai_local_recovery_deadline_during_availability(env, monkeypatch):
+    mod = subject(monkeypatch)
+    c, d = env
+    clock = [100.0]
+    monkeypatch.setattr(mod.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(scanner, "read_store", lambda *a, **kw: pytest.fail("expired source read"))
+    def slow(_n):
+        clock[0] += mod.MAX_SECONDS
+    local_server(monkeypatch, d, get=slow)
+    assert mod.recover_sessions(c, d, slot=SLOT)["reason"] == "deadline"

@@ -59,7 +59,7 @@ import re
 from datetime import datetime, timedelta
 
 from . import snapshot, store, wake
-from .schedule import current_zone, local_day_bounds, to_utc
+from .schedule import current_zone, to_utc
 
 DEFAULT_COOLDOWN_DAYS = 3
 DEFAULT_MUTE_DAYS = 14
@@ -255,7 +255,7 @@ def is_followup(conn, keys: list[str], now: datetime, shadow: bool, days: float 
 
 
 def _followups_today(conn, keys: list[str], marks: str, now: datetime, shadow: bool, days: float) -> int:
-    lo, hi = local_day_bounds(now)
+    lo, hi = store.counted_day(conn, now)
     today = conn.execute(f"SELECT count(DISTINCT tick_id) FROM offer_topics WHERE topic IN ({marks}) AND shadow = ? "
                          f"AND created_at >= ? AND created_at < ?",
                          (*keys, int(shadow), store.iso(lo), store.iso(hi))).fetchone()[0]

@@ -6,7 +6,8 @@ One supported extension point, nothing else (no tools, hooks, chat commands, pla
   ``ctx.llm`` (``agent.plugin_llm.PluginLlm``, which Hermes binds to this plugin's id and to the trust policy under
   ``plugins.entries.ruby_model.llm``) and ``ctx.profile_name``, through the installed package's
   ``ruby.hermes_host.serve``. The ``[ruby] Tick`` no-agent cron script reaches it through Hermes' own CLI entry point
-  (``ruby.hermes_host._delegate``) when a model choice is saved.
+  (``ruby.hermes_host._delegate``) when a model choice is saved. ``hermes ruby-model dream`` runs one overnight fire
+  the same way (``ruby.hermes_host.serve_dream``), only after the user gave the dream its own permission in Ruby.
 
 The command exists only while the user has enabled the plugin for the profile (``plugins.enabled``) and Hermes loads
 plugins in-process (with ``plugins.isolation: host`` Hermes skips ``register_cli_command``). Without it the tick runs
@@ -28,6 +29,7 @@ COMMAND = "ruby-model"
 def _setup(parser) -> None:
     sub = parser.add_subparsers(dest="ruby_model_action")
     sub.add_parser("tick", help="Run one Ruby tick with the model chosen in Ruby (prints nothing)")
+    sub.add_parser("dream", help="Run one overnight dream fire with that model, if you allowed it (prints nothing)")
 
 
 def _host_module(home: Path):
@@ -46,18 +48,19 @@ def _host_module(home: Path):
 
 
 def _run(ctx, args) -> int:
-    if getattr(args, "ruby_model_action", None) != "tick" or ctx.plugin_id != PLUGIN:
-        print("usage: hermes ruby-model tick", file=sys.stderr)
+    entry = {"tick": "serve", "dream": "serve_dream"}.get(getattr(args, "ruby_model_action", None))
+    if entry is None or ctx.plugin_id != PLUGIN:
+        print("usage: hermes ruby-model tick|dream", file=sys.stderr)
         return 2
     from hermes_constants import get_hermes_home
     hh = _host_module(Path(get_hermes_home()))
-    if hh is None or not callable(getattr(hh, "serve", None)):
+    if hh is None or not callable(getattr(hh, entry, None)):
         print("ruby-model: Ruby is not installed in this Hermes profile", file=sys.stderr)
         return 1
-    return hh.serve(ctx.llm, profile=ctx.profile_name)
+    return getattr(hh, entry)(ctx.llm, profile=ctx.profile_name)
 
 
 def register(ctx) -> None:
-    ctx.register_cli_command(COMMAND, "Ruby: run one tick with the model chosen in Ruby", _setup,
+    ctx.register_cli_command(COMMAND, "Ruby: run one tick or overnight fire with the model chosen in Ruby", _setup,
                              lambda args: _run(ctx, args),
                              description="Ruby's scheduled tick with Hermes-owned model access (ctx.llm).")

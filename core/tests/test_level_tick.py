@@ -298,8 +298,9 @@ def test_judge_json_sets_thinking_and_the_reply_budget(setup):
             judge.parse_config(bad)
 
 
-def test_without_a_thinking_switch_the_judge_runs_without_it_and_the_tick_record_says_so(data_dir):
+def test_without_a_thinking_switch_the_judge_runs_without_it_and_the_tick_record_says_so(data_dir, monkeypatch):
     import test_model4 as m4
+    monkeypatch.delenv("RUBY_NO_NETWORK", raising=False)   # the model is a stand-in; the documented command sets this
     (data_dir / "collectors.json").write_text(json.dumps(CCFG))
     (data_dir / "router.json").write_text(json.dumps(m4.hcfg(m4.LOCAL)))
     (data_dir / "config.json").write_text(json.dumps({"mode": "shadow", "ramp": "week1"}))

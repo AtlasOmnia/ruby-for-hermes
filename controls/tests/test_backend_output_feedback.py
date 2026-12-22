@@ -8,6 +8,8 @@ from pathlib import Path
 
 import pytest
 
+from conftest import live_wal_readable
+
 URL = "/api/plugins/ruby-controls/output-feedback"
 
 
@@ -21,6 +23,7 @@ def test_output_feedback(host, ruby_ws, monkeypatch):
     def post(**kw):
         return client.post(URL, headers=auth, json=dict(target_profile="ruby", **kw))
     conn = None
+    live = live_wal_readable()
 
     def fingerprint():
         # Closing a raw descriptor in this process can drop SQLite's POSIX locks.
@@ -42,9 +45,9 @@ for name in sys.argv[1:]:
 
     def page(before=None):
         nonlocal conn
-        # Only macOS can observe a live WAL. Else let the last writer checkpoint
+        # Without a confined observer a live WAL is refused. Then let the last writer checkpoint
         # naturally before each positive read, including after fixture updates.
-        checkpoint = conn is not None and sys.platform != "darwin"
+        checkpoint = conn is not None and not live
         if checkpoint:
             conn.close()
             assert not any(p.exists() for p in files[1:])
@@ -86,7 +89,7 @@ for name in sys.argv[1:]:
                      "VALUES('2026-01-01','demo','ping','sent',?,0,'live')",(stamp,))
         conn.commit()
         assert files[1].stat().st_size > 32 and files[2].is_file()
-        if sys.platform != "darwin":
+        if not live:
             refused = read_page(None)
             assert refused.status_code == 409
             assert refused.json() == {"ok": False, "code": "feedback_unavailable"}

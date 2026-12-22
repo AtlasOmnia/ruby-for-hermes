@@ -28,6 +28,7 @@ import secrets
 import stat
 from datetime import datetime, time, timedelta, timezone
 from pathlib import Path
+from time import sleep as _sleep
 
 CONTRACT = "ruby-grants/v1"
 GRANT_KEYS = frozenset({"grant_id", "request_id", "action_type", "params_sha256", "issued_at", "expires_at",
@@ -272,6 +273,8 @@ _W_CREATE_NEW, _W_OPEN_EXISTING, _W_OPEN_ALWAYS = 1, 3, 4
 _W_NORMAL, _W_DIRECTORY, _W_REPARSE_POINT = 0x80, 0x10, 0x400
 _W_OPEN_REPARSE_POINT, _W_FILE_TYPE_DISK, _W_ATTRIBUTE_TAG_INFO = 0x00200000, 1, 9
 _W_ABSENT_OR_EXISTS = frozenset({2, 3, 80, 183})          # FILE/PATH_NOT_FOUND, FILE_EXISTS, ALREADY_EXISTS
+_W_REPLACE_BUSY = frozenset({5, 32, 33})                  # ACCESS_DENIED, SHARING_ / LOCK_VIOLATION
+_W_REPLACE_RETRY_DELAYS = (0.01, 0.02, 0.05, 0.1, 0.15, 0.25, 0.25)   # as ruby.win_io: 0.83 s of waiting at most
 
 
 def _unsafe_path(path) -> OSError:
@@ -328,6 +331,20 @@ def open_nofollow(path, flags: int, mode: int = 0o600) -> int:
     if not _WINDOWS:
         return os.open(path, flags | os.O_NOFOLLOW, mode)
     return _win_open_nofollow(path, flags)
+
+
+def replace(src, dst) -> None:
+    """``os.replace``, retried on Windows for a bounded time while another process holds either file open; then the
+    last error is raised and both files are as they were. POSIX errors carry no ``winerror`` and are raised at once.
+    ``ruby.win_io.replace`` for code that runs without Ruby's sources."""
+    for delay in (*_W_REPLACE_RETRY_DELAYS, None):
+        try:
+            os.replace(src, dst)
+            return
+        except OSError as exc:
+            if delay is None or getattr(exc, "winerror", None) not in _W_REPLACE_BUSY:
+                raise
+        _sleep(delay)
 
 
 def _read_small(path: Path, limit=4096) -> str | None:
@@ -614,7 +631,7 @@ def void_grants(root) -> int:
         if name.startswith(".") or not name.endswith(".json"):
             continue
         try:
-            os.replace(directory / name, target / name)
+            replace(directory / name, target / name)
             n += 1
         except OSError:
             continue

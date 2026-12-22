@@ -30,7 +30,7 @@ from datetime import datetime, time, timedelta
 from pathlib import Path
 
 from . import paths, sender, store, validate
-from .schedule import local_day_bounds, to_local, to_utc
+from .schedule import to_local, to_utc
 from . import hours as _h
 
 FILE_NAME = "digest.json"
@@ -108,7 +108,7 @@ def _hhmm(iso_text: str) -> str:
 
 
 def _sent_today(conn, now: datetime) -> int:
-    lo, hi = local_day_bounds(now)
+    lo, hi = store.counted_day(conn, now)
     marks = ",".join("?" * len(SENT_STATES))
     return conn.execute(f"SELECT count(*) FROM digest_items WHERE state IN ({marks}) AND created_at >= ? "
                         "AND created_at < ?", (*SENT_STATES, store.iso(lo), store.iso(hi))).fetchone()[0]

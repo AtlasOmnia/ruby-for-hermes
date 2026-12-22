@@ -877,7 +877,8 @@ CHILD = textwrap.dedent("""
     if mode == "crash":
         world = W.SimWorld.load(sim)
         if arg == "replace":
-            os.replace = lambda *a, **k: os._exit(78)
+            from ruby import win_io
+            win_io.replace = lambda *a, **k: os._exit(78)   # the one rename call, on every platform
         else:
             W._checkpoint = lambda name: os._exit(77) if name == arg else None
         with sim.locked():

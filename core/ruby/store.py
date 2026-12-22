@@ -13,7 +13,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 from .paths import LEGACY_STATE_NAMES, STATE_NAMES, db_path
-from .schedule import to_utc
+from .schedule import local_day_bounds, to_local, to_utc
 
 LANES = ("personal", "business", "work")
 FEEDBACK_LABELS = ("useful", "not_useful", "tune", "no_reaction")
@@ -1376,6 +1376,27 @@ def iso(dt: datetime) -> str:
 
 def parse_iso(text: str) -> datetime:
     return datetime.fromisoformat(text)
+
+
+# Local dates across a time zone change. A row keeps the local date it was written with. A daily limit counts a row for
+# today when it was written under today's date or happened since today began in the zone in force; without a zone change
+# the two are the same rows. Callers run inside the user's zone scope.
+
+def on_day(now: datetime, at: str = "at") -> tuple[str, tuple]:
+    """SQL condition and parameters for "counts for the local day of ``now``", for a table with ``local_date``."""
+    lo, hi = local_day_bounds(now)
+    return f"(local_date = ? OR ({at} >= ? AND {at} < ?))", (to_local(now).date().isoformat(), iso(lo), iso(hi))
+
+
+def counted_day(conn: sqlite3.Connection, now: datetime) -> tuple[datetime, datetime]:
+    """[start, end) of the local day of ``now`` for limits on rows that store only an instant: from local midnight, or
+    from Ruby's first check under today's date when that was earlier (the date began in another zone)."""
+    lo, hi = local_day_bounds(now)
+    first = conn.execute("SELECT min(started_at) FROM ticks WHERE local_date = ?",
+                         (to_local(now).date().isoformat(),)).fetchone()[0]
+    if first is not None and parse_iso(first) < to_utc(lo):
+        lo = to_local(parse_iso(first))
+    return lo, hi
 
 
 def connect(path: Path) -> sqlite3.Connection:

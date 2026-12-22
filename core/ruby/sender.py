@@ -66,7 +66,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from . import outbound_http, paths, questions, safety, store, validate
-from .schedule import local_day_bounds, to_utc
+from .schedule import to_utc
 
 log = logging.getLogger("ruby.sender")
 
@@ -635,7 +635,7 @@ def _delivered_today(conn, body: str, offer_id: int, now: datetime) -> bool:
     """Another offer with exactly this text was (possibly) delivered during the local day of ``now``."""
     from . import controls
     with controls.conn_zone_scope(conn, now):
-        lo, hi = local_day_bounds(now)
+        lo, hi = store.counted_day(conn, now)
     marks = ",".join("?" * len(DELIVERED))
     return conn.execute(f"SELECT 1 FROM deliveries d JOIN offers o ON o.id = d.offer_id WHERE o.text = ? "
                         f"AND o.id != ? AND d.status IN ({marks}) AND d.attempted_at >= ? AND d.attempted_at < ? "

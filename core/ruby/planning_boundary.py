@@ -28,7 +28,7 @@ from datetime import datetime
 from pathlib import Path
 from urllib.parse import quote
 
-from . import planning_firewall as fw
+from . import planning_firewall as fw, win_io
 from .planning_firewall import FirewallError
 
 FILE_NAME = "collectors.json"
@@ -228,7 +228,7 @@ def provision(data, now: datetime, *, dry: bool = False) -> tuple[bool, list[str
         fd, tmp = tempfile.mkstemp(dir=data, prefix=".collectors.", suffix=".tmp")
         with os.fdopen(fd, "w") as fh:
             fh.write(json.dumps(new, indent=1) + "\n")
-        os.replace(tmp, path)
+        win_io.replace(tmp, path)
     conn = store.open_store(data)
     try:
         lines.append(f"store binding: {bind(conn, pol, now)}")

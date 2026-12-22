@@ -10,15 +10,32 @@ quiet hours, privacy and delivery rules before sending a message.
 A fresh install is **practice mode** with every scheduled job paused: Ruby prepares messages and stores them instead of
 sending them. Choosing Max does not turn on live messages.
 
-**Beta 11.1 source preview.** Start with the [Beta 11.1 fixes](#beta-111-fixes) and [levels, suggestions and web lookups](#levels-suggestions-and-web-lookups), then the [Beta 10.5 community updates](#beta-105-community-updates). [Try the follow-through demos](../README.md#try-follow-through-in-beta-102) to see grouped checks and simulated delivery recovery. The [offline action simulator](../README.md#try-the-beta-9-simulator) runs from source, not from your installed Ruby profile. This guide also covers features from Betas 6 through 8.
+**Beta 11.2 source preview.** Start with the [Beta 11.2 changes](#beta-112-changes), the [Beta 11.1 fixes](#beta-111-fixes) and [levels, suggestions and web lookups](#levels-suggestions-and-web-lookups), then the [Beta 10.5 community updates](#beta-105-community-updates). [Try the follow-through demos](../README.md#try-follow-through-in-beta-102) to see grouped checks and simulated delivery recovery. The [offline action simulator](../README.md#try-the-beta-9-simulator) runs from source, not from your installed Ruby profile. This guide also covers features from Betas 6 through 8.
 For the earlier tagged prerelease, see [Beta 5](https://github.com/AtlasOmnia/ruby-for-hermes/releases/tag/v0.1.0-beta.5).
 Platforms: macOS beta, [Linux and Docker](LINUX.md), and native Windows
 practice preview. See [CHANGELOG.md](../CHANGELOG.md). License: [MIT](../LICENSE).
 
 ## Levels, suggestions and web lookups
 
-Keep Ruby and its feedback plugin at 0.21.1 together with Controls 0.11.1. This preview includes the Beta 10.4 and
+Keep Ruby and its feedback plugin at 0.21.2 together with Controls 0.11.2. This preview includes the Beta 10.4 and
 10.5 changes below.
+
+### Beta 11.2 changes
+
+Update as in [Update](#update). Everything you can turn on here is off until you do.
+
+- **Time zone.** Routines follow [Ruby's saved time zone](#change-rubys-time-zone) once you run `rubyctl.py reschedule`.
+  Before 0.21.2 they stayed on `America/New_York` time. Move them back before you return to an older version.
+- **Ollama or LM Studio.** Regular check-ins now use the model, and Ruby tells the server which JSON it expects. You can
+  also [let the overnight dream use this server](LOCAL-INFERENCE.md#let-the-overnight-dream-use-this-server).
+- **Overnight dream with a Hermes model.** Needs its own permission, because overnight content may leave your computer.
+  See [Hermes model](HERMES-MODEL.md).
+- **Your own context in check-ins.** Local models only. See [Context](CONTEXT.md).
+- **Sources that repeat each other.** List them in `connect.source_groups` so they count as one source for the dream. See
+  the [core README](../core/README.md).
+- **Linux.** The conversation scan can read live session stores on [supported systems](LINUX.md).
+- **Older versions refuse the new settings.** Remove `read_context` from `judge.json`, and `idle_policy` and
+  `connect.source_groups` from `dream.json`, before you go back to 0.21.1.
 
 ### Beta 11.1 fixes
 
@@ -31,10 +48,9 @@ to you:
 - **Google through Hermes.** If checks report `data_use_restricted`, run `python -m ruby.integrations` from `core/`
   and follow [these steps](CONNECTORS.md#if-google-reads-fail-with-data_use_restricted).
 - **Ollama or LM Studio.** See the [recipes](LOCAL-INFERENCE.md#recipes-for-ollama-and-lm-studio). They were not run
-  against a real server.
+  against a real server in 0.21.1.
 - **Several profiles on one gateway.** A phone-command confirmation is no longer sent while Ruby's profile has a
   [service stop](RECOVERY.md#3-imessage-service-stop).
-- **Routines** keep `America/New_York` time after you [change Ruby's time zone](#change-rubys-time-zone).
 - **Controls** needs a single dashboard process. Stock Hermes runs one. See the
   [Controls README](../controls/README.md#install--rollback).
 
@@ -144,8 +160,9 @@ accounts, live model providers or live message delivery. If you need a tagged ve
 - **Models.** There are three options, and Ruby never falls back from one to another:
   - the default llama.cpp router, as in Beta 5;
   - an opt-in [OpenAI-compatible client](LOCAL-INFERENCE.md) for a server at exactly `http://127.0.0.1:<port>`,
-    such as LM Studio, Ollama or vLLM. It can't prove the server is idle, so regular check-ins, the overnight dream
-    and scan recovery do no model work with it;
+    such as LM Studio, Ollama or vLLM. Regular check-ins and scan recovery use it when the
+    model is available. It can't prove the server is idle, so the overnight dream uses it only if you
+    [allow it](LOCAL-INFERENCE.md#let-the-overnight-dream-use-this-server);
   - the Ruby profile's main [Hermes model](HERMES-MODEL.md), through the opt-in `ruby_model` plugin. Ruby
     installs the plugin but never enables it. Ruby treats every Hermes route as remote, even on localhost: it needs
     your confirmation of what is shared, daily limits and a cost cap, and WORK or local-only content is never sent.
@@ -167,12 +184,13 @@ accounts, live model providers or live message delivery. If you need a tagged ve
   individually on the **Almanac** card in **Controls → Setup**. Ruby doesn't include Almanac and works without it.
   [Almanac on macOS](PROVIDERS.md#almanac-on-macos)
 - **Local context (off by default).** Hand Ruby short items, or conversation summaries you exported yourself, with
-  `rubyctl.py context`. They stay on this computer, carry no permissions, and conversation summaries don't feed
-  prompts or messages. Back up the **whole** `context/` folder, including `.tombstone-key`.
+  `rubyctl.py context`. They carry no permissions, and conversation summaries don't feed prompts or messages. A
+  separate setting, also off, lets check-ins read the other items with a model on this computer. Back up the **whole** `context/` folder, including `.tombstone-key`.
   [Local context](CONTEXT.md)
 
 **Known limits with provider choices.** While a task, model or messaging choice is saved, Daily Rhythm (including the morning
-brief), Day Driver and Max support don't run, and a model or task choice also holds the overnight dream. Day plans and
+brief), Day Driver and Max support don't run, and a model or task choice also holds the overnight dream (for a
+model choice you can [allow it separately](HERMES-MODEL.md#the-overnight-dream-off-by-default)). Day plans and
 task actions remain Todoist-only. Provider choices were checked offline on macOS only. See
 [what is still missing](PROVIDER-RUNTIME.md#paths-that-are-fenced-not-wired).
 
@@ -191,7 +209,7 @@ how often Ruby checks in. `rubyctl.py status` reports the optional job and missi
 - Time zone: Ruby's schedule follows the zone saved in Ruby's settings, not the host's time zone. In Beta 5 and on a
   fresh install that is `America/New_York`. On this branch you can choose another zone; see
   [Change Ruby's time zone](#change-rubys-time-zone).
-- This branch includes the [Beta 11.1 fixes](#beta-111-fixes), [Beta 11 levels, suggestions and web lookups](#levels-suggestions-and-web-lookups), [Beta 10.5 community updates](#beta-105-community-updates), [Beta 10.4 TickTick support](https://github.com/AtlasOmnia/ruby-for-hermes/wiki/Beta-10.4-Preview), [Beta 10.3 integrations and feedback](https://github.com/AtlasOmnia/ruby-for-hermes/wiki/Beta-10.3-Preview), the [Beta 10.2 practice examples](../README.md#try-follow-through-in-beta-102), the [Beta 9 simulator](../core/docs/design/beta9-simulation.md), the [Beta 8 preview](#beta-8-preview), the [Beta 7 preview](#beta-7-preview) and [Beta 6 features](#beta-6-features-on-this-branch). Beta 5 added Missions.
+- This branch includes the [Beta 11.2 changes](#beta-112-changes), the [Beta 11.1 fixes](#beta-111-fixes), [Beta 11 levels, suggestions and web lookups](#levels-suggestions-and-web-lookups), [Beta 10.5 community updates](#beta-105-community-updates), [Beta 10.4 TickTick support](https://github.com/AtlasOmnia/ruby-for-hermes/wiki/Beta-10.4-Preview), [Beta 10.3 integrations and feedback](https://github.com/AtlasOmnia/ruby-for-hermes/wiki/Beta-10.3-Preview), the [Beta 10.2 practice examples](../README.md#try-follow-through-in-beta-102), the [Beta 9 simulator](../core/docs/design/beta9-simulation.md), the [Beta 8 preview](#beta-8-preview), the [Beta 7 preview](#beta-7-preview) and [Beta 6 features](#beta-6-features-on-this-branch). Beta 5 added Missions.
 - Beta 4 adds [optional Hermes connectors](CONNECTORS.md) and [Linux setup](LINUX.md).
 - Beta 3 adds deadline tracking, owner-approved corrections, checked Todoist changes, demo
   isolation and missed-check reporting. See
@@ -865,11 +883,37 @@ exist. From the repository root, using `HERMES_PY` from the quickstart:
 "$HERMES_PY" core/rubyctl.py verify
 ```
 
-Until you reschedule, reminders and overnight jobs can miss their window. Ruby accepts only zone names that the
+`--dry-run` lists every job and routine that would move and changes nothing. Until you reschedule, reminders and
+overnight jobs can miss their window. Ruby accepts only zone names that the
 computer's time zone database lists. If a zone is refused, choose its current `Area/City` name instead of an old alias
-such as `US/Eastern`. The Hermes model's daily limits still count UTC days. Routines (**Goals & routines**) still run
-on `America/New_York` time whatever zone you choose; **See what will happen** names that zone. Beta 5 accepts only
-`America/New_York`.
+such as `US/Eastern`. The Hermes model's daily limits still count UTC days. Beta 5 accepts only `America/New_York`.
+
+**Routines** (**Goals & routines**) move with `reschedule`, not when you save. A 9:00 routine stays a 9:00 routine, in
+the new zone. Its latest result, approval and paused state are kept, and a run that already passed is not made up. A
+routine you create after saving a zone uses that zone at once; **See what will happen** names it. The routine cards
+don't show a zone. `verify` lists routines that are still on an earlier zone. If `reschedule` is interrupted while it
+moves a routine, no routine runs or can be changed until you run it again. A routine whose job was changed outside Ruby
+is named and left alone. Upgrade the installed Ruby first: `reschedule` leaves routines alone while its version differs
+from your copy.
+
+**The day you change zones.** A date keeps what was recorded under it:
+
+- Nothing that Ruby does once a day runs twice for the same date. If you fly west and a date comes round again, its
+  brief, digest, overnight dream, routines and checks that already ran are not repeated.
+- Daily limits don't start over because the date moved. What Ruby sent since midnight in the new zone, or already sent
+  under today's date, counts for today. Trying a zone further east and changing back the same day can use up part of the
+  next day's limits. One exception: the number of Missions per day is counted from midnight in the
+  new zone only, so it can start over when you fly west.
+- If the change jumps over a date or a time, Ruby doesn't make up for it afterwards.
+
+**Clock changes.** If the overnight dream window (`dream.json`) starts or ends at a time that a spring clock change
+skips, Ruby uses the first minute after the gap. If an autumn change repeats that time, Ruby uses the first of the two,
+and the window doesn't open again.
+
+**Going back to 0.21.1.** That version runs routines only on `America/New_York`. Before you go back, choose
+`America/New_York` in Ruby Controls, save, and run `reschedule`. Then install 0.21.1 and choose your zone again. If you
+skip this, 0.21.1 keeps your settings and routines but shows the moved routines as off, doesn't run them and fails
+`verify`. Removing one there leaves its job behind. Installing the newer version again brings them back.
 
 ## Choose tone and detail
 
@@ -1089,7 +1133,7 @@ starts the record.
 - **Ollama, LM Studio and other OpenAI-compatible model servers.** Ruby's default model client expects a llama.cpp
   router (`GET /models`, `GET /slots`, `POST /v1/chat/completions`) and reports other servers `offline`. On this branch,
   the opt-in [OpenAI-compatible client](LOCAL-INFERENCE.md) talks to a server at `http://127.0.0.1:<port>`, but
-  regular check-ins do no model work with it. It was tested with synthetic fixtures only. Without any model Ruby still
+  the overnight dream does no model work with it unless you [allow it](LOCAL-INFERENCE.md#let-the-overnight-dream-use-this-server). Without any model Ruby still
   runs in practice mode and records no-model ticks.
 - **Apple Calendar, Reminders and Apple Maps travel times.** These need the separate [Almanac Mac app](https://github.com/AtlasOmnia/almanac#build-and-try-it),
   not distributed with Ruby. On this branch, choose each on the [Almanac card in Controls → Setup](PROVIDERS.md#almanac-on-macos).

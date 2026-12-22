@@ -742,6 +742,7 @@ def test_read_only_browse_and_preview(home, scheduler):
 
 @needs_hermes
 def test_active_wal_protected_text_not_ignored_or_changed(home, scheduler, monkeypatch):
+    from observer_probe import OBSERVED
     from ruby import sqlite_observer
     for key in ("HOME", "HERMES_HOME", "TMPDIR", "RUBY_NO_NETWORK"):
         monkeypatch.setitem(sqlite_observer._ENV, key, os.environ[key])
@@ -756,7 +757,7 @@ def test_active_wal_protected_text_not_ignored_or_changed(home, scheduler, monke
         before = {p: p.read_bytes() for p in ws.iterdir()}
         op = op_create(description=records[0]["title"])
         result = ideas.preview(home, op, ideas.view(home)["revision"])
-        if sys.platform == "darwin":
+        if OBSERVED:
             assert result["code"] == "work_content"
         else:
             # No confined WAL reader here. Refuse rather than using stale main-file data.

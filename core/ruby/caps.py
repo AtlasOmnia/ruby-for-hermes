@@ -36,6 +36,7 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta
 
+from . import store
 from .paths import MODES, RAMPS
 from .schedule import Band, to_local, to_utc
 
@@ -211,14 +212,13 @@ def global_used(conn, now: datetime) -> dict:
 
 
 def _global_used(conn, now: datetime) -> dict:
-    day = to_local(now).date().isoformat()
-    counted = conn.execute("SELECT count(*) FROM send_ledger WHERE local_date = ? AND counted = 1",
-                           (day,)).fetchone()[0]
+    today, day = store.on_day(now)
+    counted = conn.execute(f"SELECT count(*) FROM send_ledger WHERE {today} AND counted = 1", day).fetchone()[0]
     hour = conn.execute("SELECT count(*) FROM send_ledger WHERE counted = 1 AND at > ? AND at <= ?",
                         (_iso(now - HOUR), _iso(now))).fetchone()[0]
     reserved = {r[0]: r[1] for r in conn.execute(
-        "SELECT kind, count(*) FROM send_ledger WHERE local_date = ? AND counted = 0 AND kind != 'confirm' "
-        "GROUP BY kind", (day,))}
+        f"SELECT kind, count(*) FROM send_ledger WHERE {today} AND counted = 0 AND kind != 'confirm' "
+        "GROUP BY kind", day)}
     cap = GLOBAL["weekend"] if _weekend(now) else GLOBAL["weekday"]
     hour_cap = GLOBAL["per_hour"]
     from . import controls  # Controls v0.1: a saved nudges level may only lower these caps (never raise them)
@@ -234,8 +234,8 @@ def _global_used(conn, now: datetime) -> dict:
         cap = min(cap, eff.nudges["weekend"] if _weekend(now) else eff.nudges["weekday"])
         hour_cap = min(hour_cap, eff.nudges["hour"])
     support = {k: 0 for k in sb.SUPPORT_KINDS}
-    for k, n_ in conn.execute("SELECT kind, count(*) FROM send_ledger WHERE local_date = ? AND counted = 1 AND kind IN "
-                              "(?,?,?) GROUP BY kind", (day, *sb.SUPPORT_KINDS)):
+    for k, n_ in conn.execute(f"SELECT kind, count(*) FROM send_ledger WHERE {today} AND counted = 1 AND kind IN "
+                              "(?,?,?) GROUP BY kind", (*day, *sb.SUPPORT_KINDS)):
         support[k] = n_
     return {"counted_today": counted, "counted_hour": hour, "reserved_today": reserved, "day_cap": cap,
             "hour_cap": hour_cap, "support": support, "boost": boost}
@@ -252,15 +252,15 @@ def _support_block(conn, now: datetime, kind: str, reply_at) -> str | None:
     if controls.held_for_conn(conn, now):
         return "held"
     lim = sb.KIND_LIMITS[kind]
-    day = to_local(now).date().isoformat()
+    today, day = store.on_day(now)
     if kind == "conversation":
         if not isinstance(reply_at, datetime) or reply_at.tzinfo is None:
             return "conversation_window"
         age = to_utc(now) - to_utc(reply_at)
         if age < timedelta(0) or age > timedelta(minutes=lim["window_min"]):
             return "conversation_window"
-    n_day = conn.execute("SELECT count(*) FROM send_ledger WHERE local_date = ? AND kind = ? AND counted = 1",
-                         (day, kind)).fetchone()[0]
+    n_day = conn.execute(f"SELECT count(*) FROM send_ledger WHERE {today} AND kind = ? AND counted = 1",
+                         (*day, kind)).fetchone()[0]
     if n_day >= lim["day"]:
         return f"{kind}_day_cap"
     if "hour" in lim:
@@ -333,8 +333,9 @@ def _global_claim(conn, now: datetime, *, surface: str, kind: str, ref, channel,
             counted = 0
         else:
             if kind in RESERVED:
-                used = conn.execute("SELECT count(*) FROM send_ledger WHERE local_date = ? AND kind = ? AND "
-                                    "counted = 0", (day, kind)).fetchone()[0]
+                today, params = store.on_day(now)
+                used = conn.execute(f"SELECT count(*) FROM send_ledger WHERE {today} AND kind = ? AND "
+                                    "counted = 0", (*params, kind)).fetchone()[0]
                 if used < RESERVED[kind]:
                     counted = 0
             if counted:

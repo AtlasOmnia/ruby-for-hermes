@@ -14,7 +14,7 @@ import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import extract, router as router_mod, scan_tick, scanner, store
+from . import extract, local_transport, router as router_mod, scan_tick, scanner, store
 from .hands import authority
 from .schedule import to_utc
 
@@ -105,6 +105,15 @@ def recover_sessions(conn, data_dir: Path, *, slot: str, router=None) -> dict:
         guard()
         return result
 
+    def loopback(method, port, path, body, connect_timeout, total_timeout):
+        # The openai-local client's own transport contract, inside the same guards and time left as ``transport``.
+        guard()
+        left = end - time.monotonic()
+        result = local_transport.request(method, port, path, body, min(connect_timeout, left),
+                                         min(total_timeout, left))
+        guard()
+        return result
+
     class GuardedRouter:
         calls = 0
         failed = False
@@ -146,7 +155,13 @@ def recover_sessions(conn, data_dir: Path, *, slot: str, router=None) -> dict:
 
         if router is None:
             assert rcfg is not None
-            router = router_mod.Router(rcfg, transport=transport, gpu_lease=gpu_held)
+            if rcfg["client"] == router_mod.LOCAL_CLIENT:
+                router = router_mod.Router(rcfg, local_transport=loopback, gpu_lease=gpu_held)
+            else:
+                router = router_mod.Router(rcfg, transport=transport, gpu_lease=gpu_held)
+        # An openai-local server can show that the model is available, never that it is idle.
+        local = isinstance(router, router_mod.Router) and router.local
+        check = router.wait_available if local else router.wait_ready
         guarded = GuardedRouter()
 
         def extraction_guard():
@@ -159,7 +174,7 @@ def recover_sessions(conn, data_dir: Path, *, slot: str, router=None) -> dict:
         rec["outcome"] = "ok"
         for source in cfg["stores"]:
             guard()
-            ready = router.wait_ready(0)
+            ready = check(0)
             guard()
             if ready.outcome != "ok":
                 rec["outcome"] = ready.outcome

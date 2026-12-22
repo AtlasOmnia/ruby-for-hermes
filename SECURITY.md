@@ -9,7 +9,7 @@ consent. Follow [the shutdown order](docs/MISSIONS.md#stopping-and-rolling-back)
 
 ## Supported versions
 
-Ruby for Hermes is a pre-release beta. Only the latest source preview (Beta 11.1: Ruby 0.21.1, Controls 0.11.1)
+Ruby for Hermes is a pre-release beta. Only the latest source preview (Beta 11.2: Ruby 0.21.2, Controls 0.11.2)
 receives fixes. The last tagged prerelease, `v0.1.0-beta.5`, no longer does.
 
 ## Reporting a vulnerability
@@ -214,9 +214,10 @@ sends no telemetry or analytics. Ruby Controls makes no network request of its o
   model between that check and the request (a one-round-trip window, documented in `core/ruby/router.py`).
 - When session scanning is enabled (`scan.json`), Ruby reads the sessions of the other Hermes profiles you list,
   read-only. A SQLite store in WAL mode (Hermes session stores, Apple Mail's index) is read only through the
-  sandboxed observer in [core/SQLITE-OBSERVER.md](core/SQLITE-OBSERVER.md), which runs on macOS only. A WAL store is
+  sandboxed observer in [core/SQLITE-OBSERVER.md](core/SQLITE-OBSERVER.md), which needs macOS, or Linux 6.2 or newer with
+  Landlock. A WAL store is
   refused, not read another way, when it is idle (its writer closed it cleanly, so there is no `-wal`/`-shm` beside
-  it), when its `-shm` is missing, on any other platform, or when Ruby itself already runs inside a sandbox.
+  it), when its `-shm` is missing, on any other platform, or on macOS when Ruby itself already runs inside a sandbox.
 - Commitments ledger limits are time-based, with no cap on row count. Open items a source keeps reporting stay as long
   as the source has them. Goal and follow-up titles follow those tables' own lifecycles. Deleted rows are removed
   with SQL `DELETE`, which does not overwrite freed database pages or older backups of the store.

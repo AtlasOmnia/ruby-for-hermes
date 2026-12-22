@@ -654,6 +654,15 @@ def _load_ledger(d: Path) -> dict:
     return doc
 
 
+def _used_today(led: dict, now: datetime) -> int:
+    """Previews that count for the local day of ``now``: recorded under its date, or prepared since it began (after a
+    time zone change these can differ; the larger one counts)."""
+    day = now.date()
+    since = sum(1 for v in led["items"].values() if v.get("state") == "ready" and isinstance(v.get("at"), str)
+                and datetime.fromisoformat(v["at"]).astimezone(now.tzinfo).date() == day)
+    return max(led["days"].get(day.isoformat(), 0), since)
+
+
 def _write_preview(d: Path, pid: str, doc: dict) -> None:
     pdir = d / PREVIEW_DIR
     if not pdir.exists():
@@ -836,7 +845,7 @@ def _fire(data: Path, d: Path, doc: dict, now, grant, open_, model, clock, left)
         if c["key"] in led["items"]:
             counts["unchanged"] += 1
             continue
-        if led["days"].get(day, 0) >= doc["previews_per_day"]:
+        if _used_today(led, now) >= doc["previews_per_day"]:
             counts["refused"]["daily_cap"] = counts["refused"].get("daily_cap", 0) + 1
             continue
         if not open_():

@@ -18,7 +18,7 @@ from pathlib import Path
 
 import pytest
 
-from conftest import ROOT, RUBY_HOME
+from conftest import ROOT, RUBY_HOME, live_wal_readable
 
 BASE = "/api/plugins/ruby-controls"
 SCRIPTS = RUBY_HOME / "scripts"
@@ -231,12 +231,12 @@ def test_committed_wal_read_through_routes_without_touching_store(host, interp, 
     assert got["goals_preview_ok"][0] == 200 and got["steering_preview_ok"][0] == 200
     pv = _req(client, auth, "POST", "/ideas/preview",
               {"target_profile": "ruby", "base_revision": _ideas_rev(client, auth), "op": CUSTOM})
-    if writer == "live" and sys.platform == "darwin":
+    if writer == "live" and live_wal_readable():
         assert pv[0] == 200 and pv[1]["intent"], pv                                # the engine previews too
     else:
         # The private Controls snapshot above must see committed WAL rows everywhere. The independent
         # Ideas guard additionally requires a confined observer and SHM (core/SQLITE-OBSERVER.md).
-        # Neither a crashed writer nor a non-macOS host may mint an intent by bypassing this guard.
+        # Neither a crashed writer nor a host without that observer may mint an intent by bypassing this guard.
         assert pv == (503, {"ok": False, "code": "engine_error"}), pv
     assert files(WS) == before
     _no_private_left()

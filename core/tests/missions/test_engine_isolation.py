@@ -260,11 +260,11 @@ def test_confinement_test_never_snapshots_the_real_home(tmp_path, monkeypatch):
         liveness.append(os.fsdecode(os.fspath(self)))
         return real_rglob(self, pattern)
 
-    def spy_glob(self, pattern):
+    def spy_glob(self, pattern, **kw):
         if machinery_offender(self):
             offenders.append(os.fsdecode(os.fspath(self)))
             return iter(())
-        return real_glob(self, pattern)
+        return real_glob(self, pattern, **kw)
 
     def spy_iterdir(self):
         if machinery_offender(self):

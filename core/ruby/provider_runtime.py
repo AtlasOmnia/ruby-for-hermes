@@ -350,7 +350,30 @@ def _tasks(data, host, key, adapter, inventory, _injected):
         raise _Refused("binding_invalid") from None
 
 
-def _model(data, host, key, adapter, _inventory, injected):
+def overnight_router(data, host: RuntimeHost | None, *, stopped) -> tuple:
+    """``(router, None)`` for the overnight dream on the saved model choice, else ``(None, code)``. Only the model role
+    is resolved, and only against the dream's own permission (``model_binding.DreamConsentStore``): a check-in
+    permission is never read here, and nothing else is built in the chosen route's place. ``stopped()`` joins the
+    re-check of the choice before and after each request: while it is true, or fails, nothing is sent or used."""
+    data = Path(data)
+    if not isinstance(host, RuntimeHost):
+        return None, "no_host" if host is None else "host_unreviewed"
+    try:
+        inventory = host.inventory()
+        key = provider_setup.read_selection(data, inventory).get("model")
+        if key is None:
+            state = provider_setup.inspect(data, inventory)["model"]["state"]
+            return None, "disconnected" if state == "off" else state
+        return _model(data, host, key, inventory["model"][key], inventory, None,
+                      consents=model_binding.DreamConsentStore, stopped=stopped), None
+    except _Refused as exc:
+        return None, exc.code
+    except Exception:  # noqa: BLE001 — a host or settings file that cannot be read offers nothing
+        return None, "inventory_unreadable"
+
+
+def _model(data, host, key, adapter, _inventory, injected, consents=model_binding.ConsentStore,
+           stopped=lambda: False):
     if injected is not None:
         raise _Refused("injected_router")
     mh = host.model
@@ -362,18 +385,19 @@ def _model(data, host, key, adapter, _inventory, injected):
         raise _Refused("router_missing" if not (data / router_mod.FILE_NAME).exists() else "router_config") from None
     if rcfg["client"] != router_mod.HERMES_CLIENT:
         raise _Refused("router_not_hermes")             # the saved model choice never runs on the legacy router
-    gated = dataclasses.replace(mh, selected=lambda: _live_selection(data, host).get("model"))
-    why = model_binding.unavailable(gated, data)
+    gated = dataclasses.replace(mh, selected=lambda: None if stopped() else
+                                _live_selection(data, host).get("model"))
+    why = model_binding.unavailable(gated, data, consents=consents)
     if why is not None:
         raise _Refused(why["code"])
     try:
-        consent = model_binding.ConsentStore(data).load(gated.profile)
+        consent = consents(data).load(gated.profile)
     except Exception:  # noqa: BLE001 — hm.Refused and friends: unreadable consent is no consent
         raise _Refused("consent_unreadable") from None
     if consent.route != adapter:                        # consent identity: exactly the selected route descriptor
         raise _Refused("consent_mismatch")
     try:
-        return model_binding.router_factory(gated)(data)
+        return model_binding.router_factory(gated, consents=consents)(data)
     except router_mod.ConfigError:
         raise _Refused("router_config") from None
 

@@ -1,7 +1,8 @@
-"""Bounded SQLite observer using a kernel write-denied worker (macOS only).
+"""Bounded SQLite observer using a kernel write-denied worker (macOS and Linux).
 
 The source database is NEVER opened by SQLite in this process. The worker's
-sandbox denies every filesystem write, including native SQLite WAL/SHM writes.
+sandbox denies every filesystem write, including native SQLite WAL/SHM writes:
+sandbox-exec on macOS, Landlock plus a seccomp allowlist on Linux.
 Existing read-only SHM is supported by SQLite; missing/recovery-required SHM,
 unsupported platforms and sandbox launch failures are unavailable, never a stale
 DB-only/immutable fallback. A read transaction remains pinned in the worker.
@@ -53,6 +54,42 @@ _WORKER_STDLIB = {
         json/decoder.py json/encoder.py json/scanner.py keyword.py linecache.py operator.py
         re/__init__.py re/_casefix.py re/_compiler.py re/_constants.py re/_parser.py reprlib.py
         signal.py sqlite3/__init__.py sqlite3/dbapi2.py types.py warnings.py'''.split(),
+}
+# The same trace for the Linux worker (_LINUX_WORKER, which adds ctypes and
+# struct). Linux grants no stdlib reads: these files load before the worker
+# confines itself. The table only decides which interpreters are qualified.
+# lib-dynload names omit the build's extension suffix.
+_LINUX_STDLIB = {
+    # CPython 3.11.18 (traced)
+    (3, 11): '''collections/__init__.py collections/abc.py copyreg.py ctypes/__init__.py ctypes/_endian.py datetime.py
+        encodings/__init__.py encodings/aliases.py encodings/utf_8.py enum.py functools.py json/__init__.py
+        json/decoder.py json/encoder.py json/scanner.py keyword.py lib-dynload/_ctypes lib-dynload/_datetime
+        lib-dynload/_json lib-dynload/_sqlite3 lib-dynload/_struct lib-dynload/math lib-dynload/resource
+        operator.py re/__init__.py re/_casefix.py re/_compiler.py re/_constants.py re/_parser.py reprlib.py
+        signal.py sqlite3/__init__.py sqlite3/dbapi2.py struct.py types.py'''.split(),
+    # CPython 3.12.16 (traced)
+    (3, 12): '''collections/__init__.py collections/abc.py copyreg.py ctypes/__init__.py ctypes/_endian.py datetime.py
+        encodings/__init__.py encodings/aliases.py encodings/utf_8.py enum.py functools.py json/__init__.py
+        json/decoder.py json/encoder.py json/scanner.py keyword.py lib-dynload/_ctypes lib-dynload/_datetime
+        lib-dynload/_json lib-dynload/_sqlite3 lib-dynload/_struct lib-dynload/resource operator.py re/__init__.py
+        re/_casefix.py re/_compiler.py re/_constants.py re/_parser.py reprlib.py signal.py sqlite3/__init__.py
+        sqlite3/dbapi2.py struct.py types.py warnings.py'''.split(),
+    # CPython 3.13.18 (traced)
+    (3, 13): '''_weakrefset.py collections/__init__.py copyreg.py ctypes/__init__.py ctypes/_endian.py datetime.py
+        encodings/__init__.py encodings/aliases.py encodings/utf_8.py enum.py functools.py json/__init__.py
+        json/decoder.py json/encoder.py json/scanner.py keyword.py lib-dynload/_ctypes lib-dynload/_datetime
+        lib-dynload/_json lib-dynload/_sqlite3 lib-dynload/_struct lib-dynload/resource linecache.py operator.py
+        re/__init__.py re/_casefix.py re/_compiler.py re/_constants.py re/_parser.py reprlib.py signal.py
+        sqlite3/__init__.py sqlite3/dbapi2.py struct.py sysconfig/__init__.py threading.py types.py
+        warnings.py'''.split(),
+    # CPython 3.14.11 (traced)
+    (3, 14): '''_py_warnings.py _weakrefset.py collections/__init__.py copyreg.py ctypes/__init__.py ctypes/_endian.py
+        datetime.py encodings/__init__.py encodings/aliases.py encodings/utf_8.py enum.py functools.py
+        json/__init__.py json/decoder.py json/encoder.py json/scanner.py keyword.py lib-dynload/_ctypes
+        lib-dynload/_json lib-dynload/_sqlite3 lib-dynload/_struct lib-dynload/resource linecache.py operator.py
+        re/__init__.py re/_casefix.py re/_compiler.py re/_constants.py re/_parser.py reprlib.py signal.py
+        sqlite3/__init__.py sqlite3/dbapi2.py struct.py sysconfig/__init__.py threading.py types.py
+        warnings.py'''.split(),
 }
 
 
@@ -264,9 +301,179 @@ except Exception:
     sys.exit(1)
 '''
 
+# Runs in the worker before _WORKER, which it never reaches unless every step
+# succeeded. Order matters: imports, then descriptors, Landlock, seccomp, and
+# finally checks that both are in force.
+_CONFINE = r'''
+import json, resource, signal, sqlite3, sys, time, os, stat, errno
+
+def refuse():
+    sys.stdout.write('{"error":"confinement"}\n')
+    sys.exit(1)
+
+try:
+    import ctypes, struct
+    libc = ctypes.CDLL(None, use_errno=True)
+    libc.syscall.restype = ctypes.c_long
+except (ImportError, OSError, AttributeError):
+    refuse()
+
+# Audit architecture and syscall numbers. ANY has no argument the kernel could
+# write a file with; the others are allowed with checked arguments only.
+SYSTEMS = {
+    'x86_64': {
+        'arch': 0xC000003E,
+        # read close stat fstat lstat lseek mmap mprotect munmap brk rt_sigaction rt_sigprocmask rt_sigreturn
+        # pread64 access sched_yield mremap madvise nanosleep alarm setitimer getpid exit uname getcwd readlink
+        # gettimeofday getrusage sysinfo getuid getgid geteuid getegid sigaltstack gettid time futex
+        # clock_gettime clock_getres clock_nanosleep exit_group newfstatat readlinkat faccessat getrandom statx
+        # faccessat2
+        'any': (0, 3, 4, 5, 6, 8, 9, 10, 11, 12, 13, 14, 15, 17, 21, 24, 25, 28, 35, 37, 38, 39, 60, 63, 79, 89,
+                96, 98, 99, 102, 104, 107, 108, 131, 186, 201, 202, 228, 229, 230, 231, 262, 267, 269, 318, 332,
+                439),
+        'open': ((2, 1), (257, 2)), 'write': 1, 'fcntl': 72, 'prctl': 157, 'prlimit64': 302, 'socket': 41},
+    'aarch64': {
+        'arch': 0xC00000B7,
+        # getcwd faccessat close lseek read pread64 readlinkat newfstatat fstat exit exit_group futex nanosleep
+        # setitimer clock_gettime clock_getres clock_nanosleep sched_yield sigaltstack rt_sigaction
+        # rt_sigprocmask rt_sigreturn uname getrusage gettimeofday getpid getuid geteuid getgid getegid gettid
+        # sysinfo brk munmap mremap mmap mprotect madvise getrandom statx faccessat2
+        'any': (17, 48, 57, 62, 63, 67, 78, 79, 80, 93, 94, 98, 101, 103, 113, 114, 115, 124, 132, 134, 135, 139,
+                160, 165, 169, 172, 174, 175, 176, 177, 178, 179, 214, 215, 216, 222, 226, 233, 278, 291, 439),
+        'open': ((56, 2),), 'write': 64, 'fcntl': 25, 'prctl': 167, 'prlimit64': 261, 'socket': 198}}
+
+def call(number, *args):
+    ctypes.set_errno(0)
+    return libc.syscall(ctypes.c_long(number), *(a if isinstance(a, bytes) else ctypes.c_long(a) for a in args))
+
+def need(ok):
+    if not ok:
+        raise OSError('confinement')  # reported to the parent as a refusal
+
+def denied(path, flags):
+    try:
+        os.close(os.open(path, flags))
+    except OSError as e:
+        return e.errno
+    return 0
+
+def landlock(path, identity):
+    # ABI 3 (Linux 6.2) is the first that controls truncation.
+    abi = call(444, 0, 0, 1)
+    need(abi >= 3)
+    # Handle every file right the ABI has, TCP bind/connect (4), device ioctls (5) and
+    # abstract sockets/signals (6). Handled and not granted below means denied.
+    ruleset = call(444, struct.pack('=QQQ', 0xFFFF if abi >= 5 else 0x7FFF, 3 if abi >= 4 else 0,
+                                    3 if abi >= 6 else 0), 24, 0)
+    need(ruleset >= 0)
+    for suffix, expected in zip(('', '-wal', '-shm'), identity):
+        try:
+            fd = os.open(path + suffix, os.O_PATH | os.O_NOFOLLOW)
+        except OSError:
+            continue
+        s = os.fstat(fd)
+        # Bound to the inode the parent checked. A replaced file gets no grant and
+        # the identity check in the reader reports it.
+        if stat.S_ISREG(s.st_mode) and s.st_nlink == 1 and [s.st_dev, s.st_ino] == expected:
+            need(call(445, ruleset, 1, struct.pack('=Qi', 4, fd), 0) == 0)  # read file
+        os.close(fd)
+    need(denied('/', os.O_RDONLY) == 0)
+    need(call(446, ruleset, 0) == 0)
+    os.close(ruleset)
+    need(denied('/', os.O_RDONLY) == errno.EACCES)
+
+def program(system):
+    allow, refuse = (0x06, 0, 0, 0x7FFF0000), (0x06, 0, 0, 0x00050000 | errno.EPERM)
+    code = [(0x20, 0, 0, 4), (0x15, 1, 0, system['arch']), (0x06, 0, 0, 0x80000000), (0x20, 0, 0, 0)]
+    def when(number, body):
+        code.extend([(0x15, 0, len(body), number)] + body)
+    def only(index, values):
+        body = [(0x20, 0, 0, 16 + 8 * index)]
+        for value in values:
+            body += [(0x15, 0, 1, value), allow]
+        return body + [refuse]
+    # Exact numbers only, so x32 numbers (bit 30 set) and later syscalls are refused.
+    for number in system['any']:
+        when(number, [allow])
+    for number, index in system['open']:
+        # No write mode, O_CREAT, O_TRUNC or O_TMPFILE.
+        when(number, [(0x20, 0, 0, 16 + 8 * index), (0x45, 0, 1, 0o20001103), refuse, allow])
+    when(system['write'], only(0, (1, 2)))
+    # F_GETFD F_SETFD F_GETFL, record locks (POSIX and open-file)
+    when(system['fcntl'], only(1, (1, 2, 3, 5, 6, 7, 36, 37, 38)))
+    # PR_GET_DUMPABLE PR_GET_SECCOMP PR_GET_NO_NEW_PRIVS
+    when(system['prctl'], only(0, (3, 21, 39)))
+    when(system['prlimit64'], only(0, (0,)))  # this process
+    return code + [refuse]
+
+def seccomp(system):
+    code = program(system)
+    body = ctypes.create_string_buffer(b''.join(struct.pack('=HBBI', *c) for c in code))
+    header = ctypes.create_string_buffer(struct.pack('@HP', len(code), ctypes.addressof(body)))
+    need(call(system['prctl'], 22, 2, ctypes.addressof(header), 0, 0) == 0)  # PR_SET_SECCOMP, filter
+
+def confine():
+    system = SYSTEMS.get(os.uname().machine)
+    need(sys.platform == 'linux' and system and sys.maxsize == 2 ** 63 - 1 and sys.byteorder == 'little')
+    for fd in os.listdir('/proc/self/fd'):
+        if int(fd) > 2:
+            try:
+                os.close(int(fd))
+            except OSError:  # the listing's own descriptor
+                pass
+    need(all(stat.S_ISFIFO(os.fstat(fd).st_mode) for fd in (0, 1, 2)))
+    need(call(system['prctl'], 4, 0, 0, 0, 0) == 0)   # no core dump beside the source
+    need(call(system['prctl'], 38, 1, 0, 0, 0) == 0)  # no new privileges
+    landlock(sys.argv[1], json.loads(sys.argv[2]))
+    seccomp(system)
+    need([call(system['prctl'], n, 0, 0, 0, 0) for n in (3, 39, 21)] == [0, 1, 2])
+    need(call(system['socket'], 1, 1, 0) == -1 and ctypes.get_errno() == errno.EPERM)
+    need(denied(sys.argv[1], os.O_RDWR) == errno.EPERM)
+
+try:
+    confine()
+except Exception:
+    refuse()
+sys.stdout.write('{"confined":true}\n')
+sys.stdout.flush()
+# The source stays closed until the parent has checked this process with the kernel.
+if sys.stdin.buffer.readline(3) != b'go\n':
+    sys.exit(1)
+'''
+_LINUX_WORKER = _CONFINE + _WORKER
+
+
+class _Unconfined(ValueError):
+    """The platform cannot confine a worker (missing, too old or not in force)."""
+
+
+def _qualify_linux():
+    names = _LINUX_STDLIB.get(tuple(sys.version_info[:2]))
+    if names is None or sys.implementation.name != 'cpython':
+        raise ValueError('observer_interpreter_unqualified')
+    roots = _stdlib_roots()
+    for rel in names:
+        found = roots[0] / rel
+        if rel.startswith('lib-dynload/'):
+            if rel[len('lib-dynload/'):] in sys.builtin_module_names:
+                continue  # compiled into this build's interpreter, as in most standalone builds
+            built = [r / (rel + str(sysconfig.get_config_var('EXT_SUFFIX'))) for r in roots]
+            found = next((f for f in built if os.path.lexists(f)), built[0])
+        _pinned(Path(os.path.normpath(found)), roots, True)
+
+
+def _kernel_status(task):
+    """NoNewPrivs, Seccomp mode and filter count, as the kernel reports them."""
+    with open('/proc/' + task + '/status', encoding='ascii', errors='replace') as f:
+        fields = dict(line.split(':', 1) for line in f if ':' in line)
+    return [int(fields[k]) for k in ('NoNewPrivs', 'Seccomp', 'Seccomp_filters')]
+
 
 def _command(path):
     path, identity = _identity(path)
+    if sys.platform == 'linux':
+        _qualify_linux()
+        return [str(Path(sys.executable).resolve()), '-I', '-S', '-B', '-c', _LINUX_WORKER, path, json.dumps(identity)]
     return ['/usr/bin/sandbox-exec', '-p', _policy(path), str(Path(sys.executable).resolve()),
             '-I', '-S', '-B', '-c', _WORKER, path, json.dumps(identity)]
 
@@ -276,7 +483,7 @@ def allows_audit_spawn(args):
     executable, argv, cwd, env = args
     expected = getattr(_SPAWN, 'command', None)
     return (expected is not None and isinstance(argv, (list, tuple))
-            and executable == '/usr/bin/sandbox-exec'
+            and executable == expected[0]
             and list(argv) == expected and cwd is None and env == _ENV)
 
 
@@ -310,7 +517,7 @@ class ReadOnlyConnection:
         self._metadata = None
         self._buffer = b''
         self._deadline = time.monotonic() + _LIFETIME
-        if sys.platform != 'darwin':
+        if sys.platform not in ('darwin', 'linux'):
             raise sqlite3.OperationalError('observer_confinement_unavailable')
         try:
             # Only our newly allocated anonymous pipe is writable by the parent.
@@ -328,13 +535,29 @@ class ReadOnlyConnection:
             finally:
                 os.close(read_fd)
             os.set_blocking(self._input_fd, False)
+            if sys.platform == 'linux':
+                self._require_confined()
             if self._receive() != {'ready': True}:
                 raise sqlite3.OperationalError('observer_unavailable')
             # Local SQLite is used ONLY for sqlite3.Row metadata, never source IO.
             self._metadata = sqlite3.connect(':memory:')
-        except (OSError, ValueError, sqlite3.Error):
+        except (OSError, ValueError, sqlite3.Error) as exc:
             self.close()
-            raise sqlite3.OperationalError('observer_unavailable') from None
+            raise sqlite3.OperationalError('observer_confinement_unavailable' if isinstance(exc, _Unconfined)
+                                           else 'observer_unavailable') from None
+
+    def _require_confined(self):
+        """Let the worker open the source once its own checks passed and the kernel reports its added filter."""
+        assert self._process is not None
+        if self._receive() != {'confined': True}:
+            raise _Unconfined
+        try:
+            own, worker = _kernel_status('thread-self'), _kernel_status(str(self._process.pid))
+        except (OSError, KeyError, ValueError):
+            raise _Unconfined from None
+        if worker[:2] != [1, 2] or worker[2] <= own[2]:
+            raise _Unconfined
+        self._send(b'go\n')
 
     def _receive(self):
         assert self._process is not None and self._process.stdout is not None

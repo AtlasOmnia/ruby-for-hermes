@@ -246,10 +246,11 @@ def consumed(conn, local_date: str, slot: str) -> bool:
                         (local_date, slot)).fetchone() is not None
 
 
-def delivered_today(conn, local_date: str, mode: str) -> int:
+def delivered_today(conn, now: datetime, mode: str) -> int:
     marks = ",".join("?" * len(DELIVERED))
-    return conn.execute(f"SELECT count(*) FROM rhythm_runs WHERE local_date = ? AND mode = ? AND outcome IN ({marks})",
-                        (local_date, mode, *DELIVERED)).fetchone()[0]
+    today, params = store.on_day(now, "created_at")
+    return conn.execute(f"SELECT count(*) FROM rhythm_runs WHERE {today} AND mode = ? AND outcome IN ({marks})",
+                        (*params, mode, *DELIVERED)).fetchone()[0]
 
 
 # ---------- feedback + auto-mute ----------
@@ -742,7 +743,7 @@ def _run(conn, pk: int, run_id: str, slot: str, *, data, rcfg, ccfg, jcfg, route
     if is_muted(conn, slot):
         return _silent("muted")
     dt = day_type(now)
-    if delivered_today(conn, local_date, mode) >= int(rcfg["budget"][dt]):
+    if delivered_today(conn, now, mode) >= int(rcfg["budget"][dt]):
         return _silent("budget")
     if _learned_quiet(conn, now):
         return _silent("learned_quiet")

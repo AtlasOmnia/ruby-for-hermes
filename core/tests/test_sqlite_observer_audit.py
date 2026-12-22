@@ -10,9 +10,10 @@ import sys
 import pytest
 
 from ruby import sqlite_observer
-from observer_probe import CONFINEMENT_ONLY_ON_DARWIN, DARWIN, probe_command
+from observer_probe import CONFINEMENT_ONLY_ON_DARWIN, DARWIN, NOT_OBSERVED, OBSERVED, probe_command
 
 darwin_only = pytest.mark.skipif(not DARWIN, reason=CONFINEMENT_ONLY_ON_DARWIN)
+observed_only = pytest.mark.skipif(not OBSERVED, reason=NOT_OBSERVED)
 
 CODE = r'''
 import json, sqlite3, sys
@@ -43,7 +44,7 @@ observed = sorted(x.name for x in root.iterdir())
 import subprocess
 refused = 0
 commands = [['/usr/bin/true'], _command(db)]
-commands[1][2] = '(version 1)(allow default)'
+commands[1][2] = '(version 1)(allow default)'  # any changed argument, on either platform
 for command in commands:
     try:
         subprocess.run(command, env=dict(_ENV), timeout=2)
@@ -54,7 +55,7 @@ w.close()
 '''
 
 
-@darwin_only
+@observed_only
 def test_exact_audit_allows_only_fenced_worker_and_preserves_race(tmp_path):
     for mode in ['stable', 'race']:
         root = tmp_path / mode

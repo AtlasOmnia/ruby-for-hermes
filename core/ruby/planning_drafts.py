@@ -35,7 +35,7 @@ from typing import Any
 from datetime import date, datetime
 from zoneinfo import ZoneInfo
 
-from . import hours
+from . import schedule
 
 FORMATS = ("text", "int", "money", "date", "day", "hm", "wday", "clock")   # wday "Sat Dec 19", clock "6:30 PM"
 NUMERIC = ("int", "money")
@@ -68,7 +68,7 @@ class Fact:
 
 
 def _tz() -> ZoneInfo:
-    return ZoneInfo(hours.RUNTIME_TZ)
+    return schedule.current_zone()
 
 
 def _aware(v) -> datetime:

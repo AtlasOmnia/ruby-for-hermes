@@ -7,6 +7,7 @@
   "max_fire_s": 3000,
   "poll_interval_s": 30,
   "retry_interval_s": 3600,
+  "idle_policy": "proven",
   "stages": {
     "replay": {"enabled": true, "time_s": 120},
     "consolidate": {"enabled": true, "time_s": 120},

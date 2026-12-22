@@ -24,7 +24,18 @@ Detected shapes (``redact`` replaces each with :data:`MARKER` ``[redacted secret
   entropy ≥ 4.3 and a character-class change at ≥ 40 % of positions; or (T4) single-case letters+digits keys (lower-case, base32)
   with ≥ 2 digits, ≥ 8 letters, entropy ≥ 3.7 and ≥ 4 letter/digit changes. Hex hashes and UUIDs (any case), other
   URL path segments (except high-entropy tokens directly after ``/share/``) and Ruby's own refs never qualify.
-  Uppercase letters alone require ≥ 4.2 bits/char at the same 32-character minimum.
+  Uppercase letters alone require ≥ 4.2 bits/char at the same 32-character minimum. Any other single-case token of
+  that length (letters, or letters and digits, ≥ 20 letters, entropy ≥ 3.3) qualifies when at least 30 % of its
+  neighbouring letters are pairs that are rare in written words: random letters are full of them, while words,
+  compounds and names glued together in many languages are not (``_WORD_PAIRS``);
+- short base32 seeds (``A-Z2-7`` in one case; never a URL path segment), only with evidence besides the letters.
+  Within 60 characters of a label (2FA, MFA, OTP, TOTP, authenticator, two-factor, setup key, secret, seed, base32, otpauth):
+  16–31 characters with ≥ 30 % rare pairs or ≥ 4 letter/digit changes, or ≥ 4 groups of four split by a space or ``-``
+  with ≥ 25 % rare pairs (40 % when there is a single letter/digit change) or ≥ 4 changes. Without a label: only
+  space-separated groups with ≥ 25 % rare pairs and a digit before a letter. Four groups always need ≥ 9 letters, one
+  group mixing letters and digits and none of digits alone, which leaves out four-letter words, airport codes and
+  account numbers. A bare 16–31 character code with no label is NOT caught: it looks like any order or booking
+  reference.
 Split / wrapped secrets (S9 repair) are caught too:
 - zero-width and other invisible format characters (``U+200B``–``U+200F``, ``U+2060``–``U+2064``, ``U+FEFF``,
   soft hyphen) are removed before detection (the returned text drops them only when something was redacted);
@@ -39,7 +50,11 @@ Split / wrapped secrets (S9 repair) are caught too:
   holds a PEM block or a provider token.
 Wrappers — URL query values, code fences/backticks, quotes, brackets — need no special case: fragments are runs of
 token characters, whatever punctuation surrounds them.
-The marker itself never matches, so redaction is idempotent. Only counts leave this module; matched text is never
+The rules known by letters alone (seeds, letter-only keys) look at the original text and only add to what the other
+rules remove, so they never leave the rest of a longer value behind. The search for the end of a wrapped base64 secret
+is limited (``_B64_BUDGET``); past the limit all its lines are removed.
+The marker itself never matches. Masking brings what follows closer to a label, so masking a text of many secrets twice
+can remove a further seed; it never brings one back. Only counts leave this module; matched text is never
 logged or persisted.
 """
 from __future__ import annotations
@@ -48,6 +63,7 @@ import base64
 import binascii
 import math
 import re
+from bisect import bisect_left
 from collections import Counter
 
 MARKER = "[redacted secret]"
@@ -87,6 +103,21 @@ _URL = re.compile(r"\bhttps?://\S+", re.I)
 _LONG = re.compile(r"(?<![A-Za-z0-9_\-+/=])[A-Za-z0-9_\-+/=]{32,}(?![A-Za-z0-9_\-+/=])")
 
 
+# Letter pairs that are ordinary in written words: the 290 most frequent across word lists of eleven European languages,
+# about 96 % of all pairs there. Read as first letter: possible next letters.
+_WORD_PAIRS = frozenset(a + b for a, nexts in (p.split(":") for p in (
+    "a:abcdefghijklmnoprstuvwyz b:aeiloru c:aehiklortuz d:adeilnorsu e:abcdefghiklmnoprstuvxyz f:aefgilorstu "
+    "g:aehilnoru h:aeilmnorstuw i:abcdefgklmnopqrstvz j:aeu k:aehilorsu l:adeilmostuy m:abeimopu n:acdeghiknostuvyz "
+    "o:bcdefghiklmnoprstuvw p:aefhilopru q:u r:abcdegijklmnorstuwyz s:acehiklmnopstuvyz t:aehikorstuyz "
+    "u:abcdefgiklmnprst v:aeio w:aeio y:acmnops z:aeikpy").split()) for b in nexts)
+_SEED = re.compile(r"(?<![A-Za-z0-9_\-+/])(?:[A-Z2-7]{16,31}|[a-z2-7]{16,31})(?![A-Za-z0-9_\-+/])=*")
+_FOURS = re.compile(r"(?<![A-Za-z0-9_\-+/])(?:(?:[A-Z2-7]{4}[ \u00a0-]){3,}[A-Z2-7]{4}|"
+                    r"(?:[a-z2-7]{4}[ \u00a0-]){3,}[a-z2-7]{4})(?![A-Za-z0-9_+/])")
+_SEED_LABEL = re.compile(r"(?<![A-Za-z0-9])(?<!\[redacted )(?:2fa|mfa|[th]?otp|otpauth|authenticator|"
+                         r"(?:two|2)[ -]?(?:factor|step)|set-?up[ _-]?key|secret|seed|base32)s?(?![A-Za-z0-9])", re.I)
+_LABEL_REACH = 60
+
+
 def _entropy(s: str) -> float:
     n = len(s)
     return -sum(c / n * math.log2(c / n) for c in Counter(s).values())
@@ -94,6 +125,18 @@ def _entropy(s: str) -> float:
 
 def _cls(c: str) -> int:
     return 0 if c.isupper() else 1 if c.islower() else 2 if c.isdigit() else 3
+
+
+def _rare_pairs(s: str) -> float:
+    """Share of neighbouring letters that are not an ordinary word pair (nor in alphabet order): about 0.5 for random
+    letters, below 0.1 for words."""
+    s = s.lower()
+    pairs = [(a, b) for a, b in zip(s, s[1:]) if a.isalpha() and b.isalpha()]
+    return sum(a + b not in _WORD_PAIRS and ord(b) - ord(a) != 1 for a, b in pairs) / max(len(pairs), 1)
+
+
+def _changes(s: str) -> int:
+    return sum(_cls(a) != _cls(b) for a, b in zip(s, s[1:]))
 
 
 def _high_entropy(tok: str) -> bool:
@@ -107,12 +150,50 @@ def _high_entropy(tok: str) -> bool:
         return False  # hex hashes and UUIDs, any case
     if upper == len(tok) and ent >= 4.2:
         return True  # high-diversity letters-only base32 shape
-    changes = sum(_cls(a) != _cls(b) for a, b in zip(tok, tok[1:]))
+    changes = _changes(tok)
     if (len(tok) >= 40 and upper >= 2 and lower >= 2 and digit + tok.count("/") + tok.count("+") >= 1
             and ent >= 4.3 and changes >= 0.4 * (len(tok) - 1)):
         return True   # AWS-style secret access key (base64 alphabet, often a single digit)
-    return (_ONE_CASE.fullmatch(tok) is not None and digit >= 2 and len(tok) - digit >= 8 and ent >= 3.7
-            and changes >= 4)   # lower-case / base32 keys; words glued to a year have one change
+    if _ONE_CASE.fullmatch(tok) is None:
+        return False
+    return digit >= 2 and len(tok) - digit >= 8 and ent >= 3.7 and changes >= 4   # lower-case / base32 keys
+
+
+def _random_letters(tok: str) -> bool:
+    """A single-case token of (almost) only letters that are not words."""
+    return (_ONE_CASE.fullmatch(tok) is not None and not _HEXISH.fullmatch(tok)
+            and sum(c.isalpha() for c in tok) >= 20 and _entropy(tok) >= 3.3 and _rare_pairs(tok) >= 0.3)
+
+
+def _near(labels: list, a: int, b: int) -> bool:
+    """Whether one of the sorted, separate ``labels`` lies within :data:`_LABEL_REACH` characters of ``a:b``."""
+    i = bisect_left(labels, a - _LABEL_REACH, key=lambda span: span[1])
+    return i < len(labels) and labels[i][0] <= b + _LABEL_REACH
+
+
+def _seed_spans(text: str) -> list:
+    """Short base32 seeds: next to a label, or written in groups of four that mix letters and digits."""
+    labels = [m.span() for m in _SEED_LABEL.finditer(text)]
+    spans = []
+    for m in _SEED.finditer(text) if labels else ():
+        if _near(labels, *m.span()) and (_changes(m.group().rstrip("=")) >= 4
+                                         or _rare_pairs(m.group()) >= 0.3):
+            spans.append(m.span())
+    for m in _FOURS.finditer(text):
+        for a in range(m.start(), m.end() - 18, 5):   # every four neighbouring groups: words may surround the seed
+            groups = [text[i:i + 4] for i in range(a, a + 20, 5)]
+            rare = _rare_pairs(" ".join(groups))
+            changes = sum(map(_changes, groups))
+            if not changes or any(g.isdigit() for g in groups) or sum(c.isalpha() for g in groups for c in g) < 9:
+                continue   # four-letter words and airport codes; account and card numbers
+            if _near(labels, a, a + 19):
+                hit = rare >= (0.25 if changes > 1 else 0.4) or changes >= 4   # "bus2" among words is one change
+            else:
+                hit = (rare >= 0.25 and "-" not in text[a:a + 19]
+                       and any(x.isdigit() and y.isalpha() for g in groups for x, y in zip(g, g[1:])))
+            if hit:
+                spans.append((a, a + 19))
+    return spans
 
 
 def _auth_secret(scheme: str, value: str) -> bool:
@@ -155,86 +236,78 @@ def _kv_secret(sep: str, value: str) -> bool:
     return len(value) >= 4 and (len(value) >= 12 or any(not c.isalpha() for c in value))
 
 
-def _redact_flat(text: str) -> tuple[str, int]:
-    """The single-run detectors (a secret written contiguously)."""
-    n = 0
+class _Work:
+    """A text being rewritten, and which characters of the original are still in it."""
 
-    def sub(pattern, s):
-        nonlocal n
-        out, k = pattern.subn(MARKER, s)
-        n += k
-        return out
+    def __init__(self, text: str):
+        self.text, self.n, self.origin = text, 0, range(len(text))
 
-    text = sub(_PEM, text)
-    for p in _TOKENS:
-        text = sub(p, text)
+    def cut(self, spans) -> None:
+        """Put the marker in place of each of the sorted, separate ``spans`` of the current text."""
+        texts, origin, end = [], [], 0
+        for a, b in spans:
+            texts += self.text[end:a], MARKER
+            origin += self.origin[end:a]
+            origin += [-1] * len(MARKER)
+            end = b
+            self.n += 1
+        if texts:
+            self.text = "".join(texts) + self.text[end:]
+            self.origin = origin + list(self.origin[end:])
 
-    def share(m):
-        nonlocal n
-        token = m.group(2)
-        if _HEXISH.fullmatch(token) or not _high_entropy(token):
-            return m.group(0)
-        n += 1
-        return m.group(1) + MARKER
+    def removed(self, length: int) -> list:
+        """The spans of the original text (``length`` characters) that are gone."""
+        spans, end = [], 0
+        for at in [i for i in self.origin if i >= 0] + [length]:
+            if at > end:
+                spans.append((end, at))
+            end = at + 1
+        return spans
 
-    def hook(m):
-        nonlocal n
-        url = m.group(0)
-        host = _HOST.match(url)
-        if not host:
-            return url
-        end = min([i for i in (url.find("?"), url.find("#")) if i >= 0] or [len(url)])
-        path = url[host.end():end]
-        seg = _HOOK_SEG.search(path)
-        if seg:
-            start = seg.end()
-        elif host.group(1).lower().startswith("hooks."):
-            start = 1 if path.startswith("/") else 0
-        else:
-            return url[:host.end()] + _SHARE.sub(share, path) + url[end:]
-        tail = path[start:].rstrip(_TRAIL)
-        if not tail or not _hook_secret(host.group(1), tail):
-            return url
-        n += 1
-        a = host.end() + start
-        return url[:a] + MARKER + url[a + len(tail):]
-    text = _URL.sub(hook, text)
 
-    def query(m):
-        nonlocal n
-        if not _query_secret(m.group(2)):
-            return m.group(0)
-        n += 1
-        return f"{m.group(1)}={MARKER}"
-    text = _QS.sub(query, text)
+def _path_spans(m) -> list:
+    """The secret part of a webhook URL's path, or the keys after ``/share/`` in any other URL."""
+    url = m.group(0)
+    host = _HOST.match(url)
+    if not host:
+        return []
+    end = min([i for i in (url.find("?"), url.find("#")) if i >= 0] or [len(url)])
+    path, at = url[host.end():end], m.start() + host.end()
+    seg = _HOOK_SEG.search(path)
+    if seg:
+        start = seg.end()
+    elif host.group(1).lower().startswith("hooks."):
+        start = 1 if path.startswith("/") else 0
+    else:
+        return [(at + k.start(2), at + k.end(2)) for k in _SHARE.finditer(path)
+                if not _HEXISH.fullmatch(k.group(2)) and _high_entropy(k.group(2))]
+    tail = path[start:].rstrip(_TRAIL)
+    return [(at + start, at + start + len(tail))] if tail and _hook_secret(host.group(1), tail) else []
 
-    def auth(m):
-        nonlocal n
-        if not _auth_secret(m.group(1), m.group(3)):
-            return m.group(0)
-        n += 1
-        return f"{m.group(1)}{m.group(2)}{MARKER}"
-    text = _AUTH.sub(auth, text)
 
-    def kv(m):
-        nonlocal n
-        if not _kv_secret(m.group(4), m.group(5)):
-            return m.group(0)
-        n += 1
-        return m.group(0)[:m.start(5) - m.start()] + MARKER
-    text = _KV.sub(kv, text)
+def _cut_flat(work: _Work) -> None:
+    """The single-run detectors (a secret written contiguously), each on what the ones before it left."""
+    for p in (_PEM, *_TOKENS):
+        work.cut([m.span() for m in p.finditer(work.text)])
+    work.cut([span for m in _URL.finditer(work.text) for span in _path_spans(m)])
+    work.cut([m.span(2) for m in _QS.finditer(work.text) if _query_secret(m.group(2))])
+    work.cut([m.span(3) for m in _AUTH.finditer(work.text) if _auth_secret(m.group(1), m.group(3))])
+    work.cut([m.span(5) for m in _KV.finditer(work.text) if _kv_secret(m.group(4), m.group(5))])
+    work.cut(_long_spans(work.text, _high_entropy))
 
+
+def _long_spans(text: str, rule) -> list:
+    """Long tokens outside URLs that ``rule`` accepts."""
     urls = [m.span() for m in _URL.finditer(text)]
+    return [m.span() for m in _LONG.finditer(text)
+            if not any(lo <= m.start() and m.end() <= hi for lo, hi in urls) and rule(m.group(0))]
 
-    def long(m):
-        nonlocal n
-        a, b = m.span()
-        if any(lo <= a and b <= hi for lo, hi in urls) or not _high_entropy(m.group(0)):
-            return m.group(0)
-        n += 1
-        return MARKER
-    text = _LONG.sub(long, text)
-    return text, n
+
+def _shape_spans(text: str) -> list:
+    """Keys known by their letters alone: long letter-only tokens (also after ``/share/``) and short seeds."""
+    shared = [(m.start() + k.start(2), m.start() + k.end(2)) for m in _URL.finditer(text)
+              for k in _SHARE.finditer(m.group(0)) if _random_letters(k.group(2))]
+    return _long_spans(text, _random_letters) + shared + _seed_spans(text)
 
 
 _ZW = re.compile("[\u00ad\u180e\u200b-\u200f\u2060-\u2064\ufeff]")
@@ -250,6 +323,9 @@ _MAX_PIECES = 12
 _WORD = re.compile(r"\S+")
 _STRIP = "\"'`()[]{}<>,;:!?"
 _B64 = re.compile(r"[A-Za-z0-9+/=_\-]+")
+_B64_BUDGET = 1_000_000   # characters decoded per text while looking for where a base64 secret ends
+_LOOSE = re.compile("|".join([r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY"]
+                             + [re.sub(r"\(\?<?![^)]*\)", "", p.pattern) for p in _TOKENS]))
 
 
 def _stage(joined: str) -> str:
@@ -269,16 +345,14 @@ def _tokenish(pat, body: str) -> bool:
     return digits >= 2 and any(c.isupper() for c in body) and any(c.islower() for c in body)
 
 
-def _apply(text: str, spans) -> tuple[str, int]:
+def _merge(spans) -> list:
     merged: list = []
     for a, b in sorted(spans):
         if merged and a <= merged[-1][1]:
             merged[-1] = (merged[-1][0], max(merged[-1][1], b))
         else:
             merged.append((a, b))
-    for a, b in reversed(merged):
-        text = text[:a] + MARKER + text[b:]
-    return text, len(merged)
+    return merged
 
 
 def _split_token_spans(text: str) -> list:
@@ -383,24 +457,44 @@ def _b64_secret(blob: str) -> bool:
     return False
 
 
+def _may_hold_secret(blob: str) -> bool:
+    """Whether any part of ``blob`` could decode to a secret: every alignment decoded once, token edges ignored."""
+    for chars in (blob.replace("-", "").replace("_", ""), blob.replace("-", "+").replace("_", "/")):
+        chars = chars.replace("=", "")
+        for shift in range(4):
+            part = chars[shift:]
+            part = part[:len(part) - (len(part) % 4 == 1)]
+            raw = _ZW.sub("", base64.b64decode(part + "=" * (-len(part) % 4)).decode("utf-8", "ignore"))
+            if _LOOSE.search(raw):
+                return True
+    return False
+
+
 def _base64_spans(text: str) -> list:
     """A base64 run, or line-wrapped runs of equal width (the last may be shorter), that decodes to a secret."""
     cores = _cores(text)
-    spans = []
+    last = list(range(len(cores)))   # index of the last run that can continue the one at i
+    for i in range(len(cores) - 2, -1, -1):
+        (a, b, ok), (c, d, ok2) = cores[i:i + 2]
+        if ok and ok2 and d - c <= b - a:
+            last[i] = last[i + 1] if d - c == b - a else i + 1
+    spans, budget, checked, possible = [], _B64_BUDGET, -1, False
     for i, (a, b, ok) in enumerate(cores):
-        if not ok or b - a < 16:
+        if not ok or b - a < 16 or (spans and cores[last[i]][1] <= spans[-1][1]):
             continue
-        width, chain = b - a, [(a, b)]
-        for c, d, ok2 in cores[i + 1:]:
-            if not ok2 or d - c > width:
+        if last[i] > checked:   # first run of a group: most text ends here
+            checked = last[i]
+            possible = _may_hold_secret("".join(text[c:d] for c, d, _ in cores[i:checked + 1]))
+        if not possible:
+            continue
+        for end in range(last[i], i - 1, -1):
+            blob = "".join(text[c:d] for c, d, _ in cores[i:end + 1])
+            budget -= len(blob)
+            if budget < 0:
+                spans.append((a, cores[last[i]][1]))   # too costly to tell where it ends: remove all of it
                 break
-            chain.append((c, d))
-            if d - c < width:
-                break
-        for n in range(len(chain), 0, -1):
-            blob = "".join(text[c:d] for c, d in chain[:n])
-            if (n == 1 or len(blob) % 4 == 0) and _b64_secret(blob):  # wrapped base64 is padded to 4
-                spans.append((chain[0][0], chain[n - 1][1]))
+            if (end == i or len(blob) % 4 == 0) and _b64_secret(blob):  # wrapped base64 is padded to 4
+                spans.append((a, cores[end][1]))
                 break
     return spans
 
@@ -411,11 +505,16 @@ def redact(text) -> tuple[str, int]:
     if not isinstance(text, str) or not text:
         return text, 0
     clean = _ZW.sub("", text)
-    out, n_b64 = _apply(clean, _base64_spans(clean))
-    out, n_split = _apply(out, _split_token_spans(out) + _split_entropy_spans(out))
-    out, n_flat = _redact_flat(out)
-    total = n_b64 + n_split + n_flat
-    return (out, total) if total else (text, 0)
+    work = _Work(clean)
+    work.cut(_merge(_base64_spans(clean)))
+    work.cut(_merge(_split_token_spans(work.text) + _split_entropy_spans(work.text)))
+    _cut_flat(work)
+    shapes = _shape_spans(clean)
+    if shapes:   # found in the original text and added to the rest, so they never shorten what another rule removes
+        both = _merge(shapes + work.removed(len(clean)))
+        work = _Work(clean)
+        work.cut(both)
+    return (work.text, work.n) if work.n else (text, 0)
 
 
 def scrub(text):

@@ -950,10 +950,11 @@ def forecast(conn, data, now: datetime, *, extra_due: datetime | None = None, ex
             continue
         day = to_local(tick).date().isoformat()
         on_day = [x for x in sim if to_local(x).date().isoformat() == day]
-        n_ck = conn.execute("SELECT count(*) FROM send_ledger WHERE local_date = ? AND kind = 'checkin' AND "
-                            "counted = 1 AND at <= ?", (day, known)).fetchone()[0] + len(on_day)
-        n_day = conn.execute("SELECT count(*) FROM send_ledger WHERE local_date = ? AND counted = 1 AND at <= ?",
-                             (day, known)).fetchone()[0] + len(on_day)
+        today, params = store.on_day(tick)
+        n_ck = conn.execute(f"SELECT count(*) FROM send_ledger WHERE {today} AND kind = 'checkin' AND "
+                            "counted = 1 AND at <= ?", (*params, known)).fetchone()[0] + len(on_day)
+        n_day = conn.execute(f"SELECT count(*) FROM send_ledger WHERE {today} AND counted = 1 AND at <= ?",
+                             (*params, known)).fetchone()[0] + len(on_day)
         u = caps.global_used(conn, tick)               # the caps in force at that tick (boost until expiry)
         if n_ck >= sb.KIND_LIMITS["checkin"]["day"] or n_day >= u["day_cap"]:
             nxt = datetime.combine(to_local(tick).date() + timedelta(days=1), time(0, 0), tzinfo=current_zone())

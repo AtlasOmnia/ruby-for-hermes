@@ -45,6 +45,7 @@ STATE_NAMES = ("context", "ruby.db", "ruby.db-wal", "ruby.db-shm", "metrics", "H
                "native-notices.json", "native-notices.lock", "ticktick.json",
                "host-relay.json", "host-relay.sqlite3", "host-relay.sqlite3-journal",
                "hermes-model-consent.json", "hermes-model-consent.json.lock", "hermes-model-consent.json.tmp",
+               "hermes-dream-consent.json", "hermes-dream-consent.json.lock", "hermes-dream-consent.json.tmp",
                "hermes-model-ledger.json", "hermes-model-ledger.json.lock", "hermes-model-ledger.json.tmp")
 # Files earlier versions wrote that current code no longer reads; uninstall still archives them when present
 # (0.12.0's optional behaviour config ``acting.json``, removed in 0.12.1).

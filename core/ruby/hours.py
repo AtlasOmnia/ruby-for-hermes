@@ -233,7 +233,8 @@ def in_quiet_extra(h: dict, now: datetime) -> bool:
 
 def instant(tz_name: str, d: date, m: int) -> datetime:
     """Aware instant of wall minute ``m`` (0..1440) on local date ``d``; a non-existent (spring-forward) wall time
-    maps to the first existing minute after it; an ambiguous one to its first occurrence."""
+    maps to the first existing minute after it; an ambiguous one to its first occurrence. A date the zone skipped
+    altogether (Pacific/Apia, 2011-12-30) maps to the start of the next one."""
     tz = ZoneInfo(tz_name)
     if m >= 1440:
         return instant(tz_name, d + timedelta(days=1), m - 1440)
@@ -241,7 +242,7 @@ def instant(tz_name: str, d: date, m: int) -> datetime:
     t = want.replace(tzinfo=tz).astimezone(timezone.utc)
     if t.astimezone(tz).replace(tzinfo=None) == want:
         return t.astimezone(tz)
-    c = t - timedelta(hours=3)
+    c = want.replace(tzinfo=tz, fold=1).astimezone(timezone.utc)      # in a gap, fold=1 is always before the change
     while c.astimezone(tz).replace(tzinfo=None) < want:
         c += timedelta(minutes=1)
     return c.astimezone(tz)

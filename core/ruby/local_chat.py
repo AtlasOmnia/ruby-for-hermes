@@ -21,6 +21,7 @@ MAX_REPLY_CHARS = 16_384
 
 ROLES = ("system", "user", "assistant")
 _MODEL_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/-]*")
+_SCHEMA_NAME_RE = re.compile(r"[A-Za-z0-9_-]{1,64}")
 _CONTROL_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 _TOOL_MARKUP_RE = re.compile(r"<\|?/?\s*(tool_call|tool_calls|function_call|function=|function>)", re.IGNORECASE)
 # Message keys an OpenAI-compatible server may send; the ones in _MUST_BE_EMPTY must be null/absent/empty.
@@ -59,10 +60,12 @@ def _sampler(max_tokens, temperature, top_p) -> dict:
 
 
 def build_request(*, port: int, model: str, messages: list, max_tokens: int = MAX_TOKENS,
-                  temperature: float | None = None, top_p: float | None = None) -> tuple[str, bytes]:
+                  temperature: float | None = None, top_p: float | None = None, schema: dict | None = None,
+                  schema_name: str | None = None) -> tuple[str, bytes]:
     """Return ``(url, body)`` for a bounded non-streaming plain chat on loopback ``port``. The optional sampler
     (``max_tokens`` up to ``MAX_TOKENS_CEILING``, ``temperature``, ``top_p``) is added only when given, so the
-    default body is unchanged."""
+    default body is unchanged. ``schema`` (with ``schema_name``) is sent as ``response_format`` so the server knows which
+    JSON is expected; it is guidance only, and the caller still validates the reply."""
     sampler = _sampler(max_tokens, temperature, top_p)
     if type(port) is not int or not 1 <= port <= 65535:
         raise _fail("invalid port")
@@ -82,8 +85,17 @@ def build_request(*, port: int, model: str, messages: list, max_tokens: int = MA
         out.append({"role": m["role"], "content": m["content"]})
     if out[-1]["role"] != "user":
         raise _fail("last message must be user")
-    body = json.dumps({"model": model, "messages": out, "stream": False, "max_tokens": max_tokens, **sampler},
-                      ensure_ascii=False, separators=(",", ":"), allow_nan=False).encode("utf-8")
+    fmt = {}
+    if schema is not None:
+        if type(schema) is not dict or type(schema_name) is not str or not _SCHEMA_NAME_RE.fullmatch(schema_name):
+            raise _fail("invalid schema")
+        fmt["response_format"] = {"type": "json_schema",
+                                  "json_schema": {"name": schema_name, "strict": True, "schema": schema}}
+    try:
+        body = json.dumps({"model": model, "messages": out, "stream": False, "max_tokens": max_tokens, **sampler, **fmt},
+                          ensure_ascii=False, separators=(",", ":"), allow_nan=False).encode("utf-8")
+    except (TypeError, ValueError, RecursionError):
+        raise _fail("invalid schema") from None
     if len(body) > MAX_REQUEST_BYTES:
         raise _fail("request too large")
     return f"http://127.0.0.1:{port}/v1/chat/completions", body

@@ -924,7 +924,7 @@ def _void_on_stop(conn, data: Path, root: Path, config: dict, now, counts: dict)
     authority.void_grants(root)
     temp = Path(data) / f".stop.seen.{secrets.token_hex(4)}"
     temp.write_text(stop["stop_id"] + "\n", encoding="utf-8")
-    os.replace(temp, seen_path)
+    authority.replace(temp, seen_path)
 
 
 def main() -> int:

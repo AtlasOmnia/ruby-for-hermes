@@ -220,8 +220,13 @@ def dream_window(data: Path) -> tuple[dtime, dtime]:
     return _hm(win["start"]), _hm(win["end"])
 
 
+def _wall(day: date, t: dtime) -> datetime:
+    """The same instants as ``dream.window_bounds`` (skipped and repeated clock times included)."""
+    return _h.instant(current_zone().key, day, t.hour * 60 + t.minute)
+
+
 def window_end(night: str, end: dtime) -> datetime:
-    return datetime.combine(date.fromisoformat(night) + timedelta(days=1), end, tzinfo=current_zone())
+    return _wall(date.fromisoformat(night) + timedelta(days=1), end)
 
 
 def in_window(now: datetime, night: str | None, start: dtime, end: dtime) -> bool:
@@ -229,7 +234,7 @@ def in_window(now: datetime, night: str | None, start: dtime, end: dtime) -> boo
     if not night:
         return False
     try:
-        lo = datetime.combine(date.fromisoformat(night), start, tzinfo=current_zone())
+        lo = _wall(date.fromisoformat(night), start)
     except ValueError:
         return False
     return to_utc(lo) <= to_utc(now) < to_utc(window_end(night, end))

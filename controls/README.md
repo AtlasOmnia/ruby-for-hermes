@@ -1,4 +1,4 @@
-# Ruby Controls (plugin 0.11.1, Ruby for Hermes Beta 11.1 source preview)
+# Ruby Controls (plugin 0.11.2, Ruby for Hermes Beta 11.2 source preview)
 
 **TickTick:** [Connect the official server](../docs/TICKTICK.md) through Hermes, then use **Setup → Connections** to opt in to today’s unfinished tasks. Ruby does not edit them.
 
@@ -228,7 +228,7 @@ Every time on this page is a wall-clock time in Ruby's saved time zone (`hours.t
 you changed it), whatever the computer's own zone is. With a v4 Ruby, times are shown in 12-hour form, **Schedule →
 "When is Ruby on?"** says which zone the hours use, and **Change** beside that line offers the IANA zones Ruby accepts.
 Ruby refuses a zone its time zone database does not list (`invalid:hours_timezone`). Saving a new zone does not move
-jobs that already exist; see [Change Ruby's time zone](../README.md#change-rubys-time-zone). The earlier settings page
+jobs or routines that already exist (`rubyctl.py reschedule` does); see [Change Ruby's time zone](../README.md#change-rubys-time-zone). The earlier settings page
 (a Ruby that describes only v1–v3: Max support hours, quiet hours, boosts "until 22:00", Stop for today) uses
 `America/New_York` only.
 

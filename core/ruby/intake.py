@@ -281,7 +281,7 @@ def _finish_file(staged: Path, target_dir: Path, target_name: str, reason: str |
 
 
 def _accept(conn, source: str, source_cfg: dict, item: dict, digest: str, now: datetime) -> str:
-    lo, hi = schedule.local_day_bounds(now)
+    lo, hi = store.counted_day(conn, now)
     source_key = f"ext:{source}"
     created = store.iso(now)
     payload = {

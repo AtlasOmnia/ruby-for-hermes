@@ -33,6 +33,7 @@ from . import hermes_model as hm
 from . import provider_choices, win_io
 
 CONSENT_FILE = "hermes-model-consent.json"
+DREAM_CONSENT_FILE = "hermes-dream-consent.json"   # the overnight dream's own permission (DreamConsentStore)
 LEDGER_FILE = "hermes-model-ledger.json"
 CONSENT_SCHEMA = "ruby-hermes-consent/v2"   # privacy10: the route record binds the endpoint
 CONSENT_SCHEMA_V1 = "ruby-hermes-consent/v1"   # pre-privacy10: read only to invalidate its grant explicitly
@@ -355,8 +356,10 @@ class ConsentStore:
     ``consent_unsafe``) and is never reset. Only :meth:`grant` creates a current consent, and only for the exact
     disclosure text the user confirmed."""
 
+    FILE = CONSENT_FILE
+
     def __init__(self, data_dir):
-        self.path = Path(data_dir) / CONSENT_FILE
+        self.path = Path(data_dir) / self.FILE
 
     def _locked(self, fn):
         with hm._exclusive(self.path, "consent_unsafe"):
@@ -474,6 +477,35 @@ class ConsentStore:
         return self._locked(get)
 
 
+class DreamConsentStore(ConsentStore):
+    """``<data>/hermes-dream-consent.json``: the same store and rules for the overnight dream's own permission. Only a
+    consent for exactly ``hermes_model.OVERNIGHT_SCOPES`` counts, so no check-in consent can stand in for it."""
+
+    FILE = DREAM_CONSENT_FILE
+
+    def grant(self, *, scopes, **kw) -> hm.Consent:
+        if frozenset(scopes) != hm.OVERNIGHT_SCOPES:
+            raise ValueError("the dream permission covers the overnight dream only")
+        return super().grant(scopes=scopes, **kw)
+
+    def load(self, profile: str) -> hm.Consent:
+        consent = super().load(profile)
+        if consent.scopes != hm.OVERNIGHT_SCOPES:
+            raise hm.Refused("consent_unreadable")
+        return consent
+
+
+def overnight_granted(data_dir) -> bool:
+    """Is there a dream permission to use, or a damaged one to report? False when it was never given or has ended.
+    Needs no host, and opens nothing when the file is absent."""
+    if not os.path.lexists(Path(data_dir) / DREAM_CONSENT_FILE):
+        return False
+    try:
+        return DreamConsentStore(data_dir)._locked(lambda state: (state["current"] is not None, False))
+    except (hm.Refused, OSError):
+        return True
+
+
 # ---------- the binding and the router factory ----------
 
 def _same_target(host, consent):
@@ -487,14 +519,14 @@ def _same_target(host, consent):
         return False
 
 
-def unavailable(host: HermesHost | None, data_dir) -> dict | None:
+def unavailable(host: HermesHost | None, data_dir, *, consents=ConsentStore) -> dict | None:
     """``None`` when a router can be built now, else ``{"state": "unavailable" | "off" | "stale", "code": ...,
     "action": ...}`` with one actionable step. Content-free (aliases and codes only)."""
     if host is None:
         return {"state": "unavailable", "code": "no_host",
                 "action": "Run Ruby inside its Hermes plugin so Hermes can supply the model route."}
     try:
-        consent = ConsentStore(data_dir).load(host.profile)
+        consent = consents(data_dir).load(host.profile)
     except hm.Refused as exc:
         code = str(exc)
         if code == "no_choice":
@@ -522,12 +554,12 @@ def unavailable(host: HermesHost | None, data_dir) -> dict | None:
     return None
 
 
-def build_model(host: HermesHost, data_dir, *, now=_utc_now) -> hm.HermesModel:
+def build_model(host: HermesHost, data_dir, *, now=_utc_now, consents=ConsentStore) -> hm.HermesModel:
     """The ``HermesModel`` for the stored consent: durable ledger, current-grant check and live host inventory."""
     if not isinstance(host, HermesHost):
         raise hm.Refused("no_host")
     data_dir = Path(data_dir)
-    store = ConsentStore(data_dir)
+    store = consents(data_dir)
     consent = store.load(host.profile)
 
     def choice_current() -> bool:
@@ -540,7 +572,7 @@ def build_model(host: HermesHost, data_dir, *, now=_utc_now) -> hm.HermesModel:
                           ledger=hm.FileLedger(data_dir / LEDGER_FILE), now=now)
 
 
-def router_factory(host: HermesHost | None, *, now=_utc_now):
+def router_factory(host: HermesHost | None, *, now=_utc_now, consents=ConsentStore):
     """``make(data_dir) -> Router`` for ``router.json`` ``"client": "hermes"``, the shape of ``tick._make_router``.
     No host, no consent or a stale one is a ``router.ConfigError`` (ticks record ``config_invalid``); a route removed
     or a choice revoked later is a per-request refusal. The host is never asked to pick another route."""
@@ -551,11 +583,11 @@ def router_factory(host: HermesHost | None, *, now=_utc_now):
         rcfg = router_mod.load_config(data_dir)
         if rcfg["client"] != router_mod.HERMES_CLIENT:
             raise router_mod.ConfigError("router_factory only builds the hermes client")
-        why = unavailable(host, data_dir)
+        why = unavailable(host, data_dir, consents=consents)
         if why is not None and why["state"] != "stale":
             raise router_mod.ConfigError(f"hermes model {why['state']}: {why['code']}")
         try:
-            model = build_model(host, data_dir, now=now)
+            model = build_model(host, data_dir, now=now, consents=consents)
         except (hm.Refused, ValueError) as exc:
             raise router_mod.ConfigError(f"hermes model unavailable: {exc}") from None
         return router_mod.Router(rcfg, gpu_lease=router_mod.file_gpu_lease(paths.gpu_lease_path(data_dir)),

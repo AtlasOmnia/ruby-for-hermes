@@ -35,6 +35,10 @@ from pathlib import Path
 from . import provider_choices, win_io
 
 SCOPES = ("judge", "dream")       # what a consent may cover; the caller names its purpose on every request
+# The overnight dream's own purpose. It is never part of a check-in consent: the older ``dream`` scope above was shown
+# without the overnight warning, so it does not open the dream.
+OVERNIGHT = "overnight"
+OVERNIGHT_SCOPES = frozenset({OVERNIGHT})
 LEDGER_SCHEMA = "ruby-hermes-ledger/v1"
 LEDGER_DAYS_KEPT = 3
 MAX_REQUESTS_PER_DAY = 10_000
@@ -74,6 +78,11 @@ class Limits:
             raise ValueError("local route has no cost")
 
 
+def valid_scopes(scopes) -> bool:
+    """A check-in consent (a subset of ``SCOPES``) or the overnight one, never both in one consent."""
+    return isinstance(scopes, frozenset) and bool(scopes) and (scopes <= set(SCOPES) or scopes == OVERNIGHT_SCOPES)
+
+
 @dataclass(frozen=True)
 class Consent:
     """One explicit, scoped choice. Any change of route descriptor (including its endpoint), label, model, profile,
@@ -99,8 +108,10 @@ class Consent:
             raise ValueError("invalid consent account or profile")
         if not isinstance(self.model, str) or not _MODEL.fullmatch(self.model):
             raise ValueError("invalid consent model")
-        if not isinstance(self.scopes, frozenset) or not self.scopes or not self.scopes <= set(SCOPES):
+        if not valid_scopes(self.scopes):
             raise ValueError("invalid consent scopes")
+        if self.scopes == OVERNIGHT_SCOPES and self.route.location != "cloud":
+            raise ValueError("an overnight consent treats its route as remote")
         if not isinstance(self.limits, Limits):
             raise ValueError("invalid consent limits")
         self.limits.check(self.route.location)
@@ -130,6 +141,8 @@ def disclosure(route, account: str, model: str, profile: str, scopes, limits: Li
     """The data-sharing and cost text shown once per selected scope; the consent stores its hash. privacy10: it names
     the Hermes provider id and the endpoint, so a different provider or endpoint is a different confirmation."""
     endpoint = endpoint_text(getattr(route, "endpoint", ""))
+    if frozenset(scopes) == OVERNIGHT_SCOPES:
+        return _overnight_disclosure(route, endpoint, account, model, profile, limits)
     if route.location == "local":
         where = (f"at {endpoint}, a reviewed local endpoint on this computer through Hermes. Local processing rests "
                  "on that review of this exact endpoint, not on its address")
@@ -157,6 +170,34 @@ def disclosure(route, account: str, model: str, profile: str, scopes, limits: Li
         "No other model, route, provider or endpoint is used if this one is unavailable. Turning the choice off, "
         "removing the route in Hermes or changing its provider or endpoint stops requests before the next one is "
         "sent.",
+    ])
+
+
+def _overnight_disclosure(route, endpoint: str, account: str, model: str, profile: str, limits: Limits) -> str:
+    """What the overnight permission is granted for (:func:`disclosure` with ``OVERNIGHT_SCOPES``)."""
+    return "\n".join([
+        "WARNING: OVERNIGHT CONTENT MAY LEAVE THIS COMPUTER. This is off by default and separate from the permission "
+        "for check-ins.",
+        f"Model choice: route {route.key} (treated as remote), Hermes provider {route.binding}, endpoint {endpoint}, "
+        f"model {model}, profile {profile}. Label {account} is kept in Ruby only.",
+        f"While you sleep, Ruby's overnight dream sends requests through Hermes wherever {endpoint} sends them; the "
+        "provider receives them. Ruby cannot verify where a server computes, even one on this computer, and cannot "
+        "tell whether it is busy.",
+        "Sent: learned facts from the day, open follow-ups found in your conversations or handed to Ruby by other "
+        "tools, titles and dates of open personal and business tasks, titles and times of the coming days of personal "
+        "and business calendar events, evenings with nothing scheduled, and general patterns of when a message helped.",
+        "Never sent: items marked WORK or local-only, items without a lane, patterns learned from WORK, items in which "
+        "Ruby recognises a password, key or other secret, and the opt-in context store. Ruby cannot recognise every "
+        "secret.",
+        f"Limits for the dream alone, added to the check-in limits: {limits.max_requests_per_day} requests, "
+        f"{limits.max_tokens_per_day} tokens and {limits.max_cost_usd_per_day:.2f} USD per UTC day; each request "
+        f"reserves {limits.reserve_usd_per_request:.4f} USD until Hermes reports its cost. Limits count Ruby "
+        "requests, not retries by Hermes or the provider, which can send the same content again. If Ruby is stopped "
+        "during a request, its next run that night can send the same content again; each of these counts toward the "
+        "limits.",
+        "No other model, route, provider or endpoint is used if this one is unavailable. Revoking this permission, "
+        "turning the model choice off or changing its provider, endpoint or model in Hermes stops requests before "
+        "the next one is sent. A request already sent cannot be taken back.",
     ])
 
 

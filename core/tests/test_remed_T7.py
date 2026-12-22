@@ -23,13 +23,14 @@ from pathlib import Path
 import pytest
 
 from collector_helpers import ACCOUNTS, NOW, build_mail_db
+from observer_probe import NOT_OBSERVED, OBSERVED
 from session_fixtures import db_for, make_root
 from ruby import paths, scanner, store
 from ruby.collectors import mail
 
 H = timedelta(hours=1)
 POSIX = pytest.mark.skipif(os.name != "posix", reason="POSIX permission bits")
-MAC = pytest.mark.skipif(sys.platform != "darwin", reason="the approved observer is macOS-only")
+OBSERVER = pytest.mark.skipif(not OBSERVED, reason=NOT_OBSERVED)
 MAIL_CFG = {"accounts": {"Home Mail Example": "personal", "me@biz.example": "business",
                          "Work Mail Example": "work"}, "unmapped_lane": "work", "since_h": 24, "limit": 100}
 
@@ -147,7 +148,7 @@ def copy_without_shm(src: Path, dst: Path) -> None:
     assert Path(f"{dst}-wal").stat().st_size > 0 and not Path(f"{dst}-shm").exists()
 
 
-@MAC
+@OBSERVER
 def test_scan_of_live_wal_store_reads_current_rows_without_touching_it(tmp_path):
     root = make_root(tmp_path)
     live = wal_session_store(root)
@@ -163,7 +164,7 @@ def test_scan_of_live_wal_store_reads_current_rows_without_touching_it(tmp_path)
         live.close()
 
 
-@MAC
+@OBSERVER
 def test_scan_of_wal_without_shm_is_refused_and_creates_nothing(tmp_path):
     src = make_root(tmp_path / "src")
     live = wal_session_store(src)
@@ -178,7 +179,7 @@ def test_scan_of_wal_without_shm_is_refused_and_creates_nothing(tmp_path):
     assert fingerprint(root) == before, "no -shm may be created beside the source store"
 
 
-@MAC
+@OBSERVER
 def test_scan_of_cleanly_closed_wal_store_creates_nothing(tmp_path):
     """WAL header, writer gone, no sidecars: the observer refuses (missing SHM fails closed, SQLITE-OBSERVER.md);
     in-process mode=ro would create the WAL/SHM beside the source."""
@@ -195,7 +196,7 @@ def test_scan_of_cleanly_closed_wal_store_creates_nothing(tmp_path):
     assert ex["error"] == "db_error" and ex["messages"] == [] and ex["high_water"] is None
 
 
-@MAC
+@OBSERVER
 def test_scanner_connection_on_wal_store_is_observer_backed_and_cursor_compatible(tmp_path):
     root = make_root(tmp_path)
     live = wal_session_store(root)
@@ -224,7 +225,7 @@ def test_scanner_connection_on_wal_store_is_observer_backed_and_cursor_compatibl
         live.close()
 
 
-@MAC
+@OBSERVER
 def test_mail_collect_on_live_wal_index_reads_current_rows_without_touching_it(tmp_path):
     index = tmp_path / "MailData" / "Envelope Index"
     index.parent.mkdir()
@@ -241,7 +242,7 @@ def test_mail_collect_on_live_wal_index_reads_current_rows_without_touching_it(t
         live.close()
 
 
-@MAC
+@OBSERVER
 def test_mail_index_wal_without_shm_is_store_unavailable_and_creates_nothing(tmp_path):
     src = tmp_path / "src" / "Envelope Index"
     src.parent.mkdir()
@@ -261,7 +262,7 @@ def test_mail_index_wal_without_shm_is_store_unavailable_and_creates_nothing(tmp
     assert fingerprint(index.parent) == before
 
 
-@MAC
+@OBSERVER
 def test_mail_connection_sees_each_new_commit(tmp_path):
     """mail_triage compares a before/after snapshot on one connection: a pinned snapshot would hide changes."""
     index = tmp_path / "MailData" / "Envelope Index"
@@ -279,7 +280,7 @@ def test_mail_connection_sees_each_new_commit(tmp_path):
         live.close()
 
 
-@MAC
+@OBSERVER
 def test_without_the_observer_a_wal_store_is_refused_not_read_in_process(tmp_path, monkeypatch):
     root = make_root(tmp_path)
     live = wal_session_store(root)
@@ -288,7 +289,7 @@ def test_without_the_observer_a_wal_store_is_refused_not_read_in_process(tmp_pat
     mlive = wal_mail_store(index)
     try:
         before = (fingerprint(root), fingerprint(index.parent))
-        monkeypatch.setattr(sys, "platform", "linux")  # the observer is unavailable off macOS
+        monkeypatch.setattr(sys, "platform", "unsupported")  # neither macOS nor Linux
         ex = scanner.read_store(default_store(scan_cfg(root)), None, NOW, scan_cfg(root))
         with pytest.raises(mail.base.CollectorError):
             mail.connect_ro(index)

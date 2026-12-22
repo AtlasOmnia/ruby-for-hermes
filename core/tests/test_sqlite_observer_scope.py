@@ -9,9 +9,10 @@ import sys
 import pytest
 
 from ruby import sqlite_observer as observer
-from observer_probe import CONFINEMENT_ONLY_ON_DARWIN, DARWIN, probe_command
+from observer_probe import CONFINEMENT_ONLY_ON_DARWIN, DARWIN, NOT_OBSERVED, OBSERVED, probe_command
 
 darwin_only = pytest.mark.skipif(not DARWIN, reason=CONFINEMENT_ONLY_ON_DARWIN)
+observed_only = pytest.mark.skipif(not OBSERVED, reason=NOT_OBSERVED)
 
 
 @darwin_only
@@ -50,7 +51,7 @@ print(json.dumps(results))
     assert not (tmp_path / 'outside-write').exists()
 
 
-@darwin_only
+@observed_only
 def test_symlink_input_is_not_authority(tmp_path):
     db = tmp_path / 'real.db'
     c = sqlite3.connect(db); c.execute('create table t(n)'); c.execute('insert into t values (3)'); c.commit(); c.close()
@@ -104,7 +105,7 @@ def test_nested_host_remains_unavailable(tmp_path):
     assert 'sandbox_apply' in p.stderr and 'Operation not permitted' in p.stderr
 
 
-@darwin_only
+@observed_only
 def test_command_alone_does_not_grant_audit_authority(tmp_path):
     db = tmp_path / 'approved.db'; db.write_bytes(b'synthetic')
     command = observer._command(db)

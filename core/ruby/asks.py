@@ -53,7 +53,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 from . import learned, outbound_http, scanner, secrets, store, verbatim
-from .schedule import band_at, local_day_bounds, to_local, to_utc
+from .schedule import band_at, to_local, to_utc
 
 log = logging.getLogger("ruby.asks")
 
@@ -455,7 +455,7 @@ def _reconcile(conn: sqlite3.Connection, now: datetime, timeout_s: float) -> int
 
 def budget(conn: sqlite3.Connection, now: datetime, cfg: dict | None = None) -> dict:
     cfg = cfg or DEFAULTS
-    lo, hi = (store.iso(x) for x in local_day_bounds(now))
+    lo, hi = (store.iso(x) for x in store.counted_day(conn, now))
     marks = ",".join("?" * len(COUNTED))
     by = {t: 0 for t in scanner.effective_profiles(_names(cfg))}
     for r in conn.execute(f"SELECT target, count(*) n FROM asks WHERE status IN ({marks}) AND asked_at >= ? "

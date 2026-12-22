@@ -95,7 +95,7 @@ Beta 3 was tested on Windows 11 with Python 3.14 in a disposable environment usi
 
 This is not a verified live installation. Windows desktop rendering, real messages, background scheduling and real accounts have not been validated. Apple integrations require a Mac. Work reminders are held without iMessage, not redirected to Telegram.
 
-Platform limits on Windows, from the code: the SQLite observer that guards reads of other programs' databases runs on macOS only, so Ruby refuses every WAL-mode source store on Windows (Hermes session stores for the session scan, and Apple Mail's index) instead of reading it. Calendar, Reminders and Apple Maps travel times need the separate macOS Almanac app; leave those sections out of `collectors.json` (see [core/README.md](../core/README.md)).
+Platform limits on Windows, from the code: the SQLite observer that guards reads of other programs' databases runs on macOS and Linux only, so Ruby refuses every WAL-mode source store on Windows (Hermes session stores for the session scan, and Apple Mail's index) instead of reading it. Calendar, Reminders and Apple Maps travel times need the separate macOS Almanac app; leave those sections out of `collectors.json` (see [core/README.md](../core/README.md)).
 
 ## What the smoke test covers
 

@@ -10,13 +10,14 @@ from __future__ import annotations
 import json
 import os
 import runpy
-import stat
+import subprocess
 from contextlib import closing
 from datetime import datetime, timedelta, timezone
 
 import pytest
 
 from acting_helpers import T0
+from child_env import WINDOWS, privacy_gaps
 from conftest import REPO
 from judge_helpers import collectors, decision, make_router, ready_script
 from send_helpers import FakeTelegram
@@ -66,7 +67,11 @@ def doubt(root, case):
         path.mkdir()
     elif case == "unreadable":
         assert hb.write(root, T0)
-        path.chmod(0)
+        if WINDOWS:      # mode bits do not stop reading there; an entry denying "read data" to everyone does
+            tool = os.path.join(os.environ["SYSTEMROOT"], "System32", "icacls.exe")
+            subprocess.run([tool, str(path), "/deny", "*S-1-1-0:(RD)"], check=True, capture_output=True, timeout=30)
+        else:
+            path.chmod(0)
 
 
 DOUBTS = ("missing", "stale", "future", "malformed", "naive", "oversized", "symlink", "directory", "unreadable")
@@ -80,7 +85,7 @@ def test_the_heartbeat_holds_only_a_timestamp_written_atomically_and_privately(t
     assert hb.write(root, T0) is True
     path = root / hb.NAME
     assert path.read_text(encoding="ascii") == T0.astimezone(timezone.utc).isoformat()
-    assert stat.S_IMODE(path.stat().st_mode) == 0o600
+    assert privacy_gaps(path, 0o600) == []
     assert sorted(p.name for p in root.iterdir()) == [hb.NAME]             # no temp file left behind
     assert hb.fresh(root, T0 + pc.HEARTBEAT_MAX_AGE, pc.HEARTBEAT_MAX_AGE) is True
     assert hb.fresh(root, T0 + pc.HEARTBEAT_MAX_AGE + timedelta(seconds=1), pc.HEARTBEAT_MAX_AGE) is False

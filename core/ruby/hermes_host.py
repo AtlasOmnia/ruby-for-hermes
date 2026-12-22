@@ -303,9 +303,23 @@ def serve(llm, *, profile) -> int:
     return 0
 
 
-def _delegate() -> int | None:
-    """Run ``hermes ruby-model tick`` in this process through Hermes' own CLI entry point (``hermes_cli.main.main``,
-    the ``hermes`` console script): Hermes discovers and gates plugins, and only an enabled, loaded ``ruby_model``
+def serve_dream(llm, *, profile) -> int:
+    """The ``ruby_model`` plugin's ``hermes ruby-model dream``: one overnight fire with ``llm`` for ``profile``, as
+    :func:`serve`. The dream itself checks that the user gave it its own permission. Prints nothing."""
+    global _served
+    from . import dream, paths
+    _served = True
+    try:
+        host = build_host(paths.data_dir(), llm=llm, plugin_profile=profile)
+    except HostUnavailable:
+        host = None
+    dream.run(host=host)
+    return 0
+
+
+def _delegate(command: str = "tick") -> int | None:
+    """Run ``hermes ruby-model <command>`` (``tick`` or ``dream``) in this process through Hermes' own CLI
+    entry point (``hermes_cli.main.main``, the ``hermes`` console script): Hermes discovers and gates plugins, and only an enabled, loaded ``ruby_model``
     gets the command and its ``ctx.llm``. Returns the exit code when the plugin served the tick, else ``None`` (the
     command is not registered: plugin not enabled, failed, or ``plugins.isolation: host``). Hermes' stdout is kept off
     the cron output."""
@@ -318,7 +332,7 @@ def _delegate() -> int | None:
     if Path(cli.__file__).resolve().parents[1] != Path(hc.__file__).resolve().parent:
         return None
     _served, argv, code = False, sys.argv, 0
-    sys.argv = ["hermes", PLUGIN_COMMAND, "tick"]
+    sys.argv = ["hermes", PLUGIN_COMMAND, command]
     try:
         with contextlib.redirect_stdout(sys.stderr):
             cli.main()
@@ -329,6 +343,34 @@ def _delegate() -> int | None:
     return code if _served else None
 
 
+def _pinned(delegate) -> int | None:
+    """``delegate()`` with lazy installs and project plugins off: the scheduled command may load plugins, but never
+    download dependencies or project plugins. ``None`` when no verified Hermes served it."""
+    previous = {k: os.environ.get(k) for k in ("HERMES_DISABLE_LAZY_INSTALLS", "HERMES_ENABLE_PROJECT_PLUGINS")}
+    try:
+        os.environ["HERMES_DISABLE_LAZY_INSTALLS"] = "1"
+        os.environ.pop("HERMES_ENABLE_PROJECT_PLUGINS", None)
+        return delegate()
+    except HostUnavailable:
+        return None
+    finally:
+        for key, value in previous.items():
+            if value is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = value
+
+
+def dream_main() -> int:
+    """``[ruby] Dream`` once the user let the overnight dream use the saved model choice: one fire through the
+    ``ruby_model`` plugin. When the plugin does not serve it, the night runs without a model and records why."""
+    from . import dream, paths
+    code = _pinned(lambda: _delegate("dream"))
+    if code is None:
+        dream.run(host=scheduled_host(paths.data_dir()))
+    return code or 0
+
+
 def main() -> int:
     """``[ruby] Tick`` (no-agent cron): one tick with the host this process can verify. A saved model choice runs
     through the ``ruby_model`` plugin (:func:`_delegate`); when the plugin does not serve it, the tick runs without a
@@ -336,21 +378,7 @@ def main() -> int:
     from . import paths, tick
     data = paths.data_dir()
     if _model_saved(data):
-        try:
-            # The scheduled command may load plugins, but never download dependencies or project plugins.
-            previous = {k: os.environ.get(k) for k in ("HERMES_DISABLE_LAZY_INSTALLS", "HERMES_ENABLE_PROJECT_PLUGINS")}
-            try:
-                os.environ["HERMES_DISABLE_LAZY_INSTALLS"] = "1"
-                os.environ.pop("HERMES_ENABLE_PROJECT_PLUGINS", None)
-                code = _delegate()
-            finally:
-                for key, value in previous.items():
-                    if value is None:
-                        os.environ.pop(key, None)
-                    else:
-                        os.environ[key] = value
-        except HostUnavailable:
-            code = None
+        code = _pinned(lambda: _delegate())
         if code is not None:
             return code
     tick.run(host=scheduled_host(data))

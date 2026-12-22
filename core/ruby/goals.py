@@ -43,7 +43,7 @@ from datetime import date, datetime, time
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from . import store
+from . import store, win_io
 from .handling import REF_RE, known_ref
 from .schedule import to_utc
 
@@ -468,7 +468,7 @@ def _write_notes(path: Path, text, *, new: bool = False) -> str:
         fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
         with os.fdopen(fd, "wb") as f:
             f.write(raw)
-        os.replace(tmp, path)
+        win_io.replace(tmp, path)
     except BaseException:
         tmp.unlink(missing_ok=True)
         if new:

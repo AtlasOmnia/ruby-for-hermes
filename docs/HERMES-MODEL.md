@@ -8,14 +8,15 @@ back to another model, provider or endpoint.
 Status: candidate code. The scheduled path is connected (model8, below): the `[ruby] Tick` cron job reaches the
 real Hermes plugin LLM facade through the opt-in `ruby_model` plugin. `rubyctl` installs, upgrades, verifies and
 removes the plugin with Ruby (pack9), but never enables it. It is proven offline against the installed Hermes with a
-synthetic loopback model endpoint only; no live provider has been used. Dream, scan and the other callers still name
-no scope and stay closed.
+synthetic loopback model endpoint only; no live provider has been used. The overnight dream can use the route only with
+[its own permission](#the-overnight-dream-off-by-default). Scan and the other callers still name no scope and stay
+closed.
 
 ## Scheduled host: the `ruby_model` plugin (model8)
 
 Hermes only hands out `ctx.llm` inside a plugin's `PluginContext`; a no-agent cron script has none. Ruby therefore
-ships a small plugin, `core/plugins/ruby_model/`, whose only registration is the CLI command
-`hermes ruby-model tick`.
+ships a small plugin, `core/plugins/ruby_model/`, whose only registration is the CLI command `hermes ruby-model`, with
+the actions `tick` and `dream`.
 
 1. The `[ruby] Tick` job runs `ruby_tick.py` → `ruby.hermes_host.main()`.
 2. With no saved model choice nothing changes (Hermes' CLI is not imported).
@@ -67,6 +68,62 @@ list the installed `ruby_model` as a `user` plugin that is `not enabled`. A bare
 it, and a bare `hermes ruby-model tick` is not a command. The enable command itself was not run. On a fresh home,
 Hermes' plugin CLI first sets up its package runtime over the network, and the tests deny network access. The tests
 write `plugins.enabled` into the synthetic `config.yaml` instead, and the real loader reads it.
+
+## The overnight dream (off by default)
+
+**Overnight content may leave this computer if you turn this on.** Ruby cannot prove that a model reached through
+Hermes runs locally, so it treats every Hermes route as remote, including one on `127.0.0.1`.
+
+A saved model choice holds the overnight dream. The permission for check-ins never covers the dream, not even one
+granted with `--scope dream`. To let the dream use the same model, first
+[permit the model for check-ins](PROVIDERS.md#model-permission), then run (with the same label and model):
+
+```
+python rubyctl.py providers permit dream <key> --label L --model M --daily-requests N --daily-tokens N \
+    --daily-cost-usd C --reserve-usd R
+```
+
+This prints the warning, what is sent, the limits and a confirmation code, and writes nothing. Repeat it with
+`--confirm-permission CODE` to agree. `providers revoke dream` ends it. The `ruby_model` plugin and its trust settings
+(above) are needed as for check-ins.
+
+**What the two model steps send**
+
+| Step | Sent | Never sent |
+| --- | --- | --- |
+| `learn` | general patterns of when a message helped (a need type, a list or category name and counts) and the known patterns | any pattern with a WORK part, or with words Ruby recognises as a secret |
+| `connect` | the day's learned facts, open follow-ups found in your conversations or handed to Ruby by other tools, open tasks, the coming days' calendar events, free evenings, pattern hints | WORK, local-only and pointer-only items, items without a lane, items in which Ruby recognises a password, key or other secret, follow-ups from a source not on Ruby's list, hints based on any of these |
+
+The opt-in [local context](CONTEXT.md) store is not an input of either step. If a hidden event exists, no free evenings
+are sent, because their timing would show it. Ruby goes by the lane label and its secret check: an item wrongly labelled personal, or a secret
+in a form Ruby does not recognise, is sent.
+
+**Rules**
+
+- The permission is its own file, `hermes-dream-consent.json`, bound to the exact provider, endpoint, model, label,
+  profile and limits. It ends for good when you revoke it, disconnect the model, revoke the model permission or roll
+  back the router. If the provider, endpoint or model changes in Hermes, requests are refused. Both are checked before
+  and after every request, so a change between the start of the night and a request stops that request. A HOLD that
+  stops the dream (a plain Controls pause does not) and a saved task choice are checked at the same points. The step
+  then ends as `model:refused:revoked` for that night.
+- If the permission file is damaged or other users can read it, the dream does not use the model. Revoking or
+  disconnecting the model still withdraws the check-in permission, then reports `consent_unreadable` or
+  `consent_unsafe`. Delete `hermes-dream-consent.json` to clear the error.
+- Nothing is used instead: no other Hermes route and no local server.
+- The limits are for the dream alone and come on top of the check-in limits. Ruby normally sends one request per
+  step and does not repeat one that failed. If Ruby is stopped during a request (a crash or restart), its next run that
+  night can send the same content again. Each of these sends counts toward the limits. Hermes or the provider can also
+  retry inside a request; such retries are not counted.
+- Ruby cannot tell whether the model is busy and never reports it as idle.
+- External dream stages do not run on these nights (`hermes_route`).
+- A saved **task** choice still holds the dream. Its steps read stored Todoist and Reminders tasks, which the chosen
+  task manager has replaced.
+
+`rubyctl dream status` shows why the model did not finish, for example `model:refused:quota_requests`,
+`model:refused:quota_tokens`, `model:refused:quota_cost`, `model:refused:revoked` or
+`model:provider:model:host_capability_missing` (plugin not enabled). The steps that need no model still run.
+
+Ruby Controls does not offer this permission yet; use the command line.
 
 ## Install, upgrade, verify and uninstall (pack9)
 
@@ -140,7 +197,7 @@ endpoint is `changed` / `stale` and refused (`route_unavailable`) until the user
 | `core/tests/test_model4.py` | Synthetic proof: Router and the real `tick.run` → `judge_tick` → `judge` → `Router` path, using a fake Hermes host |
 | `core/ruby/hermes_host.py` | model8: offers the profile's reviewed model route (privacy10: always `hermes-cloud`); `main` hands a tick with a saved model choice to the plugin; `serve` verifies the host-issued facade |
 | `core/tests/test_privacy10.py` | privacy10: offline proof of the endpoint provenance, disclosure, label, binding, per-request re-check and v1 invalidation |
-| `core/plugins/ruby_model/` | model8: the opt-in Hermes plugin; registers only `hermes ruby-model tick` |
+| `core/plugins/ruby_model/` | model8: the opt-in Hermes plugin; registers only `hermes ruby-model` (`tick`, `dream`) |
 | `core/tests/test_model8.py` | model8: the installed Hermes cron, plugin loader, CLI, `ctx.llm` and `call_llm` against a loopback endpoint, with every refusal |
 | `core/rubyctl.py` | pack9: installs, upgrades, verifies and uninstalls `plugins/ruby_model/` with Ruby; never enables it |
 | `core/tests/test_pack9.py` | pack9: the install lifecycle and its refusals, and the `rubyctl`-installed copy serving a cron tick through the real loader only after the user's enable |
@@ -191,7 +248,8 @@ nothing is looked up from a configuration string.
 
 - `route` is the exact `provider_choices.Adapter`, including its `local` / `cloud` location and its `endpoint`
   (required, privacy10). `account` is the user's label.
-- `scopes` is a subset of `{"judge", "dream"}`.
+- `scopes` is a subset of `{"judge", "dream"}`, or exactly `{"overnight"}` for the dream's own permission. The older
+  `dream` scope opens nothing in the overnight dream.
 - `disclosure_sha256` must be the hash of `hermes_model.disclosure(...)`. That is the text that explains where the
   data is processed, what is sent and what it costs. It names the Hermes provider id and the endpoint, and says the
   label is not sent. Changing the route (provider or endpoint), label, model, profile, scopes or limits changes the
@@ -210,7 +268,7 @@ nothing is looked up from a configuration string.
 
 | Check | Refusal (`error` / `refused:<code>`) |
 | --- | --- |
-| Caller named a scope | `scope_missing` (direct callers such as extraction, asks or the dream model stages pass none today) |
+| Caller named a scope | `scope_missing` (direct callers such as extraction or asks pass none today) |
 | Scope is in the consent | `scope` |
 | Cloud route and the caller did not declare `restricted=False` | `privacy_excluded` (WORK-lane and local-only content never leaves; the judge tick passes `Prompt.work_taint`) |
 | Plain bounded chat messages (system/user/assistant, ≤ 64 messages, ≤ 256 KiB) | `messages_invalid` |
@@ -232,10 +290,8 @@ never the label, the binding, the endpoint, prompts or replies.
 - A **cloud** route ignores Ruby's GPU lease and never polls `/models` or `/slots`.
 - A **local** route waits on the injected GPU lease, as the local clients do.
 - No route can prove a free slot. `Router.wait_ready`, the idle gate used by the dream start and scan recovery,
-  returns `busy_timeout` / `idle_unprovable` unless the consent explicitly includes `dream`. Even then, the dream
-  model stages still call `complete` without a scope, so they are refused until the parent passes
-  `purpose="dream"` and an explicit `restricted` flag. Dreaming therefore stays closed.
-- The judge tick uses `wait_available`, which needs no idle claim.
+  returns `busy_timeout` / `idle_unprovable` unless the consent explicitly includes `dream`.
+- The judge tick, and the dream with its own permission, use `wait_available`, which needs no idle claim.
 
 ## Parent integration (not done here)
 
@@ -245,9 +301,9 @@ Done in pack9: install wiring (above). Still open:
 
 1. **Controls copy.** Controls should show the one missing step (plugin not enabled, trust settings missing) instead
    of a generic `host_capability_missing`. `rubyctl status` already prints it.
-2. **Dream and scan.** `dream._make_router` and `scan_tick.maybe_run` still build `Router(rcfg)` from `router.json`
-   alone and their jobs have no plugin path; they keep failing closed with `ConfigError`.
-3. **Other callers.** Rhythm, dayplan, extraction, asks, mail triage, anticipate and the dream stages share the
+2. **Scan.** `scan_tick.maybe_run` still builds `Router(rcfg)` from `router.json` alone and its job has no plugin
+   path; it keeps failing closed with `ConfigError`.
+3. **Other callers.** Rhythm, dayplan, extraction, asks, mail triage and anticipate share the
    router but name no scope, so they are refused. Each needs its own scope decision and an honest `restricted`
    flag before it can be enabled.
 

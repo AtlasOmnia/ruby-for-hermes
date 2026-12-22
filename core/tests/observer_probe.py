@@ -19,12 +19,29 @@ from pathlib import Path
 from ruby import sqlite_observer as observer
 
 # The confined worker (sandbox-exec SBPL policy, resource/signal.alarm bounds, dyld cache, macOS xattr and
-# ..namedfork) exists only on darwin; every other platform refuses before any pipe, worker or file is created. Tests
-# that need a confined worker or a rendered policy are gated here, by name; the refusal itself is asserted on real
+# ..namedfork) exists only on darwin. Linux has its own worker (test_sqlite_observer_linux.py); every other platform
+# refuses before any pipe, worker or file is created. Tests that need a rendered policy are gated on DARWIN, tests of
+# either confined worker on OBSERVED; the refusal itself is asserted on real
 # Windows by test_win_observer_refusal.py and everywhere by test_unsupported_confinement_fails_closed.
 DARWIN = sys.platform == 'darwin'
 CONFINEMENT_ONLY_ON_DARWIN = ('macOS-only confined observer worker (sandbox-exec); non-darwin refusal is asserted by '
                               'test_win_observer_refusal.py')
+
+
+
+def _landlock_abi():
+    import ctypes
+    lib = ctypes.CDLL(None, use_errno=True)
+    lib.syscall.restype = ctypes.c_long
+    return lib.syscall(ctypes.c_long(444), None, ctypes.c_long(0), ctypes.c_long(1))
+
+
+# The Linux worker needs Landlock ABI 3 or newer, x86_64 or aarch64, and a CPython version it was traced on.
+LINUX_CONFINED = (sys.platform == 'linux' and sys.version_info[:2] in ((3, 11), (3, 12), (3, 13), (3, 14))
+                  and os.uname().machine in ('x86_64', 'aarch64') and _landlock_abi() >= 3)
+NO_LINUX_CONFINEMENT = 'needs Linux with Landlock ABI 3+ on x86_64 or aarch64 and CPython 3.11 to 3.14'
+OBSERVED = DARWIN or LINUX_CONFINED
+NOT_OBSERVED = 'no confined observer worker here (macOS sandbox-exec, or ' + NO_LINUX_CONFINEMENT[6:] + ')'
 
 LITERAL = re.compile(r'\(literal "([^"]*)"\)')
 _DUMP = ("import atexit, sys\n"

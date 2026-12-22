@@ -297,9 +297,12 @@ def _rubyctl(*args, hermes_home=RUBY_HOME, pythonpath=True):
            "HERMES_DISABLE_LAZY_INSTALLS": "1", "RUBY_NO_NETWORK": "1"}
     if hermes_home is not None:
         env["HERMES_HOME"] = str(hermes_home)
+    flags = ["-B"]
     if pythonpath:
         env["PYTHONPATH"] = _agent()
-    p = subprocess.run([sys.executable, "-B", str(CORE / "rubyctl.py"), "providers", *args, "--json",
+    else:
+        flags.append("-S")   # Hermes may also be installed in this Python's site-packages: leave those out too
+    p = subprocess.run([sys.executable, *flags, str(CORE / "rubyctl.py"), "providers", *args, "--json",
                         "--hermes-home", str(ROOT)], capture_output=True, text=True, env=env, timeout=120)
     return p.returncode, json.loads(p.stdout.strip().splitlines()[-1]) if p.stdout.strip() else p.stderr
 

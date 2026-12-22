@@ -26,12 +26,13 @@ partial rows, and create no file beside the source):
   `state.db` of a Hermes profile whose gateway is not running. The missing SHM fails closed, so that profile is not
   scanned until its writer is live again.
 - **A WAL copied without its `-shm`.**
-- **Other platforms.** The observer needs macOS `sandbox-exec`. On Windows and Linux every WAL source store is
-  refused; only rollback-journal stores can be read there.
-- **An already-sandboxed Ruby process** (nested sandbox refused; see accepted limit 4).
+- **Hosts without a confinement.** The observer needs macOS `sandbox-exec`, or Linux with Landlock ABI 3 (Linux 6.2)
+  or newer and seccomp, on x86_64 or aarch64 (see "Linux"). On Windows and on other Linux hosts every WAL source store
+  is refused; only rollback-journal stores can be read there.
+- **An already-sandboxed Ruby process on macOS** (nested sandbox refused; see accepted limit 4).
 - **Large results.** A query over the response bounds becomes unavailable; for Mail that is `store_unavailable`.
 
-The helper launches a fixed standard-library worker with `/usr/bin/sandbox-exec`.
+On macOS the helper launches a fixed standard-library worker with `/usr/bin/sandbox-exec`.
 The policy is generated per open and has exactly this shape:
 
 ```
@@ -72,7 +73,7 @@ Paths that would need escaping in the policy string (containing `"`, `\`, `(`,
 `)` or control characters) are refused rather than quoted; other non-ASCII
 paths are emitted as raw UTF-8.
 
-Qualified interpreters (closure traced, and all observer suites run, on each):
+Qualified interpreters on macOS (closure traced, and all observer suites run, on each):
 CPython 3.9.6 (Xcode `/usr/bin/python3`), CPython 3.11.15 (core runtime / test
 venv) and CPython 3.14.9 (a standalone CPython 3.14.9 build). Any other
 CPython minor version or implementation is `observer_interpreter_unqualified`
@@ -80,6 +81,61 @@ and the reader reports unavailable. A different patch release of a qualified
 minor version is attempted with the same table; if it imports a file the table
 lacks, the sandbox denies it and the reader fails closed. The tests re-trace the
 worker on the running interpreter and require equality with the table.
+
+## Linux
+
+The parent starts the same reader behind a fixed preamble (`_CONFINE`), with no extra program, package or root right.
+The worker confines itself in this order, and opens the source only at the end:
+
+1. Import everything the reader needs. Nothing can be read from the standard library afterwards.
+2. Close every descriptor above 2, and refuse unless stdin, stdout and stderr are pipes.
+3. Set `PR_SET_DUMPABLE` to 0 (a crash leaves no core dump) and `no_new_privs`.
+4. **Landlock.** Every file right of the kernel's ABI is handled, so it is denied unless granted: reading, listing,
+   executing, writing, creating, removing, renaming, truncating (ABI 3), device ioctls (ABI 5). The only grant is
+   *read file* on the database, `-wal` and `-shm`, each bound to the inode the parent checked. TCP bind and connect
+   (ABI 4), abstract sockets and signals (ABI 6) are denied where the kernel has them.
+5. **seccomp.** An allowlist of exact syscall numbers for x86_64 or aarch64; everything else returns `EPERM`. That
+   covers what Landlock does not: all sockets including UNIX ones, `chmod`, `chown`, times, extended attributes,
+   `ptrace`, `io_uring`, new processes, signals to other processes, and syscalls added later. `open`/`openat` are
+   refused with a write mode, `O_CREAT`, `O_TRUNC` or `O_TMPFILE`; `write` works on stdout and stderr only; `fcntl`
+   only for descriptor flags and record locks. Another audit architecture (32-bit calls) kills the process, and x32
+   numbers are not on the list.
+6. Check that both are in force: listing `/` worked before Landlock and now fails, opening the database for writing
+   and creating a socket fail, and the kernel reports the seccomp mode, `no_new_privs` and the dumpable flag.
+
+The worker then reports `{"confined":true}` and waits. The parent reads the worker's `/proc/<pid>/status` and requires
+`NoNewPrivs`, seccomp filter mode and more filters than its own thread has before it lets the worker open the source.
+The kernel shows no Landlock state there, so the proof for Landlock is the worker's own before/after check.
+A missing, too old or ineffective mechanism is `observer_confinement_unavailable`. There is no unconfined fallback and
+no reduced mode.
+
+SQLite first tries to open `-wal` and `-shm` for writing, is refused by the kernel, and continues read-only. A missing
+`-shm` therefore fails and is never created. The reader takes the same shared record locks as any SQLite reader.
+
+Qualified interpreters on Linux (`_LINUX_STDLIB`, traced and tested the same way): CPython 3.11.18, 3.12.16, 3.13.18
+and 3.14.11. Another minor version is unqualified and refused (`observer_unavailable`). The table grants nothing on
+Linux, because the imports finish before the confinement; it pins the listed files to the base install's stdlib. So it
+does not depend on where a build puts its stdlib: the folder is resolved first, and an extension module that the
+interpreter reports as compiled in has no file to pin. Any other listed file must exist inside that folder and must not
+be a link.
+
+Tested in two places:
+
+- aarch64, Linux 7.2 (Landlock ABI 10), all four versions, in unprivileged containers with Docker's default seccomp
+  profile, on tmpfs (3.13 also on overlayfs). 3.12 and 3.14 also from a copy laid out like a standalone
+  build: a full-version folder behind a minor-version link, used through a venv.
+- x86_64, Linux 6.6 (Landlock ABI 3), Ubuntu 24.04 in WSL2 on ext4: Ubuntu's Python 3.12.3 and a standalone 3.11.15
+  build with every listed extension module compiled in.
+
+A standalone 3.14 build on Linux has not run. On macOS, a standalone 3.14.9 build imports exactly the stdlib source files
+in the 3.14 row. Containers and service managers that block the Landlock system calls get the refusal.
+
+Differences from macOS: listing any directory and reading any extended attribute are denied; `stat` and `readlink`
+still work on any path. A replaced file cannot be read, because the grant follows
+the checked inode (accepted limit 1 does not apply). An already confined parent works, up to the kernel's Landlock
+nesting limit.
+
+## Identity, protocol and limits
 
 Identity checks: the host refuses a symlinked database path or symlinked parent
 (`observer_symlink`) and non-regular or hard-linked DB/WAL/SHM files
@@ -122,8 +178,8 @@ Accepted limits (owner, 2026-12-03, trusted-launcher threat model):
 4. Already-sandboxed hosts: nested `sandbox_apply` is refused (EPERM), so such
    hosts report unavailable; there is no unconfined fallback.
 
-Supported host: macOS with functional `sandbox-exec` and SQLite read-only WAL
-support. Unsupported platforms, denied sandbox startup (including
+Supported hosts: macOS with functional `sandbox-exec`, or Linux as described above,
+and SQLite read-only WAL support. Unsupported platforms, denied sandbox startup (including
 an already-sandboxed parent on macOS), missing SHM, recovery-needed WAL, corruption
 or limit exhaustion fail closed. No unconfined fallback is provided. Existing host
 sandbox compatibility must be qualified before any deployment; these staged
@@ -139,7 +195,9 @@ and the exact directory-literal set, the traced closure, xattr/resource-fork and
 listing denials with positive controls, shadowed and unpinned modules,
 symlinked `pyvenv.cfg`, non-ASCII and unquotable paths, symlink and swap
 refusals with positive controls, and a nested host through `ReadOnlyConnection`.
-Native probes that need `ctypes`/`socket` run under the production rule shape
+On Linux, `tests/test_sqlite_observer_linux.py` runs hostile code behind the production
+preamble, with an unconfined control, with each mechanism alone, and beside a concurrent
+writer process. On macOS, native probes that need `ctypes`/`socket` run under the production rule shape
 plus their own traced stdlib files (`tests/observer_probe.py`), never by
 widening the production allowlist. On Apple's SQLite an empty persistent WAL
 may survive writer close; the missing-SHM fixture removes only empty inactive

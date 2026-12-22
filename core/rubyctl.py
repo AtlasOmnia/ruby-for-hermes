@@ -906,6 +906,8 @@ def verify_installed(home: Path, cj=None) -> int:
                     bad.append(f"Ideas job missing or changed: {row['id']}")
                 else:
                     idea_jobs.append(row["job_id"])
+                    if zone is not None and ideas.routine_zone(row) != zone:   # still runs, on its earlier clock
+                        pending.append(f"routine {row['id']} still on {ideas.routine_zone(row)}")
             if reg.get("pending") is not None:
                 bad.append("interrupted Ideas commit")
         except ideas.IdeasError:
@@ -1109,7 +1111,9 @@ def missions_cmd(home: Path, rest: list[str], dry: bool, as_json: bool) -> int:
 def reschedule(home: Path, dry: bool) -> int:
     """Controls v4 (P1.4): bring the schedule and timezone of Ruby's EXISTING jobs to ``jobs/jobs.json`` (the full-day
     tick grid, Ruby's clock pinned per job) through the supported cron API (``update_job``). A separate, explicit
-    operator step (``upgrade`` never touches existing jobs). Prints one line per job; ``--dry-run`` changes nothing."""
+    operator step (``upgrade`` never touches existing jobs). Prints one line per job; ``--dry-run`` changes nothing.
+    Routines (Goals & routines) move to the same zone through ``ideas.move_routine``, one at a time; one that cannot
+    be moved is named and left alone, and the command exits 1."""
     P = paths(home)
     if not _scheduler_safe(P):
         return 2
@@ -1138,12 +1142,43 @@ def reschedule(home: Path, dry: bool) -> int:
             want = (job["schedule"], _want_tz(job, zone))
             if have != want:
                 plan.append((jid, job, have, want))
-        print(("DRY RUN RESCHEDULE" if dry else "RESCHEDULE") + (" (nothing to do)" if not plan else "")
+        half, dead, routines, left = None, None, [], []
+        try:
+            reg = ideas.load_registry(P["data"])
+            half = (reg["pending"] or {}).get("id")
+            for r in ideas.zone_moves(reg, zone):
+                state = ideas.move_state(reg, r, stored)
+                if state == "ok":
+                    routines.append(r)
+                    continue
+                left.append(f"routine {r['id']}: left alone ({state})")
+                if r["id"] == half and state != "registry_pending":
+                    dead = half
+        except ideas.IdeasError as exc:
+            left.append(f"routines: left alone ({exc.code})")
+        engine = P["scripts"] / "ruby" / "ideas.py"
+        if routines and not (engine.is_file() and sha(engine) == sha(REPO / "ruby" / "ideas.py")):
+            # routines run on the installed engine; an older one would read a moved routine as changed by hand
+            routines, left = [], [*left, "routines: left alone (installed Ruby differs from this copy; run upgrade first)"]
+        # an interrupted move first: until it is finished no other routine may change
+        routines.sort(key=lambda r: r["id"] != half)
+        print(("DRY RUN RESCHEDULE" if dry else "RESCHEDULE") + (" (nothing to do)" if not (plan or routines or left)
+                                                                 else "")
               + f" timezone {zone} ({zsrc})")
         for jid, job, have, want in plan:
             print(f"  reschedule job {job['key']} {jid}: {have[0]!r} tz {have[1]!r} -> {want[0]!r} tz {want[1]!r}")
+        for r in routines:
+            print(f"  reschedule routine {r['id']}: {r['time']} {r['days']} tz {ideas.routine_zone(r)!r} -> "
+                  f"tz {zone!r}")
+        for line in left:
+            print("  " + line)
         if dry:
             return 0
+        if dead:
+            try:                               # an interrupted move that can no longer be finished: release the others
+                ideas.move_routine(cj, P["profile"], dead, zone)
+            except ideas.IdeasError:
+                pass                           # named above
         for jid, job, have, want in plan:
             upd = {"schedule": want[0]}
             if want[1]:
@@ -1155,7 +1190,18 @@ def reschedule(home: Path, dry: bool) -> int:
             if ((got.get("schedule") or {}).get("expr"), got.get("timezone")) != want:
                 print(f"FAILED: readback {jid}")
                 return 1
-    print("RESCHEDULE OK" if not dry else "")
+    for r in routines:
+        try:
+            ideas.move_routine(cj, P["profile"], r["id"], zone)
+        except ideas.IdeasError as exc:
+            left.append(r["id"])
+            print(f"FAILED: routine {r['id']} not moved ({exc.code})")
+    if left:
+        print("RESCHEDULE INCOMPLETE: Ruby's own jobs are done; the routines named above were not moved. A routine "
+              "whose job was changed outside Ruby can be removed and set up again; otherwise run `rubyctl reschedule` "
+              "again")
+        return 1
+    print("RESCHEDULE OK")
     return 0
 
 
@@ -2368,6 +2414,9 @@ def dream_cmd(data: Path, rest: list[str], dry: bool, as_json: bool) -> int:
               f"{', '.join(p['external_pending']) or 'none'}")
         print(f"  gpu lease {'HELD' if p['gpu_lease_held'] else 'free'}; router "
               f"{'configured' if p['router_configured'] else 'not configured (model stage skipped)'}")
+        if p["hermes_permission"]:
+            print("  model: the model picked in Hermes, by your dream permission; overnight content may leave this "
+                  "computer")
         print("  nothing is sent overnight; nothing was written")
         return 0
     if rest != ["status"]:
@@ -2626,7 +2675,8 @@ def _failing_host():
 def providers_cmd(data: Path, argv: list[str], *, host=None) -> int:
     """``providers [status] | select <role> <key> [--confirm-cloud CODE] | change <role> <key> [...] |
     disconnect <role>|all | resume-collector <todoist|reminders> | permit model <key> --label L --model M --scope S [...] [--confirm-permission CODE]
-    [--switch-router] | revoke model | rollback router`` over ``<data>/providers.json`` (:mod:`ruby.provider_setup`).
+    [--switch-router] | permit dream <key> --label L --model M [...] [--confirm-permission CODE] | revoke model|dream |
+    rollback router`` over ``<data>/providers.json`` (:mod:`ruby.provider_setup`).
     Roles: tasks, model, messages. ``host`` is a zero-argument callable returning what the trusted Hermes host supplies
     (the ``set_provider_host`` document, or a ``provider_choices.discover`` inventory); ``None`` reports the
     actionable unavailable state. ``permit`` without ``--confirm-permission`` is the preview and writes nothing.
@@ -2642,7 +2692,9 @@ def providers_cmd(data: Path, argv: list[str], *, host=None) -> int:
                          "is never sent and does not choose an account: Hermes uses the credentials it already has for "
                          "the provider. --auth-profile is the old spelling of this option")
     ap.add_argument("--model", help="permit: the exact model id")
-    ap.add_argument("--scope", action="append", choices=list(hm.SCOPES), help="permit: judge and/or dream")
+    ap.add_argument("--scope", action="append", choices=list(hm.SCOPES), help="permit model: judge (check-ins). "
+                    "dream is still accepted but does not let the overnight dream use the model: that needs its own "
+                    "`permit dream`")
     ap.add_argument("--daily-requests", type=int, help="permit: requests per UTC day")
     ap.add_argument("--daily-tokens", type=int, help="permit: model tokens per UTC day")
     ap.add_argument("--daily-cost-usd", type=float, default=0.0, help="permit (cloud): USD per UTC day")
@@ -2655,16 +2707,20 @@ def providers_cmd(data: Path, argv: list[str], *, host=None) -> int:
     a = ap.parse_args(argv)
     want = {"status": 0, "preview": 0, "select": 2, "change": 2, "disconnect": 1, "resume-collector": 1, "permit": 2, "revoke": 1,
             "rollback": 1}[a.verb]
-    fixed = {"permit": ["model"], "revoke": ["model"], "rollback": ["router"]}.get(a.verb)
+    fixed = {"permit": ("model", "dream"), "revoke": ("model", "dream"), "rollback": ("router",)}.get(a.verb)
+    dream = a.args[:1] == ["dream"]   # permit / revoke dream: the overnight dream's own permission
     used = [o for o in PERMIT_OPTS if getattr(a, o) not in (None, False, 0.0)]
-    if len(a.args) != want or (fixed and a.args[:1] != fixed) or (a.confirm is not None and a.verb not in (
+    if len(a.args) != want or (fixed and a.args[0] not in fixed) or (a.confirm is not None and a.verb not in (
             "select", "change")) or (used and a.verb != "permit") or (a.verb == "permit" and not (
-            a.label and a.model and a.scope and a.daily_requests is not None and a.daily_tokens is not None)):
+            a.label and a.model and bool(a.scope) != dream and not (dream and a.switch_router)
+            and a.daily_requests is not None and a.daily_tokens is not None)):
         ap.error(f"usage: providers {a.verb}" + {
             "select": " <role> <key>", "change": " <role> <key>", "disconnect": " <role>|all", "resume-collector": " <todoist|reminders>",
             "permit": " model <key> --label L --model M --scope judge [--scope dream] --daily-requests N "
-                      "--daily-tokens N [--daily-cost-usd C --reserve-usd R] [--confirm-permission CODE] [--switch-router]",
-            "revoke": " model", "rollback": " router"}.get(a.verb, ""))
+                      "--daily-tokens N [--daily-cost-usd C --reserve-usd R] [--confirm-permission CODE] [--switch-router]"
+                      " | permit dream <key> --label L --model M --daily-requests N --daily-tokens N "
+                      "--daily-cost-usd C --reserve-usd R [--confirm-permission CODE]",
+            "revoke": " model|dream", "rollback": " router"}.get(a.verb, ""))
 
     def out(doc: dict, rc: int) -> int:
         if a.json:
@@ -2682,6 +2738,9 @@ def providers_cmd(data: Path, argv: list[str], *, host=None) -> int:
                 print(f"          {row['remedy']}")
         if doc.get("model_permission"):
             print(f"model permission: {doc['model_permission']}")
+        if doc.get("dream_permission"):
+            print(f"dream permission: {doc['dream_permission']} (overnight content may leave this computer; "
+                  "`providers revoke dream` ends it)")
         if "router" in doc and isinstance(doc["router"], dict) and "client" in doc["router"]:
             r = doc["router"]
             print(f"router.json: {r['client'] or 'none'}" + ("; `providers rollback router` restores the earlier one"
@@ -2691,6 +2750,8 @@ def providers_cmd(data: Path, argv: list[str], *, host=None) -> int:
             print("Model permission preview (nothing has been granted or written):")
             print(p["disclosure"])
             print(p["router"]["text"])
+            if p.get("note"):
+                print(p["note"])
             print(f"To grant exactly this, repeat the command with --confirm-permission {p['confirm_permission']}"
                   + (" --switch-router" if p["router"]["action"] == "switch" else "") + ".")
         for k in ("result", "error"):
@@ -2714,6 +2775,9 @@ def providers_cmd(data: Path, argv: list[str], *, host=None) -> int:
             inventory, profile = view()
         except ps.SetupError as exc:   # the change itself needed no host: report it, rows unverified
             inventory, profile, doc = None, None, {**doc, "host": exc.code}
+        overnight = ps.dream_permission_state(data, inventory, profile)
+        if overnight is not None:
+            doc = {**doc, "dream_permission": overnight}
         return out({**doc, "rows": ps.inspect(data, inventory),
                     "model_permission": ps.permission_state(data, inventory, profile),
                     "router": ps.router_client(data)}, 0)
@@ -2731,6 +2795,8 @@ def providers_cmd(data: Path, argv: list[str], *, host=None) -> int:
                                   "--daily-cost-usd and --reserve-usd; a local route has no cost)",
             "permission_mismatch": "the route, disclosure, router.json or profile changed since that code was shown, "
                                    "or the code is wrong; nothing was granted. Preview again",
+            "permit_model_first": "the overnight dream uses only the route, label and model the check-ins use; run "
+                                  "`providers permit model` for exactly these first",
             "router_switch_required": "router.json names another client; repeat with --switch-router to replace it "
                                       "(rollback: providers rollback router)",
             "switch_not_applicable": "router.json is not being replaced; drop --switch-router",
@@ -2751,6 +2817,8 @@ def providers_cmd(data: Path, argv: list[str], *, host=None) -> int:
             res = ps.disconnect(data, a.args[0])
             withdrawn = ps.revoke_model_permission(data) if a.args[0] in ("model", "all") else "none"
             return report({**res, "withdrawn": withdrawn})
+        if a.verb == "revoke" and dream:
+            return report({"result": "revoked", "withdrawn": ps.revoke_dream_permission(data)})
         if a.verb == "revoke":
             return report({"result": "revoked", "withdrawn": ps.revoke_model_permission(data)})
         if a.verb == "rollback":
@@ -2765,6 +2833,13 @@ def providers_cmd(data: Path, argv: list[str], *, host=None) -> int:
                 limits = hm.Limits(a.daily_requests, a.daily_tokens, a.daily_cost_usd, a.reserve_usd)
             except (TypeError, ValueError):
                 raise ps.SetupError("invalid_permission") from None
+            if dream:
+                terms = dict(account=a.label, model=a.model, limits=limits)
+                if a.confirm_permission is None:
+                    return out({"preview": ps.permit_dream_preview(data, inventory, profile, a.args[1], **terms)}, 0)
+                res = ps.permit_dream(data, inventory, profile, a.args[1], **terms, confirm=a.confirm_permission,
+                                      now=datetime.now().astimezone())
+                return report({"result": res["result"], "router_action": res["router"]})
             terms = dict(account=a.label, model=a.model, scopes=a.scope, limits=limits)
             if a.confirm_permission is None:
                 return out({"preview": ps.permit_preview(data, inventory, profile, a.args[1], **terms)}, 0)

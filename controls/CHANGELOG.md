@@ -1,5 +1,11 @@
 # Changelog
 
+## Beta 11.2 source preview (0.11.2)
+
+- No change to the page. The backend's list of trusted Ruby files matches Ruby 0.21.2. The dream's separate model
+  permission and the context setting have no controls on the page yet; use the command line. Use with Ruby and feedback
+  plugin 0.21.2.
+
 ## Beta 11.1 source preview (0.11.1)
 
 - No change to the page or to what the backend does. The README now says that Controls needs a single dashboard

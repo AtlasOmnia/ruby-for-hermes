@@ -258,7 +258,7 @@ def write_response(root, request_id: str, doc) -> Path:
             stream.write(payload)
             stream.flush()
             os.fsync(stream.fileno())
-        os.replace(temp, path)
+        authority.replace(temp, path)
         _fsync_directory(directory)
     finally:
         try:
@@ -280,7 +280,7 @@ def finish(root, path, area: str = "done") -> Path:
     if not _real_dir(destination.parent):
         raise QueueUnavailable("finish area unavailable")
     try:
-        os.replace(source, destination)
+        authority.replace(source, destination)
         _fsync_directory(destination.parent)
     except OSError as exc:
         raise QueueUnavailable("cannot finish queue file") from exc

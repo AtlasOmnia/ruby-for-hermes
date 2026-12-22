@@ -520,7 +520,7 @@ def write_receipt(root, receipt: dict) -> bool:
             fh.write(payload)
             fh.flush()
             os.fsync(fh.fileno())
-        os.replace(temp, path)
+        authority.replace(temp, path)
     finally:
         try:
             temp.unlink()

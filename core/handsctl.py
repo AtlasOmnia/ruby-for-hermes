@@ -17,6 +17,7 @@ if str(REPO) not in sys.path:
     sys.path.insert(0, str(REPO))
 
 import rubyctl  # Reuse Ruby's Hermes cron API and install helpers.
+from ruby import win_io
 
 PROFILE = "ruby-hands"
 QUEUE_NAMES = ("incoming", "processing", "done", "responses", "held", "voided", "grants", "grants/used",
@@ -734,7 +735,7 @@ def _write_hands_config(P: dict[str, Path], raw: dict) -> None:
             fh.write(json.dumps(raw, indent=1, sort_keys=True) + "\n")
             fh.flush()
             os.fsync(fh.fileno())
-        os.replace(temp, path)
+        win_io.replace(temp, path)
     finally:
         if temp.exists():
             temp.unlink()

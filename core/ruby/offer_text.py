@@ -294,6 +294,108 @@ def asks_or_offers(text) -> bool:
     return bool(_QUESTIONS.search(text)) or any(_promise(s) or _lookup(s) for s in _BREAK.split(text))
 
 
+# A text that only says nothing needs attention (``only_nothing_needed``): one clause says so, about nothing in
+# particular or about its subject ("... on the garage shelves"), and the rest is filler. Anything beside it that names
+# or dates the item, or that these lists do not know, makes the text a message.
+_NOTHING = re.compile(
+    r"\b(?:nothing(?:'s|\s+is)?"
+    r"(?:\s+(?:here|really|too|very|currently|particularly|immediately|that's|that\s+is))*"
+    r"(?:\s+is)?\s+(?:pressing|urgent|needed|required)|"
+    r"nothing\s+(?:on|about|with|for|in|from)\s+(?:[\w'-]+\s+){1,6}?is\s+(?:pressing|urgent|needed|required)|"
+    r"nothing\s+(?:here\s+)?(?:that\s+)?(?:needs|requires)\s+(?:you|doing|to\s+be\s+done|"
+    r"(?:(?:your|any|immediate|urgent)\s+)*(?:attention|action))|"
+    r"no\s+(?:urgent|pressing)\s+(?:items?|tasks?|things?|matters?)|"
+    r"no\s+(?:(?:urgent|immediate|further)\s+)?(?:action|attention)\s+(?:is\s+)?(?:needed|required))\b", re.I)
+_CLAUSE = re.compile(r"[,;:—–()]|\s-\s|\s+(?:and|so|as|since|because)\b", re.I)
+_TURN = re.compile(r"\b(?:but|just|only|though|although|however|if|when|while|until|till|before|after|once)\b", re.I)
+# "nothing else urgent", "nothing urgent except ...": something is
+_EXCEPT = re.compile(r"\b(?:else|others?|otherwise|rest|except|besides|unless|beyond|excluding|(?:apart|aside)\s+from|"
+                     r"more\s+than)\b", re.I)
+_COURTESY = re.compile(r"\s*(?:good\s+(?:morning|afternoon|evening)|(?:have|enjoy)\s+(?:a|the|your)\s+"
+                       r"(?:(?:good|great|nice|lovely|quiet)\s+)?(?:day|morning|afternoon|evening|weekend))[.!\s]*",
+                       re.I)
+_ABOUT = frozenset("on about with for in from at of regarding around".split())
+_FINITE = frozenset("that which who is are was were be been has have had will would can could should must may might "
+                    "needs need not due overdue late noon midnight despite behind missing or".split())
+_DAYS = frozenset("today tonight tomorrow day morning afternoon evening week weekend month monday tuesday wednesday "
+                  "thursday friday saturday sunday next later".split())
+_CALM = frozenset("quiet calm clear".split())
+_FILLER = _CALM | frozenset(
+    "a an the this that there there's here it it's its is are all everything everything's looks seems for at right now "
+    "yet currently moment really just quick heads up fyi note no rush can wait good fine ok okay".split())
+_BEFORE = _FILLER | _DAYS | frozenset("i see you have you've got still".split())
+_AFTER = _FILLER | _DAYS | frozenset("on in of to do as with still open left needs need you your attention action or "
+                                     "pressing urgent needed required".split())
+_TOKEN = re.compile(r"[^\W_]+(?:'[^\W_]+)?")
+
+
+def only_nothing_needed(text, item) -> bool:
+    """Does the model's own ``text`` say nothing but that nothing is urgent, pressing or needed? An empty text (all of
+    it was what only code may write) says nothing at all: True. A question, an exception ("nothing else urgent") or any
+    clause beside the statement that names the item, gives a day or time, or cannot be placed makes it False: when in
+    doubt it is a message. An offer or promise of the model's own that does neither is ignored (the guard removes it:
+    only a proposal code has bound counts, and the caller knows that one)."""
+    text = " ".join(str(text or "").replace("’", "'").split())
+    if not text:
+        return True
+    title = " ".join((_name(item) or str(item.get("subject") or "")).split()).replace("’", "'").rstrip(".")
+    names = _name_words(title)
+    if title:   # the item's own title is one word here, whatever it contains
+        text = re.sub(r"(?<!\w)" + re.escape(title) + r"(?!\w)", "itemtitle", text, flags=re.I)
+        names |= {"itemtitle"}
+    if _EXCEPT.search(text):
+        return False
+    text = _NO_DUE.sub(" ", text)
+
+    def tokens(part):
+        return _TOKEN.findall(part.casefold())
+
+    def named(words):
+        return any(_name_words(w) & names for w in words)
+
+    label, colon, rest = text.partition(":")   # "Library card: nothing urgent" is about the card, as "... on the card"
+    if colon and all(w in ("the", "your") or named([w]) for w in tokens(label)):
+        text = rest.strip()
+
+    def filler(words):
+        return not named(words) and all(w in _FILLER or (w in _DAYS and _CALM & set(words)) for w in words)
+
+    def statement(clause):
+        m = _NOTHING.search(clause)
+        if m is None:
+            return False
+        before, after = tokens(clause[:m.start()]), tokens(clause[m.end():])
+        if named(before) or not all(w in _BEFORE for w in before):
+            return False
+        at = next((i for i, w in enumerate(after) if w in _ABOUT), len(after))
+        if named(after[:at]) or not all(w in _AFTER for w in after[:at]):
+            return False
+        subject = after[at:]
+        day = next((i for i, w in enumerate(subject) if w in _DAYS), len(subject))
+        return not named(subject[day:]) and not any(
+            w in _FINITE or any(c.isdigit() for c in w) or (w.endswith("ed") and not named([w])) for w in subject)
+
+    said = False
+    for sentence in _BREAK.split(text):
+        own = _promise(sentence) or _lookup(sentence)
+        if not own and _QUESTIONS.search(sentence):
+            return False
+        for clause in [sentence] if own and not _NOTHING.search(sentence) else _CLAUSE.split(sentence):
+            words = tokens(clause)
+            if own and (_promise(clause) or _lookup(clause)):
+                if named(words) or any(w in _DAYS or any(c.isdigit() for c in w) for w in words):
+                    return False
+                continue
+            if _COURTESY.fullmatch(clause) and not named(words):
+                continue
+            for part in _TURN.split(clause):
+                if statement(part):
+                    said = True
+                elif not filler(tokens(part)):
+                    return False
+    return said
+
+
 def _supported(sentence, source, today, event_clock, dates, grounded=frozenset(), undated=False):
     # A cue is not a license to invent another time. Keep literal current
     # claims, or the narrow 'today' wording backed by a structured due.

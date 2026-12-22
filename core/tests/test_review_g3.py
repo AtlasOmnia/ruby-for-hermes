@@ -6,6 +6,7 @@ are invented. No network, no model, no real profile.
 """
 from __future__ import annotations
 
+import os
 import pytest
 
 from judge_helpers import cal
@@ -110,7 +111,7 @@ def test_a_profile_name_with_a_trailing_newline_or_space_is_refused(name, tail):
 @pytest.mark.parametrize("tail", TRAILING)
 def test_an_extra_store_name_with_a_trailing_newline_is_refused(tmp_path, tail):
     root = make_root(tmp_path)
-    if "\x00" not in tail:
+    if "\x00" not in tail and os.name != "nt":   # Windows does not allow such a folder name
         (root / "profiles" / ("side" + tail)).mkdir()    # even when a directory with that exact name exists
     with pytest.raises(scanner.ConfigError, match="not a profile name"):
         scanner.parse_config({"schema": "ruby-scan/v1", "hermes_root": str(root), "memory": {"enabled": False},
