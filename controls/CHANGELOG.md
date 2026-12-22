@@ -1,5 +1,10 @@
 # Changelog
 
+## Beta 11.5 source preview (0.11.5)
+
+- No change to the page. The backend's list of trusted Ruby files matches Ruby 0.21.5. The new check monitor has no control
+  on the page; use the command line. Use with Ruby and feedback plugin 0.21.5.
+
 ## Beta 11.4 source preview (0.11.4)
 
 - **Schedule** shows how many of Max's texts are only for urgent items. The backend's list of trusted Ruby files matches

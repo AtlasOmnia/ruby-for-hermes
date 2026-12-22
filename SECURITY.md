@@ -9,7 +9,7 @@ consent. Follow [the shutdown order](docs/MISSIONS.md#stopping-and-rolling-back)
 
 ## Supported versions
 
-Ruby for Hermes is a pre-release beta. Only the latest source preview (Beta 11.4: Ruby 0.21.4, Controls 0.11.4)
+Ruby for Hermes is a pre-release beta. Only the latest source preview (Beta 11.5: Ruby 0.21.5, Controls 0.11.5)
 receives fixes. The last tagged prerelease, `v0.1.0-beta.5`, no longer does.
 
 ## Reporting a vulnerability
@@ -178,6 +178,7 @@ Ruby opens a connection only to what you configure:
 | Open-Meteo (weather) | the weather collector is configured |
 | OpenStreetMap Nominatim and OSRM (travel time) | the travel collector is configured to use them |
 | The local Hermes gateway on 127.0.0.1 | look-up-only questions to other assistant profiles are configured (`asks.json`) |
+| The home channel you name, through `hermes send` | the check monitor is on (`rubyctl.py monitor enable`, off by default): one fixed text per outage, and `monitor test` |
 
 The optional `ruby-prep` worker adds these destinations. They are contacted from the `ruby-prep` profile, never from
 Ruby's own profile, and only after you accepted a lookup and while the worker's poll job is resumed. Ruby codes no

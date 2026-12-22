@@ -10,15 +10,21 @@ quiet hours, privacy and delivery rules before sending a message.
 A fresh install is **practice mode** with every scheduled job paused: Ruby prepares messages and stores them instead of
 sending them. Choosing Max does not turn on live messages.
 
-**Beta 11.4 source preview.** Start with the [Beta 11.4 changes](#beta-114-changes), the [Beta 11.3 changes](#beta-113-changes), the [Beta 11.2 changes](#beta-112-changes), the [Beta 11.1 fixes](#beta-111-fixes) and [levels, suggestions and web lookups](#levels-suggestions-and-web-lookups), then the [Beta 10.5 community updates](#beta-105-community-updates). [Try the follow-through demos](../README.md#try-follow-through-in-beta-102) to see grouped checks and simulated delivery recovery. The [offline action simulator](../README.md#try-the-beta-9-simulator) runs from source, not from your installed Ruby profile. This guide also covers features from Betas 6 through 8.
+**Beta 11.5 source preview.** Start with the [Beta 11.5 changes](#beta-115-changes), the [Beta 11.4 changes](#beta-114-changes), the [Beta 11.3 changes](#beta-113-changes), the [Beta 11.2 changes](#beta-112-changes), the [Beta 11.1 fixes](#beta-111-fixes) and [levels, suggestions and web lookups](#levels-suggestions-and-web-lookups), then the [Beta 10.5 community updates](#beta-105-community-updates). [Try the follow-through demos](../README.md#try-follow-through-in-beta-102) to see grouped checks and simulated delivery recovery. The [offline action simulator](../README.md#try-the-beta-9-simulator) runs from source, not from your installed Ruby profile. This guide also covers features from Betas 6 through 8.
 For the earlier tagged prerelease, see [Beta 5](https://github.com/AtlasOmnia/ruby-for-hermes/releases/tag/v0.1.0-beta.5).
 Platforms: macOS beta, [Linux and Docker](LINUX.md), and native Windows
 practice preview. See [CHANGELOG.md](../CHANGELOG.md). License: [MIT](../LICENSE).
 
 ## Levels, suggestions and web lookups
 
-Keep Ruby and its feedback plugin at 0.21.4 together with Controls 0.11.4. This preview includes the Beta 10.4 and
+Keep Ruby and its feedback plugin at 0.21.5 together with Controls 0.11.5. This preview includes the Beta 10.4 and
 10.5 changes below.
+
+### Beta 11.5 changes
+
+Update as in [Update](#update). Nothing changes until you turn it on: Ruby can now
+[alert you when her scheduled checks stop](#get-an-alert-when-checks-stop)
+(issue [#25](https://github.com/AtlasOmnia/ruby-for-hermes/issues/25)).
 
 ### Beta 11.4 changes
 
@@ -254,7 +260,7 @@ how often Ruby checks in. `rubyctl.py status` reports the optional job and missi
 - Time zone: Ruby's schedule follows the zone saved in Ruby's settings, not the host's time zone. In Beta 5 and on a
   fresh install that is `America/New_York`. On this branch you can choose another zone; see
   [Change Ruby's time zone](#change-rubys-time-zone).
-- This branch includes the [Beta 11.4 changes](#beta-114-changes), the [Beta 11.3 changes](#beta-113-changes), the [Beta 11.2 changes](#beta-112-changes), the [Beta 11.1 fixes](#beta-111-fixes), [Beta 11 levels, suggestions and web lookups](#levels-suggestions-and-web-lookups), [Beta 10.5 community updates](#beta-105-community-updates), [Beta 10.4 TickTick support](https://github.com/AtlasOmnia/ruby-for-hermes/wiki/Beta-10.4-Preview), [Beta 10.3 integrations and feedback](https://github.com/AtlasOmnia/ruby-for-hermes/wiki/Beta-10.3-Preview), the [Beta 10.2 practice examples](../README.md#try-follow-through-in-beta-102), the [Beta 9 simulator](../core/docs/design/beta9-simulation.md), the [Beta 8 preview](#beta-8-preview), the [Beta 7 preview](#beta-7-preview) and [Beta 6 features](#beta-6-features-on-this-branch). Beta 5 added Missions.
+- This branch includes the [Beta 11.5 changes](#beta-115-changes), the [Beta 11.4 changes](#beta-114-changes), the [Beta 11.3 changes](#beta-113-changes), the [Beta 11.2 changes](#beta-112-changes), the [Beta 11.1 fixes](#beta-111-fixes), [Beta 11 levels, suggestions and web lookups](#levels-suggestions-and-web-lookups), [Beta 10.5 community updates](#beta-105-community-updates), [Beta 10.4 TickTick support](https://github.com/AtlasOmnia/ruby-for-hermes/wiki/Beta-10.4-Preview), [Beta 10.3 integrations and feedback](https://github.com/AtlasOmnia/ruby-for-hermes/wiki/Beta-10.3-Preview), the [Beta 10.2 practice examples](../README.md#try-follow-through-in-beta-102), the [Beta 9 simulator](../core/docs/design/beta9-simulation.md), the [Beta 8 preview](#beta-8-preview), the [Beta 7 preview](#beta-7-preview) and [Beta 6 features](#beta-6-features-on-this-branch). Beta 5 added Missions.
 - Beta 4 adds [optional Hermes connectors](CONNECTORS.md) and [Linux setup](LINUX.md).
 - Beta 3 adds deadline tracking, owner-approved corrections, checked Todoist changes, demo
   isolation and missed-check reporting. See
@@ -1125,6 +1131,60 @@ Gaps: mail failing since 09:00; weather no data since 09:00.
 
 "Back" is the first check that actually ran afterwards. Ruby looks back at most seven days, and the first run only
 starts the record.
+
+That line needs a later check to run. To hear about it while checks are stopped, turn on the check monitor.
+
+### Get an alert when checks stop
+
+The check monitor is optional and off by default. Your computer's own scheduler starts it every 10 minutes, so it
+works while Hermes' scheduler is down, and it uses no model. When Ruby's checks have stopped, it sends one fixed message
+to the Hermes home channel you choose:
+
+> Ruby's scheduled checks have stopped running. Until they start again, silence doesn't mean that nothing needs you.
+> Check that Hermes is running on Ruby's computer.
+
+Turn it on with the platform's name, then send yourself a test:
+
+```
+"$HERMES_PY" core/rubyctl.py monitor enable --to telegram
+"$HERMES_PY" core/rubyctl.py monitor test
+"$HERMES_PY" core/rubyctl.py monitor status
+"$HERMES_PY" core/rubyctl.py monitor disable
+```
+
+The home channel must be set up for the `ruby` profile. The message goes out through `hermes send`, which works without a
+running gateway on platforms such as Telegram, Discord, Slack and Signal. A platform that needs the gateway can't
+deliver the alert while the gateway is down. The monitor's channel is its own choice: disconnecting Ruby's messages
+doesn't turn the monitor off.
+
+- **When it alerts.** After one whole check interval plus one more half-hour check is missed: about 40 minutes after the
+  first missed check with 30-minute checks, and longer if you chose slower checks. After the computer wakes or
+  restarts, or you save Ruby's settings, Ruby gets the same time to come back first.
+- **When it stays quiet.** Outside Ruby's hours, in quiet windows, while Ruby is paused or stopped, and in practice mode.
+  An outage that begins late in the evening is reported the next time Ruby should be active, if it is still going on.
+- **Once per outage.** The next finished check ends the outage. If Hermes can't confirm that the alert went out, it is
+  not sent again; `monitor status` shows `unconfirmed`.
+- **macOS and Linux.** `enable` adds a LaunchAgent on macOS or a systemd user timer on Linux. On Linux, user timers stop
+  when you log out unless you run `loginctl enable-linger`.
+- **Windows, containers and other schedulers.** `enable` prints a command instead. Have Task Scheduler, cron or your
+  container host run it every 10 minutes. Add `--own-scheduler` to get the command on macOS or Linux too.
+
+**What it can't detect:**
+
+- The computer being off, asleep or offline. A monitor on the same computer can't report that. For that you need a
+  check from another device.
+- Checks that run but fail, for example because the model or a source can't be reached. The model notice and the
+  `Gaps:` line cover those.
+- Anything while Ruby's settings or database can't be read. It stays quiet rather than guess,
+  and `monitor status` says `CAN'T CHECK`.
+- Its own failure. `monitor status` says `NOT RUNNING` when it hasn't run recently.
+
+After you save a new time zone, run [`rubyctl reschedule`](#change-rubys-time-zone). Until then Ruby's jobs keep the old
+zone, and the monitor can alert too early.
+
+If you pause Ruby's job with `hermes cron pause`, the monitor treats that as an outage. Pause Ruby itself instead, or turn
+the monitor off. Turn it off before you go back to a Ruby version that doesn't have it. `uninstall` turns
+it off; if you scheduled the command yourself, remove that entry yourself.
 
 ## Safe by default
 

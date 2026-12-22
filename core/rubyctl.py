@@ -32,6 +32,8 @@ Run with Hermes' own Python so the supported cron store API (file-locked, same a
                  | select PLATFORM --confirm CODE
                  | disconnect --revision REV | api   (W2 native notices for the ruby profile; api: one JSON request on
                  stdin, one status or {"error": code} line on stdout)
+  ~/.hermes/hermes-agent/venv/bin/python rubyctl.py monitor status | enable --to PLATFORM [--own-scheduler] | test
+                 | disable   (opt-in alert when Ruby's scheduled checks stop; run by the OS scheduler, not Hermes)
   ~/.hermes/hermes-agent/venv/bin/python rubyctl.py goals list|show|create|update|progress|note|milestone-add|milestone-done
                  |complete|delete [options as ruby_goals.py] | import [--apply]   (Goals Slice 1; P0 import dry run by
                  default) [--json] [--data-dir DIR]
@@ -105,15 +107,17 @@ MISSION_VERBS = ("status", "enable", "disable", "remove", "recover")
 # W2 native notices: the guarded no-agent entry ``ruby.native_jobs`` pins its one notice job to (packaged here), the
 # ``notices api`` request bound and the exact status vocabulary it passes through.
 NOTICE_ENTRY = "ruby_notice.py"
+MONITOR_STATE_NAMES = ("check-monitor.json", "check-monitor.lock")   # ruby.check_monitor (issue #25)
 NOTICE_STATES = ("off", "active", "changed", "unavailable", "invalid", "held")
 NOTICE_REQUEST_MAX = 4096
 NOTICE_VALUE_MAX = 256
 
 
 def state_names() -> tuple[str, ...]:
-    """Every workspace entry uninstall archives: ruby.paths' names plus the mission ones (deduplicated)."""
+    """Every workspace entry uninstall archives: ruby.paths' names plus the mission and check monitor ones
+    (deduplicated)."""
     base = tuple(STATE_NAMES) + tuple(LEGACY_STATE_NAMES)
-    return base + tuple(n for n in MISSION_STATE_NAMES if n not in base)
+    return base + tuple(n for n in MISSION_STATE_NAMES + MONITOR_STATE_NAMES if n not in base)
 
 
 # ---------------------------------------------------------------- platform (native Windows port)
@@ -280,6 +284,7 @@ def sources() -> dict[str, Path]:
            "ruby_ideas_run.py": REPO / "ruby_ideas_run.py",  # Ideas engine v1: fixed no-agent routine runner
            "ruby_anticipate.py": REPO / "ruby_anticipate.py",  # P1: anticipation pass (dream external stage, log only)
            "ruby_missions.py": REPO / "ruby_missions.py",  # Beta 5: fixed entry of the optional mission job
+           "ruby_monitor.py": REPO / "ruby_monitor.py",  # opt-in check monitor, run by the OS scheduler
            NOTICE_ENTRY: REPO / NOTICE_ENTRY}  # W2: guarded entry of the native notice job (ruby.native_jobs)
     for src in sorted((REPO / "ruby").rglob("*.py")):  # subpackages too (ruby/collectors/ since S2)
         if "__pycache__" not in src.parts and src.relative_to(REPO).as_posix() not in HANDS_ONLY | PREP_ONLY:
@@ -1433,6 +1438,13 @@ def uninstall(home: Path, dry: bool) -> int:
                       "files and state were left in place")
                 return 1
             print("native notices: notice job removed through ruby.native_jobs.uninstall")
+            import monitorctl
+            try:
+                monitorctl.disable(P)      # its LaunchAgent / timer would otherwise keep starting a removed file
+            except (monitorctl.M.MonitorError, OSError) as exc:
+                print(f"UNINSTALL INCOMPLETE: check monitor not removed ({_notice_error(exc)}); Ruby's jobs, files "
+                      "and state were left in place")
+                return 1
             # Host relay: disconnected before anything is archived, so no handoff can be taken meanwhile;
             # pending ones lapse and taken ones become relay:unconfirmed in the store that is archived below.
             os.environ["RUBY_DATA"] = str(P["data"])
@@ -1518,6 +1530,7 @@ def _uninstall(P: dict, dry: bool, plan: _UninstallSnapshot, post: dict | None =
               + "\n  revoke every outstanding mission approval at Hands first (refused if not confirmed)"
               + "\n  remove the native notice job through ruby.native_jobs.uninstall (its own job only) before "
                 "anything else"
+              + "\n  turn off the check monitor and remove its LaunchAgent or systemd timer, if you enabled it"
               + (f"\n  remove optional mission job {mission_job} (owned and unchanged only)" if mission_job else "")
               + "\n  fence the mission entry (no later `missions enable` can register a job)"
               + f"\n  disable plugin {PLUGIN} (hermes plugins disable, before its files are removed)"
@@ -2623,7 +2636,7 @@ HOME_POLICY = {
     "verify": "refuse", "hands": "refuse", "missions": "refuse", "patterns": "refuse", "digest": "refuse",
     "bench-export": "refuse",
     "hold": "exempt", "unhold": "exempt",
-    "goals": "own", "notices": "own", "relay": "own", "practice": "own", "context": "own", "providers": "own",
+    "goals": "own", "notices": "own", "monitor": "own", "relay": "own", "practice": "own", "context": "own", "providers": "own",
     "facts": ("list", "show"), "mode": (None,), "level": (None,), "rhythm": (None, "status"),
     "dayplan": (None, "status", "show", "titles"), "firewall": ("status",), "dream": ("status", "run"),
     "questions": ("list",), "asks": ("list",), "intake": ("list", "status"), "deferrals": (None,), "bench": (None,),
@@ -3234,6 +3247,9 @@ def main() -> int:
         return goals_cmd(sys.argv[2:])
     if sys.argv[1:2] == ["notices"]:   # W2 native notices: its own option set, the ruby profile only
         return notices_main(sys.argv[2:])
+    if sys.argv[1:2] == ["monitor"]:   # opt-in check monitor (monitorctl): its own option set
+        import monitorctl
+        return monitorctl.main(sys.argv[2:])
     if sys.argv[1:2] == ["relay"]:     # host relay (ruby.host_relay): its own option set, the ruby profile only
         return relay_main(sys.argv[2:])
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -3393,6 +3409,8 @@ def main() -> int:
             return 0 if a.cmd == "status" else 1
         rc = verify_installed(home)
         if a.cmd == "status":
+            import monitorctl
+            print(monitorctl.status_line(P, datetime.now(timezone.utc)))
             print(mission_line(P))
             print(mission_actions_line(P))
             print(budgets_report(data))

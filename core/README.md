@@ -1,6 +1,6 @@
 # Ruby
 
-A local-first, generic proactive assistant for Hermes (Beta 11.4 source preview, Ruby 0.21.4: macOS beta and Windows practice preview). On a schedule, deterministic
+A local-first, generic proactive assistant for Hermes (Beta 11.5 source preview, Ruby 0.21.5: macOS beta and Windows practice preview). On a schedule, deterministic
 code builds a situation snapshot (calendar, tasks, reminders, weather, travel time, bills, recent conversations with
 the user's other, optional assistants); a local model decides whether one short offer is worth sending now; Ruby
 sends it on its own Telegram bot (or iMessage, when bound) and learns from the user's emoji reactions.
@@ -94,6 +94,8 @@ treated as a deny term so it never appears in a learned pattern.
 - Dream cycle (`ruby_dream.py`): once per night inside 23:30–07:00 when the local router is idle (an
   `openai-local` server needs `idle_policy`, see `docs/LOCAL-INFERENCE.md`); replays the day,
   consolidates learned facts and ranks tomorrow's queue. **It sends nothing.** Options: `config/dream.example.json` on POSIX or `config/dream.windows.example.json` on Windows. Use a fully qualified executable path.
+- Check monitor (`ruby_monitor.py`, `ruby/check_monitor.py`, `monitorctl.py`): opt-in, started by launchd, systemd or
+  your own scheduler, never by Hermes. It reads Ruby's store and sends one fixed alert per outage through `hermes send`.
 - Controls contract: `docs/design/controls-contract-v*.md` (mirrored by the Ruby Controls plugin).
 
 Cron grid (created paused): `[ruby] Tick` `*/30 * * * *`, `[ruby] Digest`, `[ruby] Dream`, all no-agent, local

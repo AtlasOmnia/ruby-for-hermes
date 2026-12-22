@@ -3,6 +3,13 @@
 All notable changes to Ruby for Hermes are listed here. Releases cover both components in this repository; each
 component also keeps its own version.
 
+## Beta 11.5 source preview — an alert when checks stop
+
+Use Ruby and the feedback plugin 0.21.5 with Controls 0.11.5. See the [update guide](docs/USER-GUIDE.md#beta-115-changes).
+
+- Issue [#25](https://github.com/AtlasOmnia/ruby-for-hermes/issues/25): New, off by default: `rubyctl.py monitor enable --to PLATFORM` turns on a check monitor. The computer's own scheduler runs it every 10 minutes, without Hermes' scheduler or a model. When Ruby's scheduled checks have stopped, it sends one fixed message per outage to the Hermes home channel you name. It stays quiet outside Ruby's hours, while she is paused or stopped, and in practice mode. macOS and Linux are set up for you; on Windows and in containers it prints a command to schedule yourself. It can't report the computer being off, asleep or offline: see [what it can't detect](docs/USER-GUIDE.md#get-an-alert-when-checks-stop).
+- Tested with invented data and stand-ins for the schedulers and `hermes send`. No alert has been sent through a real channel, and the monitor has not been run by a real launchd or systemd.
+
 ## Beta 11.4 source preview — a calmer Max
 
 Use Ruby and the feedback plugin 0.21.4 with Controls 0.11.4. See the [update guide](docs/USER-GUIDE.md#beta-114-changes).
