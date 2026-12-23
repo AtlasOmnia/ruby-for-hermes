@@ -1,6 +1,6 @@
 # TickTick for Ruby
 
-If “Pick up a prescription” is on today’s TickTick list, Ruby can read it during a scheduled check without a CSV export. Ruby does not create, complete, reschedule or delete tasks. This is not a two-way sync or a copy of your entire backlog.
+If “Pick up a prescription” is on today’s TickTick list, Ruby can read it during a scheduled check without a CSV export. Ruby does not create, complete, reschedule or delete tasks. This is not a two-way sync or a copy of your entire backlog. It doesn't work on [Windows](WINDOWS.md) yet.
 
 ## Connect with Hermes
 

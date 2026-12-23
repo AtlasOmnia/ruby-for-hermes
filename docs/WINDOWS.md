@@ -97,7 +97,7 @@ This is not a verified live installation. Windows desktop rendering, real messag
 
 Platform limits on Windows, from the code: the SQLite observer that guards reads of other programs' databases runs on macOS and Linux only, so Ruby refuses every WAL-mode source store on Windows (Hermes session stores for the session scan, and Apple Mail's index) instead of reading it. Calendar, Reminders and Apple Maps travel times need the separate macOS Almanac app; leave those sections out of `collectors.json` (see [core/README.md](../core/README.md)).
 
-Ruby's TickTick reader doesn't find Hermes in its standard Windows folder. Set `HERMES_AGENT_DIR` to `%LOCALAPPDATA%\hermes\hermes-agent` in the environment that runs Ruby's jobs. Gmail, Google Calendar and Todoist through Hermes need this too. None of these has been tested with a real account on Windows.
+**TickTick doesn't work on Windows yet.** Its reader can't load Hermes during a scheduled check, and setting `HERMES_AGENT_DIR` doesn't help. A fix is being tested. Use another task list for now. Gmail, Google Calendar and Todoist through Hermes do load in a scheduled check, but haven't been tested with a real account on Windows.
 
 ## What the smoke test covers
 
