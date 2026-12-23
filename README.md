@@ -23,23 +23,23 @@ Ruby hasn’t paid the bill. It’s telling you what needs attention. A new inst
 | Ruby can… | How it works | To start |
 | --- | --- | --- |
 | **Check in when something needs you** | Looks at your tasks, calendar, bills and other sources during the hours you set, then decides whether one message is worth it. It checks every 30 to 90 minutes on weekdays, less often on some evenings and weekends, depending on [the level you pick](#change-how-much-ruby-speaks-up). | Connect a source and a model, then resume the paused jobs |
-| **Send daily messages** | A morning brief, a midday check and a wrap-up. The brief also lists dated commitments for [today and the week ahead](docs/USER-GUIDE.md#deadlines-and-commitments-in-the-morning-brief). A [separate day plan](docs/USER-GUIDE.md#turn-on-the-day-plan) proposes times, checks in on them, and adds them to a calendar only if you reply `go`. | Off. [Turn them on](docs/USER-GUIDE.md#daily-messages-and-the-day-plan) in a terminal |
-| **Move a task to a better day** | [Suggests a new due day](docs/USER-GUIDE.md#day-suggestions) for one Todoist task. Reply `go` to accept, and undo within 24 hours. | Active level or higher, and the optional [`ruby-hands` profile](docs/USER-GUIDE.md#set-up-ruby-hands-todoist-changes) |
+| **Send daily messages** | A morning brief, a midday check and a wrap-up. The brief also lists dated commitments for [today and the week ahead](docs/USER-GUIDE.md#deadlines-and-commitments-in-the-morning-brief). A [separate day plan](docs/USER-GUIDE.md#turn-on-the-day-plan) proposes times, checks in on them, and adds them to a calendar only if you reply `go`. | Off. [Turn them on](docs/USER-GUIDE.md#daily-messages-and-the-day-plan) in a terminal. The day plan works with Todoist for now, and adding it to a calendar needs a separate tool that isn’t included |
+| **Move a task to a better day** | [Suggests a new due day](docs/USER-GUIDE.md#day-suggestions) for a task. Reply `go` to accept, and undo within 24 hours. | Works with Todoist for now, at the Active level or higher, with the optional [`ruby-hands` profile](docs/USER-GUIDE.md#set-up-ruby-hands-todoist-changes) |
 | **Look up event dates on the web** | You read the [exact search words](docs/USER-GUIDE.md#web-lookups-for-events-optional-ruby-prep-profile) before anything is sent. Answers are marked “From the web, not verified”. | Active level or higher, Todoist changes allowed, and the optional `ruby-prep` profile |
-| **Prepare for a deadline or meeting** | [Missions](docs/MISSIONS.md), called **Prep work** in Ruby Controls, build a checklist, comparison or meeting packet from sources you select. [Personal meeting briefs](docs/BETA8.md) do it for upcoming meetings. You read both on your computer. | Off until you turn them on |
+| **Prepare for a deadline or meeting** | [Prep work](docs/MISSIONS.md) builds a checklist, comparison or meeting packet from material you choose. It can also write [short briefs](docs/BETA8.md) before your personal meetings. You read the result on Ruby’s computer. | Off until you turn it on |
 | **Keep goals and routines** | Track a goal and its steps, or schedule a [routine](docs/USER-GUIDE.md#goals-and-routines) such as a bill check. Routine results appear in Ruby Controls, not as messages. | Goals are on in a new install. You add routines yourself |
-| **Find bills you’ve already opened** | [Searches 30 days of Apple Mail](docs/USER-GUIDE.md#find-bills-youve-already-opened) for bills, renewals and deadlines you’ve read or filed. | Off until you turn it on, Mac only |
-| **Think ahead overnight** | Sorts what it learned that day and ranks tomorrow’s items. An extra pass lists things you may want ready, and you [mark each idea useful or not](docs/USER-GUIDE.md#review-rubys-overnight-ideas). Ruby doesn’t send these ideas. | Needs a model. The ideas pass is a separate setup |
+| **Catch bills and deadlines** | Watches due dates in your task list, your calendar and a [bills file](docs/USER-GUIDE.md#keep-a-bills-file) you can keep yourself. It also sees new mail, and may mention a bill it spots there. An optional [deeper mail search](docs/USER-GUIDE.md#find-bills-youve-already-opened) looks for bills and renewals you’ve already opened or filed. | Connect any one of these, and a model. The deeper search is off by default and works only with Apple Mail (Mac) so far |
+| **Think ahead overnight** | Sorts what it learned that day and ranks tomorrow’s items. Optional overnight ideas list things you may want ready, and you [mark each one useful or not](docs/USER-GUIDE.md#review-rubys-overnight-ideas). Ruby doesn’t send these ideas. | Needs a model. Overnight ideas are a separate setup |
 | **Learn from your reactions** | [Rate a message](#rating-rubys-suggestions) with an emoji, a short reply or a button. You can also set [lasting corrections](docs/USER-GUIDE.md#corrections-ruby-keeps) from the terminal, such as nothing before 8 on weekdays. | Works on supported channels and in Ruby Controls |
 | **Tell you when it has stopped** | The [check monitor](docs/USER-GUIDE.md#get-an-alert-when-checks-stop) sends one alert if Ruby’s scheduled checks stop running. | Off until you turn it on |
 
-Ruby doesn’t buy, book, pay or reply to anyone for you. It changes a Todoist task or puts a plan on your calendar only after you reply. Once you accept a day plan, your check-in answers move its calendar blocks, and one you don’t answer can move later that day.
+Ruby doesn’t buy, book, pay or reply to anyone for you. It changes a task or puts a plan on your calendar only after you reply. Once you accept a day plan, your check-in answers move its calendar blocks, and one you don’t answer can move later that day.
 
 ## Try Ruby without connecting anything
 
 Download and extract the [current source](https://github.com/AtlasOmnia/ruby-for-hermes/archive/refs/heads/main.zip). Open a terminal in the folder containing `demo` and `core`. The demo uses fictional data, sends nothing and needs no accounts, model or Hermes profile.
 
-**Mac or Linux** with Python 3.11 or newer. Check with `python3 --version`: the one Apple supplies can be older, and the demo then ends with `DEMO FAILED`.
+**Mac or Linux** with Python 3.11 or newer. Check with `python3 --version`: the one that comes with your system can be older, and the demo then ends with `DEMO FAILED`.
 
 ```sh
 python3 -B demo/sample_briefing.py --workdir "$(mktemp -d "${TMPDIR:-/tmp}/ruby-demo.XXXXXX")"
@@ -95,9 +95,9 @@ Delete the practice folder it prints when you’re finished.
 
 | Computer | Guide |
 | --- | --- |
-| Mac | [Quickstart](docs/QUICKSTART.md) |
-| Linux or Docker | [Linux guide](docs/LINUX.md) |
 | Windows 11 | [Windows guide](docs/WINDOWS.md), a practice preview |
+| Linux or Docker | [Linux guide](docs/LINUX.md) |
+| Mac | [Quickstart](docs/QUICKSTART.md) |
 
 [Ruby Controls](controls/README.md#install--rollback) is the settings page in Hermes Desktop. You install it separately, and it doesn’t run Ruby by itself. Going live is a separate step you take when practice looks right.
 
@@ -151,7 +151,7 @@ Then reinstall Ruby Controls, which has no in-place upgrade, and restart the Her
 
 ## Rating Ruby’s suggestions
 
-If Ruby reminds you to return a library book, react to the message or reply “That was helpful” on a supported channel. If the channel only sends a generic alert, open **Ruby Controls → Home → Feedback → Review outputs** and choose **Useful** or **Not useful**. You can change your rating later, and a rating never approves an action. **Not useful** also keeps that topic quiet for 14 days. In practice mode only posted digests are added, because nothing else is sent. [How feedback works](docs/INTEGRATIONS.md#was-a-suggestion-helpful)
+If Ruby reminds you to return a library book, react to the message or reply “That was helpful” on a supported channel. If the channel only sends the alert, open **Ruby Controls → Home → Feedback → Review outputs** and choose **Useful** or **Not useful**. You can change your rating later, and a rating never approves an action. **Not useful** also keeps that topic quiet for 14 days. In practice mode only posted digests are added, because nothing else is sent. [How feedback works](docs/INTEGRATIONS.md#was-a-suggestion-helpful)
 
 ![Feedback in Ruby Controls with fictional suggestions](docs/images/feedback-preview.png)
 
@@ -159,15 +159,17 @@ If Ruby reminds you to return a library book, react to the message or reply “T
 
 Start with one source, such as your tasks. Then decide whether you want Ruby to use a model and whether you want messages. **Connecting a task list doesn’t give Ruby permission to change it.**
 
+You don’t need a Mac or any Apple app for personal and business reminders. Messages about work are the exception: they go out only by iMessage, which needs a Mac. Options that need a Mac are marked **(Mac)**. [What works on your computer](#where-ruby-runs)
+
 | I want Ruby to… | My options | What to know |
 | --- | --- | --- |
-| See my tasks | [Todoist](docs/INTEGRATIONS.md#gmail-and-todoist), Apple Reminders, [TickTick](docs/TICKTICK.md) or [Hermes Kanban](docs/PROVIDERS.md) | Use one at a time, and remove the others if you copy the example settings file. TickTick and Kanban are read-only. Kanban cards count as work. Day plans and task changes need Todoist. |
-| Plan around my calendar | Apple Calendar or [Google Calendar](docs/CONNECTORS.md) | Apple Calendar, Reminders and travel times use [Almanac](https://github.com/AtlasOmnia/almanac), a separate Mac app. Travel estimates can send locations to Apple Maps. Google access is experimental and read-only, and [some accounts refuse every read](docs/CONNECTORS.md#if-google-reads-fail-with-data_use_restricted). |
-| Check email | Apple Mail on a Mac or [Gmail](docs/INTEGRATIONS.md#gmail-and-todoist) | The Gmail reader sees unread inbox subjects, not bodies. The Apple Mail reader also reads message text unless you turn that off. Gmail’s privacy category covers the whole account, so choose `work` for a mixed one. |
-| Read notes, bills or weather | Obsidian, Apple Notes, a local bills file, Open-Meteo | Set these in a [local file](core/config/collectors.example.json). Notes in folders you don’t map count as work. [How to write the bills file](docs/USER-GUIDE.md#keep-a-bills-file) |
-| Know what I’ve told my other assistants | Your other Hermes profiles: the main, `business`, `work` and `work-email` ones are read if they exist, and more can be added in a [local file](core/config/scan.example.json) | Ruby reads their conversations and memory notes, read-only. From Telegram and Discord it reads only direct messages unless you change that, and Discord is off until you add it. [What it reads](docs/USER-GUIDE.md#what-ruby-reads-from-your-chats). [Name the profile that holds your work](docs/USER-GUIDE.md#use-your-own-hermes-profile-names) so Ruby treats it as work. |
+| See my tasks | [Todoist](docs/INTEGRATIONS.md#gmail-and-todoist), [TickTick](docs/TICKTICK.md), [Hermes Kanban](docs/PROVIDERS.md) or Apple Reminders (Mac) | Use one at a time, and remove the others if you copy the example settings file. TickTick and Kanban are read-only. Kanban cards have no due dates and count as work, so without iMessage (Mac) Ruby can’t message you about them, and a card can hold back other reminders from the same check. Day plans and task changes need Todoist. |
+| Plan around my calendar | [Google Calendar](docs/CONNECTORS.md) or Apple Calendar (Mac) | Google access is experimental and read-only, and [some accounts refuse every read](docs/CONNECTORS.md#if-google-reads-fail-with-data_use_restricted). Apple Calendar, Reminders and travel times need a Mac and [Almanac](https://github.com/AtlasOmnia/almanac), a separate app. Travel estimates can send locations to Apple Maps. |
+| Check email | [Gmail](docs/INTEGRATIONS.md#gmail-and-todoist) or Apple Mail (Mac) | The Gmail reader sees unread inbox subjects, not bodies. Its privacy category covers the whole account, so choose `work` for a mixed one. The Apple Mail reader covers the accounts set up in that app (Google accounts there haven’t been tested), and also reads message text unless you turn that off. |
+| Read notes, bills or weather | Obsidian, a local bills file, Open-Meteo or Apple Notes (Mac) | Set these in a [local file](core/config/collectors.example.json). Notes in folders you don’t map count as work. [How to write the bills file](docs/USER-GUIDE.md#keep-a-bills-file) |
+| Know what I’ve told my other assistants | Your other Hermes profiles: the main, `business`, `work` and `work-email` ones are read if they exist, and more can be added in a [local file](core/config/scan.example.json) | Works on a Mac or Linux. Ruby reads their conversations and memory notes, read-only. From Telegram and Discord it reads only direct messages unless you change that, and Discord is off until you add it. [What it reads](docs/USER-GUIDE.md#what-ruby-reads-from-your-chats). [Name the profile that holds your work](docs/USER-GUIDE.md#use-your-own-hermes-profile-names) so Ruby treats it as work. |
 | Decide what’s worth mentioning | A [local model](docs/LOCAL-INFERENCE.md) (llama.cpp, Ollama, LM Studio) or your [Hermes model](docs/HERMES-MODEL.md) | Ruby never switches models by itself. A Hermes model needs your sharing approval and spending limits, and check-ins never send it work or local-only items. |
-| Send me personal reminders | [Telegram or iMessage](docs/USER-GUIDE.md#connect-your-phone) | iMessage needs a separate Mac plugin that isn’t included. Anything involving work goes by iMessage only. Without it, one work item can hold back the personal reminders from the same check. |
+| Send me personal reminders | [Telegram, or iMessage (Mac)](docs/USER-GUIDE.md#connect-your-phone) | You can read Telegram on any phone or computer. iMessage needs a separate plugin that isn’t included. Anything involving work goes by iMessage only. Without it, one work item can hold back the personal reminders from the same check. |
 | Alert me without the details | A [Hermes home channel](docs/PROVIDERS.md#inbox-notifications-through-hermes), such as Discord, Matrix or WhatsApp | One fixed alert for personal suggestions, which you read on Ruby’s computer. Everyone in a group channel can see it. |
 | Speak through another assistant | The [host relay](docs/HOST-RELAY.md) | For a trusted assistant that already has a private chat with you. Off by default. While it’s set up, it is Ruby’s only way to send messages, and day planning stops. |
 
@@ -187,11 +189,15 @@ Disconnecting stops Ruby using that choice. It never goes back to an older one b
 
 ## Where Ruby runs
 
-| Computer | What works | What doesn’t |
+| Computer | What you can use | What to know |
 | --- | --- | --- |
-| Mac | Everything in this README is available. See [what has been tested](#what-has-been-tested) | — |
-| Linux or Docker | Ruby with Todoist, Obsidian, a bills file, weather and a local model. Telegram is available, but live delivery hasn’t been tested. Reading your Hermes conversations needs [Linux 6.2 or newer](docs/LINUX.md#conversation-scan-and-live-stores). | Apple Calendar, Reminders, Notes and Mail, and iMessage |
-| Windows 11 | **Practice preview:** setup, recovery, the Controls backend and simulated Telegram | The Apple apps, reading Hermes conversations, the action simulator and the private Google brief. Live messages and the Controls page haven’t been checked. |
+| Windows 11 | **Practice preview.** See a sample brief and simulated Telegram replies in the demo, and install Ruby in practice mode. | Live messages, real accounts and the Controls page haven’t been checked on Windows yet. Reading Hermes conversations, the action simulator and the private Google brief don’t work there. |
+| Linux or Docker | Every option under [What can I connect?](#what-can-i-connect) that isn’t marked (Mac). Reading your Hermes conversations needs [Linux 6.2 or newer](docs/LINUX.md#conversation-scan-and-live-stores). | Mail access and live messages haven’t been tested on Linux. If Hermes is in an unusual place, as in its container, some connections need [one extra setting](docs/LINUX.md#prerequisites). |
+| Mac | Everything in this README. | This is where Ruby gets the most use. See [what has been tested](#what-has-been-tested). |
+
+Apple Calendar, Reminders, Notes and Mail, travel times and iMessage need Ruby to run on a Mac. Everywhere else, use the other options under [What can I connect?](#what-can-i-connect)
+
+**If you copy the example settings file on Windows or Linux,** remove `reminders`, `travel` and the `apple` part of `notes`. Remove `calendar` and `mail` too, or replace each whole section with its [Google version](docs/CONNECTORS.md#ordinary-readers-unrestricted-responses-only). A calendar Ruby can’t read stops every check.
 
 ## What you need
 
@@ -199,8 +205,8 @@ Disconnecting stops Ruby using that choice. It never goes back to an older one b
 | --- | --- | --- |
 | Hermes 1.0 or newer, and Python 3.11 or newer | Installing and running Ruby | No, install Hermes first |
 | A local model server or a Hermes model | Deciding what to say. Without one, Ruby runs but doesn’t write check-ins | No |
-| A Telegram bot, or the `ruby_imsg` plugin and `imsg` | Personal messages. Work messages need iMessage | No, [create a bot](docs/USER-GUIDE.md#telegram-start-with-a-private-chat) |
-| [Almanac](https://github.com/AtlasOmnia/almanac) | Apple Calendar, Reminders and travel times | No, separate Mac app |
+| A Telegram bot, or the `ruby_imsg` plugin and `imsg` (Mac) | Personal messages. Work messages need iMessage | No, [create a bot](docs/USER-GUIDE.md#telegram-start-with-a-private-chat) |
+| [Almanac](https://github.com/AtlasOmnia/almanac) | Only for Apple Calendar, Reminders and travel times (Mac) | No, separate app |
 | `ruby-hands` profile | Todoist changes you accept | Yes, installed separately (`rubyctl.py hands install`) |
 | A calendar executor | Adding an accepted day plan to your calendar | No |
 | `ruby-prep` profile and two web providers | [Web lookups](docs/USER-GUIDE.md#connect-a-web-search-provider) | The profile, yes. You choose the providers in Hermes, and they may need a key. It also needs a local model |

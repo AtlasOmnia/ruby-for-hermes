@@ -1,11 +1,11 @@
 # Quickstart: practice mode
 
-Optional: after setup, try [Missions with offline example data](MISSIONS.md). No message delivery is required.
+Optional: after setup, try [prep work with offline example data](MISSIONS.md). No message delivery is required.
 
-For Windows, use the [native practice preview](WINDOWS.md). The instructions below are for macOS.
+These instructions are for macOS. On Linux or in Docker, use the [Linux guide](LINUX.md). On Windows 11, use the [Windows guide](WINDOWS.md), a practice preview.
 
 This guide installs Ruby in practice mode, where Ruby prepares offers and briefs and stores them instead of sending
-them. (The evening shadow digest, a review of what Ruby would have sent, is still posted in practice mode to a Telegram
+them. (The evening digest, a review of what Ruby would have sent, is still posted in practice mode to a Telegram
 chat you configured; leave Telegram unconfigured while you practise.) Start
 with Part A, a throwaway Hermes home that you delete afterwards. Move on to Part B (your real `ruby` profile) only when
 you are comfortable with the commands and with [RECOVERY.md](RECOVERY.md).
@@ -74,7 +74,7 @@ For a **no-install preview**, try the [sample briefing](../demo/README.md) inste
    ```
 
    With no Telegram credentials, `status` ends with `telegram admin check skipped: no Telegram credentials / home
-   chat`. The Daily Rhythm (morning brief, midday check, wrap-up) ships `off`
+   chat`. The daily messages (morning brief, midday check, wrap-up) ship `off`
    ([how to turn it on](USER-GUIDE.md#turn-on-the-daily-messages)). `status` also prints `firewall: environment none (legacy), strict None, store bound no, live output no_policy`:
    no `firewall` block is configured, which is normal on a new install.
 
@@ -134,7 +134,7 @@ fictional data, write only to the throwaway home, send nothing and call no model
    `report` prints `"effect": "proposed"` and a `rule_id`. `show` prints the rule's fixed wording and a 12-character
    `digest`. `approve` accepts only that digest (any other prints `digest_mismatch`) and sets the status to
    `verifying`. The other corrections are `unwanted_source --source <source>`, `too_many --max <1-5>` and
-   `incomplete_unflagged --source <source>`. Chat, reactions, Steering and the model can't approve a rule.
+   `incomplete_unflagged --source <source>`. Chat, reactions, your notes under **What Ruby should bring up** and the model can't approve a rule.
 
 9. Mark the workspace as demo data. This writes a `collectors.json` that holds only a policy and no sources:
 
@@ -193,7 +193,7 @@ To see what a prepared morning brief looks like without connecting anything, run
    under **Setup → First goal and topics → Open** (filled in with that zone, if you have no goals or notes yet) or under
    **Schedule**. Nothing is saved until you confirm it there.
    Until then Ruby uses `America/New_York`. After you save another zone, run
-   `"$HERMES_PY" core/rubyctl.py reschedule` so the evening summary and overnight jobs follow it
+   `"$HERMES_PY" core/rubyctl.py reschedule` so the evening digest and overnight jobs follow it
    ([Change Ruby's time zone](USER-GUIDE.md#change-rubys-time-zone)).
 
 3. Configure what Ruby may read. Each file lives in `~/.hermes/profiles/ruby/workspace/`; start from the examples in
@@ -204,7 +204,7 @@ To see what a prepared morning brief looks like without connecting anything, run
    - **Model:** the default client expects a llama.cpp router (`GET /models`, `GET /slots`, `POST /v1/chat/completions`).
      For Ollama or LM Studio on the same machine, use the [opt-in `openai-local` recipes](LOCAL-INFERENCE.md#recipes-for-ollama-and-lm-studio);
      the Ollama recipe was run once against a real server, without check-ins or the dream, and the LM Studio one was
-     not. The overnight dream uses the model in that mode only if you
+     not. The overnight run uses the model in that mode only if you
      [allow it](LOCAL-INFERENCE.md#let-the-overnight-dream-use-this-server).
      Without `router.json` Ruby stays model-free and still runs in practice.
    - **Apple Calendar, Reminders and travel** need the separate [Almanac Mac app](https://github.com/AtlasOmnia/almanac#build-and-try-it). Review each under
@@ -236,7 +236,7 @@ To see what a prepared morning brief looks like without connecting anything, run
    HERMES_HOME=~/.hermes/profiles/ruby hermes cron resume <job id>
    ```
 
-   In practice mode Ruby still prepares and stores messages only. The evening shadow digest (what Ruby would have
+   In practice mode Ruby still prepares and stores messages only. The evening digest (what Ruby would have
    sent) can only reach a messaging channel you configured; leave Telegram unconfigured while you explore.
 
 5. Going live is a separate decision: read "Live mode safety" in [core/README.md](../core/README.md) first, then

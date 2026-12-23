@@ -169,10 +169,12 @@ Try Ruby and this page first with nothing sent on your behalf. These steps touch
    fresh install, or `rubyctl.py mode pilot` plus resuming Ruby's paused jobs on an existing one. This page never
    changes Ruby's mode, permissions, sources or grants.
 
-## Missions (Beta 5)
+<a name="missions-beta-5"></a>
 
-Missions are shown on the page as **Prep work**, a sub-section of **Goals & routines** (offered when the backend has
-the Missions routes). Ruby prepares a finite piece of work
+## Prep work
+
+**Prep work** is a sub-section of **Goals & routines** (offered when the backend has the `/missions` routes). The code,
+routes and codes below use its older name, missions. Ruby prepares a finite piece of work
 (a conference or meeting packet, a deadline checklist, an options comparison) before a deadline. The page shows and
 changes only what Ruby's mission adapter reports in its summary: on/off, the mode of each capability (`local_brief`,
 `local_drafts`, `deadline_check`, `public_research`: Off / Ask me first / Automatic), mission ids with their state

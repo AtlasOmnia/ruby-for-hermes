@@ -14,6 +14,7 @@ Ruby for Hermes runs on Linux (tested on Debian 13 inside the Hermes Docker cont
   ```
 
 - **Agent checkout fallback**: if `<root>/hermes-agent` does not exist (as in the container layout where the checkout is `/opt/hermes` and the venv is `/opt/hermes/.venv`), `rubyctl.py` checks `$HERMES_AGENT_DIR` and then falls back to the running interpreter's `sys.prefix` parent or `cron` package location.
+- **Gmail, Google Calendar and TickTick**: Ruby's readers look for Hermes in `~/.hermes/hermes-agent`. If it is somewhere else, as in the container, set `HERMES_AGENT_DIR` to its folder in the environment that runs Ruby's jobs. This hasn't been tested in the container.
 - **YAML availability**: `rubyctl.py` and Ruby's YAML readers try PyYAML (`import yaml`) first and fall back to `ruamel.yaml` (`YAML(typ="safe")`) when PyYAML is absent from the venv. Verify one of them is importable:
 
   ```bash
@@ -85,11 +86,11 @@ RUBY_NO_NETWORK=1 PYTHONPATH=/opt/data/home/.local/lib/python3.14/site-packages 
 - **Apple-only collectors & channels**:
   - **iMessage (`imsgcore`)**: the real `imsg` tool is macOS-only. Ruby spawns whatever `imsg_bin` the binding names, so reconciliation is unaffected by the host OS — it is a no-op when no iMessage binding exists. Use Telegram for delivery.
   - **Apple Notes (`notes_apple`)**: relies on JXA (`osascript -l JavaScript`). On non-`darwin` it collects nothing and reports coverage error `unsupported_platform`. Use Obsidian (`notes_obsidian`) instead.
-  - **Calendar / Reminders helper app (`almanac`)**: the native `Almanac.app` bridge uses `/usr/bin/open` on macOS. On non-`darwin` (unless `almanac.json_dir` is configured for local JSON fixtures) it collects nothing and reports `unsupported_platform`.
+  - **Calendar / Reminders helper app (`almanac`)**: the native `Almanac.app` bridge uses `/usr/bin/open` on macOS. On non-`darwin` (unless `almanac.json_dir` is configured for local JSON fixtures) it collects nothing and reports `unsupported_platform`. Remove `reminders` and `travel` from `collectors.json`, and `calendar` too unless it uses Google. A calendar that can't be read, or `travel` next to Google Calendar, stops every check.
 - **Clock**: `America/New_York` is the default. On `main`, [choose a time zone and reschedule existing jobs](USER-GUIDE.md#change-rubys-time-zone). Use the Linux interpreter `"$HERMES_PY"` above and append `--hermes-home "$HERMES_ROOT"` to each `rubyctl.py` command.
 - **Local model only**: the default llama.cpp client accepts loopback URLs (`127.0.0.1`, `::1`, `localhost`) and private IP literals that you list in `allowed_hosts`, never a DNS name or a public address. The opt-in [`openai-local` client](LOCAL-INFERENCE.md) accepts `http://127.0.0.1:<port>` only.
 
-Linux options include Telegram, Obsidian notes (`notes_obsidian`) and the local model router. We did not test live delivery or mail access on Linux. The Apple Mail index requires a Mac. See [connector notes](CONNECTORS.md).
+Everything that isn't Apple-only can be set up on Linux, including Todoist, Obsidian notes (`notes_obsidian`), a bills file, weather, Telegram and a local model. We did not test live delivery or mail access on Linux. The Apple Mail index requires a Mac. See [connector notes](CONNECTORS.md).
 
 ## Conversation scan and live stores
 
@@ -154,7 +155,9 @@ The Ideas engine uses the same reader to check a routine while Ruby's own store 
 unavailable it refuses the preview: retry when the store is idle, and never delete database sidecars. The Controls
 dashboard can still show committed records via its private snapshot.
 
-## Optional Missions
+<a name="optional-missions"></a>
+
+## Optional prep work
 
 See the [offline preparation walkthrough](MISSIONS.md#before-you-start). Use the same `HERMES_PY` as below.
 Ruby Controls requires a checkout you own, not writable by other users or groups. On hosts using umask `002`,

@@ -1,8 +1,10 @@
 # Security policy
 
-## Mission authority
+<a name="mission-authority"></a>
 
-Preparation consent never authorizes a provider change. Mission actions require the separate Hands executor,
+## Prep work authority
+
+Preparation consent never authorizes a provider change. Prep work actions (`missions` in commands) require the separate Hands executor,
 its existing grant source, a qualifying channel, an exact delivered offer and a matching authenticated reply.
 A dashboard confirmation cannot substitute for this reply. Undo needs its own approval. A STOP invalidates older
 consent. Follow [the shutdown order](docs/MISSIONS.md#stopping-and-rolling-back) before downgrading either profile.
@@ -28,7 +30,7 @@ You will get an acknowledgement, and we will agree on a disclosure date with you
 These are the protections the code is built around. Report anything that gets around one of them.
 
 **Practice by default.** A fresh install is in practice mode (`shadow`) with every job paused. In practice mode
-offers and briefs are stored, not sent; the evening shadow digest is still posted, to a Telegram chat you
+offers and briefs are stored, not sent; the evening digest is still posted, to a Telegram chat you
 configured. Live sending needs an
 explicit `rubyctl.py mode pilot` or `install --live`, and Ruby's automatic safety can only ever switch back to
 practice mode, never forward to live.
@@ -174,7 +176,7 @@ Ruby opens a connection only to what you configure:
 | Destination | When |
 |---|---|
 | Your local model router (loopback or allow-listed private IP) | `router.json` exists |
-| Telegram Bot API | Telegram credentials are in the profile `.env`: sending in live mode, the shadow digest, and a read-only group-admin check in `rubyctl.py status` / `verify` |
+| Telegram Bot API | Telegram credentials are in the profile `.env`: sending in live mode, the evening digest, and a read-only group-admin check in `rubyctl.py status` / `verify` |
 | Todoist API | the Todoist collector is configured (read); the optional `ruby-hands` executor, once installed and allowed past practice level, writes there |
 | Open-Meteo (weather) | the weather collector is configured |
 | OpenStreetMap Nominatim and OSRM (travel time) | the travel collector is configured to use them |

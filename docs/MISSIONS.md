@@ -1,18 +1,20 @@
-# Missions: prepared work before a deadline
+# Prep work: get ready before a deadline
 
 Looking for [automatic personal meeting previews in Beta 8](BETA8.md)? Those need separate permission. This guide covers packets you request yourself.
 
-A mission is a short, bounded piece of preparation that Ruby does on its own before a deadline you told it about:
+Prep work is a short, bounded piece of preparation that Ruby does on its own before a deadline you told it about:
 a conference plan, a meeting brief, a deadline checklist or an options comparison. Ruby reads only the material
 you approved, builds the packet, checks quoted evidence against the supplied material and leaves it on your device for you to open.
 **Preparation never sends a draft, books a session or changes a task.** An optional, separately enrolled Hands
 executor can change an existing Todoist task only after a specific approval. See [the action boundary](#approved-task-changes).
 
-Missions are off by default, on upgrade and on fresh install. Nothing runs until you enroll material, enable
-missions and, for scheduled runs, register the optional mission job. The Ruby Controls page shows Missions as
-**Prep work**, under **Goals & routines**.
+Prep work is off by default, on upgrade and on fresh install. Nothing runs until you enroll material, turn it on
+and, for scheduled runs, register its optional job. In Ruby Controls it's under **Goals & routines**.
 
-- [What a mission produces](#what-a-mission-produces)
+**About the word “mission”:** commands, files and terminal output still use this older name. One mission is one piece of
+prep work.
+
+- [What it produces](#what-it-produces)
 - [Before you start](#before-you-start)
 - [Worked example: a meeting brief, fully offline](#worked-example-a-meeting-brief-fully-offline)
 - [Permissions](#permissions)
@@ -27,7 +29,9 @@ missions and, for scheduled runs, register the optional mission job. The Ruby Co
 - [Limitations](#limitations)
 - [Refusal codes you may see](#refusal-codes-you-may-see)
 
-## What a mission produces
+<a name="what-a-mission-produces"></a>
+
+## What it produces
 
 | Kind | Outputs | What is in them |
 | --- | --- | --- |
@@ -106,7 +110,7 @@ names and dates with your own; keep the shapes.
    mission --data-dir "$WS" setup --revision 0 --input setup.json
    ```
 
-   Ruby shows the lanes and the retention rules, then asks for the code. Missions stay **disabled** after setup.
+   Ruby shows the lanes and the retention rules, then asks for the code. Prep work stays **disabled** after setup.
 
 3. **Add the agenda as a catalog.** Save this as `catalog-meeting.json`. The agenda is plain `ruby_text/1` records
    (see [Catalogs](#catalogs-the-material-ruby-may-read)). Text inside `text` is data only: instructions in it are
@@ -336,7 +340,7 @@ again. Ruby's packet records when each page was retrieved and its digest.
 
 ## Running on a schedule
 
-Scheduling is a separate opt-in from enabling missions. An installed profile registers one optional local job
+Scheduling is a separate opt-in from turning prep work on. An installed profile registers one optional local job
 that wakes every 10 minutes. The optional [personal meeting briefs](BETA8.md) can use a local model when this job runs. Choose the command below to check, enable, disable or remove the job:
 
 ```
@@ -346,7 +350,7 @@ that wakes every 10 minutes. The optional [personal meeting briefs](BETA8.md) ca
 "$HERMES_PY" core/rubyctl.py missions remove
 ```
 
-Add `--hermes-home <dir>` for a Hermes home other than the default. Registration alone runs nothing: each fire first checks that missions are set up, enabled and inside the gate.
+Add `--hermes-home <dir>` for a Hermes home other than the default. Registration alone runs nothing: each fire first checks that prep work is set up, enabled and inside the gate.
 Missed fires are not caught up. A packet that is ready produces one content-free line in the job output (`ruby
 missions: 1 packet(s) ready; open them with the local mission CLI`); its text is only ever shown by `read`.
 
@@ -371,15 +375,15 @@ missions: 1 packet(s) ready; open them with the local mission CLI`); its text is
 
 | To stop | Do this | Effect |
 | --- | --- | --- |
-| Everything, now | Ruby's STOP, or a HOLD (`"$HERMES_PY" core/rubyctl.py hold`, lifted with `unhold`) | The next gate check closes: no read, write, release or learning. After STOP, release the HOLD, then switch Missions off and back on in Controls or explicitly confirm `enable` at the terminal. A mode edit cannot resume work |
-| Missions | `disable --revision N` (or switch missions off in Controls) | No new work; existing packets stay readable until they expire |
+| Everything, now | Ruby's STOP, or a HOLD (`"$HERMES_PY" core/rubyctl.py hold`, lifted with `unhold`) | The next gate check closes: no read, write, release or learning. After STOP, release the HOLD, then switch Prep work off and back on in Controls or explicitly confirm `enable` at the terminal. A mode edit cannot resume work |
+| All prep work | `disable --revision N` (or switch Prep work off in Controls) | No new work; existing packets stay readable until they expire |
 | One event | `event remove --revision N --id SERIES:OCCURRENCE` | The mission is cancelled and its packet withdrawn |
 | One capability | Set it to `off` in the Controls app (its `configure` operation changes only the on/off switch and the four modes) | Plans that need it stop; a plan approved under the old settings must be approved again |
 | Public reads | Set `public_research` to `off`, or change the catalog | No further requests; a changed URL also voids the disclosure |
 | A catalog | `catalog remove --revision N --id CATALOG` | Refused while an event still uses it: remove or move those events first |
 | The schedule | `rubyctl.py missions disable` or `remove` | No more fires; your mission settings are untouched |
 
-While paused or stopped, switch Missions off before editing modes in Controls.
+While paused or stopped, switch Prep work off before editing modes in Controls.
 
 Policy, input and cancellation changes can revoke **all** outstanding mission approvals in the profile, even for
 unrelated events. If you see a pending revocation, local work is stopped but a queued action might still run.

@@ -97,6 +97,8 @@ This is not a verified live installation. Windows desktop rendering, real messag
 
 Platform limits on Windows, from the code: the SQLite observer that guards reads of other programs' databases runs on macOS and Linux only, so Ruby refuses every WAL-mode source store on Windows (Hermes session stores for the session scan, and Apple Mail's index) instead of reading it. Calendar, Reminders and Apple Maps travel times need the separate macOS Almanac app; leave those sections out of `collectors.json` (see [core/README.md](../core/README.md)).
 
+Ruby's TickTick reader doesn't find Hermes in its standard Windows folder. Set `HERMES_AGENT_DIR` to `%LOCALAPPDATA%\hermes\hermes-agent` in the environment that runs Ruby's jobs. Gmail, Google Calendar and Todoist through Hermes need this too. None of these has been tested with a real account on Windows.
+
 ## What the smoke test covers
 
 It runs three steps, each in a separate child process of the same Python:
@@ -140,9 +142,11 @@ The model is scripted, at the same seam as in the sample briefing. No real model
 
 Installing Ruby (`rubyctl.py`), Hermes itself, cron jobs, real Telegram or iMessage delivery, the Controls plugin,
 the dream cycle, collectors, the session scanner, and Ruby's own test suite. These checks are separate from the installer and backend tests.
-## Optional Missions
+<a name="optional-missions"></a>
 
-See [Missions in PowerShell](MISSIONS.md#before-you-start). Use a fresh clone on local NTFS, outside the
+## Optional prep work
+
+See [prep work in PowerShell](MISSIONS.md#before-you-start). Use a fresh clone on local NTFS, outside the
 profile. The checkout must belong to you and not allow other users to write. Keep the repository's LF endings:
 Git applies `.gitattributes` on fresh checkouts. If a previous copy has CRLF, use a new clean checkout of the
 matching version rather than editing the trust manifest. Make sure `tzdata` is available in the interpreter's

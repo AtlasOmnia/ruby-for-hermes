@@ -49,7 +49,8 @@ Open **Ruby Controls → Setup** in the Ruby profile and find the **Almanac** ca
 [Build Almanac from source](https://github.com/AtlasOmnia/almanac#build-and-try-it). Ruby does not require the optional Hermes Calendar plugin.
 The check looks for an executable in `~/Applications/Almanac.app` or `/Applications/Almanac.app`. It does not
 open Almanac, check permissions, read events or reminders, or contact Maps. **Detected** is not proof of access,
-compatibility or app identity. Use only an app you trust. Windows and Linux need no helper.
+compatibility or app identity. Use only an app you trust. Almanac runs only on a Mac. On Windows or Linux, use
+[Google Calendar through Hermes](CONNECTORS.md) and another task list.
 
 **macOS permissions.** They belong to Almanac, not to Ruby or Hermes' Python, and are listed under **System Settings
 → Privacy & Security**: **Calendars** for the Calendar and Travel sources, **Reminders** for the Reminders source.

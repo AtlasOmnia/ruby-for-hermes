@@ -32,7 +32,8 @@ What to do:
    and nothing stricter. They show counts and fixed sentences only, never subjects or event titles.
 3. On a Mac, a Google calendar that you sync into Apple Calendar can be read through
    [Almanac](PROVIDERS.md#almanac-on-macos) instead. That reads Apple Calendar on your Mac, not the Hermes
-   connector. There is no such option on Linux or Windows.
+   connector. On Linux or Windows, put dates you don't want missed in your task list or the
+   [bills file](USER-GUIDE.md#keep-a-bills-file).
 
 `python -m ruby.integrations` (status) prints these steps whenever an ordinary Google reader is enabled. The
 offline test `core/tests/test_hosted_google_no_training.py` reproduces the refusal with the real Hermes dispatch and a
