@@ -476,7 +476,11 @@ def review(text, *, item, annotation, action_bound, want_ask, now, suggestion=No
     review) rebuilds a result that no longer names its item.
 
     F13: the ``Reminder:`` fallback writes the due for a person (``_due_text``) as of ``due_at`` (default ``now``).
+
+    Issue #30: a deadline the cited note or undated task itself states with a full date is not pressure either
+    (``stated_deadline``, which decides alone what counts).
     """
+    from . import stated_deadline
     limit = _MAX - len(suggestion) - 1 if suggestion else _MAX
     source = _name(item)   # F9: a bill is named by its payee
     due = item.get("due") or item.get("next_due")
@@ -514,7 +518,8 @@ def review(text, *, item, annotation, action_bound, want_ask, now, suggestion=No
             codes.append("unbound_action")
         elif not lookup_bound and _lookup(sentence):
             codes.append("unbound_lookup")
-        elif not _supported(sentence, source, today, event_clock, dates, grounded, undated):
+        elif not _supported(sentence, source, today, event_clock, dates, grounded, undated) and not (
+                stated_deadline.supports(sentence, item, now.date())):
             codes.append("pressure")
         elif sentence:
             keep.append(sentence)

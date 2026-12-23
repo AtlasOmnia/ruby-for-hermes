@@ -190,6 +190,9 @@ def _deadline_supported(text, item, records, related_refs):
     today = item.get('_today')
     if _deadline_matches(text, item, today):
         return True
+    from . import stated_deadline   # issue #30: a full date the cited item's own text gives as its deadline
+    if stated_deadline.supports(text, item, today):
+        return True
     # An unnamed backlog summary needs enough overdue tasks in this lane.
     summary = re.fullmatch(r'(an?|one|two|three|\d+) (?:overdue )?(?:chores?|tasks?)'
                            r'(?: in one list)?(?: are| have been)?(?: a week)?(?: overdue)?'

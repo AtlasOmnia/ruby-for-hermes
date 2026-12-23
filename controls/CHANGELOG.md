@@ -1,5 +1,9 @@
 # Changelog
 
+## Beta 11.9 source preview (0.11.9)
+
+- No change to the page. The backend's list of trusted Ruby files matches Ruby 0.21.9. Use with Ruby and feedback plugin 0.21.9.
+
 ## Beta 11.8 source preview (0.11.8)
 
 - New: **Overnight ideas** under **Goals & routines → Routines**, and a line on Home when some are waiting. Shown only while

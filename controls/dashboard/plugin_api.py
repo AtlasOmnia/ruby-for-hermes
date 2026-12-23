@@ -73,7 +73,7 @@ from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
 
 PLUGIN = "ruby-controls"
-VERSION = "0.11.8"
+VERSION = "0.11.9"
 TARGET_PROFILE = "ruby"
 CONTRACT_SHA256 = "7dba94251eb79c33b64de85c9c7dba54f56924c51529f4368aee613f52fe17e1"
 CONTRACT_V2_SHA256 = "6e9b545151059e375b4d131c5a5f4a2471de33e4deb633dc30fd58102920378c"
@@ -1954,7 +1954,7 @@ PROVIDER_ENDPOINT_MAX = 300
 # Ruby's provider_setup service and its whole static import closure (model_binding for the model permission check).
 # Regenerate after any change to one of these files in Ruby core: sha256 of each file, exactly as committed (LF).
 PROVIDER_TRUST = {
-    "ruby/__init__.py": "5f117fef96160dcfa04f02e83c9801eed15c74f218a6b80379701256491f9fd9",
+    "ruby/__init__.py": "c25dbf290407d3f02b7a2d8f789b7ae61d0945cf38dfd86cfad022364427600e",
     "ruby/almanac_setup.py": "e0d5777bf788aae005bede12ed620a4061dc261388dcf6cf5e625d58d3d72e57",
     "ruby/collectors/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
     "ruby/collectors/almanac.py": "95b1191399f86fc3cdd3a3eab4480ea24b3bf5183986eb53e97cbe2a4ffe9308",
@@ -2278,7 +2278,7 @@ HOST_ENTRY = "ruby/hermes_host.py"
 # The module-level import closure of ``ruby.hermes_host`` at the reviewed core (sha256 of each file, LF). Regenerate
 # with every Ruby core change to one of these files, together with ``PROVIDER_TRUST``.
 HOST_TRUST = {
-    "ruby/__init__.py": "5f117fef96160dcfa04f02e83c9801eed15c74f218a6b80379701256491f9fd9",
+    "ruby/__init__.py": "c25dbf290407d3f02b7a2d8f789b7ae61d0945cf38dfd86cfad022364427600e",
     "ruby/collectors/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
     "ruby/collectors/base.py": "2a97df52ca3e16e6f9d4edeffe06f0ec7b2d6132cd2b8ce48abc6688cce3b6c2",
     "ruby/collectors/config.py": "46fed222df5e44e7ad8d3832a053e7f343b12eb0a3bfc823d334143d7ca42fee",
@@ -2875,10 +2875,10 @@ _NOTICE_OPAQUE = re.compile(r"[A-Za-z0-9_-]{16,128}")    # Ruby's opaque code / 
 # Regenerate with every Ruby core change to one of these files.
 NOTICES_TRUST: dict[str, str] = {
     "ruby/deadline_evidence.py": "f2b88201b0a6c85b1559aec7bb1fef6d16fed3af8c7cfb0186f6a7832e784ce4",
-    "ruby/schedule_evidence.py": "e13bed0976fafa1cfab73e4a6f0da6cd55084973b95a3b80a0dec7abb538d758",
+    "ruby/schedule_evidence.py": "7ea8547a0b907bc9b844e91505d8f801a6e4605ff9a34c44c80185c228abc9a1",
     "ruby/am_dates.py": "48fc7c9d66f87e35709e06d38a2e04bf8923ae748ceb64720741df13989f4865",
     "ruby/am_reconcile.py": "d7d8dfae5ac83f9a746fc6e91bafc71a213fc11532413aa38265d80ea726d26a",
-    "ruby/__init__.py": "5f117fef96160dcfa04f02e83c9801eed15c74f218a6b80379701256491f9fd9",
+    "ruby/__init__.py": "c25dbf290407d3f02b7a2d8f789b7ae61d0945cf38dfd86cfad022364427600e",
     "ruby/acting.py": "65c570d787e1ea2b4d493a9cb46d5232e13b423c4780db86a05cbc6be3853373",
     "ruby/actions.py": "4916310c84cad1c62d49f6b2f07580b8a5626f3051600058e834ad3237e5e2c4",
     "ruby/asks.py": "00ffab3eb00e9efe54af35d3b922bbd66901678fe170c130752324489b5e8b32",
@@ -2951,7 +2951,7 @@ NOTICES_TRUST: dict[str, str] = {
     "ruby/judge.py": "cc6eb580621b48392b75ae0f5c7d6c6f4e246dfbafa6f584dd25465657511c48",
     "ruby/judge_tick.py": "cb96c8f6cbd0b9f451628c94dc3a2cbb680c4255779a392ddf1a1cc5395ad79a",
     "ruby/preview_time.py": "01c01a297151e86ea9029a283892595795d931018478e0749f3fd48db933dd34",
-    "ruby/offer_text.py": "fbc0d896ff441cfacf81448cb174201410c70a68e5d38f3e66af2cf8d27751cc",
+    "ruby/offer_text.py": "c8d920628d9e134b0cf044d3e05896edb9c778bfe340eee6fe7da99765ba5861",
     "ruby/learn.py": "bd79cc973db07ceac5935314651a5a9303a1cb5bbcdab98d6707d65cb61a2414",
     "ruby/learned.py": "7415db3bb60306f1dc4574ba50f1182629e05566b13c6b4e83f426213d899ff2",
     "ruby/local_chat.py": "882262902f9e8d6c43a28723fb3ebf64bceeab9705203f1551cfd2a78db448e8",
@@ -3033,6 +3033,7 @@ NOTICES_TRUST: dict[str, str] = {
     "ruby/context_review.py": "263a07f73eda26d5303d02b80aa90af6048b09dbd2ed3b7cc8c566e403af9284",
     "ruby/context_store.py": "5c131c01bdea1cc777bb8c9ef3214442f3b5583fc91fb791d44f121a85b7f21c",
     "ruby/collectors/mail_wider.py": "7eb96a6c93eddeec498ad7a4c5f4f43267201fd4fa32ab362557dd8dabc98e36",
+    "ruby/stated_deadline.py": "a0053bd986410182b5cec5a5b0ed26556bf72cf87752f3a9d76537c495d8e14d",
 }
 STATUS.update({"notices_unpinned": 503, "needs_notices": 501, "notices_unavailable": 503, "notices_bad_reply": 503,
                "notices_failed": 503, "notices_import": 503, "notices_mixed": 503, "refresh_failed": 503,
@@ -3385,7 +3386,7 @@ async def output_feedback(request: Request):
 
 # Offline developer preview. Independent snapshots: never load the other engine.
 PERSONAL_PREVIEW_TRUST = {
-    "ruby/__init__.py": "5f117fef96160dcfa04f02e83c9801eed15c74f218a6b80379701256491f9fd9",
+    "ruby/__init__.py": "c25dbf290407d3f02b7a2d8f789b7ae61d0945cf38dfd86cfad022364427600e",
     "ruby/preview_controls.py": "7bad7a1105fc6fd938458b070ea60b247eeb0041a76e7eb88b89187512fde5ca",
     "ruby/win_io.py": "8bf300ad51c41cb7ea85ee920a349e285e6fea7ec58363e2c8c14c2c4c47fb2d",
     "ruby/missions/__init__.py": "a357ffc544ad410724c9c3879e0f3deb4328a0fc80e9979d96f80a60852ef71f",
@@ -3393,7 +3394,7 @@ PERSONAL_PREVIEW_TRUST = {
     "ruby/personal.py": "c2167e294a20265869afec53e63d5c65df1d3676a0b1ee8d6ece8944a85257b5",
 }
 COMMUNITY_PREVIEW_TRUST = {
-    "ruby/__init__.py": "5f117fef96160dcfa04f02e83c9801eed15c74f218a6b80379701256491f9fd9",
+    "ruby/__init__.py": "c25dbf290407d3f02b7a2d8f789b7ae61d0945cf38dfd86cfad022364427600e",
     "ruby/preview_controls.py": "7bad7a1105fc6fd938458b070ea60b247eeb0041a76e7eb88b89187512fde5ca",
     "ruby/win_io.py": "8bf300ad51c41cb7ea85ee920a349e285e6fea7ec58363e2c8c14c2c4c47fb2d",
     "ruby/missions/__init__.py": "a357ffc544ad410724c9c3879e0f3deb4328a0fc80e9979d96f80a60852ef71f",
@@ -3516,7 +3517,7 @@ async def _preview_change(doc):
 
 # Practice has its own complete stdlib-only closure. No agent imports, provider pins or mission trust fallback.
 WATCH_TRUST = {
-    "ruby/__init__.py": "5f117fef96160dcfa04f02e83c9801eed15c74f218a6b80379701256491f9fd9",
+    "ruby/__init__.py": "c25dbf290407d3f02b7a2d8f789b7ae61d0945cf38dfd86cfad022364427600e",
     "ruby/responsibilities.py": "09d3850afe5e4b6530bb0db3ecaaf2ddaabc0b41eb566a5298cb452237f448c3",
     "ruby/watch_health.py": "bf5d814b54af86f4c49ba782f974bf5590c4fb8d3554c85030279ab4ff35d71d",
     "ruby/watch_controls.py": "bb9ef2a5b94a5569364c42dcaded96042f1fb1b62ca7f7fc369ffe910c0c3bbf",
@@ -3607,8 +3608,8 @@ async def practice_change(request: Request):
 # of an unpinned file fails, and the page reports unavailable. Empty means unavailable.
 TICKTICK_TRUST = {
     "ruby/deadline_evidence.py": "f2b88201b0a6c85b1559aec7bb1fef6d16fed3af8c7cfb0186f6a7832e784ce4",
-    "ruby/schedule_evidence.py": "e13bed0976fafa1cfab73e4a6f0da6cd55084973b95a3b80a0dec7abb538d758",
-    "ruby/__init__.py": "5f117fef96160dcfa04f02e83c9801eed15c74f218a6b80379701256491f9fd9",
+    "ruby/schedule_evidence.py": "7ea8547a0b907bc9b844e91505d8f801a6e4605ff9a34c44c80185c228abc9a1",
+    "ruby/__init__.py": "c25dbf290407d3f02b7a2d8f789b7ae61d0945cf38dfd86cfad022364427600e",
     "ruby/acting.py": "65c570d787e1ea2b4d493a9cb46d5232e13b423c4780db86a05cbc6be3853373",
     "ruby/actions.py": "4916310c84cad1c62d49f6b2f07580b8a5626f3051600058e834ad3237e5e2c4",
     "ruby/am_dates.py": "48fc7c9d66f87e35709e06d38a2e04bf8923ae748ceb64720741df13989f4865",
@@ -3749,7 +3750,7 @@ TICKTICK_TRUST = {
     "ruby/wake.py": "170a1ecd5a3dcb67b7b207377444598d6c05819cf82da184f0bbebb0b4a5b805",
     "ruby/win_io.py": "8bf300ad51c41cb7ea85ee920a349e285e6fea7ec58363e2c8c14c2c4c47fb2d",
     "ruby/yamlcompat.py": "497162676dbe109b9a44850d8d9f0bc1cab9f9e99d3d531316b4934daae7b21b",
-    "ruby/offer_text.py": "fbc0d896ff441cfacf81448cb174201410c70a68e5d38f3e66af2cf8d27751cc",
+    "ruby/offer_text.py": "c8d920628d9e134b0cf044d3e05896edb9c778bfe340eee6fe7da99765ba5861",
     "ruby/prep/__init__.py": "b6bbdb32be9ad89cae5c30e0a23c6ff5024deddb022952ce97926109f3567123",
     "ruby/prep/collect.py": "772b089d3ff5355213f3414b56d681e1d0ceffa9c8b0a615c7cd4a92f7d6f461",
     "ruby/prep/health.py": "fd095538ed90c08647408b97cdec5075b13be0ec77e05b92039cd04dc7a17571",
@@ -3763,6 +3764,7 @@ TICKTICK_TRUST = {
     "ruby/context_review.py": "263a07f73eda26d5303d02b80aa90af6048b09dbd2ed3b7cc8c566e403af9284",
     "ruby/context_store.py": "5c131c01bdea1cc777bb8c9ef3214442f3b5583fc91fb791d44f121a85b7f21c",
     "ruby/collectors/mail_wider.py": "7eb96a6c93eddeec498ad7a4c5f4f43267201fd4fa32ab362557dd8dabc98e36",
+    "ruby/stated_deadline.py": "a0053bd986410182b5cec5a5b0ed26556bf72cf87752f3a9d76537c495d8e14d",
 }
 STATUS.update({"ticktick_unavailable": 503})
 _TICKTICK_DRIVER = """

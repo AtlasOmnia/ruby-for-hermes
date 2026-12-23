@@ -3,6 +3,14 @@
 All notable changes to Ruby for Hermes are listed here. Releases cover both components in this repository; each
 component also keeps its own version.
 
+## Beta 11.9 source preview — deadlines written in your notes
+
+Use Ruby and the feedback plugin 0.21.9 with Controls 0.11.9. See the [update guide](docs/USER-GUIDE.md#beta-119-changes).
+
+- Issue [#30](https://github.com/AtlasOmnia/ruby-for-hermes/issues/30): when a note, or a task without a due date, states a deadline with a full date, Ruby keeps it in her message. Before, her wording check removed it, because it only trusted a date field. "Your passport expires on 20 May. Could you get the photos taken?" was sent as "Could you get the photos taken?".
+- The check is strict on purpose: it works for short, simple notes, and Ruby's words have to match the note's. It still removes other days, wrong weekdays, passed deadlines, and deadlines from another item or for another person. A note with a second date, a number she can't place or more than simple to-dos keeps the old behaviour, and so does one that only says "by Friday". Emails and work items are treated as before.
+- Tested with invented notes and tasks.
+
 ## Beta 11.8 source preview — review Ruby's overnight ideas
 
 Use Ruby and the feedback plugin 0.21.8 with Controls 0.11.8. See the [update guide](docs/USER-GUIDE.md#beta-118-changes).

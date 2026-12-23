@@ -6,6 +6,7 @@ import hashlib
 import json
 import sys
 from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 
 import pytest
 
@@ -23,7 +24,7 @@ def idea():
     sys.path.insert(0, str(RUBY_HOME / "scripts"))
     from ruby import prepstore, store
     now = datetime.now(timezone.utc)
-    night = (now.date() - timedelta(days=1)).isoformat()
+    night = (now.astimezone(ZoneInfo("America/New_York")).date() - timedelta(days=1)).isoformat()   # Ruby's own day, not UTC's
     start = (now + timedelta(days=1)).isoformat(timespec="minutes")
     prep = WS / "controls" / "prep.json"
     prep.parent.mkdir(exist_ok=True)
