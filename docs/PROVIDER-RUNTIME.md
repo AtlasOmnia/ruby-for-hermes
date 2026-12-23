@@ -133,7 +133,8 @@ The codes are content-free:
 These paths build their own snapshots, routers or sends. They are not connected to the choices yet, so they are refused
 rather than allowed to fall back:
 
-- **Rhythm, Day Driver and Max support** do not run while any choice is saved.
+- **Rhythm, Day Driver and Max support** do not run while any choice is saved. One exception: an active host relay can
+  carry Rhythm, unless a task choice is saved or the saved model can't be used.
 - **The session scan** does not run while a model choice is saved. It would otherwise build the legacy `router.json`
   router.
 - **With a saved messages choice:**

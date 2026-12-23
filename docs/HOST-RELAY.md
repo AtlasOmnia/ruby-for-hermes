@@ -32,7 +32,18 @@ export HERMES_PY="$HOME/.hermes/hermes-agent/venv/bin/python"
    that exact destination. Never refresh it from `status` in a poll loop: a later selection may belong to another
    conversation. Reconfigure the host explicitly when changing destinations.
 3. **Take pending handoffs and deliver them.** The host polls `rubyctl relay take --generation N` (at most `--limit 8`, default 1).
-   Missing generations are refused; stale generations return no handoffs and consume nothing. Check each item's
+   A limit outside 1 to 8 is refused with `{"error": "invalid_limit"}` and exit status 1, and nothing is taken.
+   Missing generations are refused (`generation_required`). A generation that is not the current one (the relay was
+   re-pointed or set up again since you saved it) is refused with `{"error": "generation_mismatch"}` and exit status 1,
+   and nothing is taken. Treat it as "stop delivering", not as "nothing to send": read `rubyctl relay status` and
+   reconfigure the host explicitly for the destination that the new generation belongs to; do not just adopt the new
+   number. An empty `{"handoffs": []}` with exit status 0 means nothing can be handed off right now: there is nothing to
+   send, or the relay is off or disabled, or its state cannot be read (for example after a copy or restore widened the
+   state file's permissions), or Ruby cannot open its relay ledger (`host-relay.sqlite3` is a link, not a file, or
+   readable by others). `rubyctl relay status` tells which (`state` is `active`, `disabled`, `off` or `invalid`; an
+   unusable state file or ledger reads `invalid`); poll again later. If `host-relay.sqlite3` is readable by others, run
+   `chmod 600` on it first: `disable` and `disconnect` refuse with `unsafe_storage` until then. A ledger that is busy at that moment (another Ruby
+   command is writing it) or damaged inside also answers `[]` while status stays `active`. Check each item's
    `generation` against the saved destination before sending. Each item also has `ref`, `tag`, `text`, `expires_at` and `deliver_by`. `take` is the only command that returns
    message text, and a handoff is returned only once. The host must deliver promptly, before `deliver_by` (10 minutes after `take`
    or the offer's expiry, whichever comes first), or decline. Every Ruby send gate (mode, HOLD, quiet hours/DND, budget, duplicate, WORK

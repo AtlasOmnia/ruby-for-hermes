@@ -57,6 +57,24 @@ Beta 6 model4: with an explicit Hermes model route (``router.json`` ``"client": 
 budget and network check runs there) and step 4 names its scope (``purpose="judge"``) and the prompt's WORK /
 local-only taint (``restricted``), so a cloud route refuses a tainted snapshot before any request. A refusal ends the
 tick ``failed`` / ``router:error:refused:<code>``; nothing is judged and nothing falls back.
+Issue #3 (owner decision): on a route treated as remote (anything but a reviewed local one) the check-in leaves out,
+before the request is built, what the overnight dream leaves out: records and learned facts without an explicit
+personal / business lane, marked ``local_only`` or ``pointer_only``, or holding a secret Ruby recognises
+(``_may_leave``, the one rule the rhythm slots use too), earlier messages that are WORK or of unknown taint
+(``threads.tainted``) or in which Ruby recognises a secret (``_holds_secret`` over the whole thread: her earlier text,
+the user's reply, what changed since; review 7), and patterns about WORK (``learn.may_leave``). The rest is judged; the count is a gate note
+``work_excluded:<n>``. Left-out records count as unreviewed, so no "nothing else" claim passes over them (§7.1, as for
+records omitted for length), and the prompt then carries one fixed note (``prompt.LEFT_OUT_NOTE``; no count, no
+names) that the list is not complete. Opaque identifiers (``_ID_KEYS``) are not read for secrets. With no record
+left -- at the first collect or at any re-collect -- the tick ends ``gated_silent`` / ``all_work_excluded`` (no
+request; held records as with ``_all_held``). The refusal above stays the backstop for anything still restricted.
+Review 10: before each hosted request is sent (the first one, the stale re-judge, the refocus) the request as built is
+read whole once more with the router's final secret check (``router.holds_secret``). If Ruby recognises a secret in
+it, it is rebuilt without any earlier-message thread; if it still holds one, also without the records and learned
+facts whose own rendered text holds one (``_rendered_secret``); then also without the whole learned profile, the
+steering page, the preferences and the prep note (``SECRET_STEPS``) -- each counted in ``work_excluded:<n>``, the
+step reached as ``secret_rebuild:<1-3>``; no record left = ``all_work_excluded``. What that cannot clean is refused by
+the router (``refused:secret_detected``).
 Opt-in ``openai-local`` client (Ollama, LM Studio, ...): step 3 also waits with ``router.wait_available``. The server can
 show that the model is available, never that it is idle, so nothing here records a free slot; the GPU lease, offline
 grace, deadlines, retries and skip reasons are those of the llama.cpp client. A snapshot too long for one message of
@@ -141,11 +159,11 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 from . import am_reconcile, schedule_evidence
-from . import (acting, actions, caps, changes, commitments, controls, cooldown, findings, handling, judge, learned,
-               local_chat, planning_policy, patterns, prompt, questions, saferender, sender, snapshot, steering, store,
-               suggestions, task_sources, threads, validate, wake)
+from . import (acting, actions, caps, changes, commitments, controls, cooldown, findings, handling, judge, learn,
+               learned, local_chat, planning_policy, patterns, prompt, questions, saferender, secrets, sender,
+               snapshot, steering, store, suggestions, task_sources, threads, validate, wake)
 from .collectors import base, mail_wider
-from .router import Router
+from .router import HOSTED_ID_KEYS, Router, holds_secret as _request_holds_secret, opaque_ids as _opaque_ids
 from .schedule import WEEKDAY_LANES, current_zone, band_at, to_local, to_utc, weekday_lane_ok
 
 QUESTION_REPEAT_DAYS = questions.REPEAT_DAYS
@@ -717,6 +735,26 @@ def _run(conn, rec: dict, snapper: "_Snap", *, cfg: dict, jcfg: dict, router, no
     grace = float(jcfg.get("offline_grace_s", judge.DEFAULTS["offline_grace_s"]))  # S14.3; capped by remaining()
     hermes = isinstance(router, Router) and router.hermes is not None   # Beta 6 model4 (see the docstring)
     local = isinstance(router, Router) and router.local   # openai-local: available, never provably idle
+    # issue #3: a route treated as remote sees only what may leave (docstring); a reviewed local route sees everything
+    hosted = hermes and getattr(router.hermes, "location", None) != "local"
+    left_out: dict = {}
+    cut = {"level": 0}   # review 10: how far the secret rebuild (``safe_view``) went: 0 none ... 3 (SECRET_STEPS)
+
+    def nothing_to_share(records, hb, at) -> bool:
+        """issue #3: no record may leave, or every one that may is held back: the tick ends with no request."""
+        if not hosted:
+            return False
+        kept = [r for r in records if _may_leave(r)]
+        if not kept:
+            _finish(rec, "gated_silent", "all_work_excluded", "silent", at)
+            return True
+        if _all_held(kept, hb, rec):
+            _finish(rec, "gated_silent", _held_reason(hb), "silent", at)
+            return True
+        return False
+
+    if nothing_to_share(records, hb, now):
+        return
     try:
         pre = (router.wait_available if hermes or local else router.wait_ready)(remaining(), offline_grace_s=grace)
     except Exception as exc:  # noqa: BLE001
@@ -741,6 +779,8 @@ def _run(conn, rec: dict, snapper: "_Snap", *, cfg: dict, jcfg: dict, router, no
         if _all_held(records, hb, rec):
             _finish(rec, "gated_silent", _held_reason(hb), "silent", cur())
             return
+        if nothing_to_share(records, hb, cur()):
+            return
 
     label = snapper.label
     refocused = False
@@ -764,31 +804,80 @@ def _run(conn, rec: dict, snapper: "_Snap", *, cfg: dict, jcfg: dict, router, no
             # NOT NOW caps before sorting. Reorder only the render input, never
             # the ordinary exclusions used to select rows for reassessment.
             hb = {**{ref: hb[ref] for ref in promote if ref in hb}, **hb}
+        facts = snapper.facts
+        if hosted:   # issue #3: left out before the request is built, so it never holds them
+            kept = [r for r in records if _may_leave(r)]
+            facts = [f for f in facts if _may_leave(f)]
+            if cut["level"] >= 2:   # review 10: and those whose rendered text holds a secret (fields read together)
+                kept = [r for r in kept if not _rendered_secret(prompt.render_record(r, None, True), _opaque_ids([r]))]
+                facts = [f for f in facts if not _rendered_secret(prompt._profile_line(prompt._fact_dict(f)))]
+            if cut["level"] >= 3:   # review 10: then the whole learned profile
+                facts = []
+            out = {"records": len(records) - len(kept), "facts": len(snapper.facts) - len(facts)}
+            records = kept
         try:  # S14.4: what Ruby already said about the records (a thread problem never breaks a tick)
             th = threads.collect(conn, records, cur(), shadow=snapper.shadow, days=tdays) if tchars > 0 else {}
         except Exception:  # noqa: BLE001
             th = {}
+        hints = _hints(conn, records, cur(), jcfg)
+        if hosted:
+            # review 7 / 9: a thread in which Ruby recognises a secret (her earlier text, the reply, what changed
+            # since) is left out whole, as a WORK one is: decided by threads.collect on the whole stored values, before
+            # the cut (``secret``; no key = left out), and again on what would be shown
+            shared = {} if cut["level"] >= 1 else {
+                ref: t for ref, t in th.items() if not threads.tainted(th, [ref]) and not t.get("secret", True)
+                and not _holds_secret(t)}
+            kept_hints = [h for h in hints if _pattern_may_leave(h)]
+            out.update(threads=len(th) - len(shared), patterns=len(hints) - len(kept_hints))
+            th, hints = shared, kept_hints
+            left_out.clear()
+            left_out.update(out)
         ceff, _ = controls.for_conn(conn, cur())
         if preview is None:   # T3: the live path uses the tick's one level read
             support = snapper.level
         else:   # Synthetic preview opt-in only (T2): the host's trusted effective template level (None = base rules).
             level = getattr(preview, "rules_level", None)
             support = level() if level is not None and snapper.shadow and not isinstance(router, Router) else None
-        return prompt.build(records, cur(), band=band_name, facts=snapper.facts, changed=g.changed,
-                         preferences=ceff.preferences_prompt() if ceff is not None else None,
+        prefs = ceff.preferences_prompt() if ceff is not None else None
+        page, prep = steer, (_prep_ready(conn, data, cur()) if support and snapper.lookup else None)
+        if hosted and cut["level"] >= 3:   # review 10: also the steering page, the preferences and the prep note
+            out["context"] = sum(x is not None for x in (page, prefs, prep))
+            page = prefs = prep = None
+            left_out.update(out)
+        return prompt.build(records, cur(), band=band_name, facts=facts, changed=g.changed,
+                         preferences=prefs,
                          questions_left=questions_left(conn, cur(), snapper.level),
                          max_chars=int(jcfg["snapshot_chars"]) if chars is None else chars,
-                         hints=_hints(conn, records, cur(), jcfg), hint_k=int(jcfg["pattern_hints"]),
+                         hints=hints, hint_k=int(jcfg["pattern_hints"]),
                          hint_chars=int(jcfg["pattern_hint_chars"]), lane_label=label,
                          profile_chars=int(jcfg.get("profile_chars", prompt.PROFILE_CHARS)), threads=th,
-                         thread_chars=tchars, held_back=hb, steering=steer,
+                         thread_chars=tchars, held_back=hb, steering=page,
+                         left_out=bool(hosted and out["records"]),   # issue #3: a fixed note, never a count
                          **({"level": support} if support else {}),
                          **({"day_suggestion": True} if support and snapper.suggest else {}),
-                         **({"event_lookup": True, "prep_ready": _prep_ready(conn, data, cur())}
-                            if support and snapper.lookup else {}))
+                         **({"event_lookup": True, "prep_ready": prep} if support and snapper.lookup else {}))
+
+    def safe_view(records, g, hb):
+        """Review 10: a hosted request in which the router's final check recognises a secret is rebuilt, step by step
+        (:data:`SECRET_STEPS`): without any earlier-message thread; then also without the records / facts whose
+        rendered text holds one; then also without the learned profile, steering page, preferences and prep note."""
+        cut["level"] = 0
+        p = build_view(records, g, hb)
+        for level in SECRET_STEPS:
+            ids = _opaque_ids(p.refs.values())
+            if not hosted or not _request_holds_secret([m["content"] for m in p.messages], ids):
+                break
+            cut["level"] = level
+            p = build_view(records, g, hb)
+        return p
 
     while True:
-        p = build_view(records, g, hb)
+        p = safe_view(records, g, hb)
+        if hosted and cut["level"]:   # review 10: how far the rebuild went (a number, never what)
+            rec["gate_reason"] = _gate_note(rec.get("gate_reason"), f"secret_rebuild:{cut['level']}")
+        if hosted and cut["level"] >= 2 and not p.refs:   # review 10: nothing left that may leave: no request
+            _finish(rec, "gated_silent", "all_work_excluded", "silent", cur())
+            return
         if local and len(p.messages[-1]["content"]) > local_chat.MAX_MESSAGE_CHARS:
             p = build_view(records, g, hb, _local_chars(p, steer))
         if preview is not None:
@@ -810,7 +899,10 @@ def _run(conn, rec: dict, snapper: "_Snap", *, cfg: dict, jcfg: dict, router, no
                    dropped_by_source=p.dropped_by_source, profile_facts_total=p.profile_facts_total,
                    profile_facts_shown=p.profile_facts_shown, profile_chars=p.profile_chars,  # S14.1: counts only
                    thread_items_shown=p.thread_items_shown, thread_chars=p.thread_chars)     # S14.4: counts only
-        route_kw = {"purpose": "judge", "restricted": bool(p.work_taint)} if hermes else {}
+        if hosted and sum(left_out.values()):   # issue #3: how much was left out (a count, never what)
+            rec["gate_reason"] = _gate_note(rec.get("gate_reason"), f"work_excluded:{sum(left_out.values())}")
+        route_kw = {"purpose": "judge", "restricted": bool(p.work_taint),
+                    "opaque_ids": _opaque_ids(p.refs.values())} if hermes else {}
         ctx = ctx if requests == 0 else None   # a second request never carries context
         if ctx is not None:
             route_kw["prepare"] = ctx.prepare
@@ -862,6 +954,8 @@ def _run(conn, rec: dict, snapper: "_Snap", *, cfg: dict, jcfg: dict, router, no
             hb = _spent(conn, records, cur(), cfg, snapper.level, _held_back(conn, records, cur(), cfg, jcfg))
             if _all_held(records, hb, rec):
                 _finish(rec, "gated_silent", _held_reason(hb), "silent", cur())
+                return
+            if nothing_to_share(records, hb, cur()):
                 return
             continue
         own_text = j.text   # what the model wrote, before a settled context answer gets the code's wording
@@ -1268,7 +1362,9 @@ def _run(conn, rec: dict, snapper: "_Snap", *, cfg: dict, jcfg: dict, router, no
 
     def complete_view(rows):
         sources = (rec.get("coverage") or {}).get("sources")
-        return findings.complete(findings.gaps(sources, rows, dropped=p.dropped, ccfg=snapper.ccfg))
+        # issue #3: records left out for a hosted route were not reviewed either, like those omitted for length
+        dropped = p.dropped + left_out.get("records", 0)
+        return findings.complete(findings.gaps(sources, rows, dropped=dropped, ccfg=snapper.ccfg))
 
     if absence and not complete_view(records):
         # goals-ideas-v1 §7.1: a "nothing else / none / all clear" finding over a failed source, a missing body or
@@ -1715,6 +1811,59 @@ def _all_held(records: list, held: dict, rec: dict) -> bool:
 def _held_reason(hb: dict) -> str:
     """``all_held_back:<reasons>`` — e.g. ``all_held_back:cooldown`` or ``all_held_back:cooldown+handling``."""
     return "all_held_back:" + "+".join(sorted(set(hb.values())))
+
+
+# Issue #3: what a check-in or a rhythm slot may show a Hermes route treated as remote -- the one rule both use
+# (``rhythm`` imports it) and the overnight dream's (``dream._may_leave``): an explicit personal / business lane, not
+# local-only, not pointer-only, and no secret Ruby recognises (``secrets.contains``). A record or fact without a lane
+# counts as WORK. The dream checks its own fields (text, title, category, due); a check-in shows every field of a
+# record, so here every string the item holds is checked -- except, at the top of the item, the opaque identifiers
+# the collectors and Ruby write (``_ID_KEYS``): never user text, and a timed recurring Google Calendar instance id
+# (``<series>_<YYYYMMDDTHHMMSSZ>``) looks like a token, so every such event would be left out. The router's final
+# secret gate leaves the same keys unread (one list, ``router.HOSTED_ID_KEYS``).
+HOSTED_LANES = ("personal", "business")
+_ID_KEYS = HOSTED_ID_KEYS
+
+
+def _holds_secret(v) -> bool:
+    if isinstance(v, dict):
+        v = [x for k, x in v.items() if k not in _ID_KEYS]
+    todo = [v]
+    while todo:
+        x = todo.pop()
+        if isinstance(x, str):
+            if secrets.contains(x):
+                return True
+        elif isinstance(x, dict):
+            todo.extend(x.values())
+        elif isinstance(x, (list, tuple)):
+            todo.extend(x)
+    return False
+
+
+# Review 10: the secret rebuild's steps, in order: 1 earlier-message threads (and what changed since); 2 records and
+# learned facts whose own rendered text holds a secret; 3 the whole learned profile, steering page, preferences and
+# prep note. What still holds one is refused by the router (``refused:secret_detected``).
+SECRET_STEPS = (1, 2, 3)
+
+
+def _rendered_secret(text: str, ids=()) -> bool:
+    """Review 10: the router's final secret check on one rendered record / fact line (its identifiers as ``ids``)."""
+    return _request_holds_secret([text], ids)
+
+
+def _may_leave(x) -> bool:
+    d = x if isinstance(x, dict) else dict(x)
+    return d.get("lane") in HOSTED_LANES and not d.get("local_only") and not d.get("pointer_only") and \
+        not _holds_secret(d)
+
+
+def _pattern_may_leave(hit) -> bool:
+    """A matched pattern (``patterns.Hit``) may be shown to that route: never one about WORK (``learn.may_leave``)."""
+    try:
+        return learn.may_leave(hit.pattern)
+    except Exception:  # noqa: BLE001 — a pattern that cannot be checked stays on this computer
+        return False
 
 
 def _gate_note(reason, note: str) -> str:

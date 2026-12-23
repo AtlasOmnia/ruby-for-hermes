@@ -25,7 +25,8 @@ Flow (every step re-checks the route and the existing send gates; nothing grants
 3. The host runs :func:`take` (``rubyctl relay take --generation N``): one ``BEGIN IMMEDIATE`` transaction through
    ``native_offers.take_rows`` (same lapses and gates as the notice job) returns the live texts once, each with a
    ``deliver_by`` (:data:`DELIVER_WINDOW` after the take, never past the offer's expiry): the gates were checked at
-   the take, so the host must deliver promptly or decline.
+   the take, so the host must deliver promptly or decline. A ``--generation`` that is not the current one is refused
+   (``generation_mismatch``, nothing taken), never answered like "nothing to send".
 4. The host reports each taken handoff exactly once: :func:`confirm` with the evidence it actually has -- the
    platform message id(s) it got back, or (``evidence="host_ack"``) its delivery layer's positive acknowledgement
    without an id -- and the time it delivered (``deliveries.status = confirmed``, ``error = relay:confirmed``, like
@@ -218,15 +219,45 @@ def _check_data(data) -> Path:
 
 
 def status(data) -> dict:
-    """``{"state", "host", "platform", "generation"}``; never the target or any identity. Writes nothing."""
+    """``{"state", "host", "platform", "generation"}``; never the target or any identity. Writes nothing. A relay
+    whose ledger :func:`_ledger` would refuse reads ``invalid`` too: ``take`` cannot hand anything off then."""
+    invalid = {"state": "invalid", "host": "", "platform": "", "generation": 0}
     try:
         doc = _read(Path(data))
     except RelayError:
-        return {"state": "invalid", "host": "", "platform": "", "generation": 0}
+        return invalid
     if doc is None:
         return {"state": "off", "host": "", "platform": "", "generation": 0}
+    if _ledger_refused(Path(data)):
+        return invalid
     return {"state": "active" if doc["enabled"] else "disabled", "host": doc["host"], "platform": doc["platform"],
             "generation": doc["generation"]}
+
+
+def _ledger_refused(data: Path) -> bool:
+    """The checks :func:`_ledger` makes on an existing ledger, without creating or opening it: a link, a non-file,
+    unsafe permissions or an unreadable entry. An absent ledger is not refused (``take`` creates it owner-only)."""
+    import stat as _stat
+    p = Path(data) / LEDGER_FILE
+    try:
+        st = p.lstat()
+    except FileNotFoundError:
+        return False
+    except OSError:
+        return True
+    if not _stat.S_ISREG(st.st_mode) or (os.name == "posix" and st.st_mode & 0o077):
+        return True
+    if os.name == "nt":
+        from .missions import permissions
+        try:
+            permissions.check_dir(p.parent)
+            if not permissions.check_file(p):
+                return True
+            for suffix in ("-journal", "-wal", "-shm"):
+                permissions.check_file(p.with_name(p.name + suffix))  # absent is fine
+        except (permissions.UnsafeStorage, OSError):
+            return True
+    return False
 
 
 def _confirm_code(d: Path, host: str, platform: str, target_sha256: str) -> str:
@@ -550,8 +581,10 @@ def _sweep(conn, lconn, now: datetime) -> None:
 
 def take(conn, *, data, now: datetime, generation: int | None = None, limit: int = 1) -> list[dict]:
     """The live handoffs pinned to the active relay, consumed once (at most ``limit``, oldest first; the rest stay
-    pending): ``[{"generation", "ref", "tag", "text", "expires_at", "deliver_by"}]``. Never raises; any error is ``[]`` with nothing
-    consumed."""
+    pending): ``[{"generation", "ref", "tag", "text", "expires_at", "deliver_by"}]``; ``[]`` means nothing to send.
+    A ``generation`` that is not the relay's current one (re-pointed, or set up again since the host saved it) raises
+    :class:`RelayError` ``generation_mismatch`` with nothing consumed, so it never reads as "nothing to send"; the host
+    re-reads ``relay status``. Any other error is ``[]`` with nothing consumed."""
     try:
         d = Path(data)
         _owned(conn, d)
@@ -575,8 +608,10 @@ def take(conn, *, data, now: datetime, generation: int | None = None, limit: int
         try:
             lconn.execute("BEGIN IMMEDIATE")
             doc = _read(d)
-            if not doc or not doc["enabled"] or doc["generation"] != generation or _max_generation(lconn) != generation:
+            if doc and (doc["generation"] != generation or _max_generation(lconn) != generation):
                 raise RelayError("generation_mismatch")
+            if not doc or not doc["enabled"]:
+                raise RelayError("not_active")
             r = _route_for(d)
             if r.fingerprint != _fingerprint(d, doc):
                 raise RelayError("generation_mismatch")
@@ -593,11 +628,13 @@ def take(conn, *, data, now: datetime, generation: int | None = None, limit: int
                             "expires_at": x["expires_at"], "deliver_by": _iso(by)})
             lconn.execute("COMMIT")
             conn.execute("COMMIT")
-        except Exception:  # noqa: BLE001
+        except Exception as exc:  # noqa: BLE001
             if lconn.in_transaction:
                 lconn.execute("ROLLBACK")
             if conn.in_transaction:
                 conn.execute("ROLLBACK")
+            if isinstance(exc, RelayError) and exc.args == ("generation_mismatch",):
+                raise RelayError("generation_mismatch") from None   # after the rollback: nothing consumed
             return []
         return out
     finally:

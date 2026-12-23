@@ -176,10 +176,11 @@ def test_http_error_is_a_failure(setup):
     (200, raw({"choices": [{"index": 0, "finish_reason": "length",
                             "message": {"role": "assistant", "content": "", "reasoning": "still thinking"}}]})),
 ], ids=["prose", "html", "schema-extra", "tool-call", "choice-extra", "cut-off"])
-def test_unusable_replies_are_invalid_and_do_not_consume_the_slot(setup, reply):
+def test_unusable_replies_are_invalid_and_do_not_consume_the_slot(setup, reply, request):
     data = setup()
     rec, t = run(T0, {"todoist": [TASK]}, server(reply))
-    assert (rec["decision"], rec["reason"], rec["outcome"]) == ("failed", "invalid:schema", "failed")
+    reason = "truncated" if request.node.callspec.id == "cut-off" else "invalid:schema"   # #33: named as on llama.cpp
+    assert (rec["decision"], rec["reason"], rec["outcome"]) == ("failed", reason, "failed")
     assert len(posts(t)) == 1 and ttj.rows(data, "SELECT id FROM offers") == []
     assert outage.classify(saved(data)) == "ok"   # the server answered: not an outage
     assert run(T0 + timedelta(minutes=10), {"todoist": [TASK]}, server(OFFER))[0]["decision"] == "offer"

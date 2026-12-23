@@ -3,7 +3,11 @@
 ``build_request`` encodes a bounded, non-streaming plain chat for the fixed loopback endpoint
 ``http://127.0.0.1:{port}/v1/chat/completions``. ``parse_response`` returns only bounded assistant text and rejects
 anything that looks like a tool or function call, a streamed or truncated answer, or an ambiguous document. Transport
-is owned by the caller. Every ``ValueError`` names a category only and never echoes input content.
+is owned by the caller. Every ``ValueError`` names a category only and never echoes input content. A clean assistant
+reply that stopped at the length limit (``finish_reason`` ``length``) is refused by ``parse_response`` as
+:data:`CUT_OFF` (issue #33), so the caller can tell a cut-off apart from any other refusal. ``parse_reply`` runs the
+same checks and returns such a reply's text with a cut-off flag instead, so the router can accept a whole answer that
+happened to end at the limit (as the llama.cpp client does) and read nothing from a partial one.
 """
 from __future__ import annotations
 
@@ -20,6 +24,7 @@ MAX_RESPONSE_BYTES = 262_144
 MAX_REPLY_CHARS = 16_384
 
 ROLES = ("system", "user", "assistant")
+CUT_OFF = "local_chat: cut off at the length limit"
 _MODEL_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/-]*")
 _SCHEMA_NAME_RE = re.compile(r"[A-Za-z0-9_-]{1,64}")
 _CONTROL_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
@@ -120,6 +125,16 @@ def _empty(value) -> bool:
 
 def parse_response(raw: bytes) -> str:
     """Return the assistant text of one complete, tool-free, non-streamed chat completion."""
+    text, cut = parse_reply(raw)
+    if cut:
+        raise ValueError(CUT_OFF)
+    return text
+
+
+def parse_reply(raw: bytes) -> tuple[str, bool]:
+    """Like :func:`parse_response`, but a reply that stopped at the length limit is returned as ``(text, True)``
+    (``""`` when it has no content) after every other check, so the caller can tell whether it still holds a whole
+    answer (issue #33). Any other reply is ``(text, False)``."""
     if type(raw) is not bytes:
         raise _fail("response not bytes")
     if len(raw) > MAX_RESPONSE_BYTES:
@@ -145,7 +160,8 @@ def parse_response(raw: bytes) -> str:
         raise _fail("invalid choice")
     if choice.get("index", 0) != 0 or type(choice.get("index", 0)) is not int:
         raise _fail("invalid choice index")
-    if choice.get("finish_reason") != "stop":
+    finish = choice.get("finish_reason")
+    if finish not in ("stop", "length"):
         raise _fail("incomplete or tool finish")
     message = choice.get("message")
     if not isinstance(message, dict) or not set(message) <= _MESSAGE_KEYS:
@@ -156,8 +172,14 @@ def parse_response(raw: bytes) -> str:
         if not _empty(message.get(key)):
             raise _fail("tool or non-text output")
     content = message.get("content")
+    if finish == "length":   # every check above still applies; empty content (all reasoning) is a cut-off too
+        if content is not None and not _plain_text(content, MAX_REPLY_CHARS):
+            raise _fail("invalid assistant text")
+        if content is not None and _TOOL_MARKUP_RE.search(content):
+            raise _fail("tool markup in text")
+        return content or "", True
     if not _plain_text(content, MAX_REPLY_CHARS) or not content.strip():
         raise _fail("invalid assistant text")
     if _TOOL_MARKUP_RE.search(content):
         raise _fail("tool markup in text")
-    return content
+    return content, False

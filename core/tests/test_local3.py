@@ -209,7 +209,8 @@ def test_reasoning_and_think_block_are_dropped():
     ((200, reply_raw(tool_calls=[{"id": "1", "type": "function", "function": {"name": "x", "arguments": "{}"}}])),
      "local_chat: tool or non-text output"),
     ((200, reply_raw('<tool_call>{"name":"x"}</tool_call>')), "local_chat: tool markup in text"),
-    ((200, reply_raw().replace(b'"stop"', b'"length"')), "local_chat: incomplete or tool finish"),
+    ((200, reply_raw('{"items": ["alp').replace(b'"stop"', b'"length"')), "truncated"),   # #33: as llama.cpp says
+    ((200, reply_raw().replace(b'"stop"', b'"tool_calls"')), "local_chat: incomplete or tool finish"),
     ((200, b'{"choices": [], "choices": []}'), "local_chat: duplicate key"),
     ((200, b"not json"), "local_chat: response not json"),
     ((200, b"data: {}\n\n"), "local_chat: response not json"),
@@ -223,6 +224,14 @@ def test_malformed_replies_are_invalid_output_never_data(resp, error):
     res = r.complete(MSGS, SCHEMA, deadline_s=30, transport_retries=1)
     assert (res.outcome, res.error, res.data) == ("invalid_output", error, None)
     assert sum(1 for c in t.calls if c[0] == "POST") == 1   # answered: never re-sent, nowhere else
+
+
+def test_a_whole_answer_that_ends_at_the_length_limit_is_read_as_on_llama_cpp():
+    """#33 round 2 (L1): the reply is parsed before it is called cut off; only a partial answer is ``truncated``."""
+    r, _, _ = client({"GET /v1/models": [(200, models_raw(MODEL))],
+                      "POST /v1/chat/completions": [(200, reply_raw().replace(b'"stop"', b'"length"'))]})
+    res = r.complete(MSGS, SCHEMA, deadline_s=30)
+    assert (res.outcome, res.error, res.data) == ("ok", None, GOOD)
 
 
 @pytest.mark.parametrize("code", [301, 302, 307, 308])

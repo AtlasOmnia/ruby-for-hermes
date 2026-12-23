@@ -388,9 +388,11 @@ def test_scheduled_tick_reaches_the_host_issued_plugin_llm_and_every_gate_stops_
     assert back["calls"] == 1, back
 
     # 8. privacy10 F1: WORK-lane content (a Hermes Kanban card) never leaves on this potentially remote route.
+    # Issue #3: the card is left out and the rest of the check-in (the bill) is still judged.
     w.seed()
     work = w.fire()
-    assert work["calls"] == 0 and work["reason"] == "router:error:refused:privacy_excluded", work
+    assert work["calls"] == 1 and "privacy_excluded" not in json.dumps(work), work
+    assert ep.requests[-1]["bill"] is True
     assert not any(r["card"] for r in ep.requests)
 
     # The tick rows stay content-free.

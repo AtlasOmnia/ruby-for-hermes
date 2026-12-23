@@ -71,9 +71,16 @@ def guarded(source: str, fn: Callable[[], Result]) -> Result:
 
 
 def clip(value, limit: int = MAX_TEXT) -> str | None:
+    """``value`` on one line, cut to ``limit``. Review 10: a value that must be cut is scrubbed whole first
+    (``secrets.scrub``), so the cut never keeps an unrecognisable piece of a secret; an uncut value is unchanged (a
+    recognised secret in it still keeps its item from a hosted route)."""
     if value is None:
         return None
     text = " ".join(str(value).split())
+    if len(text) <= limit:
+        return text
+    from .. import secrets   # only on a cut: Controls' provider snapshot (PROVIDER_TRUST) holds this file, not secrets
+    text = " ".join(secrets.scrub(text).split())
     return text if len(text) <= limit else text[: limit - 1] + "…"
 
 

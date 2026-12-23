@@ -6,7 +6,7 @@ For example, suppose tomorrow’s garden club agenda says “Choose a planting d
 
 ## Before you turn it on
 
-- Use the Beta 8 Ruby core with Hermes and Ruby Controls 0.8.0. The panel alone can’t run checks. Start with [macOS setup](QUICKSTART.md) or [Linux and Docker](LINUX.md). [Windows 11](WINDOWS.md) is a practice preview.
+- Use the current versions of Ruby and Ruby Controls together. The panel alone can’t run checks. Start with [macOS setup](QUICKSTART.md) or [Linux and Docker](LINUX.md). [Windows 11](WINDOWS.md) is a practice preview.
 - Ruby looks at a recent snapshot of personal calendar entries and dated tasks. It skips work and local-only records. Related task titles and mail subjects may be included in the local request. Approving briefs doesn’t connect an account or grant access to new sources.
 - Checks can use up to **12 local model requests per scheduled run**. Briefs don’t search the web or send your preview to a messaging service. You don’t need to connect a phone.
 

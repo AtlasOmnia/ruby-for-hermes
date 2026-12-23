@@ -123,6 +123,15 @@ def disconnect(data, revision):
     if not st["selected"]:
         raise ValueError("not_selected")
     _write(data, {"generation": st["generation"] + 1, "selected": "", "token": "", "held": True})
+
+
+def resume(data, revision):
+    view, st, _ = _view(data)
+    if revision != view["revision"]:
+        raise ValueError("stale_revision")
+    if view["state"] != "held":
+        raise ValueError("nothing_to_change")
+    os.unlink(Path(data) / STATE)
 '''
 
 
@@ -274,6 +283,20 @@ def test_disconnect_holds_and_a_replayed_revision_is_refused(host, checkout):
     assert _status(client, auth) == held
 
 
+def test_resume_ends_only_the_reviewed_hold(host, checkout):
+    client, auth = host
+    first = _status(client, auth)
+    r = _post(client, auth, op="resume", revision=first["revision"])           # nothing is on hold
+    assert r.json() == {"ok": False, "code": "nothing_to_change"}
+    tg = next(o for o in first["options"] if o["platform"] == "telegram")
+    active = _post(client, auth, op="select", platform="telegram", code=tg["code"]).json()
+    held = _post(client, auth, op="disconnect", revision=active["revision"]).json()
+    r = _post(client, auth, op="resume", revision=active["revision"])
+    assert r.status_code == 409 and r.json()["code"] == "stale_revision"
+    r = _post(client, auth, op="resume", revision=held["revision"])
+    assert r.status_code == 200 and set(r.json()) == STATUS_KEYS and r.json()["state"] == "off"
+
+
 def test_a_forged_code_is_refused_without_a_write(host, checkout):
     client, auth = host
     before = _listing()
@@ -292,6 +315,8 @@ def test_a_forged_code_is_refused_without_a_write(host, checkout):
     ({"op": "select", "platform": "telegram", "code": "a" * 64, "token": "telegram:1"}, 400, "invalid:payload"),
     ({"op": "select", "platform": "telegram"}, 400, "invalid:payload"),
     ({"op": "disconnect", "revision": "a" * 64, "platform": "telegram"}, 400, "invalid:payload"),
+    ({"op": "resume", "revision": "a" * 64, "platform": "telegram"}, 400, "invalid:payload"),
+    ({"op": "resume", "revision": "../" * 10}, 400, "invalid:revision"),
     ({"op": "select", "platform": "telegram:-1001234567890", "code": "a" * 64}, 400, "invalid:platform"),
     ({"op": "select", "platform": "Telegram", "code": "a" * 64}, 400, "invalid:platform"),
     ({"op": "select", "platform": "@someone", "code": "a" * 64}, 400, "invalid:platform"),

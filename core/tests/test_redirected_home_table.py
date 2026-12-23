@@ -84,6 +84,7 @@ TABLE = [
     ("refuse", MAIN, None, ("notices", "status")),
     ("refuse", MAIN, None, ("notices", "select", "telegram", "--confirm", "0000")),
     ("refuse", MAIN, None, ("notices", "disconnect", "--revision", "r0")),
+    ("refuse", MAIN, None, ("notices", "resume", "--revision", "r0")),
     ("refuse", MAIN, None, ("notices", "review")),
     ("refuse", MAIN, None, ("notices", "feedback", "T1", "helpful")),
     ("refuse", JSON, None, ("notices", "api")),

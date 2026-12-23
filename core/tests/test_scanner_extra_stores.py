@@ -292,4 +292,4 @@ def test_extra_store_scan_end_to_end(root, data_dir):
 
 
 def test_extract_prompt_explains_cron_briefings():
-    assert "cron" in extract.SYSTEM and extract.PROMPT_VERSION == "extract-v3"  # S14: + kind energy
+    assert "cron" in extract.SYSTEM and extract.PROMPT_VERSION == "extract-v4"  # S14: + kind energy; #33: item limit

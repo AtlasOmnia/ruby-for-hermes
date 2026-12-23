@@ -27,6 +27,14 @@ RAN_DECISIONS = ("ran_noop", "gated_silent", "model_silent", "offer", "question"
                  "skipped_offline")
 ERROR_FIELDS = ("invalid_model_output", "validator_rejections", "send_failures", "eta_errors", "scan_errors")
 SENT_STATES = ("confirmed", "resolved")
+# Rows and items each scan left out on purpose (``scans.stores``, per store): Hermes notices and bare skill turns, reply
+# quotes alone, repeated copies, group messages not clearly the owner's, items past the per-answer limit, and single
+# messages whose answer was cut off. Summed per day as counts only.
+SCAN_SKIPS = ("notice_skipped", "quote_only", "speaker_unclear", "repeated", "over_limit_dropped", "truncated_skipped")
+# scan_tick.DONE_OUTCOMES: a failed attempt keeps the watermark, so the retry reads (and counts) the same rows again.
+SCAN_COMMITTED = ("ok", "partial")
+# Counted when the scan moved the watermark past the message, in any attempt (a failed one too): no retry sees it again.
+SCAN_MOVED = ("over_limit_dropped", "truncated_skipped")
 SCAN_OUTCOMES = ("ok", "partial", "failed", "busy_timeout", "offline", "timeout", "http_error", "model_missing",
                  "error", "config_invalid")
 SCAN_ERROR_OUTCOMES = ("failed", "partial", "error", "config_invalid", "model_missing", "http_error")
@@ -248,10 +256,13 @@ def build(conn, now: datetime, cfg: dict, hold: bool, jcfg: dict | None = None) 
 
     # Outbound secret gate (counts only): validator rejections, refused cloud asks, learned facts never stored.
     secret_facts = 0
-    for row in conn.execute("SELECT stores, memory FROM scans WHERE local_date = ?", (day,)):
+    scan_skipped = dict.fromkeys(SCAN_SKIPS, 0)
+    for row in conn.execute("SELECT stores, memory, outcome FROM scans WHERE local_date = ?", (day,)):
         stores = _json(row["stores"])
         if isinstance(stores, dict):
             secret_facts += sum(_count(v, "secret_facts_blocked") for v in stores.values())
+            for k in SCAN_SKIPS if row["outcome"] in SCAN_COMMITTED else SCAN_MOVED:  # each row once
+                scan_skipped[k] += sum(_count(v, k) for v in stores.values())
         secret_facts += _count(_json(row["memory"]), "secret_facts_blocked")
     secret_asks = conn.execute("SELECT count(*) FROM asks WHERE status = 'refused' AND reason = 'secret' "
                                "AND asked_at >= ? AND asked_at < ?", (lo, hi)).fetchone()[0]
@@ -317,6 +328,7 @@ def build(conn, now: datetime, cfg: dict, hold: bool, jcfg: dict | None = None) 
                              "by_target": asks["by_target"]},
             "ask_budget": {"used": asks["asked"], "max": asks_mod.DAILY_MAX},
             "scans": scan_by_outcome,
+            "scan_skipped": scan_skipped,
             "scan_wait_ms": scan_wait,
         },
         "success": {

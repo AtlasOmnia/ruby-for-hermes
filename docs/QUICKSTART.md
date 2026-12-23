@@ -74,9 +74,9 @@ For a **no-install preview**, try the [sample briefing](../demo/README.md) inste
    ```
 
    With no Telegram credentials, `status` ends with `telegram admin check skipped: no Telegram credentials / home
-   chat`. The Daily Rhythm (morning brief, midday check, wrap-up) ships `off`. In Beta 3,
-   `status` also prints `firewall: environment none (legacy), strict None, store bound no, live output no_policy`:
-   no `firewall` block is configured, so nothing has changed from beta.2.
+   chat`. The Daily Rhythm (morning brief, midday check, wrap-up) ships `off`
+   ([how to turn it on](USER-GUIDE.md#turn-on-the-daily-messages)). `status` also prints `firewall: environment none (legacy), strict None, store bound no, live output no_policy`:
+   no `firewall` block is configured, which is normal on a new install.
 
 5. Run one tick by hand, the way the paused `[ruby] Tick` job would:
 
@@ -99,7 +99,8 @@ For a **no-install preview**, try the [sample briefing](../demo/README.md) inste
 
    While the hold is on, the tick records `held|HOLD` and changes nothing else.
 
-Steps 7–9 try [new features in Beta 3](../README.md#new-in-beta-3). They use
+Steps 7–9 try [commitments](USER-GUIDE.md#deadlines-and-commitments-in-the-morning-brief),
+[lasting corrections](USER-GUIDE.md#corrections-ruby-keeps) and [demo data](USER-GUIDE.md#keeping-demo-data-apart-opt-in). They use
 fictional data, write only to the throwaway home, send nothing and call no model. Each command prints JSON.
 
 7. Tell Ruby about commitments. The list feeds the morning brief's **Also today** and **This week** lines:
@@ -185,6 +186,15 @@ To see what a prepared morning brief looks like without connecting anything, run
    profile's cron store and enables `ruby_feedback` for that profile only. The root cron store and root plugins
    directory are never touched. A second install is refused; for a newer checkout, follow
    [Upgrading](USER-GUIDE.md#upgrading).
+
+   Install doesn't ask questions while it runs. If you have never saved Ruby's settings, it prints
+   `time zone: not chosen yet`, names your computer's own time zone the way Ruby Controls fills it in (or says it
+   can't read it or can't use it) and says where to choose it: in Ruby Controls,
+   under **Setup → First goal and topics → Open** (filled in with that zone, if you have no goals or notes yet) or under
+   **Schedule**. Nothing is saved until you confirm it there.
+   Until then Ruby uses `America/New_York`. After you save another zone, run
+   `"$HERMES_PY" core/rubyctl.py reschedule` so the evening summary and overnight jobs follow it
+   ([Change Ruby's time zone](USER-GUIDE.md#change-rubys-time-zone)).
 
 3. Configure what Ruby may read. Each file lives in `~/.hermes/profiles/ruby/workspace/`; start from the examples in
    `core/config/` (`collectors.example.json`, `router.example.json`, `judge.example.json`, ...). A missing file means

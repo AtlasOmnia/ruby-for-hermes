@@ -41,6 +41,10 @@ CLOCK_TOLERANCE = timedelta(minutes=5)
 RETRY_BACKOFF = timedelta(minutes=10)
 LEASE_MARGIN = timedelta(seconds=60)
 MAX_LOOP = 200
+# Research found too little material for a useful packet: a settled answer for this version, so it is recorded as
+# its own reason and not retried (the same material gives the same answer; a changed event or catalog is a new
+# version). After a temporary read failure it stays ``transient_error`` with the bounded retry.
+INSUFFICIENT_EVIDENCE = "insufficient_evidence"
 
 ACTIVE = ("proposed", "ready", "running", "verifying", "waiting_approval", "blocked", "retry_at", "needs_review")
 TERMINAL = ("complete", "cancelled", "expired", "failed", "superseded", "undone")
@@ -495,7 +499,9 @@ def _prepare(run: _Run, m, ev: policy.Event, prepare) -> None:
         result = prepare(ev.for_prepare(), gate=mission_gate, now=run.now())
     except Exception as exc:                  # KeyboardInterrupt / SystemExit propagate (the lease then expires)
         transient = isinstance(exc, (TimeoutError, ConnectionError)) or getattr(exc, "transient", False) is True
-        _fail_attempt(run, mid, "transient_error" if transient else "prepare_error", retryable=transient)
+        reason = ("transient_error" if transient else
+                  INSUFFICIENT_EVIDENCE if getattr(exc, "code", None) == INSUFFICIENT_EVIDENCE else "prepare_error")
+        _fail_attempt(run, mid, reason, retryable=transient)
         return
     _checkpoint("prepared")
     if not mission_gate():

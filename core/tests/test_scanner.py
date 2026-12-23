@@ -130,7 +130,7 @@ def test_restricted_session_never_scanned_or_mined(root, monkeypatch, metadata):
     db.msg(clean, 'user', 'visible', t, display_metadata='{}')
     db.close()
     assert texts(read(scfg(root), 'default')) == ['visible']
-    monkeypatch.setattr(scanner, 'load', lambda _: {'stores':[{'profile':'default', 'path':db.path}]})
+    monkeypatch.setattr(scanner, 'load', lambda _: scfg(root))
     assert [row['text'] for row in learn.default_sessions(root)(t-H, NOW)] == ['visible']
 
 

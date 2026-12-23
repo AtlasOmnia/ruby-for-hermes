@@ -28,7 +28,7 @@ import sqlite3
 import unicodedata
 from datetime import datetime, timedelta
 
-from . import learned, store
+from . import learned, secrets, store
 from .schedule import band_at, to_utc
 
 DAILY_MAX = 1
@@ -290,7 +290,8 @@ def _answer(conn, row, via, reply: str, now: datetime) -> dict | None:
     qtext = conn.execute("SELECT text FROM offers WHERE id = ?", (row["offer_id"],)).fetchone()["text"]
     if not _clear_answer(qtext, reply):
         return None
-    fact = f"Asked \"{_clean(qtext)}\"; answered: {reply[:ANSWER_MAX_CHARS]}"
+    # review 10: the whole answer is scrubbed before it is cut, never the other way round
+    fact = f"Asked \"{_clean(qtext)}\"; answered: {secrets.scrub(reply)[:ANSWER_MAX_CHARS]}"
     nowiso = store.iso(now)
     conn.execute("BEGIN IMMEDIATE")
     try:

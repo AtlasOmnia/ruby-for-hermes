@@ -155,7 +155,11 @@ def disclosure(route, account: str, model: str, profile: str, scopes, limits: Li
     uses = ", ".join(sorted(scopes))
     data = ("The snapshot Ruby judges (calendar, task, mail summaries and learned facts it shows the model) is sent."
             if route.location == "local" else
-            "Only snapshots without WORK-lane or local-only content are sent; any request containing them is refused.")
+            "Left out: items marked WORK or local-only, work mail and notes Ruby may only point to, items without a "
+            "lane, patterns learned from WORK, and items in which Ruby recognises a password, key or other secret. "
+            "Ruby's earlier messages about an item, with your replies and what changed since, are left out when they "
+            "may hold work content or such a secret. The rest is sent. Ruby cannot recognise every secret. A request "
+            "that would still hold WORK-lane or local-only content is refused.")
     return "\n".join([
         f"Model choice: route {route.key} ({'reviewed local' if route.location == 'local' else 'treated as remote'}), "
         f"Hermes provider {route.binding}, endpoint {endpoint}, model {model}, profile {profile}.",

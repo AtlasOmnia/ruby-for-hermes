@@ -1,4 +1,4 @@
-# Ruby Controls (plugin 0.11.9, Ruby for Hermes Beta 11.9 source preview)
+# Ruby Controls (plugin 0.11.10, Ruby for Hermes Beta 11.10 source preview)
 
 **TickTick:** [Connect the official server](../docs/TICKTICK.md) through Hermes, then use **Setup → Connections** to opt in to today’s unfinished tasks. Ruby does not edit them.
 
@@ -161,8 +161,8 @@ Try Ruby and this page first with nothing sent on your behalf. These steps touch
    same way before anything is written. Small additions, such as a new goal or a step, apply in one press; the rest
    asks first (see [The page](#the-page)). Goals stay read-only until Ruby's goals switch is on (Controls never
    turns it on; a new install starts with it on, and `rubyctl.py goals on` does it for an existing one). A new user is
-   offered **Give Ruby a starting point** on Home: one goal with its first step, one topic to mention and one to leave
-   alone, saved the same way after one confirm. It can be skipped, and **First goal and topics** under Setup opens it
+   offered **Give Ruby a starting point** on Home: a time zone (if Ruby has never saved settings), one goal with its first step, one
+   topic to mention and one to leave alone, saved the same way after one confirm. It can be skipped, and **First goal and topics** under Setup opens it
    again. A routine never installs, schedules or runs anything until you press **Turn it on** for the named
    schedule; a custom routine's words are stored and shown, never run.
 6. When you are ready, leave practice mode only through Ruby's own named opt-ins: `rubyctl.py install --live` on a
@@ -231,7 +231,7 @@ Every time on this page is a wall-clock time in Ruby's saved time zone (`hours.t
 you changed it), whatever the computer's own zone is. With a v4 Ruby, times are shown in 12-hour form, **Schedule →
 "When is Ruby on?"** says which zone the hours use, and **Change** beside that line offers the IANA zones Ruby accepts.
 Ruby refuses a zone its time zone database does not list (`invalid:hours_timezone`). Saving a new zone does not move
-jobs or routines that already exist (`rubyctl.py reschedule` does); see [Change Ruby's time zone](../README.md#change-rubys-time-zone). The earlier settings page
+jobs or routines that already exist (`rubyctl.py reschedule` does); see [Change Ruby's time zone](../docs/USER-GUIDE.md#change-rubys-time-zone). The earlier settings page
 (a Ruby that describes only v1–v3: Max support hours, quiet hours, boosts "until 22:00", Stop for today) uses
 `America/New_York` only.
 

@@ -238,6 +238,14 @@ def test_list_select_switch_disconnect_through_the_real_joined_stack(host, insta
     assert r.status_code == 409 and r.json()["code"] == "stale_revision"
     assert _get(client, auth, tick, job1["id"], job2["id"]) == held
 
+    # Resume: a used revision is refused; the current one ends the hold and leaves nothing behind.
+    r = _post(client, auth, tick, op="resume", revision=dc["revision"])
+    assert r.status_code == 409 and r.json()["code"] == "stale_revision"
+    r = _post(client, auth, tick, op="resume", revision=held["revision"])
+    assert r.status_code == 200, r.text
+    assert r.json()["state"] == "off" and r.json()["selected"] == "" and _notice_jobs() == []
+    assert not (WS / "messages-disconnected").exists() and not (WS / "native-notices.json").exists()
+
     # Ruby's own tick job was never touched; only notice jobs came and went.
     assert set(_jobs()) == {tick}
     assert {k: v for k, v in _jobs()[tick].items() if k not in ("next_run_at", "last_run_at")} == \

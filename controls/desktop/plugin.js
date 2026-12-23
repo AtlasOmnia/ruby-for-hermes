@@ -1023,7 +1023,7 @@ function zones(current) {
 // one settings draft; with an older Ruby the v1-v3 page is drawn under Home only. hosted: the shell's one interval
 // polls through api.current.load, so this page registers no interval of its own. onCaps(true|false|null) tells the
 // shell whether Ruby describes v4 (null: no usable answer, keep what was known).
-export function ControlsPage({ ctx, place = 'home', hosted = false, onCaps = null, api = null, forYou = [], go = null }) {
+export function ControlsPage({ ctx, place = 'home', hosted = false, onCaps = null, onZone = null, api = null, forYou = [], go = null }) {
   const profile = useValue(host.state.profile)
   const viewport = useValue(host.state.viewport)
   const [view, setView] = useState({ phase: 'loading' })
@@ -1101,6 +1101,10 @@ export function ControlsPage({ ctx, place = 'home', hosted = false, onCaps = nul
   useEffect(() => {
     if (onCaps && view.phase !== 'loading') onCaps(view.phase === 'ready' ? isV4(view.describe) : null)
   }, [view, onCaps])
+  // Issue #3: whether a time zone was ever saved, for the first-run step (startZoneInfo). A stale view says nothing.
+  useEffect(() => {
+    if (onZone && view.phase !== 'loading') onZone(view.phase === 'ready' && !view.stale ? startZoneInfo(view.status, view.describe) : null)
+  }, [view, onZone])
 
   const edit = (fn) => {
     setDraft((d) => fn(structuredCloneSafe(d)))
@@ -1549,10 +1553,19 @@ const SCHEMA_V4 = 'ruby-controls/v4'
 // W2: the v4 hours zone picker. ICU lists some zones under their old names (Asia/Calcutta, Asia/Katmandu, no UTC);
 // the picker offers the current IANA names instead and keeps the saved zone even when it is not listed. Only names
 // this runtime can format are offered; Ruby validates again on preview and save and refuses anything else.
+// The same list as ZONE_RENAMED in core/rubyctl.py (the install note); a core test compares the two. The UTC family
+// (Etc/GMT, GMT, Zulu, ...) is named UTC.
 const ZONE_RENAMED = { 'Asia/Calcutta': 'Asia/Kolkata', 'Asia/Katmandu': 'Asia/Kathmandu', 'Asia/Saigon': 'Asia/Ho_Chi_Minh',
   'Asia/Rangoon': 'Asia/Yangon', 'Europe/Kiev': 'Europe/Kyiv', 'America/Godthab': 'America/Nuuk', 'Atlantic/Faeroe': 'Atlantic/Faroe',
   'Asia/Ulan_Bator': 'Asia/Ulaanbaatar', 'Pacific/Enderbury': 'Pacific/Kanton', 'Pacific/Truk': 'Pacific/Chuuk',
-  'Pacific/Ponape': 'Pacific/Pohnpei', 'Asia/Dacca': 'Asia/Dhaka', 'Asia/Thimbu': 'Asia/Thimphu' }
+  'Pacific/Ponape': 'Pacific/Pohnpei', 'Asia/Dacca': 'Asia/Dhaka', 'Asia/Thimbu': 'Asia/Thimphu',
+  'America/Buenos_Aires': 'America/Argentina/Buenos_Aires', 'America/Cordoba': 'America/Argentina/Cordoba',
+  'America/Catamarca': 'America/Argentina/Catamarca', 'America/Jujuy': 'America/Argentina/Jujuy',
+  'America/Mendoza': 'America/Argentina/Mendoza', 'America/Indianapolis': 'America/Indiana/Indianapolis',
+  'America/Louisville': 'America/Kentucky/Louisville', 'America/Coral_Harbour': 'America/Atikokan', 'Africa/Asmera': 'Africa/Asmara',
+  'Etc/UTC': 'UTC', 'Etc/UCT': 'UTC', 'Etc/GMT': 'UTC', 'Etc/GMT0': 'UTC', 'Etc/GMT+0': 'UTC', 'Etc/GMT-0': 'UTC',
+  'Etc/Greenwich': 'UTC', 'Etc/Universal': 'UTC', 'Etc/Zulu': 'UTC', 'GMT': 'UTC', 'GMT0': 'UTC', 'GMT+0': 'UTC', 'GMT-0': 'UTC',
+  'Greenwich': 'UTC', 'UCT': 'UTC', 'Universal': 'UTC', 'Zulu': 'UTC' }
 const formats = (z) => { try { new Intl.DateTimeFormat('en-US', { timeZone: z }); return true } catch { return false } }
 let HOURS_ZONES = null
 export function hoursZones(current) {
@@ -3184,7 +3197,13 @@ export function ControlsRoot({ ctx }) {
       setPvs((cur) => (cur ? { ...cur, stale: x.code || 'unreachable' } : null))
     } finally { pflight.current -= 1 }
   }, [ctx])
-  const start = useStart({ ctx, v5, profile, reload: load5 })   // the first goal and topics step: offered on Home, kept under Setup
+  // Issue #3: { fresh, running } from the settings read: may the first-run step ask for the time zone, and the zone
+  // Ruby runs on now. null while unknown. Kept only when it changes, so a poll does not redraw the shell.
+  const [zinfo, setZinfo] = useState(null)
+  const onZone = useCallback((z) => setZinfo((c) => (JSON.stringify(c) === JSON.stringify(z) ? c : z)), [])
+  // After the step saves, the goals and notes (v5) and the settings (the zone) are read again.
+  const reloadStart = useCallback(async () => { await load5(); if (page.current) await page.current.load(false) }, [load5])
+  const start = useStart({ ctx, v5, profile, zinfo, reload: reloadStart })   // the first-run step: offered on Home, kept under Setup
   useEffect(() => {
     seq.current += 1
     mseq.current += 1
@@ -3272,7 +3291,7 @@ export function ControlsRoot({ ctx }) {
   // The place: keyed siblings in one frame, so a panel that stays on screen keeps its state when the order changes.
   // ControlsPage is always among them (it owns the settings draft); V4Board's dock is ordered last by CSS.
   const v5Panel = (t) => (live5 ? e(V5Panel, { key: 'v5', ctx, tab: t, desc: v5.desc, st: v5.st, stale: v5.stale || null, reload: load5 }) : null)
-  const settings = e(ControlsPage, { key: 'page', ctx, place: shown, hosted, onCaps, api: page, forYou: hosted ? forYou : [], go: hosted ? go : null })
+  const settings = e(ControlsPage, { key: 'page', ctx, place: shown, hosted, onCaps, onZone, api: page, forYou: hosted ? forYou : [], go: hosted ? go : null })
   const kids = shown === 'helps' ? [onPrep ? e(MissionsPanel, { key: 'ms', ctx, m: ms.m, stale: ms.stale || null, reload: loadMs })
     : shownSub === 'routines' && live5 ? e(NightIdeas, { key: 'night', night, stale: !!v5.stale }) : null,
     onPrep ? null : v5Panel(shownSub === 'routines' ? 'ideas' : 'goals'), settings]
@@ -4103,9 +4122,42 @@ function SteeringTab({ desc, s, busy, frozen = false, stale = false, run, slot, 
 // confirm that shows the exact text. It has no route, no job, no permission and no setting. Only "hide the card on
 // Home" is remembered, by the Hermes app on this computer (ctx.storage), never by Ruby.
 const START_HIDE = 'start.hidden'
-const START_EMPTY = { title: '', category: 'other', step: '', tell: '', never: '' }
+const START_EMPTY = { title: '', category: 'other', step: '', tell: '', never: '', zone: null }   // zone null: not chosen, filled in
 const START_TOPIC_MAX = 200
 const START_CLI = '~/.hermes/hermes-agent/venv/bin/python core/rubyctl.py'
+// Issue #3: the time zone. It is asked here only of someone this step treats as new (startIsNew) whose Ruby has never
+// saved settings (startZoneInfo). It is filled in with this computer's own zone, and saved after the same confirm
+// through the settings preview and commit the Schedule page's hours card uses: Ruby's own starting settings
+// (v4DraftFrom) with only hours.timezone changed. No new file, permission or job; a save moves no job, and the step
+// says so. An install with saved settings is never asked.
+export function startZoneInfo(status, desc) {
+  const up = status && status.v4_upgrade
+  const fresh = isV4(desc) && !!status && !status.settings && status.settings_state === 'absent' && !status.v4_upgrade_refused && !!up && up.schema === SCHEMA_V4
+  return { fresh, running: isV4(desc) ? v4Zone(status, desc) || null : null }
+}
+// This computer's zone under its current IANA name, when Ruby's zone list offers it (ICU still reports some zones by
+// their old names, such as Asia/Calcutta). -> { zone, raw, why: null | 'unread' | 'unsupported' }
+export function startComputerZone(read = () => Intl.DateTimeFormat().resolvedOptions().timeZone) {
+  let raw = null
+  try { raw = read() } catch { raw = null }
+  if (typeof raw !== 'string' || !raw || raw === 'Etc/Unknown') return { zone: null, raw: null, why: 'unread' }
+  const name = ZONE_RENAMED[raw] || raw
+  return hoursZones().includes(name) ? { zone: name, raw, why: null } : { zone: null, raw, why: 'unsupported' }
+}
+const startZoneSaid = (c, running) => {
+  const until = `Until you save one, Ruby uses ${aZoneName(running || 'America/New_York')} time.`
+  if (c.zone) return `Filled in with this computer\u2019s time zone. Change it if Ruby should use another one. ${until}`
+  if (c.why === 'unsupported') return `This computer\u2019s time zone (${c.raw}) is not one Ruby can use, so nothing is filled in. Choose yours from the list. ${until}`
+  return `Ruby Controls could not read this computer\u2019s time zone, so nothing is filled in. Choose yours from the list. ${until}`
+}
+const START_ZONE_ELSEWHERE = 'Ruby\u2019s settings were saved from somewhere else in the meantime, so the time zone is left as it is. You can change it under Schedule.'
+const START_ZONE_UNCONFIRMED = 'Ruby did not confirm the time zone in her check, so it can\u2019t be saved here.'
+const START_ZONE_CODE = { 'invalid:hours_timezone': 'Ruby cannot use that time zone. Choose another one.', stale_revision: START_ZONE_ELSEWHERE }
+// A save moves no job: Ruby's evening summary and overnight jobs keep the zone they were set up on until the operator
+// runs reschedule (as the hours card says too).
+const startJobsNote = (zone, running) => e('p', { className: 'rc-muted', 'data-rc': 'start-zone-jobs' },
+  `Ruby\u2019s hours and check-ins use ${aZoneName(zone)} time from her next check-in. Her evening summary and overnight jobs keep ${aZoneName(running || 'America/New_York')} time until the person who set Ruby up runs this in a terminal, in the folder of Ruby\u2019s checkout: `,
+  e('code', null, `${START_CLI} reschedule`), ' (on Windows or in Docker, see the user guide)')
 const startHidden = (ctx) => { try { return !!(ctx.storage && ctx.storage.get(START_HIDE, false)) } catch { return false } }
 const startHide = (ctx) => { try { if (ctx.storage) ctx.storage.set(START_HIDE, true) } catch { /* the card is offered again next time */ } }
 // Offered on Home only to someone who has never had a goal or a notes page (a Ruby with no store yet has had neither).
@@ -4138,12 +4190,12 @@ export function startTopics(s, { tell, never }, max) {
   if (text.length > max) return { error: 'Your notes are full. Shorten them under Style first.' }
   return { text, add }
 }
-const START_PART = { goal: 'your goal', step: 'the first step', topics: 'the topics' }
+const START_PART = { zone: 'your time zone', goal: 'your goal', step: 'the first step', topics: 'the topics' }
 const startAnd = (xs) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`)
 const startCap = (t) => t[0].toUpperCase() + t.slice(1)
 // Why one part was refused, without a "Nothing was changed": other parts of the same save may have been kept.
-const startWhy = (x) => {
-  const t = x && V5_CODE_TEXT[x.code]
+const startWhy = (x, key = null) => {
+  const t = x && ((key === 'zone' && (START_ZONE_CODE[x.code] || A_REFUSAL[x.code])) || V5_CODE_TEXT[x.code])
   return t ? t.replace(/\s*Nothing was changed(; try again)?\./, '').trim() : null
 }
 // What the page says after a save that did not finish. parts: [{ key, state: 'saved' | 'no' | 'unsure', why }]
@@ -4180,7 +4232,7 @@ function startStore(ctx) {
 const startCut = (r) => !!r && r.parts.some((p) => p.state !== 'no') && r.parts.some((p) => p.state !== 'saved')
 const startEpoch = () => (typeof gatewayActivationEpoch === 'function' ? gatewayActivationEpoch() : 0)
 
-function useStart({ ctx, v5, profile, reload }) {
+function useStart({ ctx, v5, profile, zinfo = null, reload }) {
   const q = startStore(ctx)
   const [, draw] = useState(0)
   useEffect(() => { const f = () => draw((n) => n + 1); q.subs.add(f); f(); return () => { q.subs.delete(f) } }, [q])
@@ -4190,6 +4242,9 @@ function useStart({ ctx, v5, profile, reload }) {
   const { phase, form, review, hidden } = q.s
   const goalOk = !!(st && st.goals && st.goals.ok && st.goals.writable)
   const topicsOk = !!(st && startLists(st.steering))
+  const zoneAsk = !!(zinfo && zinfo.fresh === true && st && startIsNew(st))
+  const computer = startComputerZone()
+  const zoneVal = form.zone === null || form.zone === undefined ? computer.zone || '' : form.zone
   // Another profile starts clean. A save on its way stops before its next write and keeps its outcome to show later.
   useEffect(() => {
     if (q.profile !== null && q.profile !== profile && q.flight !== 'save' && q.s.phase !== 'failed' && !startCut(q.s.review)) { q.run += 1; q.flight = false; q.set({ ...START_CLOSED }) }
@@ -4206,9 +4261,26 @@ function useStart({ ctx, v5, profile, reload }) {
   const back = () => { if (!q.flight) go({ review: null, error: null, phase: 'form' }) }
   const change = (k, v) => { if (!q.flight) q.set({ form: { ...q.s.form, [k]: v }, error: null }) }
   // What can be saved right now: text in a part Ruby cannot take at the moment stays on the form and is left out.
-  const text = { title: goalOk ? topicClean(form.title) : null, step: goalOk ? topicClean(form.step) : null, tell: topicsOk ? topicClean(form.tell) : null, never: topicsOk ? topicClean(form.never) : null }
+  const text = { title: goalOk ? topicClean(form.title) : null, step: goalOk ? topicClean(form.step) : null, tell: topicsOk ? topicClean(form.tell) : null, never: topicsOk ? topicClean(form.never) : null,
+    zone: zoneAsk && zoneVal ? zoneVal : null }
   const stepAlone = !!text.step && !text.title
-  const can = !q.s.busy && !stale && !stepAlone && !!(text.title || text.tell || text.never)
+  const can = !q.s.busy && !stale && !stepAlone && !!(text.zone || text.title || text.tell || text.never)
+  // The time zone: the settings Ruby has now, and the document the hours card would save from them with only the zone
+  // changed. -> { settings, base } while nothing was ever saved, else { had: the saved zone or null }.
+  const zoneDoc = async (zone) => {
+    const r = await ctx.rest('/state')
+    if (!(r && r.scope && r.scope.state === 'ruby' && r.describe && r.status)) throw new Error('unreachable')
+    const s = r.status
+    if (!startZoneInfo(s, r.describe).fresh) return { had: s.settings && s.settings.schema === SCHEMA_V4 && s.settings.hours ? s.settings.hours.timezone : null }
+    const d = v4DraftFrom(s, r.describe)
+    d.hours.timezone = zone
+    return { settings: v4SettingsFromDraft(d, Date.now(), null), base: typeof s.revision === 'number' ? s.revision : 0 }
+  }
+  // Ruby's check of that document (nothing is written): null unless it confirms the very zone and changes no permission.
+  const zonePreview = async (doc) => {
+    const pv = await ctx.rest('/preview', { method: 'POST', body: { target_profile: TARGET, base_revision: doc.base, settings: doc.settings } })
+    return pv && !aUnconfirmed(pv) && pv.normalized && pv.normalized.hours && pv.normalized.hours.timezone === doc.settings.hours.timezone ? pv : null
+  }
   // Ask Ruby to check the text (nothing is written) and show exactly what she would keep.
   const check = async () => {
     if (q.flight || !can) return
@@ -4219,7 +4291,20 @@ function useStart({ ctx, v5, profile, reload }) {
     const left = { ...form, ...(text.title ? { title: '', category: 'other', step: '' } : {}), ...(topicsOk ? { tell: '', never: '' } : {}) }
     const fail = (x) => { if (n === q.run) { q.flight = false; q.set({ busy: false, error: x }) } }
     try {
-      const next = { goal: null, step: null, topics: null, before: [], slug: null, parts: [], left }
+      const next = { zone: null, running: null, goal: null, step: null, topics: null, before: [], slug: null, parts: [], left }
+      if (text.zone) {
+        try {
+          const doc = await zoneDoc(text.zone)
+          if (!doc.settings) return fail({ text: START_ZONE_ELSEWHERE })
+          if (!(await zonePreview(doc))) return fail({ text: START_ZONE_UNCONFIRMED })
+        } catch (err) {
+          const x = parseRestError(err)
+          return fail({ code: x && x.code ? String(x.code) : null, text: (x && (START_ZONE_CODE[x.code] || A_REFUSAL[x.code])) || B_REFUSED })
+        }
+        next.zone = text.zone
+        next.running = zinfo.running
+        next.parts.push({ key: 'zone', state: 'no' })
+      }
       if (text.title) {
         if (startHas(st.goals, text.title)) return fail({ text: START_HAS })
         // The step can only be added to a goal that exists, so Ruby checks its words here as this goal's "why" (the same
@@ -4259,6 +4344,14 @@ function useStart({ ctx, v5, profile, reload }) {
   // answer was lost, another window), Ruby refuses it as stale instead of keeping the same thing twice.
   // -> null when Ruby has it, else { code, why }.
   const write = {
+    zone: async (r, send) => {
+      const doc = await zoneDoc(r.zone)
+      if (!doc.settings) return doc.had === r.zone ? null : { why: START_ZONE_ELSEWHERE }   // Ruby has it: an earlier try landed
+      const pv = await zonePreview(doc)
+      if (!pv) return { why: START_ZONE_UNCONFIRMED }
+      await send('settings', pv, doc)
+      return null
+    },
     goal: async (r, send) => {
       const body = opBody('create', r.goal)
       const pv = await preview('goals', body)
@@ -4324,20 +4417,21 @@ function useStart({ ctx, v5, profile, reload }) {
       const send = (kind, pv, body) => {
         if (!here()) throw new Error('left')
         sent = true
+        if (kind === 'settings') return ctx.rest('/commit', { method: 'POST', body: { target_profile: TARGET, intent: pv.intent, base_revision: body.base, digest: pv.digest, settings: body.settings } })
         const base = kind === 'goals' ? { base_revision: pv.base_revision } : { base_sha: pv.base_sha }
         return ctx.rest(`/${kind}/commit`, { method: 'POST', body: { target_profile: TARGET, intent: pv.intent, digest: pv.digest, ...base, ...body } })
       }
       try {
         const bad = await write[p.key](r, send)
         p.state = bad ? no : 'saved'
-        if (bad) { p.why = bad.why || startWhy(bad); code = code || bad.code || null }
+        if (bad) { p.why = bad.why || startWhy(bad, p.key); code = code || bad.code || null }
       } catch (err) {
         const x = parseRestError(err)
         code = code || x.code
         // Only a refusal Ruby gave (a 4xx with a code) means "not saved". No answer, or a failure on the way, does not.
         const refusal = x.status >= 400 && x.status < 500 && bStr(x.code)
         p.state = sent && !refusal ? 'unsure' : no
-        if (refusal) p.why = startWhy(x)
+        if (refusal) p.why = startWhy(x, p.key)
       }
     }
     await reload()
@@ -4347,6 +4441,7 @@ function useStart({ ctx, v5, profile, reload }) {
     q.set({ busy: false, review: r, error: { text: startOutcome(r.parts), code }, phase: 'failed' })
   }
   return { ...q.s, q, desc, st, stale, goalOk, topicsOk, stepAlone, can, open, close, skip, change, check, save, back,
+    zoneAsk, computer, zoneVal, running: zinfo ? zinfo.running : null,
     offer: !!st && !hidden && phase === 'closed' && startIsNew(st) }
 }
 const START_HAS = 'You already have this goal. Open Goals & routines to change it or add a step.'
@@ -4365,7 +4460,7 @@ function StartHome({ start, go }) {
   if (start.offer) {
     return startWrap(e('section', { className: 'rc-card', 'aria-label': 'Give Ruby a starting point', 'data-rc': 'start-offer' },
       e('h2', null, 'Give Ruby a starting point'),
-      e('p', null, 'Tell Ruby one goal, one topic to mention and one topic to leave alone. You can leave any of them out.'),
+      e('p', null, `Tell Ruby ${start.zoneAsk ? 'your time zone, ' : ''}one goal, one topic to mention and one topic to leave alone. You can leave any of them out.`),
       e('div', { className: 'rc-row' },
         e('button', { type: 'button', 'data-kind': 'primary', 'data-rc': 'start-go', onClick: () => { start.open(); go('setup') } }, 'Get started'),
         e('button', { type: 'button', 'data-rc': 'start-not-now', onClick: start.skip }, 'Not now'))))
@@ -4385,13 +4480,16 @@ function StartSetup({ start }) {
   const paused = stale ? say('start-stale', 'Ruby Controls could not refresh from Ruby. Your text is kept, and saving is paused until Ruby answers again.') : null
   if (phase === 'closed') {
     return card(h2('First goal and topics'),
-      e('p', null, 'Add a goal with its first step, a topic Ruby should mention and a topic she should leave alone.'),
+      e('p', null, start.zoneAsk ? 'Choose your time zone, and add a goal with its first step, a topic Ruby should mention and a topic she should leave alone.'
+        : 'Add a goal with its first step, a topic Ruby should mention and a topic she should leave alone.'),
       start.note ? e('div', { className: 'rc-msg rc-b-msg', 'data-tone': 'ok', role: 'status', 'data-rc': 'start-skipped' }, START_SKIPPED) : null,
       e('div', { className: 'rc-row' }, e('button', { type: 'button', 'data-kind': 'primary', 'data-rc': 'start-open', onClick: start.open }, 'Open')))
   }
   if (phase === 'done') {
     return card(h2('First goal and topics'), e('div', { className: 'rc-msg rc-b-msg', 'data-tone': 'ok', role: 'status', 'data-rc': 'start-saved' }, 'Saved.'),
-      e('p', null, 'To change these later, open ', e('strong', null, 'Goals & routines'), ' for the goal, or ', e('strong', null, 'Style'), ' for the topics.'),
+      review && review.zone ? e('p', null, 'To change these later, open ', e('strong', null, 'Goals & routines'), ' for the goal, ', e('strong', null, 'Style'), ' for the topics, or ', e('strong', null, 'Schedule'), ' for the time zone.')
+        : e('p', null, 'To change these later, open ', e('strong', null, 'Goals & routines'), ' for the goal, or ', e('strong', null, 'Style'), ' for the topics.'),
+      review && review.zone && review.zone !== review.running ? startJobsNote(review.zone, review.running) : null,
       ['title', 'step', 'tell', 'never'].some((k) => topicClean(form[k])) ? e('p', { className: 'rc-muted', 'data-rc': 'start-left' }, 'Text that couldn\u2019t be saved is still in the form for now.') : null,
       e('div', { className: 'rc-row' }, e('button', { type: 'button', 'data-rc': 'start-close', onClick: start.close }, 'Close')))
   }
@@ -4406,10 +4504,11 @@ function StartSetup({ start }) {
     const t = review.topics || {}
     const left = (k) => review.parts.some((p) => p.key === k && p.state !== 'saved')
     const some = startCut(review)   // part of it is (or may be) saved: no way back to the form, and no "nothing was changed"
-    const rows = [left('goal') ? ['Goal', `${review.goal.title} (${bCap(review.goal.category)})`] : null, left('step') ? [left('goal') ? 'First step' : `First step for \u201c${review.goal.title}\u201d`, review.step] : null,
+    const rows = [left('zone') ? ['Time zone', review.zone] : null, left('goal') ? ['Goal', `${review.goal.title} (${bCap(review.goal.category)})`] : null, left('step') ? [left('goal') ? 'First step' : `First step for \u201c${review.goal.title}\u201d`, review.step] : null,
       left('topics') && t.tell ? ['Tell me about', t.tell] : null, left('topics') && t.never ? ['Never tell me about', t.never] : null].filter(Boolean)
     return card(h2('Save this?'), e('p', null, 'This is the exact text Ruby will keep.'),
       e('dl', { className: 'rc-start-list', 'data-rc': 'start-list' }, ...rows.map(([k, v]) => e('div', { key: k }, e('dt', null, k), e('dd', null, v)))),
+      left('zone') && review.zone !== review.running ? startJobsNote(review.zone, review.running) : null,
       e('p', { className: 'rc-muted' }, 'Goals and topics you already have stay as they are. The topics guide what Ruby says; they don\u2019t block a subject completely. Ruby uses the goal in day planning and the Morning summary routine, if you have them on.'),
       e('p', { className: 'rc-muted' }, 'Saving gives Ruby no new permissions, starts no jobs, changes no message limits and sends nothing.'),
       problem, paused,
@@ -4431,9 +4530,16 @@ function StartSetup({ start }) {
       onChange: (ev) => start.change(k, ev.target.value), onKeyDown: k === 'category' ? undefined : bEnter(start.check) }
   }
   const cats = desc ? ['other', ...desc.goals.categories.filter((k) => k !== 'other')] : ['other']
+  // Issue #3: the time zone first, filled in with this computer's zone; blank when it cannot be read or used.
+  const zone = start.zoneAsk ? e(React.Fragment, null,
+    e('h3', null, 'Your time zone'),
+    e('label', { htmlFor: 'rc-s-zone' }, 'Which time zone are you in?'),
+    e('select', { id: 'rc-s-zone', value: start.zoneVal, disabled: busy, 'aria-describedby': 'rc-start-zone-note', onChange: (ev) => start.change('zone', ev.target.value) },
+      e('option', { value: '' }, 'Choose a time zone'), ...hoursZones(start.zoneVal || null).map((z) => e('option', { key: z, value: z }, z))),
+    e('p', { className: 'rc-muted', 'data-rc': 'start-zone-note', id: 'rc-start-zone-note' }, startZoneSaid(start.computer, start.running))) : null
   return card(h2('Give Ruby a starting point'),
     e('p', null, 'Fill in what you like and leave the rest blank. Nothing is saved until you confirm it on the next screen.'),
-    paused, goalNote,
+    paused, zone, goalNote,
     e('h3', null, 'A goal'),
     e('div', { className: 'rc-start-two' },
       e('div', null, e('label', { htmlFor: 'rc-s-title' }, 'What do you want to achieve?'), e('input', { id: 'rc-s-title', maxLength: desc ? desc.goals.title_max : 120, placeholder: 'For example: read one book a month', ...f('title') })),
@@ -6424,17 +6530,17 @@ function TickTickSetup({ initial, save, disabled }) {
 // native1215: inbox notifications. Instead of Ruby's usual messaging path, Hermes sends one fixed generic alert to
 // the home channel of ONE platform the owner chose; the suggestion itself is read locally (rubyctl notices review).
 // GET /notices -> exactly { state, selected, options: [{ platform, code }], revision }. POST /notices with
-// { target_profile, op: 'select', platform, code } or { target_profile, op: 'disconnect', revision } (the Controls
+// { target_profile, op: 'select', platform, code } or { target_profile, op: 'disconnect' | 'resume', revision } (the Controls
 // profile guard, as on every other write) -> the refreshed status dict; a refusal is the usual { ok: false, code }.
 // The page sends only the code or revision from the GET a review was made on: never a default, never a retry, never
 // another platform. Codes and revisions are opaque and never drawn; no chat id, target or token ever reaches here.
 export const NOTICE_TEXT = 'Ruby has a suggestion. Open Ruby to review it.'
-const NOTICE_STATES = ['off', 'active', 'changed', 'unavailable', 'invalid', 'held']
+const NOTICE_STATES = ['off', 'active', 'paused', 'changed', 'unavailable', 'invalid', 'held']
 const NOTICE_OPAQUE = /^[A-Za-z0-9_-]{16,128}$/     // the backend's own bound for Ruby's opaque code / revision
 const NOTICE_PLATFORM = /^[a-z][a-z0-9_]{0,31}$/
 const NOTICE_SAFE_CODE = /^[a-z][a-z0-9_]{0,63}(:[a-z][a-z0-9_]{0,63})?$/
-const NOTICE_STATE_LABEL = { off: 'Not chosen', active: 'On', changed: 'Changed in Hermes', unavailable: 'Unavailable', invalid: 'Damaged', held: 'Off and held' }
-const NOTICE_STATE_TONE = { active: 'ok', changed: 'warn', unavailable: 'bad', invalid: 'bad', held: 'warn' }
+const NOTICE_STATE_LABEL = { off: 'Not chosen', active: 'On', paused: 'Paused', changed: 'Changed in Hermes', unavailable: 'Unavailable', invalid: 'Damaged', held: 'Off and held' }
+const NOTICE_STATE_TONE = { active: 'ok', paused: 'warn', changed: 'warn', unavailable: 'bad', invalid: 'bad', held: 'warn' }
 const NOTICE_PLATFORM_LABEL = { telegram: 'Telegram', discord: 'Discord', slack: 'Slack', whatsapp: 'WhatsApp', signal: 'Signal',
   matrix: 'Matrix', mattermost: 'Mattermost', email: 'Email', sms: 'SMS', imessage: 'iMessage' }
 const noticePlatformText = (k) => NOTICE_PLATFORM_LABEL[k] || providerName(k)
@@ -6447,13 +6553,16 @@ const NOTICE_ABOUT = [
   'It goes to the platform\u2019s Hermes home channel, which may be a group: anyone who can see that channel sees the alert.',
   'Earlier delivery settings (from before this screen) stay where they are; this page does not read or change them. While notices are chosen, Ruby uses neither them nor any other messaging path.',
   'Ruby never picks a platform for you and never switches to another one. If your choice stops being available, Ruby sends nothing.',
-  'Turning notices off holds Ruby\u2019s messages: nothing is sent anywhere until you explicitly choose a channel again.'
+  'Turning notices off holds Ruby\u2019s messages: nothing is sent anywhere until you choose a platform here again or press \u201cSend normal messages again\u201d.'
 ]
 const NOTICE_ERR_TEXT = {
   stale_choice: 'Ruby\u2019s notification settings changed since you reviewed this. Review again.',
   stale_revision: 'Ruby\u2019s notification settings changed since you reviewed this. Review again.',
   notices_unpinned: 'Ruby Controls does not trust this Ruby\u2019s notification files yet. Update Ruby or Ruby Controls so they match.',
   unsafe_path: 'A Ruby notification file is a link or is not private, so Ruby Controls does not use it.',
+  nothing_to_change: 'Ruby\u2019s messages are not on hold here.',
+  host_relay_present: 'Another assistant delivers Ruby\u2019s messages through the host relay. Disconnect the relay first.',
+  duplicate_job: 'Another Hermes job also runs Ruby\u2019s alert. Remove that copy in Hermes first.',
   not_eligible: 'That platform cannot receive notices in Hermes right now.',
   unavailable: 'Notifications are not available in Hermes right now.',
   private_channel_selected: 'Something is chosen under \u201cWhere Ruby texts you\u201d; disconnect it first.',
@@ -6474,7 +6583,7 @@ const noticeErrText = (code) => {
 // Shown for the default ~/.hermes install, the same form as PROVIDER_CLI.
 const NOTICE_CLI_BASE = 'HERMES_HOME=~/.hermes/profiles/ruby PYTHONPATH=~/.hermes/hermes-agent ~/.hermes/hermes-agent/venv/bin/python rubyctl.py notices'
 export const NOTICE_CLI = { status: `${NOTICE_CLI_BASE} status`, select: `${NOTICE_CLI_BASE} select <platform> --confirm <code>`,
-  disconnect: `${NOTICE_CLI_BASE} disconnect --revision <revision>`, review: `${NOTICE_CLI_BASE} review` }
+  disconnect: `${NOTICE_CLI_BASE} disconnect --revision <revision>`, resume: `${NOTICE_CLI_BASE} resume --revision <revision>`, review: `${NOTICE_CLI_BASE} review` }
 
 const OUTPUT_KINDS = { suggestion: 'Suggestion', brief: 'Morning brief', midday: 'Midday check-in', wrap: 'Daily wrap-up', digest: 'Digest',
   checkin: 'Plan check-in', followup: 'Follow-up', reminder: 'Reminder', reset: 'Reset' }
@@ -6561,7 +6670,7 @@ const exactKeys = (o, keys) => !!o && typeof o === 'object' && !Array.isArray(o)
 export function noticesStatus(s) {
   if (!exactKeys(s, ['state', 'selected', 'options', 'revision']) || !NOTICE_STATES.includes(s.state) || !isStr(s.selected) ||
       !isStr(s.revision) || !NOTICE_OPAQUE.test(s.revision) || !Array.isArray(s.options) || s.options.length > 32) return null
-  if ((s.selected && !NOTICE_PLATFORM.test(s.selected)) || (s.state === 'active' && !s.selected) || (s.state === 'off' && s.selected)) return null
+  if ((s.selected && !NOTICE_PLATFORM.test(s.selected)) || ((s.state === 'active' || s.state === 'paused') && !s.selected) || (s.state === 'off' && s.selected)) return null
   const seen = new Set()
   for (const o of s.options) {
     if (!exactKeys(o, ['platform', 'code']) || !isStr(o.platform) || !NOTICE_PLATFORM.test(o.platform) || !isStr(o.code) ||
@@ -6576,12 +6685,13 @@ export function noticesStateText(s) {
   if (s.state === 'off') return s.options.length ? 'Not chosen. Nothing changes until you press Change and choose a platform.'
     : 'No platform with a Hermes home channel Ruby can use is set up yet. Set a home channel in Hermes and it appears here. Ruby works without notices.'
   if (s.state === 'active') return `On: Ruby sends the fixed alert to your ${name} home channel, and no other messages.`
+  if (s.state === 'paused') return `Your ${name} alert is chosen, but its job in Hermes is paused, so Ruby sends nothing. Once Ruby\u2019s checks are running, press Change and choose ${name} again to start it.`
   if (s.state === 'changed') return `Your ${name} home channel changed in Hermes since you chose it, so Ruby sends nothing. Choose again to keep notices on, or turn them off.`
   if (s.state === 'unavailable') return s.selected
     ? `${name} is no longer available in Hermes, so Ruby sends nothing and does not switch to another platform. Reconnect it in Hermes, choose again, or turn notices off.`
     : 'Notifications are not available in Hermes right now, so nothing can be chosen. Nothing is sent.'
   if (s.state === 'invalid') return 'Ruby\u2019s notification settings are damaged or not private, so Ruby sends no notices and no other messages. Turn notices off to reset them.'
-  return 'Off and held: notices were turned off, so Ruby sends nothing on any channel until you explicitly choose one again.'
+  return 'Off and held: Ruby sends nothing on any channel. Press \u201cSend normal messages again\u201d to go back to Telegram or iMessage, or Change to choose a platform for the alert.'
 }
 
 function noticesCliBox() {
@@ -6590,8 +6700,9 @@ function noticesCliBox() {
     e('p', null, e('code', { 'data-rc': 'notices-cli-status' }, NOTICE_CLI.status)),
     e('p', null, e('code', { 'data-rc': 'notices-cli-select' }, NOTICE_CLI.select)),
     e('p', null, e('code', { 'data-rc': 'notices-cli-disconnect' }, NOTICE_CLI.disconnect)),
+    e('p', null, e('code', { 'data-rc': 'notices-cli-resume' }, NOTICE_CLI.resume)),
     e('p', null, e('code', { 'data-rc': 'notices-cli-review' }, NOTICE_CLI.review)),
-    e('p', { className: 'rc-muted' }, 'status lists each platform with its confirmation code and the current revision; select or turn off only with the values it shows. review shows waiting suggestions on this computer only. Reload this page afterwards.'))
+    e('p', { className: 'rc-muted' }, 'status lists each platform with its confirmation code and the current revision; select, turn off or resume only with the values it shows. resume ends the hold after turning off. review shows waiting suggestions on this computer only. Reload this page afterwards.'))
 }
 
 // The suggestion is read on this computer; how is a command, so it sits under its own plainly named disclosure.
@@ -6669,6 +6780,7 @@ export function NoticesSection({ ctx, refresh = null, stale = null, messages = n
   const want = open && pick && s.options.some((o) => o.platform === pick) ? pick : null
   const same = want !== null && s.state === 'active' && want === s.selected
   const canSelect = !locked && !!want && !same && !privateChosen && s.state !== 'invalid'
+  const canResume = !locked && s.state === 'held'
   const canOff = !locked && (!!s.selected || s.state === 'invalid')
 
   const reviewSelect = () => {
@@ -6694,8 +6806,21 @@ export function NoticesSection({ ctx, refresh = null, stale = null, messages = n
       label: s.selected ? `Turn off notices to ${noticePlatformText(s.selected)}` : 'Turn off notices',
       effects: [
         'Ruby stops sending notices.',
-        'Ruby\u2019s messages stay held: Ruby sends nothing on any channel, including earlier delivery settings, until you explicitly choose a channel again.',
+        'Ruby\u2019s messages stay held: Ruby sends nothing on any channel, including earlier delivery settings, until you choose a platform again or press \u201cSend normal messages again\u201d.',
         'Earlier delivery settings are not changed or removed.'
+      ] })
+  }
+  const reviewResume = () => {
+    if (!canResume) return
+    setMsg(null)
+    setPending({ id: ++rid.current, op: 'resume', revision: s.revision, body: { target_profile: TARGET, op: 'resume', revision: s.revision },
+      label: 'Send normal messages again',
+      effects: [
+        'Ruby can send its usual messages again, through the Telegram or iMessage connection you set up before. If you never set one up, Ruby still sends nothing.',
+        'Your messages will carry their full text again, not the generic alert.',
+        'Practice mode, a pause, your hours and your limits still apply. This does not turn on live messages.',
+        'If the evening digest is running, it can post to Telegram again, even in practice mode.',
+        'The alert stays off.'
       ] })
   }
   const confirm = async () => {
@@ -6718,12 +6843,18 @@ export function NoticesSection({ ctx, refresh = null, stale = null, messages = n
       setSt({ s: s2 })
       const name = noticePlatformText(s2.selected)
       if (q.op === 'select') {
-        setMsg(s2.state === 'active' && s2.selected === q.body.platform
+        setMsg(s2.state === 'paused' && s2.selected === q.body.platform
+          ? { tone: 'warn', text: `Saved, but the alert is paused because Ruby\u2019s own checks are paused. After you start them, choose ${name} here again.` }
+          : s2.state === 'active' && s2.selected === q.body.platform
           ? { tone: 'ok', text: `Done by Ruby \u2014 notices go to your ${name} home channel. Ruby sends only the fixed alert there.` }
           : { tone: 'warn', text: `Ruby answered, but notices are not on (${NOTICE_STATE_LABEL[s2.state]}). The row shows what Ruby reports.` })
+      } else if (q.op === 'resume') {
+        setMsg(s2.state !== 'held'
+          ? { tone: 'ok', text: 'Done by Ruby \u2014 the hold is over. Ruby can send its usual messages again.' }
+          : { tone: 'warn', text: 'Ruby answered, but its messages are still on hold. The row shows what Ruby reports.' })
       } else {
         setMsg(s2.state === 'held' || s2.state === 'off'
-          ? { tone: 'ok', text: `Done by Ruby \u2014 notices are off.${s2.state === 'held' ? ' Ruby\u2019s messages are held until you explicitly choose a channel again.' : ''}` }
+          ? { tone: 'ok', text: `Done by Ruby \u2014 notices are off.${s2.state === 'held' ? ' Ruby\u2019s messages are on hold until you choose a platform again or press \u201cSend normal messages again\u201d.' : ''}` }
           : { tone: 'warn', text: `Ruby answered, but notices are not off (${NOTICE_STATE_LABEL[s2.state]}). The row shows what Ruby reports.` })
       }
     } catch (err) {
@@ -6760,6 +6891,8 @@ export function NoticesSection({ ctx, refresh = null, stale = null, messages = n
       cPill(NOTICE_STATE_LABEL[s.state], NOTICE_STATE_TONE[s.state] || 'none', 'notices-state'),
       cChangeButton(open, NOTICE_TITLE, 'notices-change', () => { setOpen((o) => !o); setPick(null) })),
     explain ? e('p', { 'data-rc': 'notices-explain' }, explain) : null,
+    s.state === 'held' ? e('div', { className: 'rc-row' },
+      e('button', { type: 'button', 'data-rc': 'notices-resume', disabled: !canResume, onClick: reviewResume }, 'Send normal messages again')) : null,
     s.state === 'invalid' ? cTech('notices-tech', ['The settings file is native-notices.json. \u201crubyctl.py notices status\u201d shows what Ruby reads.']) : null,
     privateChosen ? e('p', { className: 'rc-msg', 'data-tone': 'warn', 'data-rc': 'notices-conflict' },
       `${providerNames(messages).get(messages.selected)} is chosen under \u201cWhere Ruby texts you\u201d. The alert replaces it and cannot be chosen alongside it: disconnect it above first.`) : null,

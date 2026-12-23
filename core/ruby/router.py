@@ -68,9 +68,17 @@
   ``wait_ready`` stays ``idle_unprovable`` unless the consent explicitly includes ``dream``. A host error is final
   (never re-sent); an answer attributed to another provider or model is ``refused:attribution_mismatch``. Refusals
   are ``error`` / ``refused:<code>``. No fallback of any kind exists in this mode.
+  Review 10 (final secret gate): on a route treated as remote every request is read by ``secrets.contains`` once more,
+  whole, exactly as it would be sent -- each message and all of them joined (:func:`holds_secret`) -- and a hit is
+  ``refused:secret_detected`` before any wait, charge or host call; nothing of the match is kept anywhere. Every hosted
+  request (check-in, daily messages, overnight dream, anything else) leaves through :meth:`Router._complete_hermes`, so
+  this rule covers all of them. The only text it does not read: a shown record's opaque identifier value, named by the
+  caller in ``opaque_ids`` (:func:`opaque_ids`: the top-level keys the "may leave" rule skips, and only a value that on
+  its own looks like a key, e.g. a recurring Google Calendar instance id).
 """
 from __future__ import annotations
 
+import html
 import http.client
 import ipaddress
 import json
@@ -179,6 +187,7 @@ class RouterResult:
     sampler: dict = field(default_factory=dict)
     endpoint: str | None = None    # R7: label of the chain entry that answered / is ready (None = none, or no chain)
     attempts: list = field(default_factory=list)  # R7: [{endpoint, outcome, error}] in chain order (content-free)
+    cut_empty: bool = False        # #33: ``truncated`` with no answer text at all (e.g. the allowance went to thinking)
 
     def record(self) -> dict:
         """Content-free run record (never includes the parsed data)."""
@@ -360,6 +369,46 @@ def _hermes_messages_ok(messages) -> bool:
     return size <= MAX_HERMES_REQUEST_BYTES
 
 
+# Review 10: the opaque identifier keys of a record the collectors and Ruby write (``judge_tick._ID_KEYS``, the one
+# list): never user text. Masked in a hosted request only when the caller names the value and it looks like a key.
+HOSTED_ID_KEYS = frozenset(("ref", "event_id", "event_ref", "occurrence", "candidate_id", "fp", "subject_hash",
+                            "title_hash"))
+_ID_MASK = "[id]"
+
+
+def opaque_ids(records) -> frozenset:
+    """The identifier values of shown ``records`` (top level, :data:`HOSTED_ID_KEYS`) that ``secrets.contains``
+    recognises on their own -- the only text :func:`holds_secret` may leave unread."""
+    from . import secrets  # local import keeps router importable on its own
+    out = set()
+    for r in records or ():
+        if isinstance(r, dict):
+            out.update(v for k, v in r.items() if k in HOSTED_ID_KEYS and isinstance(v, str) and v
+                       and secrets.contains(v))
+    return frozenset(out)
+
+
+def _id_forms(v: str) -> set:
+    """``v`` as a request shows it: as is, in an HTML attribute, inside a JSON string (``prompt._escape_json``)."""
+    js = json.dumps(v, ensure_ascii=False)[1:-1].replace("&", "\\u0026").replace("<", "\\u003c").replace(
+        ">", "\\u003e")
+    return {v, html.escape(v, quote=True), js}
+
+
+def holds_secret(texts, ids=()) -> bool:
+    """Review 10: does ``secrets.contains`` recognise a secret in any of ``texts`` (each whole, and all joined by a line
+    break), with only the exact identifier values ``ids`` (see :func:`opaque_ids`) left unread?"""
+    from . import secrets  # local import keeps router importable on its own
+    texts = [str(t) for t in texts]
+    forms = sorted({f for v in ids or () if isinstance(v, str) and v for f in _id_forms(v)}, key=len, reverse=True)
+
+    def shown(t: str) -> str:
+        for f in forms:
+            t = t.replace(f, _ID_MASK)
+        return t
+    return any(secrets.contains(shown(t)) for t in (texts + ["\n".join(texts)] if len(texts) > 1 else texts))
+
+
 def _parse_fallbacks(cfg: dict) -> list[dict]:
     """R7: validate the ordered ``fallbacks`` list strictly. Each entry becomes a full single-endpoint config (the
     primary's sampler, lease path and allow-list; its own url / model / timeouts / key name / context limit) that is
@@ -498,6 +547,15 @@ def validate(value, schema: dict, path: str = "$") -> list[str]:
 
 _THINK = re.compile(r"<think>.*?</think>", re.S | re.I)
 _FENCE = re.compile(r"^```(?:json)?\s*(.*?)\s*```$", re.S)
+
+
+def _no_answer(content) -> bool:
+    """#33: a cut-off reply that holds no answer text: no content, only whitespace, or only thinking (closed
+    ``<think>`` blocks, or one that was still open when the reply was cut off)."""
+    if not isinstance(content, str):
+        return True
+    text = _THINK.sub("", content).strip()
+    return not text or text[:7].lower() == "<think>"
 
 
 def parse_content(content) -> object:
@@ -955,7 +1013,7 @@ class Router:
     def complete(self, messages: list[dict], schema: dict, schema_name: str = "ruby", deadline_s: float = 0.0, *,
                  offline_grace_s: float | None = None, transport_retries: int = 0, purpose: str | None = None,
                  restricted: bool = True, thinking: bool | None = None,
-                 max_tokens: int | None = None, prepare=None) -> RouterResult:
+                 max_tokens: int | None = None, prepare=None, opaque_ids=()) -> RouterResult:
         """One schema-constrained completion. ``offline_grace_s`` is passed to ``wait_ready``. S14.3:
         ``transport_retries`` (0 or 1) re-sends the request once after a transport error that happened *before any
         response* (RemoteDisconnected, ConnectionReset, refused, connect/first-byte timeout), after ``wait_ready``
@@ -968,9 +1026,15 @@ class Router:
         override there is refused (``error`` / ``override_unsupported``) before anything is sent. F9: a call with
         ``thinking=True`` may ask for up to ``THINKING_TOKENS_CEILING``; the chain's context-limit check counts the
         override as before. A reply that ends with ``finish_reason`` ``length`` and no parseable answer is
-        ``invalid_output`` / ``truncated`` (any other unparseable reply stays ``unparseable``). ``prepare(endpoint,
+        ``invalid_output`` / ``truncated`` (any other unparseable reply stays ``unparseable``); #33: the openai-local
+        client says the same for a clean reply that stopped at ``length`` with no parseable answer (on both clients a
+        whole answer that ends at ``length`` is read as usual), and ``cut_empty`` marks a cut-off with no
+        answer text at all. The hermes client gets only the reply text from the host (no finish reason), so a cut-off
+        there stays ``unparseable``. ``prepare(endpoint,
         messages, max_tokens)`` returns the messages to send; it is called right before every POST, after all waiting,
-        with the endpoint client that sends it. The hermes client refuses it (``override_unsupported``)."""
+        with the endpoint client that sends it. The hermes client refuses it (``override_unsupported``). Review 10:
+        ``opaque_ids`` (hermes client only) are the shown records' identifier values the final secret gate may leave
+        unread (:func:`opaque_ids`)."""
         try:
             over = {}
             if thinking is not None or max_tokens is not None:
@@ -985,7 +1049,8 @@ class Router:
             if self.hermes is not None and prepare is not None:
                 return RouterResult("error", error="override_unsupported", sampler=self.sampler)
             if self.hermes is not None:
-                return self._complete_hermes(messages, schema, deadline_s, offline_grace_s, purpose, restricted)
+                return self._complete_hermes(messages, schema, deadline_s, offline_grace_s, purpose, restricted,
+                                             opaque_ids)
             retries = max(0, min(1, int(transport_retries)))
             if self.chain:
                 end = self.clock() + max(0.0, float(deadline_s))
@@ -1155,6 +1220,11 @@ class Router:
             except (KeyError, IndexError, TypeError, AttributeError):
                 cut = False
             res.outcome, res.error = "invalid_output", "truncated" if cut else "unparseable"
+            if cut:
+                try:
+                    res.cut_empty = _no_answer(doc["choices"][0]["message"].get("content"))
+                except (KeyError, IndexError, TypeError, AttributeError):
+                    res.cut_empty = True
             return res
         errs = validate(data, schema)
         if errs:
@@ -1226,7 +1296,7 @@ class Router:
             res.outcome, res.error = "http_error", f"http_{code}"
             return res
         try:
-            text = local_chat.parse_response(raw)
+            text, cut = local_chat.parse_reply(raw)
         except ValueError as exc:   # content-free category, e.g. "local_chat: tool or non-text output"
             res.outcome, res.error = "invalid_output", str(exc)[:64]
             return res
@@ -1239,8 +1309,9 @@ class Router:
         res.model = model if isinstance(model, str) and len(model) <= local_chat.MAX_MODEL_CHARS else c["model"]
         try:
             data = parse_content(text)
-        except ValueError:
-            res.outcome, res.error = "invalid_output", "unparseable"
+        except ValueError:   # #33: finish_reason length and no whole answer: cut off, as the llama.cpp client says
+            res.outcome, res.error = "invalid_output", "truncated" if cut else "unparseable"
+            res.cut_empty = cut and _no_answer(text)   # nothing is read from a partial answer
             return res
         errs = validate(data, schema)
         if errs:
@@ -1249,7 +1320,8 @@ class Router:
         res.data = data
         return res
 
-    def _complete_hermes(self, messages, schema, deadline_s, offline_grace_s, purpose, restricted) -> RouterResult:
+    def _complete_hermes(self, messages, schema, deadline_s, offline_grace_s, purpose, restricted,
+                         opaque_ids=()) -> RouterResult:
         """Beta 6 model4: one request through the injected Hermes capability (see the module docstring)."""
         from .hermes_model import Refused  # local import keeps router importable on its own
         hm, c = self.hermes, self.cfg
@@ -1267,6 +1339,9 @@ class Router:
             return refused("privacy_excluded")
         if not _hermes_messages_ok(messages):
             return refused("messages_invalid")
+        # review 10: the final secret gate -- every message, whole and joined, as it would be sent (module docstring)
+        if hm.location != "local" and holds_secret([m["content"] for m in messages], opaque_ids):
+            return refused("secret_detected")
         res = self._wait_one(deadline_s, offline_grace_s, need_idle=False)
         res.sampler = self.sampler
         if res.outcome != "ok":

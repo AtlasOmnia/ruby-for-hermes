@@ -193,7 +193,7 @@ def test_scan_of_cleanly_closed_wal_store_creates_nothing(tmp_path):
     before = fingerprint(root)
     ex = scanner.read_store(default_store(scan_cfg(root)), None, NOW, scan_cfg(root))
     assert fingerprint(root) == before
-    assert ex["error"] == "db_error" and ex["messages"] == [] and ex["high_water"] is None
+    assert ex["error"] == "wal_idle" and ex["messages"] == [] and ex["high_water"] is None
 
 
 @OBSERVER

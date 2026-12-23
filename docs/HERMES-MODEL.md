@@ -120,7 +120,7 @@ in a form Ruby does not recognise, is sent.
   task manager has replaced.
 
 `rubyctl dream status` shows why the model did not finish, for example `model:refused:quota_requests`,
-`model:refused:quota_tokens`, `model:refused:quota_cost`, `model:refused:revoked` or
+`model:refused:quota_tokens`, `model:refused:quota_cost`, `model:refused:revoked`, `model:refused:secret_detected` or
 `model:provider:model:host_capability_missing` (plugin not enabled). The steps that need no model still run.
 
 Ruby Controls does not offer this permission yet; use the command line.
@@ -170,8 +170,18 @@ privacy10 (review9 F1): `hermes-local` is gone. An address never proves where a 
 may forward requests (Ollama `*-cloud` models, LiteLLM-style proxies). `model_binding.classify` grants `local` only to
 a `ReviewedRoute(..., "local", endpoint=<exact loopback URL>)`, an explicit reviewed assurance of one endpoint, and
 only while the profile still configures exactly that endpoint, unproxied. Ruby ships no such assurance for Hermes
-routes. Because Hermes Kanban is a WORK-lane source, its cards are never sent on a `hermes-cloud` route
-(`privacy_excluded`).
+routes. Because Hermes Kanban is a WORK-lane source, its cards are never sent on a `hermes-cloud` route. Since Beta
+11.10 (issue #3) the check-in (judge tick) and the Daily Rhythm (morning brief, midday check, wrap-up) leave such
+items out before building the request and check the rest; `privacy_excluded` remains the refusal for any request that
+would still carry them, and `secret_detected` for any request in which Ruby still recognises a secret.
+Both use one rule (`judge_tick._may_leave`): an item may be sent only with an explicit
+personal or business lane, not local-only, not pointer-only, and with no password, key or other secret Ruby recognises
+in any of its fields. Opaque identifiers at the top level of an item (`ref`, `event_id`, `event_ref`, `occurrence`,
+`candidate_id`, `fp`, `subject_hash`, `title_hash`) are not searched for secrets, because a repeating Google Calendar
+event's id looks like a token. The dream's `connect` stage leaves out the same lanes and pointer-only items, but looks
+for secrets only in `text`, `title`, `category` and `due`, so a check-in can leave out more. The Daily Rhythm runs on a
+Hermes model only through the [host relay](HOST-RELAY.md): with a saved Hermes model choice and no relay, it does not
+run.
 
 **Endpoint provenance and binding** (`model_binding.route_endpoint`, F3/F4). Each offered adapter carries
 `endpoint`, read from the profile config on every inventory (setup, every tick and before and after every request):
@@ -254,6 +264,19 @@ nothing is looked up from a configuration string.
   data is processed, what is sent and what it costs. It names the Hermes provider id and the endpoint, and says the
   label is not sent. Changing the route (provider or endpoint), label, model, profile, scopes or limits changes the
   text, so the user has to confirm again.
+- **Beta 11.10 text change.** For a route treated as remote, the sentence about what is sent now reads: "Left out:
+  items marked WORK or local-only, work mail and notes Ruby may only point to, items without a lane, patterns learned
+  from WORK, and items in which Ruby recognises a password, key or other secret. Ruby's earlier messages about an item,
+  with your replies and what changed since, are left out when they may hold work content or such a secret. The rest is
+  sent. Ruby cannot recognise every secret. A request that would still hold WORK-lane or local-only content is
+  refused." (before: "Only snapshots without WORK-lane or local-only content are sent; any request containing them is
+  refused."). A check-in permission confirmed before 11.10 for such a route no longer matches its hash: `load`
+  refuses `consent_stale`, Controls and `providers status` show `stale`, and the tick holds
+  (`provider:model:consent_stale`) with no model request until the user runs `providers permit model` once more
+  (preview, then `--confirm-permission CODE`). The text for a reviewed local route and the overnight permission
+  (`hermes-dream-consent.json`) did not change, so those permissions stay valid. The final secret check
+  (`secret_detected`, below) needed no text change: the text already says "Ruby cannot recognise every secret", so
+  nobody is asked to confirm again for it.
 - **Consent file** `hermes-model-consent.json` is `ruby-hermes-consent/v2`: the route record adds `endpoint` (a
   descriptor as above, never a key). A v1 file (before privacy10) is never current: `load` refuses
   `consent_outdated` (Controls / `providers status`: `stale`), and the next grant or revoke records its grant id as
@@ -272,6 +295,7 @@ nothing is looked up from a configuration string.
 | Scope is in the consent | `scope` |
 | Cloud route and the caller did not declare `restricted=False` | `privacy_excluded` (WORK-lane and local-only content never leaves; the judge tick passes `Prompt.work_taint`) |
 | Plain bounded chat messages (system/user/assistant, ≤ 64 messages, ≤ 256 KiB) | `messages_invalid` |
+| Cloud route: Ruby recognises no secret (`secrets.contains`) in the full content of any message or of all messages joined, exactly as it would be sent (a shown record's own id is not read) | `secret_detected`. Nothing of the match is kept: not in the result, logs, records or counts. Covers every caller of the Hermes route |
 | `RUBY_NO_NETWORK=1` | `no_network` (local and cloud routes alike: the host may use the network for either) |
 | Saved choice still current | `revoked` |
 | Route still in the Hermes inventory with the same binding, location and endpoint | `route_unavailable` (a consent never follows its alias to another provider, endpoint or location) |
@@ -303,7 +327,7 @@ Done in pack9: install wiring (above). Still open:
    of a generic `host_capability_missing`. `rubyctl status` already prints it.
 2. **Scan.** `scan_tick.maybe_run` still builds `Router(rcfg)` from `router.json` alone and its job has no plugin
    path; it keeps failing closed with `ConfigError`.
-3. **Other callers.** Rhythm, dayplan, extraction, asks, mail triage and anticipate share the
+3. **Other callers.** Dayplan, extraction, asks, mail triage and anticipate share the
    router but name no scope, so they are refused. Each needs its own scope decision and an honest `restricted`
    flag before it can be enabled.
 
@@ -314,8 +338,28 @@ Done in pack9: install wiring (above). Still open:
   unavailable, Ruby refuses the request. Limits apply to calls made by Ruby, not internal retries or total billing.
   Providers can route requests internally. Ruby cannot inspect a provider's own routing.
 - **Budget scope.** Budgets are per consent and per UTC day, not per the user's local day. `FileLedger` uses native locks on POSIX and Windows.
-- **Privacy granularity.** Cloud privacy is all-or-nothing per prompt. Any WORK or local-only content refuses the
-  whole judgment. Nothing is silently removed from the prompt.
+- **Privacy granularity.** Since Beta 11.10 the check-in and the Daily Rhythm leave out, item by item, what may not
+  be sent (WORK, local-only, pointer-only and no-lane items, items holding a recognised secret, WORK patterns), and the
+  check-in also leaves out earlier-message threads that are WORK or hold a recognised secret. It records only how
+  many (`work_excluded:<n>` gate note, `dropped.work_excluded`). Left-out items count as unreviewed. Leaving out a
+  whole thread also removes Ruby's record of what she already said and what you answered, so the model may suggest
+  something again; Ruby's own cooldowns and handled markers still apply.
+  After building a hosted request (the check-in's first judge, stale re-judge and refocus, and the Daily Rhythm),
+  Ruby checks the whole rendered request for a secret. If one is found, she builds it again without earlier-message
+  threads and what changed since, then without the records and facts whose rendered text holds it, then without the
+  learned profile, steering, preferences and prep note. This also catches a secret split across two fields, which the
+  check on each value misses. If a secret is still found, the router refuses the request (`secret_detected`) and
+  nothing is sent. What was left out is counted as above, numbers only, and `secret_rebuild:<1|2|3>` says how far the
+  rebuild went. The Daily Rhythm carries no threads, so its rebuild starts at the records and facts. The router's check
+  does not read a shown record's own id (an id that looks like a key, such as a Google Calendar instance id). Replies
+  and collected titles have recognised secrets replaced with `[redacted secret]` on the full text before they are cut
+  to the stored length, on every route, so a cut piece of a secret is never kept; an inferred learned fact holding one
+  is not stored. Text stored before Beta 11.10 was not cleaned.
+  When records were left out, the prompt gets one fixed note that some items are not shown (no count, no names), and
+  a "nothing else" claim gets the same phrase check as when records are cut for length. The check is a phrase list,
+  so an unusual wording can still pass. A request that would still carry WORK or local-only content is refused
+  whole (`privacy_excluded`). The dream's `connect` stage also limits follow-ups to the sources it lists; the check-in
+  and the Daily Rhythm do not use that list.
 - **Reserve on failure.** Once the budget is charged, the request is handed to the host straight away. A host
   error or denial keeps the full reservation, which is conservative. An answer that is then discarded (revoked
   during the call, attribution mismatch) is still charged what Hermes reported. Tokens or cost that Hermes does

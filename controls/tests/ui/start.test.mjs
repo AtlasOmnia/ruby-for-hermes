@@ -34,7 +34,7 @@ const restError = (status, body) => new Error(`${status}: ${JSON.stringify(body)
 
 let nonce = 0
 const shaOf = (t) => (t === null ? 'absent' : `sha-${t.length}-${[...t].reduce((a, c) => (a * 31 + c.codePointAt(0)) % 1000003, 7)}`)
-function ruby({ page = null, goals = [], goalsOver = {}, steerOver = {}, storage = {} } = {}) {
+function ruby({ page = null, goals = [], goalsOver = {}, steerOver = {}, storage = {}, more = null } = {}) {
   const box = { page, goals: goals.map((g, i) => ({ status: 'active', milestones: [], category: 'other', slug: `old-${i}`, ...g })), rev: goals.length, calls: [], hook: null, stored: { ...storage }, minted: new Map() }
   const status = () => {
     const st = fx('v5/status')
@@ -63,6 +63,7 @@ function ruby({ page = null, goals = [], goalsOver = {}, steerOver = {}, storage
     '/steering/preview': (b) => ({ ok: true, kind: 'steering', intent: mint('steering', b.text, shaOf(box.page)), expires_in_s: 120, digest: 'd', base_sha: shaOf(box.page), normalized: b.text.trimEnd() ? `${b.text.trimEnd()}\n` : '', effects: ['Ruby says what it does.'], target_profile: 'ruby' }),
     '/steering/commit': (b) => { redeem('steering', b, b.text, b.base_sha); box.page = b.text; return { ok: true, kind: 'steering', saved: true, sha: shaOf(box.page), chars: b.text.length } }
   }
+  if (more) Object.assign(h, more(box, { mint, redeem }))
   const ctx = { source: 'plugin:ruby-controls', box, running: 0, register: () => () => {}, registerMany: () => () => {}, onDispose: () => {},
     storage: { get: (k, d) => (k in box.stored ? box.stored[k] : d), set: (k, v) => { box.stored[k] = v }, remove: (k) => { delete box.stored[k] } },
     setInterval: (f) => { ctx.poll = f; ctx.running += 1; return () => { ctx.running -= 1 } }, setTimeout: (f, ms) => { const x = setTimeout(f, ms); x.unref(); return () => clearTimeout(x) },
@@ -596,4 +597,178 @@ test('a save that finishes while another place is open does not take focus on re
   await click(hook(el, 'start-save')); await nav.openPlace(el, 'home'); release(); await settle(); await settle()
   const tab = nav.placeTab(el, 'setup'); tab.focus(); await nav.openPlace(el, 'setup')
   assert.equal(phase(el), 'done'); assert.ok(document.activeElement === tab)
+})
+
+// ---- The time zone (issue #3): a new user is asked during this step, with the computer's own zone filled in (an old
+// ICU name such as Asia/Calcutta given as its current name). It is saved through the same settings preview and commit
+// as the Schedule page's hours card, only after the confirm; an install with saved settings is never asked.
+const FRESH = fx('v4/status-v4-acceptance')   // a real v4 status of an install that never saved settings
+const RO = Intl.DateTimeFormat.prototype.resolvedOptions
+const onComputer = (z) => { Intl.DateTimeFormat.prototype.resolvedOptions = function () { return { ...RO.call(this), timeZone: z } } }
+test.afterEach(() => { Intl.DateTimeFormat.prototype.resolvedOptions = RO })
+function zoned(o = {}) {
+  return ruby({ ...o, more: (box, { mint, redeem }) => {
+    box.settings = null; box.srev = 0; box.refuse = o.refuse || null
+    const status = () => {
+      const s = clone(FRESH)
+      if (box.settings) Object.assign(s, { settings: { ...clone(box.settings), revision: box.srev, digest: 'saved' }, settings_state: 'ok', revision: box.srev, v4_upgrade: undefined })
+      return s
+    }
+    return {
+      '/state': () => ({ ...state4, status: status() }),
+      '/preview': (b) => {
+        assert.equal(b.base_revision, box.srev)
+        if (b.settings.hours.timezone === box.refuse) throw restError(400, { ok: false, code: 'invalid:hours_timezone' })
+        return { ok: true, intent: mint('settings', b.settings, b.base_revision), expires_in_s: 120, digest: 'z', normalized: clone(b.settings), effects: { permissions_change: false, week: { mon: 'x' } }, base_revision: b.base_revision }
+      },
+      '/commit': (b) => { redeem('settings', b, b.settings, b.base_revision); assert.equal(b.base_revision, box.srev); box.srev += 1; box.settings = b.settings; return { ok: true, saved: true, revision: box.srev } }
+    }
+  } })
+}
+// What the hours card would save for this status with only the zone changed.
+const cardDoc = (tz) => { const d = mod.v4DraftFrom(FRESH, DESC4); d.hours.timezone = tz; return mod.v4SettingsFromDraft(d) }
+const zoneNote = (el) => hook(el, 'start-zone-note').textContent
+
+test('a new user is asked for the time zone first, filled in with the computer\u2019s current zone name, and it is saved only after the confirm', async () => {
+  onComputer('Asia/Calcutta')
+  const ctx = zoned()
+  const el = await mount(ctx)
+  assert.equal(hook(el, 'start-offer').textContent, 'Give Ruby a starting pointTell Ruby your time zone, one goal, one topic to mention and one topic to leave alone. You can leave any of them out.Get startedNot now')
+  await click(hook(el, 'start-go'))
+  const sel = el.querySelector('#rc-s-zone')
+  assert.ok(sel && sel.tagName === 'SELECT', 'the zone is a question in the step')
+  assert.equal(sel.value, 'Asia/Kolkata', 'the computer\u2019s zone, under its current name')
+  assert.ok(![...sel.options].some((o) => o.value === 'Asia/Calcutta'))
+  assert.equal(zoneNote(el), 'Filled in with this computer\u2019s time zone. Change it if Ruby should use another one. Until you save one, Ruby uses New York time.')
+  assert.equal(sel.getAttribute('aria-describedby'), 'rc-start-zone-note')
+  assert.ok(!hook(el, 'start-check').disabled, 'the zone alone can be saved')
+  await type(el, 'zone', 'Europe/London')
+  assert.deepEqual(posts(ctx), [], 'choosing asks Ruby nothing')
+  await click(hook(el, 'start-check'))
+  assert.equal(phase(el), 'review')
+  assert.deepEqual(rows(el), [['Time zone', 'Europe/London']])
+  assert.equal(hook(el, 'start-zone-jobs').textContent, 'Ruby\u2019s hours and check-ins use London time from her next check-in. Her evening summary and overnight jobs keep New York time until the person who set Ruby up runs this in a terminal, in the folder of Ruby\u2019s checkout: ~/.hermes/hermes-agent/venv/bin/python core/rubyctl.py reschedule (on Windows or in Docker, see the user guide)')
+  assert.deepEqual(commits(ctx), []); assert.equal(ctx.box.settings, null, 'nothing saved before the confirm')
+  await click(hook(el, 'start-save'))
+  assert.equal(phase(el), 'done')
+  assert.deepEqual(ctx.box.settings, cardDoc('Europe/London'), 'the same settings document the hours card saves')
+  assert.deepEqual(commits(ctx).map((c) => c.path), ['/commit'])
+  assert.deepEqual(Object.keys(commits(ctx)[0].body).sort(), ['base_revision', 'digest', 'intent', 'settings', 'target_profile'])
+  assert.match(hook(el, 'start').textContent, /or Schedule for the time zone\./)
+  assert.ok(hook(el, 'start-zone-jobs'), 'the jobs note stays after the save')
+  assert.equal(ctx.box.goals.length, 0); assert.equal(ctx.box.page, null)
+  // Not asked again: the zone is saved now.
+  await click(hook(el, 'start-close')); await click(hook(el, 'start-open'))
+  assert.equal(phase(el), 'form'); assert.ok(!el.querySelector('#rc-s-zone'))
+})
+
+test('the zone, a goal and topics are confirmed together; a zone the same as Ruby\u2019s needs no jobs note', async () => {
+  onComputer('America/New_York')
+  const ctx = zoned()
+  const el = await mount(ctx)
+  await openSetup(el)
+  assert.equal(el.querySelector('#rc-s-zone').value, 'America/New_York')
+  await fill(el, ALL); await click(hook(el, 'start-check'))
+  assert.deepEqual(rows(el), [['Time zone', 'America/New_York'], ['Goal', 'Read one book a month (Interests)'], ['First step', 'Choose the first book'], ['Tell me about', 'Birthdays coming up'], ['Never tell me about', 'Sports scores']])
+  assert.ok(!hook(el, 'start-zone-jobs'))
+  await click(hook(el, 'start-save'))
+  assert.equal(phase(el), 'done')
+  assert.deepEqual(ctx.box.settings, cardDoc('America/New_York'))
+  assert.equal(ctx.box.goals.length, 1); assert.equal(ctx.box.page, PAGE)
+  assert.deepEqual(commits(ctx).map((c) => c.path), ['/commit', '/goals/commit', '/goals/commit', '/steering/commit'])
+})
+
+test('a zone the computer does not give, or that Ruby cannot use, fills in nothing and says so; left blank, no zone is saved', async () => {
+  for (const [raw, said] of [[undefined, 'Ruby Controls could not read this computer\u2019s time zone, so nothing is filled in. Choose yours from the list. Until you save one, Ruby uses New York time.'],
+    ['Mars/Olympus', 'This computer\u2019s time zone (Mars/Olympus) is not one Ruby can use, so nothing is filled in. Choose yours from the list. Until you save one, Ruby uses New York time.']]) {
+    onComputer(raw)
+    const ctx = zoned()
+    const el = await mount(ctx)
+    await openSetup(el)
+    assert.equal(el.querySelector('#rc-s-zone').value, '')
+    assert.equal(el.querySelector('#rc-s-zone').options[0].textContent, 'Choose a time zone')
+    assert.equal(zoneNote(el), said)
+    assert.ok(hook(el, 'start-check').disabled, 'nothing to save yet')
+    await fill(el, { tell: 'Birthdays' }); await click(hook(el, 'start-check'))
+    assert.deepEqual(rows(el), [['Tell me about', 'Birthdays']])
+    await click(hook(el, 'start-save'))
+    assert.equal(phase(el), 'done'); assert.equal(ctx.box.settings, null)
+    assert.ok(!posts(ctx).some((c) => c.path === '/preview' || c.path === '/commit'))
+  }
+})
+
+test('an install with saved settings, or someone who already has goals or notes, is not asked', async () => {
+  onComputer('Europe/London')
+  for (const ctx of [ruby(), zoned({ goals: [{ title: 'Learn to swim' }], page: PAGE })]) {
+    const el = await mount(ctx)
+    await openSetup(el)
+    assert.equal(phase(el), 'form'); assert.ok(!el.querySelector('#rc-s-zone')); assert.ok(!hook(el, 'start-zone-note'))
+    assert.ok(!/time zone/i.test(hook(el, 'start').textContent))
+  }
+  const ctx = zoned({ goals: [{ title: 'Learn to swim' }] })
+  const el = await mount(ctx)
+  assert.ok(!hook(el, 'start-offer'))
+  await nav.openPlace(el, 'setup')
+  assert.equal(hook(el, 'start').textContent, 'First goal and topicsAdd a goal with its first step, a topic Ruby should mention and a topic she should leave alone.Open')
+})
+
+test('Ruby refusing the zone, or settings saved elsewhere meanwhile, is said plainly and changes nothing', async () => {
+  onComputer('Europe/London')
+  const ctx = zoned({ refuse: 'Europe/London' })
+  const el = await mount(ctx)
+  await openSetup(el); await click(hook(el, 'start-check'))
+  assert.equal(phase(el), 'form'); assert.equal(hook(el, 'start-error').textContent, 'Ruby cannot use that time zone. Choose another one.')
+  ctx.box.refuse = null
+  await click(hook(el, 'start-check'))
+  assert.equal(phase(el), 'review')
+  // The Schedule page saved another zone between the check and the confirm: the step keeps its hands off.
+  ctx.box.settings = cardDoc('Asia/Tokyo'); ctx.box.srev = 1
+  await click(hook(el, 'start-save'))
+  assert.equal(phase(el), 'failed')
+  assert.equal(hook(el, 'start-error').textContent, 'Nothing was saved. Ruby\u2019s settings were saved from somewhere else in the meantime, so the time zone is left as it is. You can change it under Schedule. You can try again.')
+  assert.deepEqual(commits(ctx), []); assert.equal(ctx.box.settings.hours.timezone, 'Asia/Tokyo')
+})
+
+test('a zone save whose answer is lost is not saved twice', async () => {
+  onComputer('Europe/London')
+  const ctx = zoned()
+  const el = await mount(ctx)
+  await openSetup(el); await fill(el, { tell: 'Birthdays' }); await click(hook(el, 'start-check'))
+  ctx.box.hook = async (p, b, run) => { const r = await run(); if (p === '/commit') throw new Error('timeout'); return r }
+  await click(hook(el, 'start-save'))
+  assert.equal(phase(el), 'failed')
+  assert.match(hook(el, 'start-error').textContent, /^The topics were saved\. Ruby did not confirm your time zone\. Try again checks what was saved first, so nothing is saved twice\.$/)
+  ctx.box.hook = null
+  await click(hook(el, 'start-retry'))
+  assert.equal(phase(el), 'done')
+  assert.equal(commits(ctx).filter((c) => c.path === '/commit').length, 1)
+  assert.equal(ctx.box.settings.hours.timezone, 'Europe/London')
+})
+
+test('the computer\u2019s zone: old names become current ones; unknown or unusable names give nothing', () => {
+  assert.deepEqual(mod.startComputerZone(() => 'Asia/Calcutta'), { zone: 'Asia/Kolkata', raw: 'Asia/Calcutta', why: null })
+  assert.deepEqual(mod.startComputerZone(() => 'Europe/Kiev'), { zone: 'Europe/Kyiv', raw: 'Europe/Kiev', why: null })
+  assert.deepEqual(mod.startComputerZone(() => 'Etc/UTC'), { zone: 'UTC', raw: 'Etc/UTC', why: null })
+  assert.deepEqual(mod.startComputerZone(() => 'America/Chicago'), { zone: 'America/Chicago', raw: 'America/Chicago', why: null })
+  assert.deepEqual(mod.startComputerZone(() => undefined), { zone: null, raw: null, why: 'unread' })
+  assert.deepEqual(mod.startComputerZone(() => { throw new Error('no Intl') }), { zone: null, raw: null, why: 'unread' })
+  assert.deepEqual(mod.startComputerZone(() => 'Mars/Olympus'), { zone: null, raw: 'Mars/Olympus', why: 'unsupported' })
+})
+
+// Review 'rest' F5: ICU still reports nine more zones by old names; they are filled in and listed under their current
+// IANA names, the same list `rubyctl install` uses (core/tests/test_install_zone_question.py compares the two).
+const ICU_LEGACY = { 'America/Buenos_Aires': 'America/Argentina/Buenos_Aires', 'America/Indianapolis': 'America/Indiana/Indianapolis',
+  'America/Louisville': 'America/Kentucky/Louisville', 'America/Cordoba': 'America/Argentina/Cordoba',
+  'America/Catamarca': 'America/Argentina/Catamarca', 'America/Jujuy': 'America/Argentina/Jujuy',
+  'America/Mendoza': 'America/Argentina/Mendoza', 'America/Coral_Harbour': 'America/Atikokan', 'Africa/Asmera': 'Africa/Asmara' }
+test('the computer\u2019s zone: the nine further old ICU names and the GMT family get their current names', () => {
+  for (const [old, now] of Object.entries(ICU_LEGACY)) {
+    assert.deepEqual(mod.startComputerZone(() => old), { zone: now, raw: old, why: null }, old)
+  }
+  for (const utc of ['Etc/GMT', 'GMT', 'Etc/GMT0', 'Etc/GMT+0', 'Etc/GMT-0', 'GMT0', 'Etc/Greenwich', 'Greenwich', 'Etc/Zulu']) {
+    assert.deepEqual(mod.startComputerZone(() => utc), { zone: 'UTC', raw: utc, why: null }, utc)
+  }
+  const listed = mod.hoursZones()
+  for (const old of Object.keys(ICU_LEGACY)) assert.ok(!listed.includes(old), `${old} is offered under its old name`)
+  for (const now of Object.values(ICU_LEGACY)) assert.ok(listed.includes(now), `${now} is not offered`)
 })

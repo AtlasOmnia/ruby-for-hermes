@@ -30,7 +30,7 @@ Run with Hermes' own Python so the supported cron store API (file-locked, same a
                  | reaudit [--apply] [--json]   (S13.1: remove false recurring-completion misses; dry run by default)
   ~/.hermes/hermes-agent/venv/bin/python rubyctl.py notices status|review | feedback TAG helpful|not-helpful
                  | select PLATFORM --confirm CODE
-                 | disconnect --revision REV | api   (W2 native notices for the ruby profile; api: one JSON request on
+                 | disconnect --revision REV | resume --revision REV | api   (W2 native notices for the ruby profile; api: one JSON request on
                  stdin, one status or {"error": code} line on stdout)
   ~/.hermes/hermes-agent/venv/bin/python rubyctl.py monitor status | enable --to PLATFORM [--own-scheduler] | test
                  | disable   (opt-in alert when Ruby's scheduled checks stop; run by the OS scheduler, not Hermes)
@@ -111,7 +111,7 @@ MISSION_VERBS = ("status", "enable", "disable", "remove", "recover")
 # ``notices api`` request bound and the exact status vocabulary it passes through.
 NOTICE_ENTRY = "ruby_notice.py"
 MONITOR_STATE_NAMES = ("check-monitor.json", "check-monitor.lock")   # ruby.check_monitor (issue #25)
-NOTICE_STATES = ("off", "active", "changed", "unavailable", "invalid", "held")
+NOTICE_STATES = ("off", "active", "paused", "changed", "unavailable", "invalid", "held")
 NOTICE_REQUEST_MAX = 4096
 NOTICE_VALUE_MAX = 256
 
@@ -780,6 +780,109 @@ def _scheduler_safe(P: dict) -> bool:
     return True
 
 
+# Zone names this computer may report under an old name (ICU still uses some), and the UTC family, mapped to the
+# current IANA name the install note gives. The same list as ZONE_RENAMED in controls/desktop/plugin.js (the Setup step's
+# pre-fill and the Schedule zone picker); tests/test_install_zone_question.py compares the two.
+ZONE_RENAMED = {
+    "Asia/Calcutta": "Asia/Kolkata", "Asia/Katmandu": "Asia/Kathmandu", "Asia/Saigon": "Asia/Ho_Chi_Minh",
+    "Asia/Rangoon": "Asia/Yangon", "Europe/Kiev": "Europe/Kyiv", "America/Godthab": "America/Nuuk",
+    "Atlantic/Faeroe": "Atlantic/Faroe", "Asia/Ulan_Bator": "Asia/Ulaanbaatar", "Pacific/Enderbury": "Pacific/Kanton",
+    "Pacific/Truk": "Pacific/Chuuk", "Pacific/Ponape": "Pacific/Pohnpei", "Asia/Dacca": "Asia/Dhaka",
+    "Asia/Thimbu": "Asia/Thimphu",
+    "America/Buenos_Aires": "America/Argentina/Buenos_Aires", "America/Cordoba": "America/Argentina/Cordoba",
+    "America/Catamarca": "America/Argentina/Catamarca", "America/Jujuy": "America/Argentina/Jujuy",
+    "America/Mendoza": "America/Argentina/Mendoza", "America/Indianapolis": "America/Indiana/Indianapolis",
+    "America/Louisville": "America/Kentucky/Louisville", "America/Coral_Harbour": "America/Atikokan",
+    "Africa/Asmera": "Africa/Asmara",
+    **dict.fromkeys(("Etc/UTC", "Etc/UCT", "Etc/GMT", "Etc/GMT0", "Etc/GMT+0", "Etc/GMT-0", "Etc/Greenwich",
+                     "Etc/Universal", "Etc/Zulu", "GMT", "GMT0", "GMT+0", "GMT-0", "Greenwich", "UCT", "Universal",
+                     "Zulu"), "UTC"),
+}
+
+
+def _zone_file_name(path: str) -> str:
+    """The zone a tz file path names (``.../zoneinfo/Area/City`` -> ``Area/City``), or "". A path outside a zoneinfo
+    tree (such as /etc/localtime) is followed link by link until the first path inside a zoneinfo tree, and no further:
+    a zone file that is itself a tz link (Europe/Oslo -> Berlin) keeps its own name, as the computer's settings chose it."""
+    for _ in range(40):   # a link loop (or a very long chain) reads as unread
+        if "/zoneinfo/" in path:
+            return path.rsplit("/zoneinfo/", 1)[1]
+        try:
+            target = os.readlink(path)
+        except OSError:
+            return ""
+        path = os.path.normpath(os.path.join(os.path.dirname(path), target))
+    return ""
+
+
+# tz backward links whose tz target is a zone merged across countries, while ICU (and so Ruby Controls) names the
+# country's own zone (Iceland -> Atlantic/Reykjavik, not Africa/Abidjan). Found by comparing every tz name with node 24 /
+# ICU 79.1; every other link maps to its tz target the same way ICU does.
+_LINK_COUNTRY_ZONE = {"Iceland": "Atlantic/Reykjavik", "Africa/Timbuktu": "Africa/Bamako",
+                      "America/Virgin": "America/St_Thomas", "Antarctica/South_Pole": "Antarctica/McMurdo",
+                      "Atlantic/Jan_Mayen": "Arctic/Longyearbyen", "Pacific/Yap": "Pacific/Chuuk"}
+
+
+def _zone_names():
+    """``(zone.tab names, {link: target})`` from the tz database this Python reads zones from (its TZPATH, then the
+    ``tzdata`` package), or None when no zone.tab is found. zone.tab plus UTC is the list Ruby Controls offers (ICU's
+    zones under their current names); the links (tzdata.zi ``L`` lines) say which zone an old name points to."""
+    import zoneinfo
+    tab = links = None
+    for d in zoneinfo.TZPATH:
+        try:
+            tab = (Path(d) / "zone.tab").read_text(encoding="utf-8")
+        except (OSError, ValueError):
+            continue
+        try:
+            links = (Path(d) / "tzdata.zi").read_text(encoding="utf-8")
+        except (OSError, ValueError):
+            links = ""
+        break
+    if tab is None:
+        try:
+            from importlib import resources
+            root = resources.files("tzdata").joinpath("zoneinfo")
+            tab = root.joinpath("zone.tab").read_text(encoding="utf-8")
+            try:
+                links = root.joinpath("tzdata.zi").read_text(encoding="utf-8")
+            except (OSError, ValueError):
+                links = ""
+        except Exception:  # noqa: BLE001 — no tzdata package: no list
+            return None
+    names = frozenset(f[2] for f in (line.rstrip("\r\n").split("\t") for line in tab.splitlines())
+                      if len(f) >= 3 and not f[0].startswith("#"))
+    pairs = {}
+    for line in links.splitlines():
+        f = line.split()
+        if len(f) == 3 and f[0] == "L":
+            pairs[f[2]] = f[1]
+    return names, pairs
+
+
+def _computer_zone(raw: str) -> tuple[str | None, str]:
+    """The zone Ruby Controls would fill in for a computer on ``raw`` -> ``(name, "")``, or ``(None, "unread")`` /
+    ``(None, "unsupported")`` as Controls' ``startComputerZone`` says. Controls gets the zone from ICU, which names a
+    tz link by its main zone (US/Eastern -> America/New_York), maps it through ZONE_RENAMED and fills it in only when
+    its list offers it, so: a zone.tab name (or UTC) stays, a link is followed to its zone, anything else is not used."""
+    if not raw:
+        return None, "unread"
+    names = _zone_names()
+    if names is None:
+        return None, "unread"
+    tab, links = names
+    name = ZONE_RENAMED.get(raw) or _LINK_COUNTRY_ZONE.get(raw, raw)
+    for _ in range(8):
+        if name == "UTC" or name in tab:
+            return name, ""
+        if name not in links:
+            break
+        name = ZONE_RENAMED.get(links[name], links[name])
+    if not re.fullmatch(r"UTC|[A-Za-z][A-Za-z0-9_+\-]*(/[A-Za-z0-9_+\-]+)+", ZONE_RENAMED.get(raw, raw)):
+        return None, "unread"
+    return None, "unsupported"
+
+
 def install(home: Path, dry: bool, shadow: bool = False, live: bool = False, activate: bool = False, production: bool = False) -> int:
     """Fresh install. Default = practice (shadow) mode with every Ruby job created PAUSED: nothing runs, nothing is
     sent and no outbound call is made until the operator opts in (``--activate`` resumes-on-create the jobs;
@@ -827,8 +930,40 @@ def install(home: Path, dry: bool, shadow: bool = False, live: bool = False, act
     if problems:
         print("REFUSED:\n  " + "\n  ".join(problems))
         return 2
+
+    def zone_question() -> list[str]:
+        """Issue #3: no zone was ever chosen here (no settings file), so ask for one, naming this computer's own zone
+        under its current name. Text only: nothing is saved; the person chooses and confirms it in Ruby Controls."""
+        from ruby import hours as H
+        raw = os.environ.get("TZ", "").lstrip(":")
+        if not raw or raw.startswith("/"):   # no TZ (or a file path): the zone file the computer's clock uses
+            raw = _zone_file_name(raw or "/etc/localtime")
+        name, why = _computer_zone(raw)
+        where = "choose yours in Ruby Controls under Setup, in Give Ruby a starting point, or under Schedule"
+        out = [f"time zone: not chosen yet; Ruby uses {zone} until you choose one."]
+        if why == "unread":
+            return out + [f"This computer's time zone could not be read, so nothing is filled in. Please {where}."]
+        try:
+            if name is None:
+                raise H.HoursError("invalid:hours_timezone")
+            H.zone(name)
+        except H.HoursError:
+            return out + [f"This computer's time zone ({raw}) is not one Ruby can use, so nothing is filled in. "
+                          f"Please {where}."]
+        if name == zone:
+            return out + [f"This computer is on {name} too. To use another zone, choose it in Ruby Controls under Setup, "
+                          "in Give Ruby a starting point, or under Schedule. Nothing is saved until you confirm it there."]
+        return out + [f"This computer is on {name}. Ruby Controls asks for it under Setup, in Give Ruby a starting point, "
+                      f"filled in with {name}, if you have no goals or notes yet; otherwise choose it under Schedule. "
+                      "Nothing is saved until you confirm it there.",
+                      f"After you save a zone other than {zone}, run `rubyctl.py reschedule` so the evening summary and "
+                      "overnight jobs follow it."]
+
+    ask_zone = zone_question() if zsrc == "legacy default" else []
     plan = [f"copy {src.relative_to(REPO)} -> {dst}" for dst, src in targets(P).items()]
     plan.append(f"config: {_install_mode_plan(P['data'], shadow, live)}")
+    if ask_zone:
+        plan.append(" ".join(ask_zone))
     new_here = _never_had_ruby(P)
     if new_here:
         plan.append("goals and notes: on (new install); turn off with `goals off` / `notes off`")
@@ -891,6 +1026,8 @@ def install(home: Path, dry: bool, shadow: bool = False, live: bool = False, act
     if not activate:
         print("jobs: created PAUSED (practice default). Nothing runs until you opt in: "
               f"{with_profile_home(P['profile'], 'hermes cron resume <job id>')} for each job listed below.")
+    if ask_zone:
+        print("\n  ".join(ask_zone))
     return verify_installed(home, cj)
 
 
@@ -2943,14 +3080,17 @@ def providers_cmd(data: Path, argv: list[str], *, host=None) -> int:
 _NOTICE_ERROR = re.compile(r"[a-z][a-z0-9_]{0,63}")
 _NOTICE_PLATFORM = re.compile(r"[a-z][a-z0-9_]{0,31}")
 _NOTICE_OPAQUE = re.compile(r"[A-Za-z0-9_-]{8,128}")
-_NOTICE_OPS = {"status": {"op"}, "select": {"op", "platform", "code"}, "disconnect": {"op", "revision"}}
+_NOTICE_OPS = {"status": {"op"}, "select": {"op", "platform", "code"}, "disconnect": {"op", "revision"},
+               "resume": {"op", "revision"}}
 NOTICE_STATE_TEXT = {
     "off": "not set up; Ruby's usual messaging is unchanged",
     "active": "the notice job is pinned to the selected platform's home channel",
+    "paused": "the notice job is paused in Hermes, so nothing is sent; once Ruby's other jobs run, select the platform "
+              "again to start it",
     "changed": "that home channel changed in Hermes since you chose it; nothing is sent until you select again",
     "unavailable": "that platform is not offered by this Hermes profile now; nothing is sent",
     "invalid": "the native notice settings cannot be read; nothing is sent",
-    "held": "disconnected; Ruby's other messages stay held (never back to the usual path on their own)"}
+    "held": "off, and Ruby's usual messages are held until you resume them or choose a channel"}
 
 
 def _notice_call(P: dict, op: str, *args):
@@ -3000,8 +3140,8 @@ def _notice_error(exc: BaseException) -> str:
 
 
 def _notice_request(raw: bytes) -> dict:
-    """Exactly ``{"op": "status"}``, ``{"op": "select", "platform": str, "code": str}`` or ``{"op": "disconnect",
-    "revision": str}`` (strict JSON, one object, bounded); anything else raises ``ValueError``."""
+    """Exactly ``{"op": "status"}``, ``{"op": "select", "platform": str, "code": str}`` or ``{"op": "disconnect"
+    | "resume", "revision": str}`` (strict JSON, one object, bounded); anything else raises ``ValueError``."""
     from ruby import provider_setup
     if len(raw) > NOTICE_REQUEST_MAX:
         raise ValueError("too_large")
@@ -3034,8 +3174,8 @@ def notices_api(home: Path) -> int:
     try:
         if req["op"] == "select":
             _notice_call(P, "select", P["data"], req["platform"], req["code"])
-        elif req["op"] == "disconnect":
-            _notice_call(P, "disconnect", P["data"], req["revision"])
+        elif req["op"] in ("disconnect", "resume"):
+            _notice_call(P, req["op"], P["data"], req["revision"])
         return out(_notice_call(P, "status", P["data"]), 0)
     except (Exception, SystemExit) as exc:  # noqa: BLE001 — a code only, never the module's text
         return out({"error": _notice_error(exc)}, 1)
@@ -3101,11 +3241,11 @@ def notices_main(argv: list[str]) -> int:
         return notices_api(Path(home_s).expanduser().absolute())
     from ruby import native_offers
     ap = argparse.ArgumentParser(prog="rubyctl.py notices", allow_abbrev=False)
-    ap.add_argument("verb", choices=["status", "select", "disconnect", "review", "feedback", "api"])
+    ap.add_argument("verb", choices=["status", "select", "disconnect", "resume", "review", "feedback", "api"])
     ap.add_argument("platform", nargs="?", metavar="PLATFORM_OR_TAG", help="select: platform; feedback: review tag")
     ap.add_argument("label", nargs="?", choices=("helpful", "not-helpful"))
     ap.add_argument("--confirm", help="select: the code shown for that platform by `notices status`")
-    ap.add_argument("--revision", help="disconnect: the revision shown by `notices status`")
+    ap.add_argument("--revision", help="disconnect / resume: the revision shown by `notices status`")
     ap.add_argument("--hermes-home", default=str(default_hermes_home()))
     a = ap.parse_args(argv)
     if a.verb == "feedback":
@@ -3113,9 +3253,10 @@ def notices_main(argv: list[str]) -> int:
             ap.error("usage: notices feedback TAG helpful|not-helpful")
     elif a.label is not None or (a.verb == "select") != (a.platform is not None and a.confirm is not None) \
             or (a.verb != "select" and (a.platform is not None or a.confirm is not None)) \
-            or (a.verb == "disconnect") != (a.revision is not None):
+            or (a.verb in ("disconnect", "resume")) != (a.revision is not None):
         ap.error({"select": "usage: notices select PLATFORM --confirm CODE",
-                  "disconnect": "usage: notices disconnect --revision REV"}.get(a.verb, f"usage: notices {a.verb}"))
+                  "disconnect": "usage: notices disconnect --revision REV",
+                  "resume": "usage: notices resume --revision REV"}.get(a.verb, f"usage: notices {a.verb}"))
     home = Path(a.hermes_home).expanduser().absolute()
     refusal = _redirected_home(home)
     if refusal:
@@ -3132,8 +3273,8 @@ def notices_main(argv: list[str]) -> int:
     try:
         if a.verb == "select":
             _notice_call(P, "select", P["data"], a.platform, a.confirm)
-        elif a.verb == "disconnect":
-            _notice_call(P, "disconnect", P["data"], a.revision)
+        elif a.verb in ("disconnect", "resume"):
+            _notice_call(P, a.verb, P["data"], a.revision)
         st = _notice_call(P, "status", P["data"])
     except (Exception, SystemExit) as exc:  # noqa: BLE001
         print(f"error: {_notice_error(exc)} (see `rubyctl notices status`; use the code or revision it shows now)")
@@ -3144,12 +3285,14 @@ def notices_main(argv: list[str]) -> int:
         print(f"option {o['platform']} home channel: rubyctl notices select {o['platform']} --confirm {o['code']}")
     if not st["options"]:
         print("options: none (Ruby offers only a platform whose single home channel Hermes resolves exactly)")
-    if st["state"] != "off":
+    if st["state"] == "held":
+        print(f"resume: rubyctl notices resume --revision {st['revision']}")
+    elif st["state"] != "off":
         print(f"disconnect: rubyctl notices disconnect --revision {st['revision']}")
     print(f"What a notice is: for a personal (non-work) suggestion, the chosen home channel gets only the fixed alert "
           f"\"{native_offers.NOTICE}\" Read the suggestion here with `rubyctl notices review`. Replies or reactions "
           "to the alert do nothing, and nothing is approved from it. It replaces Ruby's usual message delivery for "
-          "this profile; after a disconnect Ruby's messages stay held.")
+          "this profile; after a disconnect Ruby's messages stay held until `notices resume`.")
     return 0
 
 
@@ -3264,7 +3407,8 @@ def relay_main(argv: list[str]) -> int:
     take --generation N [--limit N] | confirm --ref delivery:N (--message-id ID [...] | --evidence host_ack) [--delivered-at ISO] |
     decline --ref delivery:N --reason CODE | feedback
     --reply-to ID --inbound-id ID [--ref delivery:N] (reply text on stdin) | history [--days N]`` for the ruby profile of ``--hermes-home`` (``ruby.host_relay``). One JSON object
-    on stdout; refusals are ``{"error": code}`` (exit 1). ``take`` is the only output that carries offer text."""
+    on stdout; refusals are ``{"error": code}`` (exit 1; ``take --limit`` outside 1..8 is ``invalid_limit``). ``take``
+    is the only output that carries offer text."""
     ap = argparse.ArgumentParser(prog="rubyctl.py relay", allow_abbrev=False)
     ap.add_argument("verb", choices=["status", "enable", "disable", "disconnect", "take", "confirm", "decline",
                                      "feedback", "history"])
@@ -3326,6 +3470,8 @@ def relay_main(argv: list[str]) -> int:
             if a.verb == "take":
                 if a.generation is None or not 1 <= a.generation < 10**9:
                     return out({"error": "generation_required"}, 1)
+                if not 1 <= a.limit <= host_relay.MAX_TAKE:   # never the "nothing to send" answer (it took nothing)
+                    return out({"error": "invalid_limit"}, 1)
                 return out({"handoffs": host_relay.take(conn, data=P["data"], now=now, limit=a.limit,
                                                        generation=a.generation)})
             if a.verb == "confirm":

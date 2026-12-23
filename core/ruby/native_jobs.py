@@ -7,6 +7,8 @@ Public API (every error is a :class:`NativeError`, a ``ValueError`` whose text i
   never creates the state file, the lock, a job or the store. ``state`` is one of :data:`STATES`.
 * :func:`select` ``(data, platform, code)`` -- ``code`` must be the one :func:`status` offers for ``platform`` now.
 * :func:`disconnect` ``(data, revision)`` -- ``revision`` must be the current :func:`status` revision.
+* :func:`resume` ``(data, revision)`` -- the owner's way back: ends the hold a disconnect left, so Ruby's usual
+  messages may be sent again. Only from ``held``, with the current revision.
 * :func:`uninstall` ``(data)`` -- ``rubyctl uninstall``: remove Ruby's own notice job, keep the hold.
 * :func:`route` ``(data) -> NativeRoute | None`` -- the route the tick passes to ``sender.deliver_offer`` and the
   notice script passes to ``native_offers.take_notice``; ``None`` (hold) unless :func:`status` is ``active``.
@@ -40,7 +42,9 @@ hold) BEFORE anything is activated; persist an intent; remove the previous gener
 verify; finish. A failure removes the new job and leaves the hold (``held``); a crash leaves the intent (``invalid``,
 no route) until :func:`disconnect` / :func:`uninstall` / :func:`select` reconcile it (own jobs only). Disconnect keeps
 ``messages-disconnected`` and the state file (``held``): nothing resumes the old destination until a new explicit
-selection. No selection ever made = no file = no behavior change.
+selection or an explicit :func:`resume`. Resume removes the state file, then the hold (a crash between them is still
+``held``); it changes no mode, HOLD, credential or schedule. ``held`` is also shown for a hold with no state file (a
+disconnected private channel). No selection ever made = no file = no behavior change.
 """
 from __future__ import annotations
 
@@ -71,8 +75,8 @@ CADENCE = "10,40 * * * *"          # just after each */30 tick; take_notice re-c
 PAUSE_REASON = "Ruby notices: created paused like Ruby's installed jobs; resume with them"
 FIXED = dict(prompt="", script=SCRIPT, no_agent=True, enabled_toolsets=[], failure_deliver="local",
              attach_to_session=False, wrap_response=False, catch_up=False, grace_minutes=0)
-STATES = ("off", "active", "changed", "unavailable", "invalid", "held")
-OPS = ("select", "disconnect", "uninstall")
+STATES = ("off", "active", "paused", "changed", "unavailable", "invalid", "held")
+OPS = ("select", "disconnect", "resume", "uninstall")
 MAX_BYTES = 16 * 1024
 LOCK_TIMEOUT_S = 10.0
 CREATE_SKEW = timedelta(seconds=120)
@@ -279,9 +283,41 @@ def _hold_messages(data: Path) -> None:
         raise NativeError("hold_unverified")
 
 
+def _resumes(data: Path) -> int:
+    """How often a hold was ended here: :func:`resume` adds one byte to the lock file, which nothing else writes.
+    Part of every revision, so nothing offered before a resume is accepted after it. Losing the file (uninstall archives
+    it) restarts the count; an old resume still fails then, because the hold's own identity differs."""
+    try:
+        return os.lstat(data / LOCK_FILE).st_size
+    except OSError:
+        return 0
+
+
+def _hold_stamp(data: Path):
+    """What makes one hold different from the next (its file identity); ``None`` without a hold."""
+    try:
+        st = os.lstat(data / MARKER)
+    except OSError:
+        return None
+    return [st.st_ino, st.st_mtime_ns]
+
+
+def _bare_hold(data: Path) -> bool:
+    """The hold is there although no notice choice is saved and nothing else owns the messages (a private channel
+    that was disconnected, or an interrupted :func:`resume`)."""
+    if not os.path.lexists(data / MARKER):
+        return False
+    try:
+        _no_private_channel(data)
+    except NativeError:
+        return False
+    return True
+
+
 @contextlib.contextmanager
 def _locked(data: Path):
-    """This state's own exclusive lock (``native-notices.lock``). Order: provider settings, this, the cron store."""
+    """This state's own exclusive lock (``native-notices.lock``), yielding its fd. Order: provider settings, this,
+    the cron store."""
     with _codes():
         fd = win_io.open_file(data / LOCK_FILE, os.O_RDWR | os.O_CREAT, 0o600)
     held = False
@@ -300,7 +336,7 @@ def _locked(data: Path):
                 _time.sleep(0.05)
         if not win_io.same_file(fd, data / LOCK_FILE):
             raise NativeError("unsafe_storage")
-        yield
+        yield fd
     finally:
         try:
             if held and win_io.IS_WINDOWS:
@@ -429,6 +465,7 @@ class _View:
     selected: str
     options: dict                 # platform -> token (server-side only), {} when nothing may be offered
     revision: str
+    base: str                     # the revision without the hold, which ``select`` writes between its two checks
     doc: dict | None
     jobs: dict | None
     cj: object
@@ -466,6 +503,8 @@ def _view(ctx: _Ctx, *, eligible: dict | None | bool = False, jobs: dict | None 
     elif _target_sha(ctx, sel["platform"], tokens[sel["platform"]]) != sel["target_sha256"] \
             or jobs[own].get("deliver") != tokens[sel["platform"]]:
         state = "changed"
+    elif shape == "paused" and script and install is not None:
+        state = "paused"                       # the notice job itself: resume it, or choose the platform again
     elif shape != "active" or not script or install is None:
         state = "unavailable"
     else:
@@ -480,11 +519,14 @@ def _view(ctx: _Ctx, *, eligible: dict | None | bool = False, jobs: dict | None 
         job_print = {k: v for k, v in (ideas._job_print(jobs[own]) or {}).items()
                      if k not in ("next_run_at", "paused_at", "paused_reason")}
         job_print["deliver"] = _target_sha(ctx, sel["platform"], job_print.get("deliver"))
-    revision = _sha("ruby-native-revision/v1", ctx.profile, str(ctx.home), "broken" if broken else doc, state,
-                    sorted((p, _target_sha(ctx, p, t)) for p, t in options.items()), job_print, install, script,
-                    sorted(dups))
+    base = _sha("ruby-native-revision/v1", ctx.profile, str(ctx.home), "broken" if broken else doc, state,
+                sorted((p, _target_sha(ctx, p, t)) for p, t in options.items()), job_print, install, script,
+                sorted(dups), _resumes(ctx.data))
+    if doc is None and not broken and _bare_hold(ctx.data):
+        state = "held"
+    revision = _sha(base, _hold_stamp(ctx.data)) if state == "held" else base
     return _View(state=state, selected=sel["platform"] if sel and not broken else "", options=options,
-                 revision=revision, doc=doc, jobs=jobs, cj=cj, install=install, broken=broken)
+                 revision=revision, base=base, doc=doc, jobs=jobs, cj=cj, install=install, broken=broken)
 
 
 def _code(ctx: _Ctx, platform: str, token: str, revision: str) -> str:
@@ -666,7 +708,7 @@ def select(data: Path, platform: str, code: str) -> None:
         old = v.doc["selection"] if v.doc else None
         _hold_messages(ctx.data)                                    # before anything can be activated
         with _transaction(cj, ctx.home) as jobs:
-            if _view(ctx, eligible=v.options, jobs=jobs).revision != v.revision:
+            if _view(ctx, eligible=v.options, jobs=jobs).base != v.base:
                 raise NativeError("stale_revision")
             doc = v.doc or _held_doc(0)
             gen = doc["generation"] + 1
@@ -731,6 +773,42 @@ def disconnect(data: Path, revision: str) -> None:
             raise NativeError("jobs_unavailable")
         if _others(remaining, None):
             raise NativeError("duplicate_job")
+
+
+def resume(data: Path, revision: str) -> None:
+    """End the hold a disconnect left: Ruby's usual messages may be sent again. Only from ``held`` with the current
+    ``revision``; refused while another choice owns the messages or a job still runs the notice script. Every other
+    gate (mode, HOLD, hours, limits, the WORK rule) is untouched."""
+    ctx = _context(data)
+    if not isinstance(revision, str) or not _HEX64.fullmatch(revision):
+        raise NativeError("invalid_request")
+    _check_resume(ctx, revision)
+    from . import provider_setup
+    with provider_setup._Locked(ctx.data), _locked(ctx.data) as fd:
+        _check_resume(ctx, revision)
+        try:
+            os.lseek(fd, 0, os.SEEK_END)                        # first: see _resumes
+            os.write(fd, b"r")
+            os.fsync(fd)
+            for name in (STATE_FILE, MARKER):                   # the hold goes last: a crash here is still held
+                with contextlib.suppress(FileNotFoundError):
+                    os.unlink(ctx.data / name)
+                win_io.sync_dir(ctx.data, nofollow=True)
+        except (OSError, permissions.UnsafeStorage):
+            raise NativeError("unsafe_storage") from None
+
+
+def _check_resume(ctx: _Ctx, revision: str) -> None:
+    v = _view(ctx)
+    if revision != v.revision:
+        raise NativeError("stale_revision")
+    if v.state != "held":
+        raise NativeError("nothing_to_change")
+    _no_private_channel(ctx.data)
+    if v.jobs is None:
+        raise NativeError("jobs_unavailable")
+    if _others(v.jobs, None):
+        raise NativeError("duplicate_job")
 
 
 def uninstall(data: Path) -> None:

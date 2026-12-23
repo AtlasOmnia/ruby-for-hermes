@@ -78,7 +78,7 @@ const NOTICE_ABOUT = [
   'It goes to the platform\u2019s Hermes home channel, which may be a group: anyone who can see that channel sees the alert.',
   'Earlier delivery settings (from before this screen) stay where they are; this page does not read or change them. While notices are chosen, Ruby uses neither them nor any other messaging path.',
   'Ruby never picks a platform for you and never switches to another one. If your choice stops being available, Ruby sends nothing.',
-  'Turning notices off holds Ruby\u2019s messages: nothing is sent anywhere until you explicitly choose a channel again.'
+  'Turning notices off holds Ruby\u2019s messages: nothing is sent anywhere until you choose a platform here again or press \u201cSend normal messages again\u201d.'
 ]
 const ALMANAC_DETAIL = {
   calendar: 'Ruby reads event titles, times and locations from Apple Calendar, plus calendar and account labels.',
@@ -577,7 +577,7 @@ test('held: a held Reminders source and held notices say so in words, and offer 
   assert.equal(notice(el).dataset.state, 'held')
   assert.equal(nq(el, 'notices-state').textContent, 'Off and held')
   assert.equal(nq(el, 'notices-state').dataset.tone, 'warn')
-  assert.match(nq(el, 'notices-explain').textContent, /^Off and held: notices were turned off, so Ruby sends nothing on any channel until you explicitly choose one again\.$/)
+  assert.match(nq(el, 'notices-explain').textContent, /^Off and held: Ruby sends nothing on any channel\. Press \u201cSend normal messages again\u201d to go back to Telegram or iMessage, or Change to choose a platform for the alert\.$/)
   await click(nq(el, 'notices-change'))
   assert.equal(nq(el, 'notices-disconnect').disabled, true, 'nothing to turn off')
   await click(nq(el, 'notices-disconnect'))
@@ -638,7 +638,7 @@ test('alert when a suggestion is waiting: choosing and turning off each send exa
   await click(nq(el, 'notices-disconnect'))
   box = nq(el, 'confirm-notices-disconnect')
   assert.match(box.textContent, /Turn off notices to Telegram/)
-  assert.match(box.textContent, /Ruby sends nothing on any channel, including earlier delivery settings, until you explicitly choose a channel again\./)
+  assert.match(box.textContent, /Ruby sends nothing on any channel, including earlier delivery settings, until you choose a platform again or press \u201cSend normal messages again\u201d\./)
   assert.deepEqual(posts(ctx.calls), [select])
   await click(yes(box))
   await settle()
@@ -717,7 +717,7 @@ test('commands are under \u201cShow the command\u201d: the terminal fallback, th
   assert.equal(ncli.open, false)
   assert.equal(ncli.querySelector('summary').textContent, 'Show the command')
   assert.deepEqual([...ncli.querySelectorAll('code')].map((c) => c.textContent),
-    [mod.NOTICE_CLI.status, mod.NOTICE_CLI.select, mod.NOTICE_CLI.disconnect, mod.NOTICE_CLI.review])
+    [mod.NOTICE_CLI.status, mod.NOTICE_CLI.select, mod.NOTICE_CLI.disconnect, mod.NOTICE_CLI.resume, mod.NOTICE_CLI.review])
   assert.equal(el.querySelector('[data-rc="providers-cli"]'), null, 'no terminal fallback while Hermes supplies the list')
   for (const code of region(el).querySelectorAll('code')) assert.ok(code.closest('details'), 'no command box in the open')
   assert.deepEqual(posts(ctx.calls), [])

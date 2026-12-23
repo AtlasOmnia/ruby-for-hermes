@@ -17,6 +17,7 @@ import threading
 import os
 from pathlib import Path
 import select
+import signal
 import sqlite3
 import subprocess
 import sys
@@ -205,6 +206,11 @@ def _policy(path):
 _ENV = {'PATH': '/usr/bin:/bin', 'PYTHONDONTWRITEBYTECODE': '1'}
 _MAX_MESSAGE = 8 * 1024 * 1024
 _LIFETIME = 5.0
+# A caller's first read of a store (the session scan without a watermark) must look at every row once: every bound
+# (wall, CPU, VM instructions) three times as large. The worker accepts only 1 or 3.
+_LONG = 3
+# The worker's own bounds end it by signal: signal.alarm (SIGALRM) and RLIMIT_CPU (SIGXCPU).
+_OUT_OF_TIME = tuple(-getattr(signal, name) for name in ('SIGALRM', 'SIGXCPU') if hasattr(signal, name))
 _WORKER = r'''
 import json, resource, signal, sqlite3, sys, time, os, stat
 
@@ -224,15 +230,18 @@ def identity_matches():
             return False
     return True
 
-signal.alarm(5)
-resource.setrlimit(resource.RLIMIT_CPU, (3, 3))
+SCALE = {'1': 1, '3': 3}.get(sys.argv[3] if len(sys.argv) > 3 else '1')
+if SCALE is None:
+    sys.exit(1)
+signal.alarm(5 * SCALE)
+resource.setrlimit(resource.RLIMIT_CPU, (3 * SCALE, 3 * SCALE))
 MAX = 8 * 1024 * 1024
 spent = 0
 steps = 0
 def bound():
     global steps
     steps += 1
-    return int(steps > 20000)
+    return int(steps > 20000 * SCALE)
 def encode(v):
     return {"blob": v.hex()} if isinstance(v, bytes) else v
 def decode(v):
@@ -294,7 +303,7 @@ try:
                 rows.append(row)
             send({"columns": columns, "rows": rows})
         except sqlite3.Error:
-            send({"error": "read_error"})
+            send({"error": "limit" if steps > 20000 * SCALE else "read_error"})
     c.close()
 except Exception:
     send({"error": "read_error"})
@@ -469,13 +478,15 @@ def _kernel_status(task):
     return [int(fields[k]) for k in ('NoNewPrivs', 'Seccomp', 'Seccomp_filters')]
 
 
-def _command(path):
+def _command(path, long_read=False):
     path, identity = _identity(path)
+    scale = str(_LONG if long_read else 1)
     if sys.platform == 'linux':
         _qualify_linux()
-        return [str(Path(sys.executable).resolve()), '-I', '-S', '-B', '-c', _LINUX_WORKER, path, json.dumps(identity)]
+        return [str(Path(sys.executable).resolve()), '-I', '-S', '-B', '-c', _LINUX_WORKER, path, json.dumps(identity),
+                scale]
     return ['/usr/bin/sandbox-exec', '-p', _policy(path), str(Path(sys.executable).resolve()),
-            '-I', '-S', '-B', '-c', _WORKER, path, json.dumps(identity)]
+            '-I', '-S', '-B', '-c', _WORKER, path, json.dumps(identity), scale]
 
 
 def allows_audit_spawn(args):
@@ -506,17 +517,20 @@ class _Cursor:
 class ReadOnlyConnection:
     """Small execute/fetch/row_factory interface used by both observer callers.
 
-    One worker, one SQLite transaction, at most five seconds of wall time and
-    twenty million VM instructions. Every failure is sqlite3.OperationalError;
-    consumers must report unavailable rather than substitute empty current data.
+    One worker, one SQLite transaction, at most five seconds of wall time,
+    three CPU seconds and twenty million VM instructions (three times each with
+    ``long_read``). Every failure is sqlite3.OperationalError (running past a
+    bound is ``observer_timeout``); consumers must report unavailable rather
+    than substitute empty current data.
     """
-    def __init__(self, path):
+    def __init__(self, path, long_read=False):
         self.row_factory: Optional[Callable[..., Any]] = None
         self._process = None
         self._input_fd = None
         self._metadata = None
+        self._exit = None
         self._buffer = b''
-        self._deadline = time.monotonic() + _LIFETIME
+        self._deadline = time.monotonic() + _LIFETIME * (_LONG if long_read else 1)
         if sys.platform not in ('darwin', 'linux'):
             raise sqlite3.OperationalError('observer_confinement_unavailable')
         try:
@@ -524,7 +538,7 @@ class ReadOnlyConnection:
             # No file-open exemption is needed in the production audit hook.
             read_fd, self._input_fd = os.pipe()
             try:
-                command = _command(path)
+                command = _command(path, long_read)
                 _SPAWN.command = command
                 try:
                     self._process = subprocess.Popen(command, env=dict(_ENV),
@@ -544,7 +558,13 @@ class ReadOnlyConnection:
         except (OSError, ValueError, sqlite3.Error) as exc:
             self.close()
             raise sqlite3.OperationalError('observer_confinement_unavailable' if isinstance(exc, _Unconfined)
-                                           else 'observer_unavailable') from None
+                                           else self._failure(exc)) from None
+
+    def _failure(self, exc):
+        """After close: past the parent's deadline, the worker's instruction bound, or ended by its own wall or CPU
+        bound is observer_timeout; anything else is observer_unavailable."""
+        late = isinstance(exc, sqlite3.OperationalError) and exc.args == ('observer_timeout',)
+        return 'observer_timeout' if late or self._exit in _OUT_OF_TIME else 'observer_unavailable'
 
     def _require_confined(self):
         """Let the worker open the source once its own checks passed and the kernel reports its added filter."""
@@ -595,6 +615,8 @@ class ReadOnlyConnection:
             self._send(raw)
             response = self._receive()
             if 'error' in response:
+                if response['error'] == 'limit':
+                    raise sqlite3.OperationalError('observer_timeout')
                 raise sqlite3.DatabaseError('observer_read_error')
             columns = response['columns']
             description = tuple((name, None, None, None, None, None, None) for name in columns)
@@ -608,9 +630,9 @@ class ReadOnlyConnection:
                 row = tuple(bytes.fromhex(v['blob']) if isinstance(v, dict) else v for v in values)
                 rows.append(factory(meta, row) if meta is not None and factory is not None else row)
             return _Cursor(rows, description)
-        except (OSError, ValueError, KeyError, TypeError, sqlite3.OperationalError):
+        except (OSError, ValueError, KeyError, TypeError, sqlite3.OperationalError) as exc:
             self.close()
-            raise sqlite3.OperationalError('observer_unavailable') from None
+            raise sqlite3.OperationalError(self._failure(exc)) from None
 
     def close(self):
         p, self._process = self._process, None
@@ -625,6 +647,7 @@ class ReadOnlyConnection:
             except subprocess.TimeoutExpired:
                 p.kill()
                 p.wait(timeout=1)
+            self._exit = p.returncode
             p.stdout.close()
             p.stderr.close()
         if self._metadata is not None:

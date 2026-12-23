@@ -109,6 +109,9 @@ What was tested, with synthetic stores:
   installed by `uv`.
 - Not tested: a standalone 3.14 build on Linux, such as the one in the Hermes container, Python 3.13 or 3.14 on x86_64,
   and a real Hermes store.
+- Reported working by a user ([issue #21](https://github.com/AtlasOmnia/ruby-for-hermes/issues/21)), not tested here:
+  the Hermes container (Debian 13, Python 3.14.9, SQLite 3.53.1) on x86_64, Linux 7.0, Landlock ABI 8, reading a live
+  Hermes store.
 
 Check the kernel and the interpreter (prints the Landlock ABI, or `-1` when it is missing):
 
@@ -118,7 +121,34 @@ Check the kernel and the interpreter (prints the Landlock ABI, or `-1` when it i
 
 Without these, Ruby refuses the store and reads no conversations; everything else works. A missing or too old Landlock is
 `observer_confinement_unavailable`, an interpreter outside the list is `observer_unavailable`, and the scan reports
-`db_error`. A store whose writer is not running (no `-wal` and `-shm` files beside it) is refused on every platform.
+`db_error`.
+
+What the scan reports for a store it could not read (the `error` of that store in the scan's record):
+
+| Code | What it means | What to do |
+| --- | --- | --- |
+| `missing` | There is no `state.db` for that profile. | Nothing, unless the profile should exist. |
+| `wal_idle` | Nothing has the store open: its Hermes gateway or app is not running, so the `-shm` file SQLite needs is not there. Ruby never creates it. Same on every platform. | Start that profile's Hermes again; the next scan reads it. |
+| `read_timeout` | The read ran past the reader's limits: five seconds, three CPU seconds and twenty million SQLite steps for each read of a store, three times that for the first read. Nothing was read or changed. | Usually a very large store or a busy machine. The next scan tries again. If the first read keeps stopping here, please open an issue with the store's size. |
+| `cut_off_skipped` | The store was read. One message's answer was cut off on every try of this scan, so it was skipped on the last try and nothing was saved from it. The scan shows as partial, unless something else in that scan failed too. | Raise `max_tokens` in `router.json` or turn the model's thinking off. |
+| `schema_mismatch` | The store is not shaped like a Hermes session store. | Check the path in `scan.json`. |
+| `db_error` | Any other refusal or read error, including the reader not being available (above) and a `-wal` file with content but no `-shm` (a copy, or a writer that crashed). | Check the requirements above. |
+
+After the first read, each scan looks only at messages added since the last one, so later reads stay small on a large
+store. A session with restricted content is still left out as a whole, even when the restricted message is older.
+
+From your own messages, the scan reads only what you wrote, on every platform. It also reads the start of each assistant
+reply. It leaves out what Hermes added to your message, and each kind
+is counted per store in the scan's record and per day under `productivity.scan_skipped` in `metrics/daily.json`:
+
+| Count | What was left out |
+| --- | --- |
+| `notice_skipped` | An automatic notice from Hermes (for example a background process report, or any message ending with Hermes' "INTERNAL NOTIFICATION" line), or a skill turn with nothing you typed. When you start a skill with a request (`/skill do this`) or Hermes loads a skill for a chat, only your request is read, never the skill's text. |
+| `quote_only` | A reply that holds only the quoted message, with nothing of your own. |
+| `repeated` | A copy Hermes left behind when it shortened a long chat. |
+| `speaker_unclear` | In a group chat you opted into (`telegram_dm_only` / `discord_dm_only` set to false): a message with someone's name label (`[Name] ...`) at the start of a paragraph, or with the channel's recent messages in it. The store does not show whether a group chat is shared or one per person, so your own `[tag]` at the start of a paragraph in a group chat is left out too. |
+| `over_limit_dropped` | Items past the first 20 of one message's answer. |
+| `truncated_skipped` | A single message whose answer was still cut off at the model's length limit, skipped without saving anything from it (at most one per store per scan time). |
 
 The Ideas engine uses the same reader to check a routine while Ruby's own store is in use. Where the reader is
 unavailable it refuses the preview: retry when the store is idle, and never delete database sidecars. The Controls

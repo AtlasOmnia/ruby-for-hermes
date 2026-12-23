@@ -46,7 +46,7 @@ messages, got HTTP 400 from Ollama. Regular check-ins and the dream were not par
 about how good the answers are. The LM Studio recipe has not been run against a real server.
 
 Choose a model that answers **without a thinking step**. Ruby sends no thinking switch to these servers, and a thinking
-model can spend all of `max_tokens` on its reasoning; Ruby then refuses the cut-off reply as `invalid_output`.
+model can spend all of `max_tokens` on its reasoning. Ruby then reads nothing from the cut-off reply: a check-in counts it as `truncated`, and the conversation scan asks again about fewer messages and, if one message alone is still cut off, skips it as described in [What Ruby reads from your chats](USER-GUIDE.md#what-ruby-reads-from-your-chats).
 
 ### Ollama
 
@@ -101,9 +101,9 @@ app, it queues Ruby's request. To keep Ruby away while something else uses the G
 [GPU lease](#availability-and-idle). The dream's model stage does not use the model in this mode unless you
 [allow it](#let-the-overnight-dream-use-this-server), because a generic server cannot show that it is idle.
 
-This client has no thinking switch. A model that reasons before it answers spends part of `max_tokens` on that, and a
-reply cut off by the limit is recorded as `invalid:schema`. If that happens often, raise `max_tokens` (at most 4096) or
-turn reasoning off in the server.
+This client has no thinking switch. A model that reasons before it answers spends part of `max_tokens` on that. A
+reply that stops at the limit is still read if it holds a whole answer. Otherwise it is recorded as `truncated`. If
+that happens often, raise `max_tokens` (at most 4096) or turn reasoning off in the server.
 
 A server on another machine, a remote provider and any API key are refused by this client. A remote model needs the
 separate, explicitly approved [Hermes model route](HERMES-MODEL.md).
@@ -136,7 +136,7 @@ it (`config_invalid`), so remove the line before you go back to one.
 | Proxies and redirects | The client opens one direct `http.client` connection to `127.0.0.1`. `HTTP(S)_PROXY` and `ALL_PROXY` are not read, and no tunnel is used. A 3xx response is returned as `http_error` / `http_3xx` and never followed. |
 | Paths | Only `GET /v1/models` and `POST /v1/chat/completions`. `/slots`, `/models`, load and unload endpoints are never called. |
 | Request | Plain non-streaming chat built by `core/ruby/local_chat.py`: `{model, messages, stream: false, max_tokens, temperature, top_p, response_format}`. Messages may only use the roles system, user and assistant, and each `content` must be bounded plain text. The body is at most 256 KiB. `response_format` carries the expected JSON schema. No `tools` or thinking switch is sent. |
-| Response | Read with `Accept-Encoding: identity`, and a compressed reply is refused. At most 256 KiB is read, checked against `Content-Length` and while reading. Strict UTF-8 JSON with no duplicate keys. Exactly one choice, `finish_reason: "stop"`, and an assistant message with no tool calls, function calls, refusal or tool markup. Reasoning fields are dropped. After that, the same JSON-schema validation as the llama.cpp client runs on Ruby's side. |
+| Response | Read with `Accept-Encoding: identity`, and a compressed reply is refused. At most 256 KiB is read, checked against `Content-Length` and while reading. Strict UTF-8 JSON with no duplicate keys. Exactly one choice, `finish_reason` `"stop"` (or `"length"` if the reply still holds a whole answer), and an assistant message with no tool calls, function calls, refusal or tool markup. Reasoning fields are dropped. After that, the same JSON-schema validation as the llama.cpp client runs on Ruby's side. |
 | Timeouts | A separate connect timeout, then one total deadline that also covers a slowly dripped body. Bounds are the same as for the llama.cpp client: connect 0.1–60 s, total 1–3600 s. The model-list poll uses `min(2 × connect, total)`. |
 | `RUBY_NO_NETWORK=1` | Every request is refused before any socket is created. The result is `offline` / `no_network`. |
 | Unused llama.cpp knobs | `top_k`, `enable_thinking`, `models_path`, `slots_path` and `context_limit_tokens` must stay unset or at their defaults, because they are not sent. `allow_load_when_idle` must be unset or `false`. |
@@ -194,8 +194,8 @@ Ruby never records that it was. There are two gates:
   arrives and refuses a wrong one as `invalid_output`. A server that does not accept `response_format` answers with an
   error, which Ruby records as `http_error`.
 - **Strict reply allowlist.** Extra keys in a choice or message are rejected as `invalid_output`. One example is
-  vLLM's `stop_reason`. Replies longer than 16,384 characters, and truncated replies (`finish_reason: "length"`), are
-  also rejected. Ollama 0.30.5 replies pass these rules (a `reasoning` field is dropped). No real LM Studio or vLLM
+  vLLM's `stop_reason`. Replies longer than 16,384 characters, and replies cut off before a whole answer
+  (`finish_reason: "length"`), are also rejected. Ollama 0.30.5 replies pass these rules (a `reasoning` field is dropped). No real LM Studio or vLLM
   output has been captured yet.
 - **Deadline overrun.** The total deadline is checked between body reads. A single blocked read can therefore run
   past it by up to one socket timeout. That timeout is never longer than the time that was left when the request was

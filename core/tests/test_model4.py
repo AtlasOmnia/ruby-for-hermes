@@ -390,11 +390,16 @@ def test_tick_judges_through_the_chosen_hermes_route_and_prepares_the_offer(setu
 
 
 def test_tick_never_sends_work_or_local_only_content_to_the_cloud(setup):
+    """Issue #3: the WORK item is left out of the cloud request and the rest is judged."""
     setup(CLOUD)
     llm = FakeLlm(OFFER)
     rec, _ = run_tick(CLOUD, {"todoist": [TASK, WORK]}, llm)
-    assert (rec["decision"], rec["reason"]) == ("failed", "router:error:refused:privacy_excluded")
-    assert llm.calls == []
+    assert (rec["decision"], rec["reason"]) == ("offer", "shadow_prepared")
+    assert len(llm.calls) == 1 and "Quarterly planning deck" not in json.dumps(llm.calls[0]["messages"])
+
+
+def test_tick_on_the_reviewed_local_route_still_shows_work_content(setup):
+    """Split from the test above (issue #3): that tick now uses the slot, so the local one needs its own store."""
     local = FakeLlm(OFFER)
     setup(LOCAL)
     rec, _ = run_tick(LOCAL, {"todoist": [TASK, WORK]}, local)

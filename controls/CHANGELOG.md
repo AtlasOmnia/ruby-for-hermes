@@ -1,5 +1,11 @@
 # Changelog
 
+## Beta 11.10 source preview (0.11.10)
+
+- A Hermes model permission given before 11.10 shows as **Not active** under **Setup → Connections** until you confirm it again, because Ruby's permission text changed.
+- The first-run step **Give Ruby a starting point** asks for the time zone, filled in with the computer's own zone (issue [#3](https://github.com/AtlasOmnia/ruby-for-hermes/issues/3)). It is saved through the Schedule card's existing path, only after you confirm. It is asked only when Ruby has never saved settings and you have no goals or notes yet. Nine more old zone names and GMT are filled in under their current names. The backend's list of trusted Ruby files matches Ruby 0.21.10. Use with Ruby and feedback plugin 0.21.10.
+- **Setup → Connections → Alert when a suggestion is waiting** has **Send normal messages again**, which ends the hold left by turning the alert off. The row says **Paused** when the alert's own job is paused.
+
 ## Beta 11.9 source preview (0.11.9)
 
 - No change to the page. The backend's list of trusted Ruby files matches Ruby 0.21.9. Use with Ruby and feedback plugin 0.21.9.

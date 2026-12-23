@@ -492,7 +492,11 @@ def test_tick_keeps_work_content_local_and_honours_no_network(data_dir, monkeypa
     _setup(data_dir, CLOUD_R)
     rec = tick.run(now=T0, collectors=collectors({"todoist": [TASK, WORK]}),
                    judge_router=mb.router_factory(h)(data_dir))
-    assert (rec["decision"], rec["reason"]) == ("failed", "router:error:refused:privacy_excluded")
+    # issue #3: the WORK item is left out of the request (never sent) and the rest is judged
+    assert "privacy_excluded" not in str(rec["reason"]) and len(h.llm.calls) == 1
+    assert "Quarterly planning deck" not in json.dumps(h.llm.calls[0]["messages"])
+    assert "Renew library card" in json.dumps(h.llm.calls[0]["messages"])
+    h.llm.calls.clear()
     monkeypatch.setenv("RUBY_NO_NETWORK", "1")
     rec = tick.run(now=et(2026, 11, 23, 12, 0), collectors=collectors({"todoist": [task(3, "2026-11-23")]}),
                    judge_router=mb.router_factory(h)(data_dir))

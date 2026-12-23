@@ -700,7 +700,9 @@ def test_old_unbound_poller_cannot_consume_new_destination(w):
     oid, _ = handoff(w)
     at = T0 + timedelta(minutes=1)
     assert hr.take(w.conn, data=w.data, now=at) == []
-    for wrong in (1, True, "2", None, 2.0):
+    with pytest.raises(hr.RelayError, match="generation_mismatch"):
+        hr.take(w.conn, data=w.data, now=at, generation=1)
+    for wrong in (True, "2", None, 2.0):
         assert hr.take(w.conn, data=w.data, now=at, generation=wrong) == []
     assert row(w, oid)["error"] == no.PENDING
     [item] = hr.take(w.conn, data=w.data, now=at, generation=enabled["generation"])

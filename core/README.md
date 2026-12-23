@@ -1,6 +1,6 @@
 # Ruby
 
-A local-first, generic proactive assistant for Hermes (Beta 11.9 source preview, Ruby 0.21.9: macOS beta and Windows practice preview). On a schedule, deterministic
+A local-first, generic proactive assistant for Hermes (Beta 11.10 source preview, Ruby 0.21.10: macOS beta and Windows practice preview). On a schedule, deterministic
 code builds a situation snapshot (calendar, tasks, reminders, weather, travel time, bills, recent conversations with
 the user's other, optional assistants); a local model decides whether one short offer is worth sending now; Ruby
 sends it on its own Telegram bot (or iMessage, when bound) and learns from the user's emoji reactions.
@@ -254,7 +254,8 @@ Add a `notes` section to `collectors.json` (see `config/collectors.example.json`
    allowed user in the home chat: `stop`, `stop today`, `pause Nh` and `resume`; and, as a reply to one exact Ruby
    message, `go` / `do it`, the check-in and plan words (`done`, `+30`, `later`, `skip`, `tomorrow`, and short
    answers such as `finished`) and follow-up choices. Ruby applies them, skips that chat turn and sends one fixed
-   confirmation. Some replies are recorded and still reach the chat: `undo` to a message that carries an executed
+   confirmation. A one-word check-in answer (`done`, `+30`, `later`, `skip`, or `tomorrow` on an accepted plan) is applied without a confirmation and
+   still reaches the chat. Some replies are recorded and still reach the chat: `undo` to a message that carries an executed
    action queues an undo, `on it` or `done` to an offer marks it handled, and `too much` labels that text
    `not_useful`. Everything else reaches Ruby's chat as usual. See `plugins/ruby_feedback/__init__.py`.
 

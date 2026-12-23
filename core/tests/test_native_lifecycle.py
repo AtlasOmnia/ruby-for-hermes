@@ -388,7 +388,23 @@ def test_paused_install_keeps_the_notice_job_paused_and_unrouted(tmp_path):
     assert out["res"] == {"ok": None}
     (job,) = out["jobs"]
     assert job["enabled"] is False and job["state"] == "paused"
-    assert out["st"]["state"] == "unavailable" and out["st"]["selected"] == "telegram" and out["route"] is True
+    assert out["st"]["state"] == "paused" and out["st"]["selected"] == "telegram" and out["route"] is True
+
+
+def test_a_paused_notice_job_says_so_and_choosing_again_after_ruby_runs_starts_it(tmp_path):
+    profile = _world(tmp_path, tick="paused")
+    out = _py(tmp_path, profile, """
+        from cron import jobs as cj
+        select("telegram")
+        with cj.use_cron_store(HOME):
+            cj.resume_job(json.loads((DATA / "manifest.json").read_text())["jobs"]["tick"])
+        only_ruby = status()                                 # Ruby runs, the alert's own job is still paused
+        res = select("telegram")
+        out({"only_ruby": only_ruby, "res": res, "st": status()["state"], "route": nj().route(DATA) is not None,
+             "jobs": len(notice_jobs())})
+    """)
+    assert out["only_ruby"]["state"] == "paused" and out["only_ruby"]["selected"] == "telegram"
+    assert out["res"] == {"ok": None} and out["st"] == "active" and out["route"] is True and out["jobs"] == 1
 
 
 def test_reselect_is_a_fresh_generation_and_one_job(tmp_path):
@@ -630,6 +646,235 @@ def test_uninstall_removes_only_its_own_job_and_holds(tmp_path):
     assert out["none"] == {"ok": None} and out["unchanged"] is True
     assert out["res"] == {"ok": None} and out["mine"] == [] and out["foreign"] is True
     assert out["st"] == "held" and out["route"] is True and out["twice"] == {"ok": None}
+
+
+# ---------------------------------------------------------------- resume: the owner's way back to normal messages
+
+USUAL = """
+        def usual(text):
+            # The ordinary path (no notice route) through every real sender gate, into a recording transport.
+            from datetime import datetime, timedelta
+            from ruby import sender, store
+            from ruby.validate import Verdict
+            now = datetime.fromisoformat(os.environ["RUBY_NOW"])
+            sent = []
+
+            def transport(*a, **k):
+                sent.append(1)
+                return 200, {"ok": True, "result": {"message_id": 7}}
+            conn = store.open_store(DATA)
+            try:
+                oid = store.create_offer(conn, tag=store.next_offer_tag(conn), lane="personal", item_ref="tasks:1",
+                                         text=text, now=now, band="weekday", kind="offer", shadow=False,
+                                         expires_at=now + timedelta(hours=3))
+                res = sender.deliver_offer(conn, oid, data=DATA, now=now, transport=transport,
+                                           revalidate=lambda t: Verdict(True), work_taint=False,
+                                           creds=sender.Credentials("123456:synthetic-not-a-key", "42"))
+            finally:
+                conn.close()
+            return {"res": res, "calls": len(sent)}
+"""
+
+
+def test_turning_notices_off_holds_until_resume_then_usual_messages_go_out(tmp_path):
+    profile = _world(tmp_path)
+    out = _py(tmp_path, profile, USUAL + """
+        from ruby import provider_runtime as pr
+        pilot()
+        select("telegram")
+        on = usual("Return the library book.")
+        call(nj().disconnect, DATA, status()["revision"])
+        held = status()
+        off = usual("Water the plants.")
+        fenced = pr.messages_fenced(DATA)
+        res = call(nj().resume, DATA, held["revision"])
+        out({"on": on, "off": off, "fenced": fenced, "res": res, "after": pr.messages_fenced(DATA),
+             "st": status(), "sent": usual("Call the dentist."), "tree": tree(), "jobs": notice_jobs(),
+             "again": call(nj().resume, DATA, held["revision"]),
+             "off_again": call(nj().resume, DATA, status()["revision"])})
+    """)
+    assert out["on"] == {"res": "refused:channel:binding_required", "calls": 0} == out["off"] and out["fenced"] is True
+    assert out["res"] == {"ok": None} and out["after"] is False
+    assert out["st"]["state"] == "off" and out["st"]["selected"] == "" and out["jobs"] == []
+    assert out["sent"]["calls"] == 1
+    assert "messages-disconnected" not in out["tree"] and "native-notices.json" not in out["tree"]
+    assert out["again"] == {"error": "stale_revision"} and out["off_again"] == {"error": "nothing_to_change"}
+
+
+def test_resume_refuses_anything_but_the_reviewed_hold_and_writes_nothing(tmp_path):
+    profile = _world(tmp_path)
+    out = _py(tmp_path, profile, """
+        def refused(rev):
+            before = {p: (DATA / p).read_bytes() for p in tree() if (DATA / p).is_file()}
+            got = call(nj().resume, DATA, rev)
+            return got, before == {p: (DATA / p).read_bytes() for p in tree() if (DATA / p).is_file()}
+        never = refused(status()["revision"])
+        select("telegram")
+        active = refused(status()["revision"])
+        first = status()["revision"]
+        call(nj().disconnect, DATA, first)
+        held = status()["revision"]
+        out({"never": never, "active": active, "stale": refused(first), "bad": refused("nope"),
+             "zero": refused("0" * 64), "held": status()["state"]})
+    """)
+    assert out["never"] == out["active"] == [{"error": "nothing_to_change"}, True]
+    assert out["stale"] == out["zero"] == [{"error": "stale_revision"}, True]
+    assert out["bad"] == [{"error": "invalid_request"}, True] and out["held"] == "held"
+
+
+def test_a_revision_reviewed_for_one_hold_never_fits_the_next(tmp_path):
+    profile = _world(tmp_path)
+    out = _py(tmp_path, profile, """
+        def hold():
+            select("telegram")
+            call(nj().disconnect, DATA, status()["revision"])
+            return status()
+        first = hold()
+        call(nj().resume, DATA, first["revision"])
+        second = hold()
+        out({"first": first, "second": second, "old": call(nj().resume, DATA, first["revision"]),
+             "code": call(nj().select, DATA, "telegram", code_of(first, "telegram")), "st": status()})
+    """)
+    assert out["first"]["state"] == out["second"]["state"] == "held"
+    assert out["old"] == {"error": "stale_revision"} and out["code"] == {"error": "code_mismatch"}
+    assert out["st"] == out["second"]
+
+
+PRIVATE = """
+        from ruby import provider_runtime as pr, provider_setup as ps
+
+        def private_then_disconnected():
+            fd = os.open(DATA / "providers.json", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            os.write(fd, json.dumps({"schema": "ruby-providers/v1", "choices": {"messages": {
+                "key": "telegram", "binding_sha256": "a" * 64, "location": "", "features": ["notify"],
+                "selected_at": "2026-12-01T10:00:00-05:00"}}}).encode())
+            os.close(fd)
+            ps.disconnect(DATA, "messages")
+"""
+
+
+def test_nothing_confirmed_before_a_hold_or_a_resume_works_after_it(tmp_path):
+    profile = _world(tmp_path)
+    out = _py(tmp_path, profile, PRIVATE + """
+        off = status()
+        private_then_disconnected()
+        first = status()
+        early = call(nj().resume, DATA, off["revision"])                     # seen before there was a hold
+        ok = call(nj().resume, DATA, first["revision"])
+        off_code = call(nj().select, DATA, "telegram", code_of(off, "telegram"))   # offered before the resume
+        private_then_disconnected()
+        old = call(nj().resume, DATA, first["revision"])
+        out({"states": [off["state"], first["state"], status()["state"]], "early": early, "ok": ok,
+             "off_code": off_code, "old": old, "fenced": pr.messages_fenced(DATA),
+             "now": call(nj().resume, DATA, status()["revision"])})
+    """)
+    assert out["states"] == ["off", "held", "held"] and out["ok"] == out["now"] == {"ok": None}
+    assert out["early"] == out["old"] == {"error": "stale_revision"} and out["fenced"] is True
+    assert out["off_code"] == {"error": "code_mismatch"}
+
+
+def test_a_used_select_code_stays_dead_after_a_resume(tmp_path):
+    profile = _world(tmp_path)
+    out = _py(tmp_path, profile, """
+        code = code_of(status(), "telegram")
+        first = call(nj().select, DATA, "telegram", code)
+        call(nj().disconnect, DATA, status()["revision"])
+        call(nj().resume, DATA, status()["revision"])
+        out({"first": first, "again": call(nj().select, DATA, "telegram", code), "st": status()["state"],
+             "fresh": select("telegram")})
+    """)
+    assert out == {"first": {"ok": None}, "again": {"error": "code_mismatch"}, "st": "off", "fresh": {"ok": None}}
+
+
+def test_resume_leaves_a_host_relay_and_a_foreign_notice_job_alone(tmp_path):
+    profile = _world(tmp_path)
+    out = _py(tmp_path, profile, """
+        from cron import jobs as cj
+        select("telegram")
+        call(nj().disconnect, DATA, status()["revision"])
+        (DATA / "host-relay.json").write_text("{}")
+        relay = call(nj().resume, DATA, status()["revision"])
+        (DATA / "host-relay.json").unlink()
+        with cj.use_cron_store(HOME):
+            copy = cj.create_job(prompt="", schedule="0 9 * * *", name="copy", deliver="local", script="ruby_notice.py",
+                                 no_agent=True, enabled_toolsets=[])
+        dup = call(nj().resume, DATA, status()["revision"])
+        out({"relay": relay, "dup": dup, "kept": copy["id"] in jobs(), "st": status()["state"], "tree": tree()})
+    """)
+    assert out["relay"] == {"error": "host_relay_present"} and out["dup"] == {"error": "duplicate_job"}
+    assert out["kept"] is True and out["st"] == "held" and "messages-disconnected" in out["tree"]
+
+
+def test_an_interrupted_resume_stays_held_and_can_be_finished(tmp_path):
+    profile = _world(tmp_path)
+    out = _py(tmp_path, profile, """
+        from unittest import mock
+        from ruby import provider_runtime as pr
+        select("telegram")
+        call(nj().disconnect, DATA, status()["revision"])
+        real = os.unlink
+
+        def crash(path, *a, **k):
+            if str(path).endswith("messages-disconnected"):
+                raise OSError("disk")
+            return real(path, *a, **k)
+        with mock.patch.object(nj().os, "unlink", crash):
+            first = call(nj().resume, DATA, status()["revision"])
+        mid = {"st": status()["state"], "fenced": pr.messages_fenced(DATA)}
+        res = call(nj().resume, DATA, status()["revision"])
+        out({"first": first, "mid": mid, "res": res, "fenced": pr.messages_fenced(DATA), "st": status()["state"]})
+    """)
+    assert out["first"] == {"error": "unsafe_storage"} and out["mid"] == {"st": "held", "fenced": True}
+    assert out["res"] == {"ok": None} and out["fenced"] is False and out["st"] == "off"
+
+
+def test_a_hold_left_by_a_disconnected_private_channel_is_shown_and_can_be_resumed(tmp_path):
+    profile = _world(tmp_path)
+    fd = os.open(profile / "workspace" / "providers.json", os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    os.write(fd, json.dumps({"schema": "ruby-providers/v1", "choices": {"messages": {
+        "key": "telegram", "binding_sha256": "a" * 64, "location": "", "features": ["notify"],
+        "selected_at": "2026-12-01T10:00:00-05:00"}}}).encode())
+    os.close(fd)
+    out = _py(tmp_path, profile, """
+        from ruby import provider_runtime as pr, provider_setup as ps
+        chosen = status()["state"]
+        ps.disconnect(DATA, "messages")
+        held, fenced = status(), pr.messages_fenced(DATA)
+        picked = select("telegram")                     # a held row can still choose the alert instead
+        call(nj().disconnect, DATA, status()["revision"])
+        res = call(nj().resume, DATA, status()["revision"])
+        out({"chosen": chosen, "held": held["state"], "fenced": fenced, "picked": picked, "res": res,
+             "after": pr.messages_fenced(DATA)})
+    """)
+    assert out == {"chosen": "off", "held": "held", "fenced": True, "picked": {"ok": None}, "res": {"ok": None},
+                   "after": False}
+
+
+def test_rubyctl_notices_resume(tmp_path):
+    profile = _world(tmp_path)
+    _py(tmp_path, profile, """
+        select("telegram")
+        call(nj().disconnect, DATA, status()["revision"])
+        out({})
+    """)
+    home = profile.parent.parent
+
+    def ctl(*args, stdin=None):
+        env = {"PATH": "/usr/bin:/bin", "HOME": str(home.parent), "TMPDIR": str(tmp_path), "RUBY_NOW": NOW,
+               "HERMES_AGENT_DIR": str(AGENT), "PYTHONDONTWRITEBYTECODE": "1", "HERMES_DISABLE_LAZY_INSTALLS": "1"}
+        r = subprocess.run([sys.executable, str(REPO / "rubyctl.py"), "notices", *args, "--hermes-home", str(home)],
+                           input=stdin, capture_output=True, text=True, timeout=120, cwd=str(tmp_path), env=env)
+        return r.returncode, r.stdout, r.stderr
+    rc, text, err = ctl("status")
+    line = next((ln for ln in text.splitlines() if ln.startswith("resume: ")), "")
+    assert rc == 0 and line.startswith("resume: rubyctl notices resume --revision "), text + err
+    rev = line.split()[-1]
+    assert ctl("resume")[0] == 2                                   # the revision is required
+    rc, text, _ = ctl("api", stdin=json.dumps({"op": "resume", "revision": "0" * 64}))
+    assert rc == 1 and json.loads(text) == {"error": "stale_revision"}
+    rc, text, _ = ctl("resume", "--revision", rev)
+    assert rc == 0 and text.startswith("native notices: off (") and "resume:" not in text
+    assert not os.path.lexists(profile / "workspace" / "messages-disconnected")
 
 
 # ---------------------------------------------------------------- failures: rollback and crash recovery

@@ -107,8 +107,9 @@ def upsert_inferred(conn: sqlite3.Connection, *, fact: str, category: str, topic
     if not (source in INFERRED_SOURCES or (source.startswith("profile:") and len(source) > len("profile:"))):
         raise ValueError(f"inferred fact source must be memory|session|profile:<name>: {source!r}")
     _check(lane, category)
-    fact = cap_fact(fact)
-    if secrets.contains(fact) or secrets.contains(topic):  # facts surface in later outbound text: never store one
+    raw, fact = fact, cap_fact(fact)   # review 10: the whole fact is checked, before the cut, and the cut copy too
+    if secrets.contains(raw) or secrets.contains(" ".join(str(raw or "").split())) or secrets.contains(fact) \
+            or secrets.contains(topic):  # facts surface in later outbound text: never store one
         return "suppressed_secret", 0
     key = fact_key(category, topic, fact)
     review = review_by or (now + timedelta(days=DEFAULT_REVIEW_DAYS))

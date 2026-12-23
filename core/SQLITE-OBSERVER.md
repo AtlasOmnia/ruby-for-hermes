@@ -22,15 +22,18 @@ Controls contracts.
 What these callers refuse (they report an error such as `db_error` or `store_unavailable`, never stale or
 partial rows, and create no file beside the source):
 
-- **Idle WAL stores.** A WAL store whose writer closed it cleanly (WAL header, no `-wal`/`-shm`), for example the
-  `state.db` of a Hermes profile whose gateway is not running. The missing SHM fails closed, so that profile is not
-  scanned until its writer is live again.
+- **Idle WAL stores.** A WAL store whose writer closed it cleanly (WAL header, no `-shm`, no `-wal` or an empty one),
+  for example the `state.db` of a Hermes profile whose gateway is not running. The missing SHM fails closed, so that
+  profile is not scanned until its writer is live again. The session scan recognizes this case before any worker
+  starts (lstat and the 100-byte header, classification only) and reports it as `wal_idle`.
 - **A WAL copied without its `-shm`.**
 - **Hosts without a confinement.** The observer needs macOS `sandbox-exec`, or Linux with Landlock ABI 3 (Linux 6.2)
   or newer and seccomp, on x86_64 or aarch64 (see "Linux"). On Windows and on other Linux hosts every WAL source store
   is refused; only rollback-journal stores can be read there.
 - **An already-sandboxed Ruby process on macOS** (nested sandbox refused; see accepted limit 4).
 - **Large results.** A query over the response bounds becomes unavailable; for Mail that is `store_unavailable`.
+- **Reads that run out of time.** A statement past the wall, CPU or instruction bound (below) is `observer_timeout`;
+  the session scan reports it as `read_timeout`. Nothing partial is returned.
 
 On macOS the helper launches a fixed standard-library worker with `/usr/bin/sandbox-exec`.
 The policy is generated per open and has exactly this shape:
@@ -157,7 +160,15 @@ Bounds: five seconds wall lifetime, three CPU seconds, twenty million SQLite VM
 instructions, 64 KiB requests, 8 MiB/100000 rows per response,
 32 MiB aggregate responses. A 64 MiB SQLite heap cap is requested where supported;
 Apple SQLite reports zero and does not enforce that optional cap. Expiry/error/limit is unavailable, never empty or
-stale successful data. Close releases the read transaction and reaps the child.
+stale successful data. Running past the wall, CPU or instruction bound is reported as `observer_timeout` (the
+parent's deadline, the worker's `limit` answer, or the worker ended by its own `SIGALRM`/`SIGXCPU`); every other
+failure keeps its code.
+
+First reads (`long_read`): the session scan's first read of a store (no watermark yet) has to look at every row once,
+so its statements run with fifteen seconds wall, nine CPU seconds and sixty million instructions. The worker takes a
+scale argument and accepts only `1` or `3`; anything else exits before the source is opened. Only the bounds change:
+the sandbox, the identity checks, the authorizer, the response bounds and the audit hook's exact-command check are the
+same. Later scans read only messages above the watermark with the normal bounds. Close releases the read transaction and reaps the child.
 The production Python audit hook (`runtime_status._read_only_audit`) allows only
 the exact fixed worker command and sanitized environment issued by the
 connection constructor on the same thread. It is a blocklist, not a complete

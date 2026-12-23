@@ -16,6 +16,13 @@ earlier message in it came from a WORK-lane offer, from a prompt that saw WORK c
 offer's topic rows, ``cooldown.record``) or has no mark (an offer from before R6 r4: unknown = WORK), or when its
 commitment's offer is such an offer (the user's reply to it). ``prompt.build`` counts a shown thread with ``work`` (or
 without the key) as WORK content, so every text written from that prompt is iMessage only.
+
+Review 9: each thread also carries ``secret`` (never rendered): True when ``secrets.contains`` recognises a secret in
+any WHOLE stored value the thread shows a part of -- Ruby's earlier text, a reply (the whole answered question fact, or
+the commitment reply), the reaction, what changed since, the latest commitment's reply -- as stored or joined into one
+line as the prompt shows it. It is decided here, before anything is cut to :data:`TEXT_MAX` / :data:`REPLY_MAX`: a cut
+can drop a label or the end of a token, and the check would then miss what is left. A hosted route never shares a
+thread with ``secret`` (or without the key).
 """
 from __future__ import annotations
 
@@ -23,7 +30,7 @@ import html
 import json
 from datetime import datetime, timedelta
 
-from . import commitments, cooldown, store
+from . import commitments, cooldown, secrets, store
 from .schedule import to_local, to_utc
 
 DEFAULT_DAYS = 7
@@ -74,15 +81,23 @@ def diff(then: dict | None, cur: dict | None) -> list | None:
     return out
 
 
-def _reply_for(conn, offer_id: int) -> str | None:
+def _secret(*values) -> bool:
+    """Review 9: does any whole value (as stored, or joined into one line as the prompt shows it) hold a secret?"""
+    shown = [str(v) for v in values if v is not None]   # review 10: as ``_trunc`` shows it (``str(v)``)
+    return any(v and (secrets.contains(v) or secrets.contains(" ".join(v.split()))) for v in shown)
+
+
+def _reply_for(conn, offer_id: int) -> tuple[str | None, bool]:
+    """-> (the reply as the prompt shows it, whether the whole stored reply holds a secret)."""
     row = conn.execute("SELECT f.fact FROM questions q JOIN learned_facts f ON f.id = q.answer_fact_id "
                        "WHERE q.offer_id = ? AND q.state = 'answered' AND q.lane != 'work'", (offer_id,)).fetchone()
     if row is not None:
         fact = str(row["fact"])
-        return _trunc(fact.split("answered: ", 1)[1] if "answered: " in fact else fact, REPLY_MAX)
+        answer = fact.split("answered: ", 1)[1] if "answered: " in fact else fact
+        return _trunc(answer, REPLY_MAX), _secret(fact, answer)
     row = conn.execute("SELECT reply FROM commitments WHERE (offer_id = ? OR checkin_offer_id = ?) AND reply IS NOT NULL "
                        "ORDER BY id DESC LIMIT 1", (offer_id, offer_id)).fetchone()
-    return _trunc(row["reply"], REPLY_MAX) if row is not None else None
+    return (_trunc(row["reply"], REPLY_MAX), _secret(row["reply"])) if row is not None else (None, False)
 
 
 def collect(conn, records: list, now: datetime, *, shadow: bool, days: int = DEFAULT_DAYS) -> dict:
@@ -116,15 +131,19 @@ def collect(conn, records: list, now: datetime, *, shadow: bool, days: int = DEF
         if fb is not None and fb["label"] != "no_reaction":
             reaction = f"{fb['label']}{' (' + fb['reaction'] + ')' if fb['reaction'] else ''}"
         at = datetime.fromisoformat(r["created_at"])
+        reply, reply_secret = _reply_for(conn, r["oid"])
+        since_diff = diff(state.get("f"), cooldown.diff_fields(by_ref[ref]))
         msg = {"at": to_local(at).strftime("%Y-%m-%d %H:%M"), "ago": _ago(at, now), "kind": r["kind"] or "offer",
-               "text": _trunc(r["text"], TEXT_MAX), "reaction": reaction, "reply": _reply_for(conn, r["oid"]),
-               "since": diff(state.get("f"), cooldown.diff_fields(by_ref[ref]))}
-        th = out.setdefault(ref, {"status": "open", "messages": [], "commitment": None, "work": False})
+               "text": _trunc(r["text"], TEXT_MAX), "reaction": reaction, "reply": reply, "since": since_diff}
+        th = out.setdefault(ref, {"status": "open", "messages": [], "commitment": None, "work": False,
+                                  "secret": False})
         th["messages"].append(msg)
+        th["secret"] = th["secret"] or reply_secret or _secret(r["text"], reaction, *(since_diff or ()))
         mark = state.get("u")      # R6 r4: unknown (no mark) = WORK
         th["work"] = th["work"] or r["lane"] == "work" or mark is None or bool(mark)
     for ref, th in out.items():
         th["commitment"] = commitments.view(conn, ref, now, shadow, since)
+        th["secret"] = th["secret"] or _secret((th["commitment"] or {}).get("reply"))
         if th["commitment"] is not None and not th["work"]:
             row = conn.execute("SELECT offer_id FROM commitments WHERE item_ref = ? AND shadow = ? AND asked_at >= ? "
                                "ORDER BY id DESC LIMIT 1", (ref, int(shadow), since)).fetchone()

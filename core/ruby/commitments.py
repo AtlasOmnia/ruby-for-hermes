@@ -31,7 +31,7 @@ import re
 import unicodedata
 from datetime import date, datetime, time, timedelta
 
-from . import store
+from . import secrets, store
 from .schedule import current_zone, to_local, to_utc
 
 ASK_LINE = "When do you think you'll get to it?"
@@ -190,6 +190,13 @@ def _new_candidate(conn, row, due: datetime, reply: str | None, now: datetime) -
          int(row["lane"] == "work"))).lastrowid
 
 
+def _stored_reply(text) -> str | None:
+    """The reply as stored: recognised secrets replaced by the marker on the whole text, then cut to
+    :data:`REPLY_MAX`; nothing when a secret is still recognised after the scrub."""
+    clean = secrets.scrub(" ".join(str(text).split()))
+    return None if secrets.contains(clean) else clean[:REPLY_MAX]
+
+
 def record_reply(conn, *, chat_id, reply_to_message_id, text, now: datetime) -> dict | None:
     """The user's reply to an offer that asked when, or to a check-in. Identity is checked by the caller
     (``questions.record_reply``). -> {commitment_id, state} or None (not a commitment message / pass through)."""
@@ -208,7 +215,9 @@ def record_reply(conn, *, chat_id, reply_to_message_id, text, now: datetime) -> 
     out = {"commitment_id": row["id"], "state": row["state"]}
     if row["state"] in ("kept", "done"):
         return out
-    reply = None if row["lane"] == "work" else " ".join(str(text).split())[:REPLY_MAX]
+    # review 10: the whole reply is scrubbed BEFORE the cut, so a cut never keeps an unrecognisable piece of a secret;
+    # the meaning was read above (``classify``) on the original text
+    reply = None if row["lane"] == "work" else _stored_reply(text)
     at = store.iso(now)
     if kind == "done":
         conn.execute("UPDATE commitments SET state = 'done', reply = coalesce(?, reply), replied_at = ?, closed_at = ?, "

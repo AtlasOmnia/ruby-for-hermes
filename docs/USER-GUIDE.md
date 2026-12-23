@@ -1,209 +1,25 @@
 # Ruby for Hermes: detailed user guide
 
-[Back to the overview](../README.md) · [Connection choices](https://github.com/AtlasOmnia/ruby-for-hermes/wiki/Connections)
+[Back to the overview](../README.md) · [Wiki](https://github.com/AtlasOmnia/ruby-for-hermes/wiki) · [What changed in each version](../CHANGELOG.md)
 
-Ruby is a local-first, proactive assistant that runs as its own Hermes profile (`ruby`). It helps you plan
-your day and follow through. On a schedule, deterministic code gathers a small snapshot of your day (tasks, calendar,
-bills and other sources you choose to connect). Your chosen model helps decide whether to check in. Ruby applies
-quiet hours, privacy and delivery rules before sending a message.
+Ruby is a proactive assistant that runs on your computer in its own Hermes profile, `ruby`. On a schedule, Ruby's code
+gathers a small picture of your day from the sources you connect, such as tasks, calendar and bills. The model you chose
+helps decide whether to check in. Ruby then applies your quiet hours, privacy and message limits before anything is sent.
 
-A fresh install is **practice mode** with every scheduled job paused: Ruby prepares messages and stores them instead of
+A new install is in **practice mode** with every scheduled job paused: Ruby prepares messages and stores them instead of
 sending them. Choosing Max does not turn on live messages.
 
-**Beta 11.9 source preview.** Start with the [Beta 11.9 changes](#beta-119-changes), the [Beta 11.8 changes](#beta-118-changes), the [Beta 11.7 changes](#beta-117-changes), the [Beta 11.6 changes](#beta-116-changes), the [Beta 11.5 changes](#beta-115-changes), the [Beta 11.4 changes](#beta-114-changes), the [Beta 11.3 changes](#beta-113-changes), the [Beta 11.2 changes](#beta-112-changes), the [Beta 11.1 fixes](#beta-111-fixes) and [levels, suggestions and web lookups](#levels-suggestions-and-web-lookups), then the [Beta 10.5 community updates](#beta-105-community-updates). [Try the follow-through demos](../README.md#try-follow-through-in-beta-102) to see grouped checks and simulated delivery recovery. The [offline action simulator](../README.md#try-the-beta-9-simulator) runs from source, not from your installed Ruby profile. This guide also covers features from Betas 6 through 8.
-For the earlier tagged prerelease, see [Beta 5](https://github.com/AtlasOmnia/ruby-for-hermes/releases/tag/v0.1.0-beta.5).
-Platforms: macOS beta, [Linux and Docker](LINUX.md), and native Windows
-practice preview. See [CHANGELOG.md](../CHANGELOG.md). License: [MIT](../LICENSE).
+This guide describes the current version, **Beta 11.10** (Ruby and its feedback plugin 0.21.10, Ruby Controls 0.11.10). Keep
+those versions together.
 
-## Levels, suggestions and web lookups
-
-Keep Ruby and its feedback plugin at 0.21.9 together with Controls 0.11.9. This preview includes the Beta 10.4 and
-10.5 changes below.
-
-### Beta 11.9 changes
-
-Update as in [Update](#update). There is nothing to turn on. Ruby can now mention a deadline that is only written in a
-short note, or in the title of a task without a due date
-(issue [#30](https://github.com/AtlasOmnia/ruby-for-hermes/issues/30)). For example, a note called "Passport" that says
-"Expires 20 May 2027. Get photos taken." lets her say "Your passport expires on 20 May."
-
-She is strict about this, because a wrong deadline is worse than a missing one. She keeps the day only when:
-
-- **The item gives a full date as a deadline,** such as "Reply to the landlord by Friday 12 February" or "Deadline:
-  2027-02-12". "By Friday" and "by 12/2" aren't enough, because she can't tell which day you meant. Without a year, she
-  takes the date nearest to when you last changed the note, or nearest to today for a task.
-- **The rest of the note is simple:** a few short to-dos, such as "Get photos taken". If it has a second date, other
-  numbers, a ticked box or longer text, she leaves the day out.
-- **Her words match yours, title included.** From a note called "Emma" that says "Passport expires 20 May 2027", she can
-  say "Emma's passport expires on 20 May", but not that yours does.
-
-When she leaves the day out, the rest of the message can still be sent, as before. This works for English text only.
-Emails and work items are treated as before.
-
-### Beta 11.8 changes
-
-Update as in [Update](#update). If Ruby's overnight pass is on, you can now
-[review her overnight ideas](#review-rubys-overnight-ideas) in Ruby Controls
-(issue [#27](https://github.com/AtlasOmnia/ruby-for-hermes/issues/27)). If it is off, nothing changes. Updating doesn't
-turn it on.
-
-### Beta 11.7 changes
-
-Update as in [Update](#update). Your goals, your notes and whether they are on stay as they are. Ruby Controls has a short
-step to [give Ruby a starting point](#give-ruby-a-starting-point)
-(issue [#26](https://github.com/AtlasOmnia/ruby-for-hermes/issues/26)): new users see it on Home, and everyone can open
-it from **Setup**. If it says that goals or topics are turned off, see
-[Turn goals and topics on or off](#turn-goals-and-topics-on-or-off). A brand-new install starts with both on.
-
-### Beta 11.6 changes
-
-Update as in [Update](#update). Nothing changes until you turn it on: Ruby can now
-[look for bills you've already opened](#find-bills-youve-already-opened) in Apple Mail
-(issue [#28](https://github.com/AtlasOmnia/ruby-for-hermes/issues/28)).
-
-### Beta 11.5 changes
-
-Update as in [Update](#update). Nothing changes until you turn it on: Ruby can now
-[alert you when her scheduled checks stop](#get-an-alert-when-checks-stop)
-(issue [#25](https://github.com/AtlasOmnia/ruby-for-hermes/issues/25)).
-
-### Beta 11.4 changes
-
-Update as in [Update](#update). There is nothing to turn on. If you use Max, Ruby behaves differently after the update
-(issue [#24](https://github.com/AtlasOmnia/ruby-for-hermes/issues/24)):
-
-- **Max needs a reason.** Ruby still checks every 30 minutes, but asks her model only when there is
-  [a reason to](#what-each-level-does). Routine mail, notes and weather no longer count. If nothing changes, she
-  considers your items again after three hours.
-- **Room for urgent items.** At Max, the last 3 of the 16 texts on a weekday (1 of 8 on a weekend day) are only for
-  an event that starts within the hour or time to leave. A task due within the hour doesn't count as urgent, but it is a
-  reason to ask. Suggestions still stop at 12 (6 on a weekend day), and your
-  plan and check-ins now stop at 13 (7). Before, those could use all 16.
-- **No wasted requests.** Once the day's suggestions are used up, Ruby asks her model only about urgent items.
-- **More messages that say nothing stay unsent** (pull request [#29](https://github.com/AtlasOmnia/ruby-for-hermes/pull/29)), at every level: for example "Nothing
-  urgent; the garage shelves can wait."
-
-Max can be much quieter than before on a day when little changes: if two new tasks arrive together, Ruby may bring up the
-second one three hours later. To have her look again sooner, set `max_silence_h` in `judge.json`, for example to `1`.
-The setting applies to every level.
-
-### Beta 11.3 changes
-
-Update as in [Update](#update). Beta 11.3 adds one setting, and it is off until you turn it on.
-
-**If Ruby writes to you in a language other than English** (issue [#22](https://github.com/AtlasOmnia/ruby-for-hermes/issues/22)). Before a message goes out, Ruby removes
-sentences her model shouldn't write, such as a promise to do something nobody approved. Those checks only read English.
-To stop wording they can't read, add `"english_only": true` to `judge.json` in Ruby's data folder. It covers
-check-ins only. The daily briefs, day plan and digests can still contain unchecked wording in another language.
-
-With the setting on:
-
-- You usually get a short English reminder built from the task, bill or event itself, instead of the model's wording. An
-  item that can't be named safely, such as a mail or a task with a street address in its title, gets no message.
-- Questions in another language aren't asked. An event within the hour, or time to leave, is almost always still
-  sent as a reminder, if need be without its title. A health question isn't.
-- Titles can stay in any language. Messages written in English rarely change; now and then a short one made of unusual
-  words is replaced too.
-- It isn't complete. Short sentences in another language can still pass. A message that says "nothing urgent" in
-  another language can become a reminder, because Ruby can't read it.
-- On a day with a task set for a later time, Ruby may ask her model more often.
-
-Remove `english_only` from `judge.json` before you go back to 0.21.2 or older. Those versions refuse the setting and
-pause their check-ins.
-
-### Beta 11.2 changes
-
-Update as in [Update](#update). Everything you can turn on here is off until you do.
-
-- **Time zone.** Routines follow [Ruby's saved time zone](#change-rubys-time-zone) once you run `rubyctl.py reschedule`.
-  Before 0.21.2 they stayed on `America/New_York` time. Move them back before you return to an older version.
-- **Ollama or LM Studio.** Regular check-ins now use the model, and Ruby tells the server which JSON it expects. You can
-  also [let the overnight dream use this server](LOCAL-INFERENCE.md#let-the-overnight-dream-use-this-server).
-- **Overnight dream with a Hermes model.** Needs its own permission, because overnight content may leave your computer.
-  See [Hermes model](HERMES-MODEL.md).
-- **Your own context in check-ins.** Local models only. See [Context](CONTEXT.md).
-- **Sources that repeat each other.** List them in `connect.source_groups` so they count as one source for the dream. See
-  the [core README](../core/README.md).
-- **Linux.** The conversation scan can read live session stores on [supported systems](LINUX.md).
-- **Older versions refuse the new settings.** Remove `read_context` from `judge.json`, and `idle_policy` and
-  `connect.source_groups` from `dream.json`, before you go back to 0.21.1.
-
-### Beta 11.1 fixes
-
-Beta 11.1 changes no setting and adds no feature to turn on. Update as in [Update](#update), then check what applies
-to you:
-
-- **Hermes home through a symbolic link.** `rubyctl.py`, `handsctl.py` and `prepctl.py` commands that change Ruby's
-  state now answer `REFUSED: redirected Hermes home`. Pass the real path to `--hermes-home`, for example from
-  `pwd -P`. `hold` and `unhold` always run.
-- **Google through Hermes.** If checks report `data_use_restricted`, run `python -m ruby.integrations` from `core/`
-  and follow [these steps](CONNECTORS.md#if-google-reads-fail-with-data_use_restricted).
-- **Ollama or LM Studio.** See the [recipes](LOCAL-INFERENCE.md#recipes-for-ollama-and-lm-studio). They were not run
-  against a real server in 0.21.1.
-- **Several profiles on one gateway.** A phone-command confirmation is no longer sent while Ruby's profile has a
-  [service stop](RECOVERY.md#3-imessage-service-stop).
-- **Controls** needs a single dashboard process. Stock Hermes runs one. See the
-  [Controls README](../controls/README.md#install--rollback).
-
-The full list and credits are in [CHANGELOG.md](../CHANGELOG.md).
-
-### What changed
-
-- **Levels change Ruby's rules.** Quiet keeps Ruby's original rules. Balanced, Active, Close and Max each tell Ruby's
-  model what is worth a message at that level. Questions a day go from 1 to 3. See
-  [What each level does](#what-each-level-does).
-- **Max looks most often.** Until Beta 11.4, Ruby asked its model on every 30-minute check at Max. Now it needs
-  [a reason](#beta-114-changes).
-- **One message an hour from Ruby's model.** In pilot mode, offers and questions from Ruby's model are at least an
-  hour apart at every level, unless an event starts within 60 minutes or it is time to leave.
-- **Day suggestions** from Active up. See [Day suggestions](#day-suggestions).
-- **Web lookups for event dates**, optional. See
-  [Web lookups for events](#web-lookups-for-events-optional-ruby-prep-profile).
-- **Your own profile names.** See [Use your own Hermes profile names](#use-your-own-hermes-profile-names).
-- **Cleaner messages.** Ruby removes practice notes, reply lines and leading labels its model wrote, and names a task
-  or bill again when a wording check removed its name. From Balanced up, it doesn't send a message whose only
-  question or offer was removed.
-
-### Update
-
-Follow [Upgrading](#upgrading). Upgrading Ruby doesn't install the optional prep worker.
-
-### After updating
-
-- `"$HERMES_PY" core/rubyctl.py status` shows the same mode as before.
-- On **Schedule**, pick one of the five level cards. A sentence on what that level does appears under the cards.
-- Above Quiet, Ruby judges once more on its first check, because the rules changed.
-- In practice mode at Max, Ruby may prepare more messages than it would send. Practice mode applies neither the hourly spacing
-  nor the daily caps, so it doesn't show how often pilot mode would text you. Question limits still apply.
-- If you use the llama.cpp client, Ruby's judge now asks for thinking. Calls take longer. Add `"thinking": false` to
-  `judge.json` in Ruby's data folder to turn it off.
-
-## Beta 10.5 community updates
-
-Keep Ruby and its feedback plugin at 0.20.1 together with Controls 0.10.1. You don’t need a relay to use these updates.
-
-### After a Hermes update
-
-- **Compatibility (PR [#7](https://github.com/AtlasOmnia/ruby-for-hermes/pull/7)).** From the repository root, run `"$HERMES_PY" core/rubyctl.py status` or `"$HERMES_PY" core/rubyctl.py verify` with `HERMES_PY` set to your Hermes Python interpreter. A newer, untested Hermes version can trigger a warning. If required hooks are missing, Ruby blocks installation, upgrades or rescheduling. Resolve the mismatch before retrying. See [Hermes compatibility checks](HERMES-COMPATIBILITY.md).
-- **Hands (PR [#6](https://github.com/AtlasOmnia/ruby-for-hermes/pull/6)).** If approved changes stop moving, check the Hermes job log. A failed or refused run exits with status 1. Check the Hands configuration and data directory before retrying. A refusal for one request is not a failure of the whole run.
-- **For contributors (PR [#9](https://github.com/AtlasOmnia/ruby-for-hermes/pull/9)).** Keep mission tests in a synthetic home. Use invented records, never a copy of your real profile.
-
-### If a reminder looks wrong
-
-- **Day Driver (PR [#8](https://github.com/AtlasOmnia/ruby-for-hermes/pull/8)).** A suppressed start nudge or end check can return on a later check. Ruby should not treat an unsent question as one you ignored.
-- **Dates and conflicts (issue [#10](https://github.com/AtlasOmnia/ruby-for-hermes/issues/10)).** “Could we meet Friday?” is a proposal, not a booking. Ruby checks which obligation a date belongs to, filters expired evening slots and rechecks conflicts when records refresh. These are English-language heuristics. Check the original invitation or task before acting; don’t assume a correction in chat updates other suggestions.
-
-### Sharing reports and changing settings
-
-- **Privacy (issue [#1](https://github.com/AtlasOmnia/ruby-for-hermes/issues/1)).** Ruby masks more bearer tokens, signatures and share links, but redaction can miss secrets. Replace real values with fictional examples before sharing a report.
-- **Controls and uninstall (issue [#2](https://github.com/AtlasOmnia/ruby-for-hermes/issues/2)).** Shorten oversized submissions. Back up your settings before uninstalling. If the file list changes, stop and investigate rather than forcing removal. Validation is not a rollback guarantee.
-- **Host relay (PR [#11](https://github.com/AtlasOmnia/ruby-for-hermes/pull/11)).** Off by default. Use it only with a trusted host that checks the destination before every delivery. The [opt-in relay](HOST-RELAY.md) gives a trusted host responsibility for private delivery and returning receipts and replies. It can't be enabled while native notices or a saved private channel are selected; disconnect those first. While a relay is configured, it is Ruby's only message route. If already configured, `rubyctl relay disable` pauses handoffs but reserves the route. Use `rubyctl relay disconnect` before choosing another route.
-
-**Windows:** Use a private Ruby data folder with a restrictive access control list (ACL) that new files inherit. Ruby checks these permissions but does not change them automatically.
-
-Thanks to [@Thaeland](https://github.com/Thaeland) for pull requests [#6](https://github.com/AtlasOmnia/ruby-for-hermes/pull/6), [#7](https://github.com/AtlasOmnia/ruby-for-hermes/pull/7), [#8](https://github.com/AtlasOmnia/ruby-for-hermes/pull/8) and [#9](https://github.com/AtlasOmnia/ruby-for-hermes/pull/9), and [@phoebsie](https://github.com/phoebsie) for pull request [#11](https://github.com/AtlasOmnia/ruby-for-hermes/pull/11).
-
-Thanks to [@rpmalouin](https://github.com/rpmalouin) for reporting issues [#1](https://github.com/AtlasOmnia/ruby-for-hermes/issues/1) and [#2](https://github.com/AtlasOmnia/ruby-for-hermes/issues/2), and [@judah-hermes-agent](https://github.com/judah-hermes-agent) for reporting issue [#10](https://github.com/AtlasOmnia/ruby-for-hermes/issues/10).
+| I want to… | Go to |
+| --- | --- |
+| Install or update Ruby | [Where can I run Ruby?](#where-can-i-run-ruby) · [Set up on macOS](#set-up-ruby-on-macos) · [Upgrading](#upgrading) |
+| Get messages | [Connect your phone](#connect-your-phone) · [Daily messages and the day plan](#daily-messages-and-the-day-plan) |
+| Change how Ruby behaves | [Using Ruby Controls](#using-ruby-controls) · [Tone and detail](#choose-tone-and-detail) · [Time zone](#change-rubys-time-zone) · [Lasting corrections](#corrections-ruby-keeps) |
+| Connect tasks, a model or alerts | [Connections](#connections) · [What Ruby reads from your chats](#what-ruby-reads-from-your-chats) · [Your own profile names](#use-your-own-hermes-profile-names) |
+| Let Ruby do more | [Day suggestions](#day-suggestions) · [Web lookups](#web-lookups-for-events-optional-ruby-prep-profile) · [Missions](#missions-prep-work) · [Bills you've already opened](#find-bills-youve-already-opened) · [Overnight ideas](#review-rubys-overnight-ideas) |
+| Fix a problem | [If something looks wrong](#if-something-looks-wrong) · [Alert when checks stop](#get-an-alert-when-checks-stop) · [Recovery](RECOVERY.md) |
 
 ## What does Ruby actually say?
 
@@ -219,97 +35,27 @@ stores the brief and sends nothing. You can try it without giving Ruby your cale
 **What would you change about that brief?**
 
 - Too many interruptions? Start with **Quiet** in [Ruby Controls](#using-ruby-controls). Prefer fewer words? Choose [Brief](#choose-tone-and-detail). You can change either without changing the other.
-- Need help preparing for a meeting? Give a [Mission](MISSIONS.md) an agenda and a deadline. Review the checklist locally before the meeting.
-- Already use Discord with Hermes? On this branch, you can opt into a generic alert in an eligible home channel. The suggestion stays on the Ruby computer. A reply in Discord can't approve an action.
+- Need help preparing for a meeting? Give a [Mission](#missions-prep-work) an agenda and a deadline. Review the checklist locally before the meeting.
+- Already use Discord with Hermes? You can opt into a [generic alert](PROVIDERS.md#inbox-notifications-through-hermes) in an eligible home channel. The suggestion stays on the Ruby computer. A reply in Discord can't approve an action.
 
 [Walk through a first day with Ruby](https://github.com/AtlasOmnia/ruby-for-hermes/wiki/A-First-Day-with-Ruby) · [Setup by platform](#where-can-i-run-ruby)
 
-## Beta 8 preview
+## Where can I run Ruby?
 
-For recurring help rather than a one-off packet, try [personal meeting briefs](BETA8.md). With your permission, Ruby can prepare local previews for 7 days. The Missions schedule must run separately. You don’t need to turn on messaging.
+**Choose your host separately from your messaging device.** You can use Telegram on Windows,
+Android, iPhone or Mac to talk to a bot hosted on a Mac. You don't need Apple Messages for Telegram.
 
-## Beta 7 preview
-
-- [Ruby Controls](#using-ruby-controls) now has five sections, level cards instead of a slider and a shared Save bar.
-- [Morning plans](#morning-brief-and-day-plan-beta-7-preview) keep the brief separate from a plan you can approve.
-- See the tests (full Git history required) for a [hotel price watch](BETA7.md) or [mail deadline replay](BETA7-LOOP.md) with fictional data.
-  These shadow-only examples record what Ruby would show. They don't read an inbox, send alerts or change bookings.
-  **Setup → Practice watches** manages fictional watches in a strict synthetic shadow profile. Opting in doesn't
-  connect a source or schedule checks.
-
-## Beta 6 features on this branch
-
-Beta 6 lets Ruby use parts of the Hermes setup you already have. Every item below is opt-in, and practice still needs
-no task service, chat account or model server. These features were tested offline with synthetic data, not with live
-accounts, live model providers or live message delivery. If you need a tagged version, use the Beta 5 prerelease.
-
-- **Connections.** Choose a task manager, a model and inbox notifications separately in **Ruby Controls → Setup →
-  Connections**, or with `rubyctl.py providers` and `rubyctl.py notices`. Each is optional. Hermes supplies the options; Ruby never asks
-  for a password, token or key. Disconnecting holds that role. It never switches back to an older setting on its own.
-  See the [provider guide](PROVIDERS.md) for the exact commands, including the environment `providers` needs.
-- **Tasks.** Ruby can read Hermes Kanban (read-only) when the Ruby profile has the `kanban` toolset. Kanban cards count
-  as WORK. Existing Todoist and Reminders setups keep working until you save a task choice, which switches them off.
-- **Models.** There are three options, and Ruby never falls back from one to another:
-  - the default llama.cpp router, as in Beta 5;
-  - an opt-in [OpenAI-compatible client](LOCAL-INFERENCE.md) for a server at exactly `http://127.0.0.1:<port>`,
-    such as LM Studio, Ollama or vLLM. Regular check-ins and scan recovery use it when the
-    model is available. It can't prove the server is idle, so the overnight dream uses it only if you
-    [allow it](LOCAL-INFERENCE.md#let-the-overnight-dream-use-this-server);
-  - the Ruby profile's main [Hermes model](HERMES-MODEL.md), through the opt-in `ruby_model` plugin. Ruby
-    installs the plugin but never enables it. Ruby treats every Hermes route as remote, even on localhost: it needs
-    your confirmation of what is shared, daily limits and a cost cap, and WORK or local-only content is never sent.
-    Because Kanban cards are WORK, a check-in that includes them makes no model request. Only regular check-ins use
-    this route. It was tested against a synthetic local endpoint, not a live provider.
-- **Inbox notifications.** Hermes can post one fixed alert, "Ruby has a suggestion. Open Ruby to review it.", to the
-  home channel of one platform connected to the Ruby profile. Read the suggestion itself on the Ruby computer with
-  `rubyctl.py notices review`. This is not a private chat: there is no delivery receipt, replies and reactions approve
-  nothing, members of a group home channel can see the alert, and WORK suggestions are excluded. While it is selected,
-  it replaces Ruby's other proactive messages, including the digest. Nothing is handed over in practice mode or while
-  Ruby's jobs are paused. [Inbox notifications](PROVIDERS.md#inbox-notifications-through-hermes)
-- **Private chat channels** such as Discord, Matrix or Signal are not available yet. Hermes doesn't yet let Ruby's
-  scheduled check send through a gateway or confirm that a chat is one-to-one, so Controls offers no private messaging
-  choice. Telegram and iMessage work as before. [Why](CHANNEL-ADAPTERS.md)
-- **Time zone.** Choose an IANA zone, such as `Europe/London`, under **Schedule → When is Ruby on?** in Controls.
-  `America/New_York` remains the default. Saving doesn't move existing jobs; see
-  [Change Ruby's time zone](#change-rubys-time-zone).
-- **Almanac (optional, Mac only).** If you use the separate Almanac app, choose Calendar, Reminders and travel times
-  individually on the **Almanac** card in **Controls → Setup**. Ruby doesn't include Almanac and works without it.
-  [Almanac on macOS](PROVIDERS.md#almanac-on-macos)
-- **Local context (off by default).** Hand Ruby short items, or conversation summaries you exported yourself, with
-  `rubyctl.py context`. They carry no permissions, and conversation summaries don't feed prompts or messages. A
-  separate setting, also off, lets check-ins read the other items with a model on this computer. Back up the **whole** `context/` folder, including `.tombstone-key`.
-  [Local context](CONTEXT.md)
-
-**Known limits with provider choices.** While a task, model or messaging choice is saved, Daily Rhythm (including the morning
-brief), Day Driver and Max support don't run, and a model or task choice also holds the overnight dream (for a
-model choice you can [allow it separately](HERMES-MODEL.md#the-overnight-dream-off-by-default)). Day plans and
-task actions remain Todoist-only. Provider choices were checked offline on macOS only. See
-[what is still missing](PROVIDER-RUNTIME.md#paths-that-are-fenced-not-wired).
-
-## Missions (since Beta 5): autonomous preparation
-
-[Set up Missions](MISSIONS.md) to prepare a conference brief, meeting checklist, deadline plan or comparison
-from sources you select. Review drafts locally. Missions start off and have their own permissions, independent of
-how often Ruby checks in. `rubyctl.py status` reports the optional job and mission actions separately. Read the
-[rollback steps](MISSIONS.md#stopping-and-rolling-back) before changing versions.
-
-## Status of this beta
-
-- [Host requirements](#where-can-i-run-ruby) · [Connect Telegram or iMessage](#connect-your-phone)
-- Tested: the offline, synthetic test suites and the practice-mode commands in [docs/QUICKSTART.md](QUICKSTART.md),
-  run against a disposable Hermes home. Real accounts, real models and real messaging were not part of those runs.
-- Time zone: Ruby's schedule follows the zone saved in Ruby's settings, not the host's time zone. In Beta 5 and on a
-  fresh install that is `America/New_York`. On this branch you can choose another zone; see
-  [Change Ruby's time zone](#change-rubys-time-zone).
-- This branch includes the [Beta 11.9 changes](#beta-119-changes), the [Beta 11.8 changes](#beta-118-changes), the [Beta 11.7 changes](#beta-117-changes), the [Beta 11.6 changes](#beta-116-changes), the [Beta 11.5 changes](#beta-115-changes), the [Beta 11.4 changes](#beta-114-changes), the [Beta 11.3 changes](#beta-113-changes), the [Beta 11.2 changes](#beta-112-changes), the [Beta 11.1 fixes](#beta-111-fixes), [Beta 11 levels, suggestions and web lookups](#levels-suggestions-and-web-lookups), [Beta 10.5 community updates](#beta-105-community-updates), [Beta 10.4 TickTick support](TICKTICK.md), [Beta 10.3 integrations and feedback](INTEGRATIONS.md), the [Beta 10.2 practice examples](../README.md#try-follow-through-in-beta-102), the [Beta 9 simulator](../core/docs/design/beta9-simulation.md), the [Beta 8 preview](#beta-8-preview), the [Beta 7 preview](#beta-7-preview) and [Beta 6 features](#beta-6-features-on-this-branch). Beta 5 added Missions.
-- Beta 4 adds [optional Hermes connectors](CONNECTORS.md) and [Linux setup](LINUX.md).
-- Beta 3 adds deadline tracking, owner-approved corrections, checked Todoist changes, demo
-  isolation and missed-check reporting. See
-  [New in Beta 3](#new-in-beta-3).
+| What you want to do | What you need |
+| --- | --- |
+| See a sample day without connecting an account | Run the [offline demo](../demo/README.md) on macOS or Linux, or try the [Windows preview](WINDOWS.md). |
+| Change settings in Hermes Desktop | Install [Ruby Controls](../controls/README.md#install--rollback) alongside Ruby. The panel alone doesn't run the assistant. |
+| Run Ruby on Linux or Docker | [Follow the Linux guide](LINUX.md). Apple integrations require a Mac. |
+| Run Ruby on Windows | **Practice preview:** native Windows 11 setup, recovery, Controls backend and simulated Telegram routing. The desktop UI and live delivery are unverified. |
+| Receive reminders | Start with Telegram for personal reminders. Work reminders require iMessage and are held without it. [Inbox notifications](PROVIDERS.md#inbox-notifications-through-hermes) can post a fixed alert to a Hermes home channel instead. |
 
 ## Try Ruby on Windows 11
 
-Download the **Source code (zip)** from the Beta 5 release above, or use **Code → Download ZIP** on this branch for the newer Windows briefing demo. Extract it and open PowerShell in the folder containing `demo` and `core`. With Python 3.14 installed, run:
+Download the [current source](https://github.com/AtlasOmnia/ruby-for-hermes/archive/refs/heads/main.zip). Extract it and open PowerShell in the folder containing `demo` and `core`. With Python 3.14 installed, run:
 
 ```powershell
 py -3.14 -m venv .ruby-demo
@@ -344,6 +90,13 @@ channel and your sources are needed only when you go beyond practice; see
 4. Optional: install Ruby Controls, the desktop control board used below:
    [controls/README.md](../controls/README.md#install--rollback).
 
+<a name="levels-suggestions-and-web-lookups"></a>
+<a name="update"></a>
+<a name="after-updating"></a>
+<a name="beta-1110-changes"></a>
+<a name="beta-112-changes"></a>
+<a name="beta-111-fixes"></a>
+
 ## Upgrading
 
 Upgrade every part from the same new source, in this order. Run each command from the folder of the new source (the
@@ -376,8 +129,7 @@ HERMES_PY=~/.hermes/hermes-agent/venv/bin/python
    ```
 
    It also copies the files first and then runs `verify`, here for the `ruby-hands` profile.
-3. **Prep worker**, if you installed the optional `ruby-prep` profile (new in Beta 11, so not when you come from an
-   earlier release). `upgrade` never touches its `config.yaml`, so your web providers stay as they are:
+3. **Prep worker**, if you installed the optional `ruby-prep` profile. `upgrade` never touches its `config.yaml`, so your web providers stay as they are:
 
    ```sh
    "$HERMES_PY" core/prepctl.py upgrade --dry-run
@@ -412,6 +164,23 @@ HERMES_PY=~/.hermes/hermes-agent/venv/bin/python
 
    Both should show `VERIFY OK`, and `status` the same mode and paused jobs as before. If you installed them, also
    run `"$HERMES_PY" core/handsctl.py verify` and `"$HERMES_PY" core/prepctl.py verify`.
+
+Notes for some setups:
+
+- **Hermes home through a symbolic link.** Commands that change Ruby's state answer `REFUSED: redirected Hermes home`. Pass
+  the real path to `--hermes-home`, for example from `pwd -P`. `hold` and `unhold` always run.
+- **A newer Hermes.** `status` and `verify` warn about a Hermes version Ruby hasn't been tested with. If something Ruby needs is
+  missing, they block installing, upgrading and rescheduling. See [Hermes compatibility checks](HERMES-COMPATIBILITY.md).
+- **Coming from before Beta 11.10 with a Hermes model.** Confirm the model once more: its permission text changed, and
+  until you confirm, Ruby makes no check-in or daily-message model request. If you allowed the overnight run, it keeps its
+  own permission and keeps running. Ruby now also sends nothing when she recognises a secret in a request
+  (`secret_detected`); that needs no extra step. See [What a Hermes model never sees](#what-a-hermes-model-never-sees).
+- **Coming from a version before 0.21.2.** Run `rubyctl.py reschedule` so routines follow
+  [Ruby's saved time zone](#change-rubys-time-zone). Coming from before Beta 11.7, check whether
+  [goals and topics are on](#turn-goals-and-topics-on-or-off).
+- **Going back.** Older versions refuse settings they don't know and pause what uses them. Before you go back to 0.21.2 or older,
+  remove `english_only` from `judge.json`. For 0.21.1 or older, also remove `read_context` from `judge.json`, and `idle_policy` and
+  `connect.source_groups` from `dream.json`, and see [time zones](#change-rubys-time-zone).
 
 To go back to an earlier release, run `upgrade` from the earlier source, as in [RECOVERY.md](RECOVERY.md#6-go-back-to-an-earlier-ruby-version).
 
@@ -449,19 +218,6 @@ kept, so don't run `upgrade` again. `upgrade --dry-run` doesn't count the jobs, 
 print `profile job count N != expected M` under `VERIFY FAILED`. Use `ruby-hands` or `ruby-prep` in the list command
 above, then run `"$HERMES_PY" core/handsctl.py verify` or `"$HERMES_PY" core/prepctl.py verify`.
 
-## Where can I run Ruby?
-
-**Choose your host separately from your messaging device.** You can use Telegram on Windows,
-Android, iPhone or Mac to talk to a bot hosted on a Mac. You don't need Apple Messages for Telegram.
-
-| What you want to do | What you need in this beta |
-| --- | --- |
-| See a sample day without connecting an account | Run the [offline demo](../demo/README.md) on macOS or Linux, or try the [Windows preview](WINDOWS.md). |
-| Change settings in Hermes Desktop | Install [Ruby Controls](../controls/README.md#install--rollback) alongside Ruby. The panel alone doesn't run the assistant. |
-| Run Ruby on Linux or Docker | [Follow the Linux guide](LINUX.md). Apple integrations require a Mac. |
-| Run Ruby on Windows | **Practice preview:** native Windows 11 setup, recovery, Controls backend and simulated Telegram routing. The desktop UI and live delivery are unverified. |
-| Receive reminders | Start with Telegram for personal reminders. Work reminders require iMessage and are held without it. On this branch, [inbox notifications](PROVIDERS.md#inbox-notifications-through-hermes) can post a fixed alert to a Hermes home channel instead. |
-
 ## Connect your phone
 
 These live setup instructions are for a **Mac host**. On Windows, use the offline preview above.
@@ -497,15 +253,16 @@ Telegram even in practice mode. Keep that job paused unless you want the summary
    in a terminal and leave it open. If one is already running, reload its settings by restarting **only that profile**
    rather than starting a second copy. Send `/help` to your bot. A reply confirms chat, not scheduled delivery.
    A few replies are handled by Ruby's code instead of the chat: `stop`, `stop today`, `pause 2h`, `resume`, `go`
-   as a reply to one of Ruby's offers or plans, and `done` or `skip` as a reply to a check-in. They get one fixed
-   confirmation and no chat answer ([details](../SECURITY.md#what-ruby-is-designed-to-do)).
+   as a reply to one of Ruby's offers or plans, and answers to a check-in such as `done` or `skip`. They get one fixed
+   confirmation and no chat answer ([details](../SECURITY.md#what-ruby-is-designed-to-do)). The exception is a one-word answer to a
+   check-in (`done`, `skip`, `later`, `+30`, or `tomorrow` on an accepted plan): Ruby applies it without confirming, and the chat may answer too.
 5. **Chat works but no reminders?** That's expected while jobs are paused. Check your model and sources, then
    follow [Quickstart steps 4–5](QUICKSTART.md) to resume only the jobs you want and separately opt into live
    reminders. Max alone never enables delivery. See [how to pause or roll back](RECOVERY.md).
 
 ### iMessage: separate Mac integration required
 
-**The beta doesn't include the `ruby_imsg` Hermes platform plugin.** If you don't already have that integration,
+**Ruby doesn't include the `ruby_imsg` Hermes platform plugin.** If you don't already have that integration,
 use Telegram or stay in practice mode. Installing Controls or signing into Messages alone won't connect Ruby.
 
 If you have the compatible plugin, follow its installation and permissions instructions on the Mac running Ruby.
@@ -531,11 +288,124 @@ Replace the three conversation values together. The sender must exactly match th
 Only after verifying the recipient, set `enabled` to `true` and reload the Ruby gateway. Reply directly to a Ruby
 message rather than sending a standalone command. An enabled binding makes iMessage primary; this example requests
 no fallback. **Disabled does not mute Telegram** if Telegram is configured. Work messages never fall back to Telegram.
-See the [binding rules](../core/ruby/imsgcore/config.py). Neither channel was tested with real accounts for this beta.
+See the [binding rules](../core/ruby/imsgcore/config.py). The maintainer uses iMessage with Ruby; Telegram delivery hasn't been tested with a real account.
 
-### Morning brief and day plan (Beta 7 preview)
+<a name="morning-brief-and-day-plan-beta-7-preview"></a>
 
-[Morning plans and title privacy](morning-plans.md) explains which reminders can wait for the brief, how late approvals work, and how to choose separate message and calendar settings. Work task names stay hidden in day-plan messages unless you opt in on a supported private route.
+## Daily messages and the day plan
+
+These are separate from Ruby's regular check-ins, and both are **off until you turn them on in a terminal**. Ruby Controls
+has no switch for them. They need a working model, a connected source and the running `[ruby] Tick` job, and they don't run
+while a [connection that stops them](#connections) is chosen. Run the commands from the repository root, with `HERMES_PY`
+set as in the [quickstart](QUICKSTART.md).
+
+### Turn on the daily messages
+
+```sh
+"$HERMES_PY" core/rubyctl.py rhythm set-mode live
+"$HERMES_PY" core/rubyctl.py rhythm status
+```
+
+| Message | Weekdays | Weekends |
+| --- | --- | --- |
+| Morning brief | 08:00 | 09:00 |
+| Midday check: only what is new or changed since the brief | 11:30 | 11:30 |
+| Wrap-up: what got done and what is still open | 14:30 | — |
+
+- **Times follow Ruby's time zone, which is New York (`America/New_York`) until you [choose yours](#change-rubys-time-zone).**
+- Use `shadow` instead of `live` to prepare them without sending, and `off` to stop. `live` sends only when Ruby itself is
+  live (`rubyctl.py mode pilot`).
+- They come only during the hours Ruby is on, and Ruby may skip the midday check or wrap-up when there is nothing to say.
+- After three thumbs-down in the last five, Ruby stops sending that message. `rubyctl.py rhythm unmute brief` (or `midday`,
+  `wrap`) starts it again.
+- A model writes the brief's sentences. Check a date or amount against the original before you act on it.
+- If the model names an item Ruby didn't show it, the morning brief leaves out that line and sends the rest, after the same
+  checks. If no valid line is left, or the line can't be cleanly separated from the others, Ruby sends nothing and tries again
+  later in the brief's window. The midday check and the wrap-up refuse the whole message instead.
+- With a Hermes model, these messages run only through the [host relay](HOST-RELAY.md), and
+  [work and local-only items are left out](#what-a-hermes-model-never-sees). The brief then never calls the day clear and says that
+  some items weren't reviewed. If only such items are left, that message stays quiet for the day.
+
+### Turn on the day plan
+
+The day plan proposes times for your Todoist tasks. It needs [Todoist](INTEGRATIONS.md#gmail-and-todoist) as the task list and
+the ID of a separate Google calendar for Ruby, even if you only want the plan and its check-ins:
+
+```sh
+"$HERMES_PY" core/rubyctl.py dayplan set-calendar <id>@group.calendar.google.com
+"$HERMES_PY" core/rubyctl.py dayplan set-mode live
+"$HERMES_PY" core/rubyctl.py dayplan status
+```
+
+- **Without a reply,** Ruby still tells you when a planned task starts and asks how it went.
+- **Reply `go`** to put the blocks on that calendar. This needs a separate calendar executor that isn't included. Without
+  one, Ruby answers "Putting 0 blocks on your Ruby calendar" and nothing is added. After you accept, your answers move the
+  blocks, and a block whose check-in you don't answer can move later the same day.
+- **`tomorrow`** changes the task's date in Todoist only after you accepted the plan, and only with
+  [`ruby-hands`](#set-up-ruby-hands-todoist-changes).
+- `set-mode shadow` prepares plans without sending them; `off` stops them.
+
+[Morning plans and title privacy](morning-plans.md) explains late replies and where task names may appear. Work task names
+stay hidden unless you opt in.
+
+<a name="new-in-beta-3"></a>
+
+### Deadlines and commitments in the morning brief
+
+Ruby keeps one local list of dated commitments: Todoist and Reminders tasks, calendar events, bills, goal target dates
+and milestones, Ruby's own follow-ups, and anything you [add yourself](QUICKSTART.md#part-a-practice-in-a-throwaway-hermes-home) with
+`python -m ruby.planning_commitments add` (`--waiting` for something someone owes you). The morning brief adds **Also today** for items that no connected
+source already shows, and **This week** for tomorrow through the next seven days:
+
+```
+Also today:
+• Sign the trip slip — due today
+This week:
+• Waiting on: Send the signed lease — due Wed Dec 16 (in 2 days)
+• School concert — Sat Dec 19 at 6 PM (in 5 days)
+```
+
+- The list appears only in the morning brief. [Turn on the daily messages](#turn-on-the-daily-messages) first. Ruby sends no separate deadline messages.
+- **This week** shows at most five lines, then "Plus N more this week.". If a source failed, hit its list limit or
+  covers less than the week, the list ends with "This week may be incomplete: …".
+- A source item is closed only when that source answered in full and the due date falls inside the window it
+  covers. If a source hasn't answered successfully for 26 hours, the line ends "(not re-checked since …)".
+- Saying the same title again updates that item; a new date counts as a reschedule. You can also mark it `done`,
+  `dismiss` it for its current date (`--forever` closes it), or set `quiet` until a time.
+- `--protected` stores no title. The brief shows only a fixed pointer, and like any WORK line it makes the whole
+  brief iMessage-only. If you use Telegram, you then get no brief at all.
+- A date counts as mentioned only after a confirmed live send. In practice mode, every brief shows it in full again.
+
+<a name="beta-119-changes"></a>
+
+### Deadlines written in a note
+
+Ruby can mention a deadline that is only written in a
+short note, or in the title of a task without a due date. For example, a note called "Passport" that says
+"Expires 20 May 2027. Get photos taken." lets Ruby say "Your passport expires on 20 May."
+
+Ruby is strict about this, because a wrong deadline is worse than a missing one. Ruby keeps the day only when:
+
+- **The item gives a full date as a deadline,** such as "Reply to the landlord by Friday 12 February" or "Deadline:
+  2027-02-12". "By Friday" and "by 12/2" aren't enough, because Ruby can't tell which day you meant. Without a year, Ruby
+  takes the date nearest to when you last changed the note, or nearest to today for a task.
+- **The rest of the note is simple:** a few short to-dos, such as "Get photos taken". If it has a second date, other
+  numbers, a ticked box or longer text, Ruby leaves the day out.
+- **Ruby's words match yours, title included.** From a note called "Emma" that says "Passport expires 20 May 2027", Ruby can
+  say "Emma's passport expires on 20 May", but not that yours does.
+
+When Ruby leaves the day out, the rest of the message can still be sent. This works for English text only.
+
+### Missed checks
+
+Ruby doesn't replay checks it missed while the computer was asleep or a job didn't run. Instead, the morning brief says so in
+plain words when it matters, for example:
+
+> I couldn't check bills. I may have missed updates between checks.
+
+It covers missed checks, sources that failed and items Ruby didn't get to. It gives no times, and the first check only starts the
+record. That line needs a later check to run. To hear about it while checks are stopped, turn on the
+[check monitor](#get-an-alert-when-checks-stop).
 
 ## Using Ruby Controls
 
@@ -587,10 +457,10 @@ A pause always wins. No level, not even Max, sends anything while Ruby is paused
 
 These are ceilings, not targets. On Max, suggestions can use up to 12 on a weekday (6 on a weekend day). One
 more is kept for your plan and check-ins, and the last 3 (1 on a weekend day) are only for something that starts within
-the hour or time to leave. At the other levels, a quarter of the day is kept for your plan and check-ins. Startup limits can be lower. To see Ruby's own numbers for a level, open **Show the exact numbers**.
+the hour or time to leave. At the other levels, a quarter of the day is kept for your plan and check-ins. If Ruby goes live on the day you install it, it sends at most two messages that day. To see Ruby's own numbers for a level, open **Show the exact numbers**.
 
-The limits count Ruby's texts together, such as suggestions, questions, rhythm briefs, day-plan pings, follow-ups
-and check-ins. On top of them, at every level the suggestions and questions Ruby decides to send on its own are at
+The limits count Ruby's texts together, such as suggestions, questions, the midday check, the wrap-up, day-plan pings,
+follow-ups and check-ins. The day's first morning brief, first day plan and first digest come on top. On top of them, at every level the suggestions and questions Ruby decides to send on its own are at
 least an hour apart, unless an event starts within the hour or it is time to leave. So on Max, 4 an hour is room for
 all kinds of texts together, not a rate of suggestions.
 
@@ -610,6 +480,8 @@ You can use Max in three ways:
 Max changes how often and how readily Ruby follows up ([what each level does](#what-each-level-does)). It does not
 turn on live messages, and it never overrides a pause or the hours you set.
 
+<a name="beta-114-changes"></a>
+
 ### What each level does
 
 Besides the numbers above, the level changes the rules Ruby's model decides with on each check:
@@ -628,6 +500,11 @@ Besides the numbers above, the level changes the rules Ruby's model decides with
   again; and three hours without a look. Other changes wait until the next time it asks, including weather alerts,
   finished tasks and cancelled events.
 - At Max, each judgment is given at most 25 minutes.
+- If nothing changes, Ruby considers your items again after three hours, at every level. To have Ruby look sooner, set
+  `max_silence_h` in `judge.json` in Ruby's data folder, for example to `1`.
+- Once the day's suggestions are used up, Ruby asks its model only about urgent items.
+- With the llama.cpp client, Ruby asks the model to think first, which takes longer. Add `"thinking": false` to `judge.json` to
+  turn that off.
 - When Ruby cannot be sure which level is in force (settings missing or unreadable, closed hours, an Installed or
   custom level, Max flags that disagree), it uses Quiet's rules.
 - No level gives Ruby a new permission. Every level shares the same safety rules, and nothing it suggests happens
@@ -691,14 +568,23 @@ Not everything uses the bar. Small additions, such as a new goal, a step or a no
 that is hard to undo asks you first, right next to the button you pressed. Deleting a goal, turning on a routine and
 changing a connection all work that way.
 
+<a name="beta-117-changes"></a>
+
 ### Give Ruby a starting point
 
-The first time you open Ruby Controls, Home offers **Give Ruby a starting point**. You can add one goal with its first
-step, one topic Ruby should mention and one topic she should leave alone. Leave out anything you like.
+The first time you open Ruby Controls, Home offers **Give Ruby a starting point**. You can choose your time zone, add one
+goal with its first step, one topic Ruby should mention and one topic to leave alone. Leave out anything you like.
 
 1. Select **Get started**, or **Not now** to skip it. Skipping changes nothing in Ruby.
-2. Fill in what you want and select **See what will be saved**.
-3. Read the exact text, then select **Yes, save this**. Nothing is saved before that.
+2. Check **Which time zone are you in?** It is filled in with your computer's time zone; change it if Ruby should use another
+   one. If Ruby Controls can't read your computer's zone, or Ruby can't use it, the field stays blank and says so.
+3. Fill in what else you want and select **See what will be saved**.
+4. Read the exact text, then select **Yes, save this**. Nothing is saved before that.
+
+The time zone is asked only when Ruby has never saved settings and you have no goals or notes yet. After that, change it under
+**Schedule**. Ruby's hours and check-ins follow the new zone from the next check-in, but the evening summary and overnight
+jobs keep New York time until you run `rubyctl.py reschedule`; the confirm screen shows the command. See
+[Change Ruby's time zone](#change-rubys-time-zone).
 
 To open it again, go to **Setup** and select **Open** under **First goal and topics**. It only adds: goals and topics you
 already have stay as they are. If you wrote your notes in your own layout, it leaves them alone; edit them under **Style**.
@@ -710,8 +596,8 @@ day planning and in the **Morning summary** routine, if you have those on.
 
 ### Turn goals and topics on or off
 
-A brand-new install starts with goals and the **What Ruby should bring up** notes on. If you installed Ruby before
-Beta 11.7, they may be off; updating doesn't change that. In a terminal, in the folder of Ruby's checkout:
+A brand-new install starts with goals and the **What Ruby should bring up** notes on. On an older
+install they may be off; updating doesn't change that. In a terminal, in the folder of Ruby's checkout:
 
 ```
 HERMES_PY=~/.hermes/hermes-agent/venv/bin/python
@@ -724,6 +610,8 @@ Docker, use the Python and the `--hermes-home` option from the [Linux guide](LIN
 
 Use `off` to turn either one off again. Your goals and notes are kept. While goals are on, you can also change them with
 `rubyctl.py goals`. While notes are on, Ruby's check-ins and daily messages use them. `notes status` shows which it is.
+
+<a name="beta-118-changes"></a>
 
 ### Review Ruby's overnight ideas
 
@@ -747,7 +635,9 @@ even then it will be a separate choice that is off by default.
 
 1. Copy `core/config/prep.example.json` to `~/.hermes/profiles/ruby/workspace/controls/prep.json`. As written, the pass
    also looks at work items, with your local model only. To leave them out, set `"work_lane": false`.
-2. In `~/.hermes/profiles/ruby/workspace/dream.json`, add this to `external_stages`. Use the full paths on your computer:
+2. If `~/.hermes/profiles/ruby/workspace/dream.json` doesn't exist, which is normal on a new install, copy
+   `core/config/dream.example.json` there and remove its `example-deep-pass` entry. Then add this to `external_stages`. Use the
+   full paths on your computer:
 
    ```json
    {"name": "anticipate", "command": ["/Users/you/.hermes/hermes-agent/venv/bin/python", "-I", "-B",
@@ -782,7 +672,7 @@ Use the switch beside a routine to pause it or turn it back on. **Edit** and **R
 ![Routines in Ruby Controls: your routines, each with an on/off switch, its schedule and latest result, and the list of routines you can add](images/controls-routines.png)
 
 **Prep work** is where Ruby gets things ready before a deadline, such as a meeting packet or a checklist. It stays
-off until it has been [set up](MISSIONS.md) on the computer that runs Ruby. Every change there asks you first.
+off until it has been [set up](#missions-prep-work) on the computer that runs Ruby. Every change there asks you first.
 
 ### Tell Ruby what to bring up
 
@@ -800,7 +690,8 @@ what Ruby is allowed to do. Style also holds the tone and the check-in wording; 
 
 ### Check that everything is working, and choose connections
 
-**Before you save:** Choosing a task source or model here stops the morning brief and other Daily Rhythm messages, day planning (Day Driver), Max support and the overnight dream in this preview. Keep your current setup if you rely on those features.
+**Before you choose anything here,** read [what a connection stops](#what-a-connection-stops). Keep your current setup if you rely on those
+features.
 
 1. Open **Setup**. **Is everything working?** has one line each for Ruby's thinking, reading your inbox and checking in
    on schedule. Each line says Working, Problem, Not set up or Not known.
@@ -812,20 +703,119 @@ what Ruby is allowed to do. Style also holds the tone and the check-in wording; 
 5. To [disconnect a source](https://github.com/AtlasOmnia/ruby-for-hermes/wiki/Connections), select **Change**, then **Disconnect**, then **Confirm**.
 
 Every connection is optional, and Ruby works with any of them left empty. A row lists only what your own Hermes
-offers, so no particular to-do app, AI model or chat app is needed. **Where Ruby texts you** has no options in this build. [Connect your phone separately](#connect-your-phone). Ruby never asks for a password here. [More about connections](PROVIDERS.md).
+offers, so no particular to-do app, AI model or chat app is needed. **Where Ruby texts you** has no options. [Connect your phone separately](#connect-your-phone). Ruby never asks for a password here. [More about connections](PROVIDERS.md).
 
 ![Setup in Ruby Controls: the Is everything working? card with a status word on each line, the Connections card with one row per connection, the Almanac card, and the Explore fictional practice button](images/controls-setup.png)
 
 Screenshots show the plugin in an isolated demo with fictional data.
 
+<a name="beta-6-features-on-this-branch"></a>
+
+## Connections
+
+Everything here is optional. Hermes supplies the options, and Ruby never asks for a password, token or key. Choose a task list,
+a model and alerts separately in **Ruby Controls → Setup → Connections**, or with `rubyctl.py providers` and
+`rubyctl.py notices` ([exact commands](PROVIDERS.md)).
+
+- **Tasks.** Ruby can read Todoist, Apple Reminders, [TickTick](TICKTICK.md) or Hermes Kanban. Kanban needs the `kanban` toolset
+  in the Ruby profile, is read-only, and its cards count as WORK. Choosing Kanban switches
+  Todoist and Reminders off. TickTick is refused until you turn them off yourself.
+- **Models.** There are three options, and Ruby never falls back from one to another:
+  - a llama.cpp router, the default;
+  - an [OpenAI-compatible client](LOCAL-INFERENCE.md) for a server at exactly `http://127.0.0.1:<port>`, such as LM Studio, Ollama or
+    vLLM. It can't prove the server is idle, so the overnight run uses it only if you
+    [allow it](LOCAL-INFERENCE.md#let-the-overnight-dream-use-this-server);
+  - the Ruby profile's main [Hermes model](HERMES-MODEL.md), through the `ruby_model` plugin. Ruby installs the plugin but never
+    enables it. Ruby treats every Hermes route as remote, even on localhost: it needs your confirmation of what is shared,
+    daily limits and a cost cap, and [work and local-only items are left out](#what-a-hermes-model-never-sees). The overnight
+    run can use it only with [its own permission](HERMES-MODEL.md#the-overnight-dream-off-by-default).
+- **Alerts.** Hermes can post one fixed line, "Ruby has a suggestion. Open Ruby to review it.", to the home channel of one
+  platform. You read the suggestion on Ruby's computer with `rubyctl.py notices review`. There is no delivery receipt, replies
+  approve nothing, everyone in a group channel can see the alert, and only personal
+  suggestions trigger it: work and business items, questions and offers to change something don't. While it is chosen it
+  replaces Ruby's other messages. It sends nothing in practice mode. The alert has its own job in Hermes. If it says **Paused**, start Ruby's checks and choose the
+  same platform again. To go back to Telegram or iMessage, choose **Turn off**, then **Send normal messages again**.
+  [More about alerts](PROVIDERS.md#inbox-notifications-through-hermes)
+- **Another assistant.** The [host relay](HOST-RELAY.md) lets another assistant that already has a private chat with you carry
+  Ruby's messages. Use it only with one you trust to check the destination before every delivery: Ruby can't check it. It is off by default, and while it is set up it is Ruby's only way to send. It can't be enabled while
+  the alert or a saved private channel is chosen, or while messages are still on hold after turning the alert off.
+  `rubyctl relay status` tells an empty queue from a relay that is off or can't be read, and `relay take` refuses an old
+  generation number. `rubyctl relay disable` pauses it but keeps the route; use `rubyctl relay disconnect` before choosing another.
+- **Private chats** on Discord, Matrix, Signal and others aren't available. Hermes doesn't yet let Ruby's scheduled check send
+  through a gateway or confirm that a chat is one-to-one. [Why](CHANNEL-ADAPTERS.md)
+- **Apple Calendar, Reminders and travel times** use the separate Mac app Almanac. Choose each on the **Almanac** card in
+  **Setup**. [Almanac on macOS](PROVIDERS.md#almanac-on-macos)
+- **Local context (off by default).** Hand Ruby short items, or conversation summaries you exported yourself, with
+  `rubyctl.py context`. They carry no permissions, and summaries don't feed prompts or messages. A separate setting, also off,
+  lets check-ins read the other items with a model on this computer. Back up the **whole** `context/` folder, including
+  `.tombstone-key`. [Local context](CONTEXT.md)
+- **Sources that repeat each other** can count as one for the overnight run: list them in `connect.source_groups`
+  ([core README](../core/README.md)).
+
+Disconnecting stops Ruby using that choice. It never goes back to an older one by itself.
+
+### What a Hermes model never sees
+
+Check-ins leave these out of the request and ask the model about the rest: work items (Kanban cards included, and work mail
+and notes Ruby may only point to), local-only items, items without a lane, items in which Ruby recognises a password, key or
+other secret, patterns learned from work, and Ruby's earlier messages about an item (with your replies) when they may hold
+work content or such a secret. The morning brief, midday check and wrap-up do the same for items. If nothing is left, Ruby makes no model request.
+
+When items were left out, Ruby tells the model that some aren't shown, and checks any message that says nothing else needs you.
+That check looks for known phrases, so an unusual wording can still get through. The overnight run also leaves these items out,
+but looks for secrets in fewer fields. [Details](HERMES-MODEL.md)
+
+Just before a request goes to a Hermes model, Ruby checks all of it once more, exactly as it would be sent. If she
+recognises a secret anywhere in it, she sends nothing and the request is refused as `secret_detected`. This covers the
+overnight run too. Check-ins first try again without earlier messages; check-ins and the daily messages then try
+without the items or learned facts that hold the secret, then without your learned profile, steering page and
+preferences. The ids your sources give records are not read by this check. Ruby also removes a recognised password or
+key from your replies and long titles before she shortens them to store them; the stored copy says `[redacted secret]`,
+so a model on your own computer sees that marker too. A learned fact holding one is not kept. Ruby cannot
+recognise every secret, and text stored before Beta 11.10 was not cleaned.
+
+After updating to Beta 11.10, confirm the Hermes model once more. Its permission text now says that these items are left out
+and the rest is sent, so a permission you gave before no longer matches. Until you confirm, Ruby makes no check-in or daily-message model
+request, **Ruby Controls → Setup → Connections** shows the model as "Not active: the model permission no longer matches what it was
+granted for", and `rubyctl.py providers status` shows `model permission: stale`. Run
+`rubyctl.py providers permit model <key> --label … --model … --scope judge --daily-requests N --daily-tokens N
+--daily-cost-usd C --reserve-usd R`, using the label you chose before (`hermes.account` in `router.json`), read the text, and
+repeat the command with `--confirm-permission CODE` ([exact steps](PROVIDERS.md#model-permission)). You are asked once. If you
+allowed the overnight run, it keeps its own permission and keeps running.
+
+### What a connection stops
+
+| While you use | These stop |
+| --- | --- |
+| Hermes Kanban | Daily messages, day planning, Max support and the overnight run |
+| A Hermes model | Daily messages (unless the [host relay](HOST-RELAY.md) carries them), day planning, Max support, the overnight run and reading your other assistants' conversations. You can [allow the overnight run separately](HERMES-MODEL.md#the-overnight-dream-off-by-default) |
+| TickTick, or the alert | Daily messages, day planning and Max support |
+| The host relay | Day planning and Max support |
+
+Todoist, Reminders, a local model, Gmail and Google Calendar stop nothing. Day plans and task changes work only with Todoist.
+[Details](PROVIDER-RUNTIME.md#paths-that-are-fenced-not-wired)
+
+### Keep a bills file
+
+Ruby can read bills from a Markdown file you keep yourself. Set its full path as `bills.path` in `collectors.json`. The file must
+contain the text `bills-register/v1` and a table with exactly these column names:
+
+```markdown
+bills-register/v1
+
+| payee | category | due_rule | next_due | amount | autopay | status | source | last_seen |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Example Water | utilities | monthly | 2027-01-15 | 42.50 | no | active | paper bill | 2026-12-20 |
+```
+
+- `next_due` is a date like `2027-01-15`. Ruby looks from 14 days back to 7 days ahead.
+- `status` is `active` or `autopay`. A `proposed` bill is only mentioned as something to confirm, and any other word is ignored.
+- Longer numbers, such as account numbers, are masked.
+
 ## Day suggestions and web lookups
 
 From **Active** up, Ruby may end a message with a concrete suggestion you can accept with one reply. This is a
-preview. Its tests are offline: they use only fictional data, a scripted model and fake services, never a live
-model, live delivery, real Todoist writes or the real search and page services. Apart from the tests, this release
-has been installed and run in one maintainer's `ruby` profile on macOS, where messages Ruby delivered over iMessage
-were observed. Web lookups and the `ruby-prep` worker were not turned on there, and it has not been installed on any
-other platform.
+preview, tested only with invented data and stand-in services ([details](#not-covered-by-this-betas-tests)).
 
 ### Day suggestions
 
@@ -839,8 +829,8 @@ A day suggestion offers a new due day for one Todoist task, for example:
   Check it with `"$HERMES_PY" core/rubyctl.py level`; raising it is `rubyctl.py level set todoist.reschedule ask`,
   one step at a time. Ruby refuses until `level` shows the step as `ELIGIBLE` (at least 14 days at `practice`, 15
   proposals you labelled, 70 % of them useful and no Hands violations), unless you add `--override`, which is
-  recorded as your decision. The change itself is made by the optional `ruby-hands` executor, which needs its own
-  setup.
+  recorded as your decision. The change itself is made by the optional
+  [`ruby-hands`](#set-up-ruby-hands-todoist-changes) profile. Without it, a suggestion still appears but `go` ends with "Not done".
 - **Which tasks.** One date-only, non-recurring task in a personal or business lane. A task with no due date can get
   a suggestion too. Ruby needs to know whether the task has a deadline: a suggestion never moves past a deadline, and
   a task whose deadline Ruby can't read gets none. Never a WORK, local-only or pointer-only item.
@@ -849,9 +839,66 @@ A day suggestion offers a new due day for one Todoist task, for example:
   a suggestion never says a day is lighter or better.
 - **Accepting.** Reply `go` (or `do it`) to that exact message within 24 hours. Ruby then makes one Todoist due-date
   change request, for the day only, never a time. A second reply does nothing more.
+- **Undoing.** Within 24 hours, reply `undo` to the **original suggestion** or to the later "Applied: …" message. Replying to the
+  message in between ("Okay, doing it now") currently does nothing, although that message suggests it.
 - **Too late or changed.** If the suggested day has already passed, or a later check saw the task change, nothing is
   changed and Ruby replies once, for example "Not done: that day has already passed, so nothing in Todoist changed."
 - In practice mode suggestions are stored, not sent, so there is nothing to accept.
+
+### Set up `ruby-hands` (Todoist changes)
+
+`ruby-hands` is a separate Hermes profile that makes the Todoist changes you approve. From the repository root:
+
+1. Install it. Its job starts paused:
+
+   ```sh
+   "$HERMES_PY" core/rubyctl.py hands install --dry-run
+   "$HERMES_PY" core/rubyctl.py hands install
+   ```
+
+2. Add your Todoist API token as `TODOIST_API_TOKEN=…` to `~/.hermes/profiles/ruby-hands/.env`, then run
+   `chmod 600 ~/.hermes/profiles/ruby-hands/.env`.
+3. Say whose `go` counts. Create `~/.hermes/profiles/ruby-hands/workspace/hands.json` with your numeric Telegram chat and user ID,
+   the same ones as in [Telegram setup](#telegram-start-with-a-private-chat):
+
+   ```json
+   {"grant_source": {"chat_id": "123456789", "user_ids": ["123456789"]}}
+   ```
+
+   Those numbers are for Telegram. For iMessage, each value is `imsg:` followed by the first 32 characters of the SHA-256 of the
+   chat GUID and of the sender, exactly as your iMessage plugin reports them. Ruby has no command that prints them yet.
+
+   **Don't skip this step.** `hands verify` says `VERIFY OK` without it, but every `go` then ends with "Not done".
+4. Let Ruby ask. A new install doesn't have the history for this step yet, so it needs `--override`, which is recorded as
+   your decision:
+
+   ```sh
+   "$HERMES_PY" core/rubyctl.py level set todoist.reschedule ask --override
+   ```
+
+5. Check it, then resume its job when you're ready. The job runs every minute from 08:00 to 22:59:
+
+   ```sh
+   "$HERMES_PY" core/rubyctl.py hands verify
+   HERMES_HOME=~/.hermes/profiles/ruby-hands hermes cron list --all
+   HERMES_HOME=~/.hermes/profiles/ruby-hands hermes cron resume <job id>
+   ```
+
+If approved changes stop happening, look at that job's log. A failed or refused run ends with status 1; a refusal of one
+request doesn't.
+
+### Checked Todoist changes (optional `ruby-hands`)
+
+When the optional executor changes Todoist tasks, it reads each task back after writing. Ruby replies "Applied: …"
+only when every planned task reads back as changed. Otherwise the reply is "Not done: I could not confirm the
+Todoist change. Please check the task in Todoist."
+
+- An unconfirmed write isn't retried.
+- A rollback writes only over the state this request left behind, and is read back again.
+- Unsure requests from the last 48 hours get a read-only re-check, repeated only while a task can't be read. The
+  result is recorded locally and not sent as a message. Undo is checked the same way.
+- No Todoist request or undo is queued from a workspace whose policy isn't `production`, as described in
+  [Keeping demo data apart](#keeping-demo-data-apart-opt-in).
 
 ### Web lookups for events (optional `ruby-prep` profile)
 
@@ -953,7 +1000,7 @@ from 08:00 to 22:59), **paused**. Then, yourself:
 
    A provider that needs a key still needs it in that profile; `config set` doesn't ask for one.
 2. Write `~/.hermes/profiles/ruby-prep/workspace/prep.json`. `grant_source` is required and lists the chat and user
-   ids whose `go` replies count, as in the `ruby-hands` setup; `model` points at your local model on a loopback
+   ids whose `go` replies count, as in the [`ruby-hands` setup](#set-up-ruby-hands-todoist-changes); `model` points at your local model on a loopback
    address. Without a valid file the worker does nothing.
 
    ```json
@@ -1001,10 +1048,52 @@ delete any provider key there yourself. Ruby keeps its own record of past lookup
 until you delete it. The `ruby-prep` profile itself also stays: Hermes still lists it, with the files Hermes keeps in
 every profile (such as `SOUL.md`, `cron/`, `logs/` and `backups/`). Remove the profile with Hermes if you want it gone.
 
+<a name="missions-since-beta-5-autonomous-preparation"></a>
+<a name="beta-8-preview"></a>
+
+## Missions (Prep work)
+
+A Mission prepares something before a deadline from material you choose: a meeting brief and checklist, a conference plan, a
+deadline checklist or a comparison. Ruby checks its quotes against that material and leaves the result on your computer. It
+sends and books nothing. Ruby Controls calls this **Prep work**, under **Goals & routines**.
+
+Missions are off until you set them up in a terminal. [Follow the worked example](MISSIONS.md#worked-example-a-meeting-brief-fully-offline)
+to make a first one offline, then [run them on a schedule](MISSIONS.md#running-on-a-schedule). Ruby Controls can turn Prep work on or
+off, cancel, undo and rate, but it can't add material or show the finished text; you open that in the terminal.
+`rubyctl.py status` reports the optional job. If a Mission finds too little, Controls shows it as Failed and `inspect` gives the
+reason, `insufficient_evidence`. Add material or sharper goals; it isn't retried as it is. Read the [rollback steps](MISSIONS.md#stopping-and-rolling-back) before changing
+versions.
+
+For recurring help, [personal meeting briefs](BETA8.md) prepare private previews of upcoming personal meetings, with your
+permission, for 7 days at a time.
+
+## What Ruby reads from your chats
+
+This scan is off until you copy `core/config/scan.example.json` to `~/.hermes/profiles/ruby/workspace/scan.json`. It reads the
+conversations and memory notes of your main Hermes profile and, if they exist, your `business`, `work` and `work-email`
+profiles, plus any you add under `extra_stores`, by default twice a day, and never changes them. To leave one out, add it
+under `stores` with `"enabled": false`.
+
+- **Your words and your assistants' replies.** From your messages, Ruby leaves out quoted replies, automatic Hermes notices,
+  the copies Hermes keeps when it shortens a long chat, and the text of skills. If you start a skill with a request, it reads
+  just what you typed. It also reads the start of each assistant reply, because a reply can hold a promise or a date. What Ruby
+  learns about you can come from your messages, from these replies and from memory notes. Only the overnight check for
+  things you asked another assistant uses just your own messages.
+- **Direct messages only.** From Telegram, and from Discord if you add `discord` to `sources`, Ruby reads only direct messages.
+  Set `telegram_dm_only` or `discord_dm_only` to `false` to include group chats. There, it leaves out messages that start with
+  someone's name and messages that carry the channel's recent history. A message of yours with a paragraph that starts
+  with a bracketed tag, such as `[Urgent]`, is left out too.
+- **Very long answers.** Ruby accepts up to 20 items per model answer. If an answer has more or is cut off, it asks again about
+  fewer messages, and keeps the first 20 items when a single message gives more. If the answer about one message is still cut
+  off, Ruby may skip that message, normally at most one per profile per scan. If this happens often, raise `max_tokens` in
+  `router.json` or turn the model's thinking off.
+- **If a store can't be read,** the [Linux guide](LINUX.md) explains each code, such as `wal_idle` (that profile's Hermes isn't
+  running) and `read_timeout`. The first scan of a large store takes the longest.
+
 ## Use your own Hermes profile names
 
-Ruby can read the conversations and memory notes of up to four of your Hermes profiles, and ask them one short
-look-up question. It knows them by role: your main profile (`default`), a `business` profile, a `work` profile and a
+Ruby can read the conversations and memory notes of your Hermes profiles. It knows four of them by role, and only those
+four can be asked one short look-up question: your main profile (`default`), a `business` profile, a `work` profile and a
 `work-email` profile. If your profiles have other names, tell Ruby which one fills which role. Add `profile_names` to
 `~/.hermes/profiles/ruby/workspace/scan.json`. In this fictional example the profiles are called `acme`, `dayjob` and
 `dayjob-mail`:
@@ -1034,10 +1123,14 @@ look-up question. It knows them by role: your main profile (`default`), a `busin
 
 ## Change Ruby's time zone
 
-On this branch, **Schedule → When is Ruby on?** has a line under the hours that says which time zone they use. Select
+**Until you save a time zone, Ruby uses New York time (`America/New_York`), not your computer's.** Ruby Controls asks for it in
+[Give Ruby a starting point](#give-ruby-a-starting-point), and `rubyctl.py install` names your computer's zone but doesn't save
+it. If you live elsewhere, choose yours before you turn anything on, or messages and quiet hours come at the wrong time.
+
+**Schedule → When is Ruby on?** has a line under the hours that says which time zone they use. Select
 **Change** beside it, choose an IANA zone such as `Europe/London` or `Asia/Kathmandu`, then press **Save** in the bar
 at the bottom. Ruby's hours, quiet hours and check-ins then follow that zone. Saving does not move jobs that already
-exist. From the repository root, using `HERMES_PY` from the quickstart:
+exist, and `verify` fails until you move them. From the repository root, using `HERMES_PY` from the quickstart:
 
 ```sh
 "$HERMES_PY" core/rubyctl.py reschedule --dry-run
@@ -1048,7 +1141,7 @@ exist. From the repository root, using `HERMES_PY` from the quickstart:
 `--dry-run` lists every job and routine that would move and changes nothing. Until you reschedule, reminders and
 overnight jobs can miss their window. Ruby accepts only zone names that the
 computer's time zone database lists. If a zone is refused, choose its current `Area/City` name instead of an old alias
-such as `US/Eastern`. The Hermes model's daily limits still count UTC days. Beta 5 accepts only `America/New_York`.
+such as `US/Eastern`. The Hermes model's daily limits still count UTC days.
 
 **Routines** (**Goals & routines**) move with `reschedule`, not when you save. A 9:00 routine stays a 9:00 routine, in
 the new zone. Its latest result, approval and paused state are kept, and a run that already passed is not made up. A
@@ -1115,60 +1208,31 @@ instructions, then start a new chat.
 Tone and Steering guide the model. They don't change permissions, quiet hours or message limits, and proactive
 messages keep their length limits, so ask in chat for a longer explanation.
 
-## New in Beta 3
+<a name="beta-113-changes"></a>
 
-These features were tested with the offline synthetic suites only; real accounts, real models and live delivery were not
-part of those runs. You can try them in a throwaway home with
-[Quickstart, Part A, steps 7–9](QUICKSTART.md#part-a-practice-in-a-throwaway-hermes-home). All examples below
-use fictional data.
+### If Ruby writes in a language other than English
 
-### Deadlines and commitments in the morning brief
+Before a message goes out, Ruby removes
+sentences her model shouldn't write, such as a promise to do something nobody approved. Those checks only read English.
+To stop wording they can't read, add `"english_only": true` to `judge.json` in Ruby's data folder. It covers
+check-ins only. The daily briefs, day plan and digests can still contain unchecked wording in another language.
 
-Ruby keeps one local list of dated commitments: Todoist and Reminders tasks, calendar events, bills, goal target dates
-and milestones, Ruby's own follow-ups, and anything you add yourself with `python -m ruby.planning_commitments add`
-(also `--waiting` for something someone owes you). The morning brief adds **Also today** for items that no connected
-source already shows, and **This week** for tomorrow through the next seven days:
+With the setting on:
 
-```
-Also today:
-• Sign the trip slip — due today
-This week:
-• Waiting on: Send the signed lease — due Wed Dec 16 (in 2 days)
-• School concert — Sat Dec 19 at 6 PM (in 5 days)
-```
+- You usually get a short English reminder built from the task, bill or event itself, instead of the model's wording. An
+  item that can't be named safely, such as a mail or a task with a street address in its title, gets no message.
+- Questions in another language aren't asked. An event within the hour, or time to leave, is almost always still
+  sent as a reminder, if need be without its title. A health question isn't.
+- Titles can stay in any language. Messages written in English rarely change; now and then a short one made of unusual
+  words is replaced too.
+- It isn't complete. Short sentences in another language can still pass. A message that says "nothing urgent" in
+  another language can become a reminder, because Ruby can't read it.
+- On a day with a task set for a later time, Ruby may ask her model more often.
 
-- The list appears only in the morning brief. The Daily Rhythm ships off and also needs `collectors.json` and a
-  model router. Ruby sends no separate deadline messages.
-- **This week** shows at most five lines, then "Plus N more this week.". If a source failed, hit its list limit or
-  covers less than the week, the list ends with "This week may be incomplete: …".
-- A source item is closed only when that source answered in full and the due date falls inside the window it
-  covers. If a source hasn't answered successfully for 26 hours, the line ends "(not re-checked since …)".
-- Saying the same title again updates that item; a new date counts as a reschedule. You can also mark it `done`,
-  `dismiss` it for its current date (`--forever` closes it), or set `quiet` until a time.
-- `--protected` stores no title. The brief shows only a fixed pointer, and like any WORK line it makes the whole
-  brief iMessage-only.
-- A date counts as mentioned only after a confirmed live send. In practice mode, every brief shows it in full again.
-
-### Figures in drafts
-
-Ideas results in Ruby Controls (shown there as **Routines**, such as the morning summary and the bill check) and the
-brief's commitment lines are
-built as checked drafts. Each figure must come from a source record or be recalculated from one. Anything else must
-be labelled as an estimate or shown as missing, with a follow-up. A figure is never guessed: a brief line that
-fails this check is left out, and an Ideas result is replaced by "This result was withheld: it would have shown a
-figure Ruby couldn't ground (…).":
-
-```
-- Example Water: due 2026-11-26, [missing: amount].
-- Example Gym (proposed): about $30.00 (estimate: amount on an entry you haven't confirmed).
-Listed amounts total $197.40 across 2 bills with an amount.
-Follow-up: Add the amount for Example Water in your Bills Register.
-```
-
-### Corrections Ruby keeps
+## Corrections Ruby keeps
 
 If Ruby gets something wrong, you can report one of four fixed corrections on the command line
-(`python -m ruby.planning_learn`). Each one becomes a proposed rule. The rule applies only after you approve it with the
+(`python -m ruby.planning_learn`; see [a worked example](QUICKSTART.md#part-a-practice-in-a-throwaway-hermes-home)). Each one becomes a proposed rule. The rule applies only after you approve it with the
 digest that `show` prints. Chat replies, reactions, Steering and the model can't approve a rule, and rules can only
 make Ruby quieter, shorter or more candid.
 
@@ -1181,66 +1245,26 @@ make Ruby quieter, shorter or more candid.
 
 An approved rule starts as `verifying` and becomes `proven` after three separate days that checked it and found it
 followed. A rule is `reopened` if the problem happens again. Days in a demo or synthetic workspace don't count.
-`retire` stops applying a rule.
+`retire` stops applying a rule. A "nothing before" rule also cancels a morning brief due before that hour; it isn't sent later.
 
-### Checked Todoist changes (optional `ruby-hands`)
+## Figures in drafts
 
-When the optional executor changes Todoist tasks, it reads each task back after writing. Ruby replies "Applied: …"
-only when every planned task reads back as changed. Otherwise the reply is "Not done: I could not confirm the
-Todoist change. Please check the task in Todoist."
-
-- An unconfirmed write isn't retried.
-- A rollback writes only over the state this request left behind, and is read back again.
-- Unsure requests from the last 48 hours get a read-only re-check, repeated only while a task can't be read. The
-  result is recorded locally and not sent as a message. Undo is checked the same way.
-- No Todoist request or undo is queued from a workspace whose policy isn't `production`, as described in the next
-  section.
-
-### Keeping demo data apart (opt-in)
-
-An optional `firewall` block in `collectors.json` marks a workspace as `production`, `demo` or `synthetic`. Without
-the block, nothing changes. This fictional demo workspace reads only a declared demo bills file:
-
-```json
-{
-  "schema": "ruby-collectors/v1",
-  "bills": {"path": "/Users/example/ruby-demo/bills.md"},
-  "firewall": {"schema": "ruby-firewall/v1", "environment": "demo", "strict": true,
-               "sources": {"bills": "demo"}}
-}
-```
-
-- Only `production` sends messages or writes outside Ruby. In `demo` or `synthetic`, every send is held
-  (`firewall:non_production_environment`), day plans run as practice and external dream stages are skipped.
-- Sources that read live services or your Mac's own data (Todoist, weather, Apple Mail, Apple Notes, and Calendar,
-  Reminders and travel through Almanac) always count as production, so a demo workspace refuses them. File sources
-  such as the bills file or an Obsidian vault need a declaration under `sources`.
-- `strict` defaults to `true`. In strict mode, a refused or undeclared source invalidates the whole file, so every
-  tick records `held|config_invalid`.
-- The first tick with a block binds `ruby.db` to that environment. After that, removing the block, changing the
-  environment or turning off `strict` holds every tick (`held|firewall_store_<code>`). There is no unbind command:
-  put the block back, or start a new workspace.
-- `rubyctl.py status` and `rubyctl.py firewall status` show the policy, binding and whether live output is allowed.
-  `rubyctl.py firewall provision` (or `install --production`) writes a strict production block for a real install.
-  See [Quickstart, Part B, step 3](QUICKSTART.md#part-b-your-real-ruby-profile-still-in-practice-mode).
-
-### Missed checks
-
-Ruby doesn't replay checks it missed while the Mac was asleep or a job didn't run. Instead, the morning brief
-includes one line about the last 24 hours. It covers missed checks, failing sources and a model that can't be reached,
-for example:
+Results of [routines](#goals-and-routines), such as the morning summary and the bill check, and the brief's commitment lines are
+built as checked drafts. Each figure must come from a source record or be recalculated from one. Anything else must
+be labelled as an estimate or shown as missing, with a follow-up. A figure is never guessed: a brief line that
+fails this check is left out, and a routine's result is replaced by "This result was withheld: it would have shown a
+figure Ruby couldn't ground (…).":
 
 ```
-Gaps: missed 3 checks 09:00-10:30, back 10:30.
-Gaps: mail failing since 09:00; weather no data since 09:00.
+- Example Water: due 2026-11-26, [missing: amount].
+- Example Gym (proposed): about $30.00 (estimate: amount on an entry you haven't confirmed).
+Listed amounts total $197.40 across 2 bills with an amount.
+Follow-up: Add the amount for Example Water in your Bills Register.
 ```
 
-"Back" is the first check that actually ran afterwards. Ruby looks back at most seven days, and the first run only
-starts the record.
+<a name="beta-115-changes"></a>
 
-That line needs a later check to run. To hear about it while checks are stopped, turn on the check monitor.
-
-### Get an alert when checks stop
+## Get an alert when checks stop
 
 The check monitor is optional and off by default. Your computer's own scheduler starts it every 10 minutes, so it
 works while Hermes' scheduler is down, and it uses no model. When Ruby's checks have stopped, it sends one fixed message
@@ -1280,7 +1304,7 @@ doesn't turn the monitor off.
 - The computer being off, asleep or offline. A monitor on the same computer can't report that. For that you need a
   check from another device.
 - Checks that run but fail, for example because the model or a source can't be reached. The model notice and the
-  `Gaps:` line cover those.
+  [morning brief](#missed-checks) cover those.
 - Anything while Ruby's settings or database can't be read. It stays quiet rather than guess,
   and `monitor status` says `CAN'T CHECK`.
 - Its own failure. `monitor status` says `NOT RUNNING` when it hasn't run recently.
@@ -1292,7 +1316,9 @@ If you pause Ruby's job with `hermes cron pause`, the monitor treats that as an 
 the monitor off. Turn it off before you go back to a Ruby version that doesn't have it. `uninstall` turns
 it off; if you scheduled the command yourself, remove that entry yourself.
 
-### Find bills you've already opened
+<a name="beta-116-changes"></a>
+
+## Find bills you've already opened
 
 Off by default, Apple Mail on a Mac only. Normally Ruby sees inbox mail from the last 24 hours that is unread or
 flagged. The wider search also looks for bills, renewals and deadlines you have already opened, or that were filed in
@@ -1331,11 +1357,11 @@ Keep the settings already in your `mail` section. Set `enabled` to `false`, or r
   briefs never show it to a cloud model. Without both, or if you set Telegram as the fallback for iMessage, bills found in work mail, or in an account you haven't given a category, are not raised. If Ruby delivers to
   Hermes inbox notifications, only bills in personal mail are.
 
-To see which folders are checked, counted or not checked, run this from Ruby's folder with her profile set. Add
+To see which folders are checked, counted or not checked, run this from the `core` folder of the source. Add
 `--preview` to see how it would be with the search on, without turning it on:
 
-```bash
-python -m ruby.mail_scope
+```sh
+HERMES_HOME=~/.hermes/profiles/ruby "$HERMES_PY" -m ruby.mail_scope
 ```
 
 On a day with nothing to report, the morning brief also names what was not checked in mail.
@@ -1346,14 +1372,63 @@ rules, she found 32, and she wrongly flagged 17 of 52 other emails. Treat this a
 about something else, her model could still refer loosely to “a bill email”; it doesn't know which one. She can't tell whether a bill was paid. The sender check is skipped
 if you turned mail bodies off or Mail hasn't stored the message on your Mac.
 
+## Keeping demo data apart (opt-in)
+
+An optional `firewall` block in `collectors.json` marks a workspace as `production`, `demo` or `synthetic`. Without
+the block, nothing changes. This fictional demo workspace reads only a declared demo bills file:
+
+```json
+{
+  "schema": "ruby-collectors/v1",
+  "bills": {"path": "/Users/example/ruby-demo/bills.md"},
+  "firewall": {"schema": "ruby-firewall/v1", "environment": "demo", "strict": true,
+               "sources": {"bills": "demo"}}
+}
+```
+
+- Only `production` sends messages or writes outside Ruby. In `demo` or `synthetic`, every send is held
+  (`firewall:non_production_environment`), day plans run as practice and external dream stages are skipped.
+- Sources that read live services or your Mac's own data (Todoist, weather, Apple Mail, Apple Notes, and Calendar,
+  Reminders and travel through Almanac) always count as production, so a demo workspace refuses them. File sources
+  such as the bills file or an Obsidian vault need a declaration under `sources`.
+- `strict` defaults to `true`. In strict mode, a refused or undeclared source invalidates the whole file, so every
+  tick records `held|config_invalid`.
+- The first tick with a block binds `ruby.db` to that environment. After that, removing the block, changing the
+  environment or turning off `strict` holds every tick (`held|firewall_store_<code>`). There is no unbind command:
+  put the block back, or start a new workspace.
+- `rubyctl.py status` and `rubyctl.py firewall status` show the policy, binding and whether live output is allowed.
+  `rubyctl.py firewall provision` (or `install --production`) writes a strict production block for a real install.
+  See [Quickstart, Part B, step 3](QUICKSTART.md#part-b-your-real-ruby-profile-still-in-practice-mode).
+
+<a name="beta-105-community-updates"></a>
+
+## If something looks wrong
+
+- **Ruby stopped sending.** `rubyctl.py status` shows whether it is on hold, stopped or back in practice mode.
+  [What each one means](https://github.com/AtlasOmnia/ruby-for-hermes/wiki/Privacy-and-Recovery#if-ruby-stopped-by-itself)
+- **Nothing arrives after changing a connection.** Look at **Alert when a suggestion is waiting** under **Setup → Connections**. If
+  it says **Off and held**, press **Send normal messages again**. Resetting damaged connection settings with
+  `providers disconnect all` also puts messages on hold.
+- **A date or conflict is wrong.** "Could we meet Friday?" is a proposal, not a booking. Ruby works out dates with rules for English
+  text, so check the original invitation or task before acting. Correcting Ruby in chat doesn't update other suggestions.
+- **Google reads fail with `data_use_restricted`.** Follow
+  [these steps](CONNECTORS.md#if-google-reads-fail-with-data_use_restricted).
+- **The Controls page doesn't load.** It needs a single dashboard process, which is what Hermes normally runs. See the
+  [Controls README](../controls/README.md#install--rollback).
+- **Windows permissions.** Keep Ruby's data in a private folder with a restrictive access control list that new files inherit. Ruby
+  checks these permissions but doesn't change them.
+- **Uninstalling.** Back up your settings first. If the list of files changes between the preview and the uninstall, stop and find
+  out why instead of forcing it.
+- **Before you share a report,** replace real names, tokens and links with invented ones. Ruby masks many secrets but can miss some.
+
 ## Safe by default
 
 - `rubyctl.py install` writes mode `shadow` (practice): offers and briefs are prepared and stored, never sent. The
   evening shadow digest (a review of what Ruby would have sent) is still posted in practice mode to a Telegram chat
-  you configured yourself, so leave Telegram unconfigured while you explore.
+  you configured yourself, so leave Telegram unconfigured while you explore. Once Ruby is live, that digest normally stops.
 - Every Ruby job is created paused in the `ruby` profile's own cron store. Nothing runs until you resume a job.
 - The installer configures no model, chat or source; each needs its own config file in Ruby's data directory
-  (`core/config/*.example.json` lists the keys) or, on this branch, an explicit choice. The default model client refuses
+  (`core/config/*.example.json` lists the keys) or an explicit choice. The default model client refuses
   public and DNS hosts other than `localhost`, and the opt-in OpenAI-compatible client accepts only `127.0.0.1`. A
   Hermes model route is never chosen for you, and there is no automatic fallback to another model or a cloud service.
 - Ruby's validator drops any line that claims Ruby did something itself ("I booked ..."), looks like a credential,
@@ -1367,59 +1442,47 @@ if you turned mail bodies off or Mail hasn't stored the message on your Mac.
 
 ## Not covered by this beta's tests
 
-- Live delivery over Telegram, and iMessage delivery (needs a separate platform plugin, not in this repository).
-- Traditional source collectors (Calendar, Reminders, Apple Notes, Obsidian, mail, Todoist, weather, travel time); they are
-  exercised only with synthetic fixtures. Calendar, Reminders and part of travel time use a separate macOS helper app.
-- Scanning other assistant profiles you configure in `scan.json`, and look-up-only questions to them (`asks.json`),
-  which also need a separate routing plugin.
-- The optional executor profile `ruby-hands` (`core/handsctl.py`), and Ruby Controls inside a running Hermes desktop
-  app.
-- The [new features in Beta 3](#new-in-beta-3) with real sources, a real model, live
-  delivery or real Todoist writes; they were run only on synthetic fixtures.
-- Beta 6 features with a live Hermes Kanban board, a live model provider through Hermes, a real
-  OpenAI-compatible server, a live gateway for inbox notifications, or the real Almanac app.
-- [Day suggestions and web lookups](#day-suggestions-and-web-lookups) with a live model, live delivery or real
-  Todoist writes; the `ruby-prep` worker (`core/prepctl.py`) with any real web provider configured in Hermes, a real
-  local model or a live install. The tests use a scripted model and fakes in place of Hermes' web tools only; no real
-  provider was called.
-- The level rules, day suggestions, web lookups and profile names on Linux or Windows. They were tested on macOS
-  only. On Windows, the prep worker's heartbeat needs Python 3.13 or newer.
-- Whether the level rules make Ruby more useful. An evaluation with a real local model on fictional cases did not meet
-  its own pass rule: at Max the model often sent a message where the case expected silence. A rerun with the hourly
-  spacing in place gave the same result.
-- The **Explore fictional practice** button in Setup outside a synthetic test root. On a normal install it says
-  "Fictional practice is not available here."
-- The host relay with a real parent assistant or chat platform.
+The tests run offline with invented data, a scripted model and stand-in services, mostly on macOS. They have also run on Linux
+and Windows, but not for every update. One maintainer runs Ruby on a Mac with iMessage. These have **not** been tested:
 
-## Optional connections and limitations
+- **Messages:** Telegram delivery, the home-channel alert or the check monitor through a live gateway, and the host relay with
+  a real assistant.
+- **Sources:** real Todoist, TickTick or Kanban accounts, the real Almanac app, Apple Mail and Apple Notes in the test suite, and
+  other real Hermes profiles listed in `scan.json` or `asks.json`. The Google readers were checked read-only with demo accounts.
+- **Changes:** real Todoist changes through `ruby-hands`, and a real calendar executor.
+- **Models:** a live provider through Hermes, and LM Studio. The Ollama setup was run once against a real server, without
+  check-ins or the overnight run.
+- **Web lookups:** any real search or page provider, or a live install of `ruby-prep`. On Windows, its heartbeat needs Python 3.13
+  or newer.
+- **Ruby Controls** inside a running Hermes Desktop on Windows or Linux. **Explore fictional practice** in Setup works only in a
+  test setup; on a normal install it says "Fictional practice is not available here."
+- **Whether the levels make Ruby more useful.** In a trial with a real local model and invented cases, Max often sent a message
+  where silence was expected, and it didn't meet its own pass mark. That trial predates the current, calmer Max and hasn't
+  been repeated.
 
-- **Hosted connectors (experimental).** [Optional setup](CONNECTORS.md) for Gmail,
-  Google Calendar and read-only Todoist through Hermes. No Google Contacts or separate sign-in in Ruby.
-  The default mail reader still uses the Apple Mail index.
-- **Proactive Google brief (Beta 4, off by default).** An [opt-in brief](CONNECTORS.md#google-proactive-brief-beta-4-opt-in-off-by-default)
-  of Gmail and primary-calendar counts in fixed sentences, shown only in your own private terminal. Installing
-  Ruby does not enable it; you create `google_brief.json` yourself. It never sends, drafts or changes anything,
-  and separate read-only checks used connected Google demo accounts to verify the combined brief. macOS and Linux only; on Windows it refuses and reads nothing.
-- **Ollama, LM Studio and other OpenAI-compatible model servers.** Ruby's default model client expects a llama.cpp
-  router (`GET /models`, `GET /slots`, `POST /v1/chat/completions`) and reports other servers `offline`. On this branch,
-  the opt-in [OpenAI-compatible client](LOCAL-INFERENCE.md) talks to a server at `http://127.0.0.1:<port>`, but
-  the overnight dream does no model work with it unless you [allow it](LOCAL-INFERENCE.md#let-the-overnight-dream-use-this-server). Without any model Ruby still
-  runs in practice mode and records no-model ticks.
-- **Apple Calendar, Reminders and Apple Maps travel times.** These need the separate [Almanac Mac app](https://github.com/AtlasOmnia/almanac#build-and-try-it),
-  not distributed with Ruby. On this branch, choose each on the [Almanac card in Controls → Setup](PROVIDERS.md#almanac-on-macos).
-  Detection only looks for the app; it doesn't open it or check access. Without it, omit `reminders` and `travel`,
-  and omit `calendar` unless using the Google Calendar connector. An unavailable configured calendar skips the tick.
-  Windows and Linux don't need Almanac.
+## Other optional connections
+
+- **Gmail, Google Calendar and read-only Todoist through Hermes (experimental).** [Setup](CONNECTORS.md). There is no Google
+  Contacts and no separate sign-in in Ruby. The default mail reader still uses Apple Mail.
+- **Proactive Google brief (off by default).** An [opt-in brief](CONNECTORS.md#google-proactive-brief-beta-4-opt-in-off-by-default)
+  of Gmail and primary-calendar counts in fixed sentences, shown only in your own private terminal. You create
+  `google_brief.json` yourself. It never sends, drafts or changes anything. macOS and Linux only.
+- **Apple Calendar, Reminders and Apple Maps travel times** need the [Almanac Mac app](https://github.com/AtlasOmnia/almanac#build-and-try-it).
+  Without it, leave `reminders` and `travel` out of `collectors.json`, and `calendar` too unless you use the Google Calendar
+  connector. **If a configured calendar can't be read, Ruby skips the whole check.** The example settings file includes a calendar,
+  Todoist and Reminders together, so remove what you don't use after copying it.
+- **No model.** Ruby still runs in practice mode and records its checks, but writes no check-ins.
 
 ## Repository layout
 
 ```
-core/        Ruby itself: the `ruby` Python package, rubyctl.py (install / status / modes / recovery),
-             cron entry scripts, the ruby_feedback Hermes plugin, the opt-in ruby_model plugin, example configs, tests
-controls/    Ruby Controls: an optional Hermes desktop plugin (control board + authenticated backend)
-demo/        An offline, synthetic morning-brief demo (sends nothing)
-docs/        QUICKSTART.md, RECOVERY.md, WINDOWS.md, LINUX.md, MISSIONS.md, CONNECTORS.md, provider and preview guides
-             (PROVIDERS.md, CONTEXT.md, HERMES-MODEL.md, LOCAL-INFERENCE.md and design notes) and the screenshots above
+core/        Ruby itself: the `ruby` Python package, rubyctl.py (install, status, modes, recovery), handsctl.py, prepctl.py and
+             monitorctl.py, cron entry scripts, the ruby_feedback and ruby_model Hermes plugins, the action simulator
+             (rubysim/), example settings and tests
+controls/    Ruby Controls: the optional settings page for Hermes Desktop
+demo/        An offline morning-brief demo with invented data
+docs/        This guide, setup guides, recovery and design notes
+skills/      Agent skills that ship with Ruby
 ```
 
 Component documentation: [core/README.md](../core/README.md) and [controls/README.md](../controls/README.md).

@@ -85,8 +85,8 @@ Ruby refuses with `insufficient_evidence` instead of padding the packet.
 This example prepares for a vendor meeting from an agenda you saved locally. It makes no network request. Replace
 names and dates with your own; keep the shapes.
 
-1. **Create a practice workspace.** A practice workspace needs a
-   synthetic one:
+1. **Create a practice workspace.** A practice workspace needs a `firewall`
+   block marked `synthetic`:
 
    ```
    PRACTICE="$(cd "$(mktemp -d "${TMPDIR:-/tmp}/ruby-missions.XXXXXX")" && pwd -P)"
@@ -179,7 +179,8 @@ names and dates with your own; keep the shapes.
    Ruby starts a mission once its decision deadline is less than 72 hours away (narrower if you set `lead_hours`)
    and never later than 15 minutes before that deadline.
 
-7. **Run once by hand** (interactive terminal, local catalogs only) (or let the scheduled job do it; see [Running on a schedule](#running-on-a-schedule)):
+7. **Run once by hand** (interactive terminal, local catalogs only: once any catalog has a web address, `run-once` refuses with
+   `public_sources_enrolled`) (or let the scheduled job do it; see [Running on a schedule](#running-on-a-schedule)):
 
    ```
    mission --data-dir "$WS" run-once
@@ -352,7 +353,8 @@ missions: 1 packet(s) ready; open them with the local mission CLI`); its text is
 ## Reviewing, correcting and learning
 
 - **Open**: `inspect` and `read`, as in the example. The Controls app shows each mission's state and kind, and lets
-  you cancel, undo and give feedback, but never shows packet text, titles or paths.
+  you cancel, undo and give feedback, but never shows packet text, titles or paths. It shows a mission that did not
+  find enough as Failed; `inspect` shows the reason (see the table under Refusal codes).
 - **Cancel** a mission that has not finished: `cancel m-<id> --revision N`.
 - **Undo** a finished packet while it is still readable: `undo m-<id> --revision N` hides that exact, unedited
   version (a packet is undone once). Files you edited are never removed.
@@ -430,9 +432,18 @@ show these rules before you confirm.
 | `disclosure_required` | Public research without a current disclosure | Run `disclose` |
 | `catalog_kind_mismatch`, `catalog_missing`, `lane_disabled` | The event names the wrong or a missing catalog, or a lane you did not set up | Fix the event or the setup lanes |
 | `gated` (`held`, `stopped`, `outside_hours`, `config_changed`, `environment_changed`) | The gate was closed | Lift the HOLD, `enable` again after a STOP, or wait for your hours |
-| `insufficient_evidence` | Not enough material for a useful packet; details name what is missing (for example `relevant_sessions:2`) | Add material or sharper goals |
+| `insufficient_evidence` | Not enough material for a useful packet; details name what is missing (for example `relevant_sessions:2`). A mission that stops this way ends with this reason, not `prepare_error` | Add material or sharper goals |
 | `latest_start_passed` | Less than 15 minutes before the decision deadline | Move the deadline or prepare by hand |
 | `dns_timeout`, `timeout`, `tls_verify_failed`, `redirect_refused` | A public read failed. Transient failures are retried within the read cap | Check the URL. The packet lists unreadable sources under Missing evidence |
+
+`inspect` shows why a mission ended as `failed` (its `reason`):
+
+| Reason | Meaning | Tried again? |
+| --- | --- | --- |
+| `insufficient_evidence` | Ruby did not find enough in the catalog material for a useful packet (a source that could not be read for a lasting reason, such as a refused certificate, counts as missing). This is an answer, not a fault | No: the same material gives the same answer. Change the event's goals or its catalog and the new version is prepared on a later run (it counts toward the daily limit) |
+| `transient_error` | A read failed for a temporary reason (for example a timeout), also when that left too little material | No: it was already tried again up to the attempt limit (each retry at least 10 minutes later) and still failed. Until then a mission waiting to retry shows `retry_at`, not `failed` |
+| `prepare_error` | Preparation refused for another reason | No |
+
 ## Approved task changes
 
 Local preparation works without a messaging account. A separate production-only workflow can reschedule or

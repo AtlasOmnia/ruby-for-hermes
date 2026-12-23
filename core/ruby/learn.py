@@ -256,8 +256,49 @@ def mine_asked(conn, lo: str, hi: str, messages: list, min_overlap: int, window_
     return out
 
 
+SESSION_ASKS = 500        # user messages read per store and window, oldest first
+SESSION_TEXT_CHARS = 2000
+
+
+def _store_asks(scanner, st: dict, cfg: dict, since: datetime, until: datetime) -> list[dict]:
+    """The person's own user messages of one store in ``[since, until)``, read with the conversation scan's own rules
+    (issue #32): ``scanner._rows`` selects (sources, Telegram/Discord DMs only, created sources, profile, Ruby and
+    delegated sessions, restricted sessions, visible rows, repeated copies) and ``scanner._select`` keeps (Ruby's asks,
+    cron prompts, notices, quotes, speaker labels), page by page above the last row read, until ``SESSION_ASKS`` are
+    kept or the window is read. Only the scan's character caps differ: one message keeps ``SESSION_TEXT_CHARS``.
+    The read starts a second early and the window is checked exactly on each row's own time. Raises on a read error."""
+    path = Path(st["path"])
+    if not path.is_file() or scanner._idle_wal(path):
+        return []
+    lo, hi = since.timestamp(), until.timestamp()
+    caps = {**cfg["caps"], "max_messages_per_store": SESSION_ASKS, "user_chars": SESSION_TEXT_CHARS,
+            "batch_chars": SESSION_TEXT_CHARS, "session_chars": 1 << 62, "store_chars": 1 << 62}
+    window = {**cfg, "lookback_days": (until - since + timedelta(seconds=1)) / timedelta(days=1),
+              "min_age_minutes": 0, "caps": caps}
+    out: list[dict] = []
+    watermark = None
+    conn = scanner.connect_ro(path, cfg["busy_timeout_ms"])
+    try:
+        if not (scanner.REQUIRED_SESSION_COLS <= scanner._columns(conn, "sessions")
+                and scanner.REQUIRED_MESSAGE_COLS <= scanner._columns(conn, "messages")):
+            return []
+        while len(out) < SESSION_ASKS:
+            rows = scanner._rows(conn, st, watermark, until, window)
+            kept = scanner._select(st, rows, window, None)
+            at = {r["id"]: float(r["timestamp"]) for r in rows}
+            out += [{"profile": st.get("profile"), "id": m["msg_id"], "at": at[m["msg_id"]], "text": m["text"]}
+                    for m in kept["messages"] if m["role"] == "user" and lo <= at[m["msg_id"]] < hi]
+            if len(rows) <= SESSION_ASKS or kept["high_water"] is None or kept["high_water"] <= (watermark or 0):
+                break
+            watermark = kept["high_water"]
+    finally:
+        conn.close()
+    return out[:SESSION_ASKS]
+
+
 def default_sessions(data: Path):
-    """Read-only user messages from the scan's configured session stores (``scan.json``), or nothing."""
+    """Read-only user messages from the scan's configured session stores (``scan.json``), or nothing. A message is
+    the person's own only when the conversation scan would read it as theirs (:func:`_store_asks`)."""
     from . import scanner
 
     def fn(since: datetime, until: datetime) -> list[dict]:
@@ -269,24 +310,10 @@ def default_sessions(data: Path):
             return []
         out = []
         for st in cfg["stores"]:
-            path = st.get("path") or st.get("db")
-            if not path or not Path(path).exists():
-                continue
             try:
-                conn = scanner.connect_ro(Path(path))
-            except Exception:  # noqa: BLE001
+                out += _store_asks(scanner, st, cfg, since, until)
+            except Exception:  # noqa: BLE001 — a store that cannot be read gives nothing, never an error
                 continue
-            try:
-                allowed = scanner.unrestricted_sessions(conn)
-                rows = conn.execute("SELECT id, CAST(content AS TEXT) AS content, timestamp FROM messages AS m "
-                                    f"WHERE role = 'user' AND timestamp >= ? AND timestamp < ? AND {allowed} ORDER BY id LIMIT 500",
-                                    (since.timestamp(), until.timestamp())).fetchall()
-            except Exception:  # noqa: BLE001
-                rows = []
-            finally:
-                conn.close()
-            out += [{"profile": st.get("profile"), "id": r["id"], "at": float(r["timestamp"]),
-                     "text": str(r["content"] or "")[:2000]} for r in rows]
         return out
     return fn
 

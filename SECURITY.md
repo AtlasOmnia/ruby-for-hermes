@@ -9,7 +9,7 @@ consent. Follow [the shutdown order](docs/MISSIONS.md#stopping-and-rolling-back)
 
 ## Supported versions
 
-Ruby for Hermes is a pre-release beta. Only the latest source preview (Beta 11.9: Ruby 0.21.9, Controls 0.11.9)
+Ruby for Hermes is a pre-release beta. Only the latest source preview (Beta 11.10: Ruby 0.21.10, Controls 0.11.10)
 receives fixes. The last tagged prerelease, `v0.1.0-beta.5`, no longer does.
 
 ## Reporting a vulnerability
@@ -53,7 +53,8 @@ and adds Ruby's open offers as attributed data to Ruby's own chat turns. It is n
 turn, and only for the allowed user in Ruby's home chat, it handles these in code: the phone commands `stop`,
 `stop today`, `pause Nh` and `resume`, and replies bound to one exact Ruby message (`go` or `do it`, check-in and plan
 words such as `done`, `+30`, `later`, `skip` or `tomorrow`, and follow-up choices). For those it skips the chat turn
-and sends one fixed confirmation. Some replies are recorded and then still reach the chat: `undo` to a message that
+and sends one fixed confirmation. A one-word check-in answer (`done`, `+30`, `later`, `skip`, or `tomorrow` on an accepted plan) is applied
+without a confirmation and still reaches the chat. Some replies are recorded and then still reach the chat: `undo` to a message that
 carries an executed action queues an undo, `on it` or `done` to an offer marks it handled, and `too much` labels a
 text not useful. On iMessage, a reply that is not provably Ruby's is skipped and a bare consent word gets one fixed
 clarification. Other messages pass through unchanged. The model never decides any of these.

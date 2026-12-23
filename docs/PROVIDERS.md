@@ -16,7 +16,7 @@ In **Ruby Controls → Setup → Connections**, find the row **Alert when a sugg
 
 For eligible personal suggestions, Hermes delivers only **“Ruby has a suggestion. Open Ruby to review it.”** Run `python rubyctl.py notices review` from `core/` in the Ruby profile to read the actual suggestion locally. Replies and reactions don't approve anything. This isn't a private chat connection or a delivery receipt. Work suggestions and action proposals are excluded. While selected, this replaces earlier message delivery, including other proactive messages such as digests. Don't enable it if you rely on those messages.
 
-A changed home channel needs a new selection. Disconnecting holds delivery rather than switching back to an earlier channel. A notice already handed to Hermes may still arrive at the previous destination. A paused installation won't deliver until the scheduled jobs are active. Use `python rubyctl.py notices status` to check the current choice. The separate notification job stores the pinned destination in the profile's Hermes cron store. Ruby never puts suggestion text into that job's output.
+A changed home channel needs a new selection. Turning the alert off holds delivery rather than switching back to an earlier channel. To get your usual Telegram or iMessage messages back, press **Send normal messages again** in the same row, or run `python rubyctl.py notices status` and then the `notices resume --revision …` line it prints. That ends the hold and nothing else: practice mode, a pause, your hours and your limits still apply. If Telegram is set up and the evening digest job is running, the digest can post there again, even in practice mode. A notice already handed to Hermes may still arrive at the previous destination. The alert has its own scheduled job. If you chose the alert while Ruby's jobs were paused, that job is paused too and the row says **Paused**: start Ruby's checks, then choose the same platform again. Until you do, Ruby sends nothing. Use `python rubyctl.py notices status` to check the current choice. The separate notification job stores the pinned destination in the profile's Hermes cron store. Ruby never puts suggestion text into that job's output.
 
 For a parent assistant that already owns a trusted private conversation with the owner, the opt-in [host-mediated relay](HOST-RELAY.md) lets the host carry the message text, report delivery receipts and return authenticated replies through `rubyctl relay`. It is off unless explicitly enabled and leaves existing standalone delivery unchanged when not configured. Disabling the relay pauses handoffs but reserves the route until you disconnect it.
 
@@ -39,8 +39,8 @@ For a parent assistant that already owns a trusted private conversation with the
   after you confirm the exact disclosure it showed (see [Model permission](#model-permission)). Controls shows the
   state and the command, and never grants it.
 - **Disconnecting always works.** It needs no connection to Hermes and changes nothing in Hermes. Disconnecting the
-  model also withdraws Ruby's model permission. Disconnecting a channel holds delivery until another channel is
-  explicitly selected; it does not reactivate an older Telegram account. Disconnecting tasks holds older task settings off.
+  model also withdraws Ruby's model permission. Disconnecting a channel holds delivery until you
+  [resume your usual messages](#inbox-notifications-through-hermes) or explicitly select another channel; it does not reactivate an older Telegram account. Disconnecting tasks holds older task settings off.
 
 ## Almanac on macOS
 
@@ -198,7 +198,8 @@ does not match (`OPENAI_BASE_URL`, `<PROVIDER>_BASE_URL`, ...) is not offered.
 **Local or remote.** Ruby cannot tell where a server computes: a model server on this computer may forward requests
 (for example Ollama `*-cloud` models or a LiteLLM-style proxy). Every Hermes model route is therefore offered as
 `hermes-cloud`, "treated as remote", even on `127.0.0.1`: it needs the cloud confirmation, a daily cost cap and
-per-request reserve, and WORK-lane or local-only content is never sent (`privacy_excluded`). Hermes Kanban is a
+per-request reserve, and WORK-lane or local-only content is never sent (`privacy_excluded`). A request in which Ruby
+recognises a secret is not sent either (`secret_detected`). Hermes Kanban is a
 WORK-lane source, so its cards are never sent on such a route. A local route needs an explicit reviewed assurance for
 one exact loopback endpoint; Ruby ships none for Hermes routes in this version.
 
@@ -240,7 +241,8 @@ decided by the runtime, not by this screen.
   tokens, URLs, tool names or platform names are stored. A model route's endpoint enters its binding digest only.
 - **Safety.** The file is owner-only and replaced atomically.
 - **Damage.** If the file is damaged or not private, Ruby uses none of the choices, and Controls shows the refusal.
-  `rubyctl.py providers disconnect all` resets it.
+  `rubyctl.py providers disconnect all` resets it. It also puts Ruby's messages and any older Todoist or Reminders source on
+  hold. Afterwards run [`notices resume`](#inbox-notifications-through-hermes) and `providers resume-collector`.
 
 ## How Controls runs Ruby's code (for reviewers)
 
