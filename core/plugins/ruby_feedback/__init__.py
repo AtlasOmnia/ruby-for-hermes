@@ -13,7 +13,8 @@ Three supported extension points, nothing else (no tools, no commands, no platfo
   must also be on ``TELEGRAM_ALLOWED_USERS`` (``ruby.questions.record_reply``). The message then continues to Ruby's
   chat. v0.11: under the same rules, a reply of exactly "too much" to one of Ruby's live texts labels that offer
   ``not_useful`` (``ruby.feedback.record_text_feedback``), the fatigue signal the onboarding line describes. S10: a reply
-  "undo" (or a ↩️ reaction) on a message that carries an executed action queues a hands undo, and a 👍 on an ask-level
+  "undo" (or a ↩️ reaction) on a message that carries an executed action queues a hands undo (a reply "undo" to the
+  confirmation of a ``go`` too; before Hands has answered it gets one fixed notice instead), and a 👍 on an ask-level
   action offer queues the request (``ruby.acting``; still no model turn, no reply). Reaction
   feedback in a group needs the bot to be a group administrator (Telegram only delivers
   ``message_reaction`` updates to admin bots in groups); ``rubyctl verify`` / ``status`` warn when it is not.
@@ -364,7 +365,7 @@ def pre_gateway_dispatch(event=None, **_kwargs):
             if rating is not None and isinstance(out, dict) and out.get("label"):
                 return {"action": "skip", "reason": "ruby_feedback"}
             if isinstance(out, dict) and out.get("confirm"):
-                phone.confirm(conn, home, out["confirm"], now, TRANSPORT)
+                phone.confirm(conn, home, out["confirm"], now, TRANSPORT, undo_of=out.get("undo_of"))
                 return {"action": "skip", "reason": "ruby_consent"}
         finally:
             conn.close()
@@ -449,7 +450,7 @@ def _imsg_dispatch(home: Path, event, source):
             if rating is not None and isinstance(out, dict) and out.get("label"):
                 return {"action": "skip", "reason": "ruby_feedback"}
             if isinstance(out, dict) and out.get("confirm"):
-                phone.confirm(conn, home, out["confirm"], now, TRANSPORT)
+                phone.confirm(conn, home, out["confirm"], now, TRANSPORT, undo_of=out.get("undo_of"))
                 return {"action": "skip", "reason": "ruby_consent"}
             if isinstance(out, dict):
                 return None

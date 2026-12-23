@@ -14,7 +14,7 @@ Ruby hasn’t paid the bill. It’s telling you what needs attention. A new inst
 
 **Tried Ruby?** [Leave quick feedback](https://github.com/AtlasOmnia/ruby-for-hermes/issues/new?template=1-quick-feedback.yml). It takes about a minute, every field is optional, and good or bad both help.
 
-**Current version: Beta 11.10 source preview.** Use Ruby and feedback plugin 0.21.10 with Controls 0.11.10, all from [`main`](https://github.com/AtlasOmnia/ruby-for-hermes/archive/refs/heads/main.zip). The files under Releases are older and no longer get fixes. [What changed in each version](CHANGELOG.md)
+**Current version: Beta 11.11 source preview.** Use Ruby and feedback plugin 0.21.11 with Controls 0.11.11, all from [`main`](https://github.com/AtlasOmnia/ruby-for-hermes/archive/refs/heads/main.zip). The files under Releases are older and no longer get fixes. [What changed in each version](CHANGELOG.md)
 
 <a name="new-in-beta-3"></a>
 

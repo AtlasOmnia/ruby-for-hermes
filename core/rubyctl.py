@@ -939,7 +939,7 @@ def install(home: Path, dry: bool, shadow: bool = False, live: bool = False, act
         if not raw or raw.startswith("/"):   # no TZ (or a file path): the zone file the computer's clock uses
             raw = _zone_file_name(raw or "/etc/localtime")
         name, why = _computer_zone(raw)
-        where = "choose yours in Ruby Controls under Setup, in Give Ruby a starting point, or under Schedule"
+        where = "choose yours in Ruby Controls under Setup, in First goal and topics, or under Schedule"
         out = [f"time zone: not chosen yet; Ruby uses {zone} until you choose one."]
         if why == "unread":
             return out + [f"This computer's time zone could not be read, so nothing is filled in. Please {where}."]
@@ -952,8 +952,8 @@ def install(home: Path, dry: bool, shadow: bool = False, live: bool = False, act
                           f"Please {where}."]
         if name == zone:
             return out + [f"This computer is on {name} too. To use another zone, choose it in Ruby Controls under Setup, "
-                          "in Give Ruby a starting point, or under Schedule. Nothing is saved until you confirm it there."]
-        return out + [f"This computer is on {name}. Ruby Controls asks for it under Setup, in Give Ruby a starting point, "
+                          "in First goal and topics, or under Schedule. Nothing is saved until you confirm it there."]
+        return out + [f"This computer is on {name}. Ruby Controls asks for it under Setup, in First goal and topics, "
                       f"filled in with {name}, if you have no goals or notes yet; otherwise choose it under Schedule. "
                       "Nothing is saved until you confirm it there.",
                       f"After you save a zone other than {zone}, run `rubyctl.py reschedule` so the evening summary and "

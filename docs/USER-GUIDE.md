@@ -9,7 +9,7 @@ helps decide whether to check in. Ruby then applies your quiet hours, privacy an
 A new install is in **practice mode** with every scheduled job paused: Ruby prepares messages and stores them instead of
 sending them. Choosing Max does not turn on live messages.
 
-This guide describes the current version, **Beta 11.10** (Ruby and its feedback plugin 0.21.10, Ruby Controls 0.11.10). Keep
+This guide describes the current version, **Beta 11.11** (Ruby and its feedback plugin 0.21.11, Ruby Controls 0.11.11). Keep
 those versions together.
 
 | I want to… | Go to |
@@ -93,6 +93,7 @@ channel and your sources are needed only when you go beyond practice; see
 <a name="levels-suggestions-and-web-lookups"></a>
 <a name="update"></a>
 <a name="after-updating"></a>
+<a name="beta-1111-changes"></a>
 <a name="beta-1110-changes"></a>
 <a name="beta-112-changes"></a>
 <a name="beta-111-fixes"></a>
@@ -318,7 +319,9 @@ set as in the [quickstart](QUICKSTART.md).
 - They come only during the hours Ruby is on, and Ruby may skip the midday check or wrap-up when there is nothing to say.
 - After three thumbs-down in the last five, Ruby stops sending that message. `rubyctl.py rhythm unmute brief` (or `midday`,
   `wrap`) starts it again.
-- A model writes the brief's sentences. Check a date or amount against the original before you act on it.
+- A model writes the sentences. Ruby compares a day in a line with the item's own due date or event day. If they disagree, it
+  sends a fixed reminder built from the item instead, or leaves the line out if it can't. It can miss unusual wording, and it
+  doesn't check amounts or times of day, so check those against the original before you act.
 - If the model names an item Ruby didn't show it, the morning brief leaves out that line and sends the rest, after the same
   checks. If no valid line is left, or the line can't be cleanly separated from the others, Ruby sends nothing and tries again
   later in the brief's window. The midday check and the wrap-up refuse the whole message instead.
@@ -839,8 +842,9 @@ A day suggestion offers a new due day for one Todoist task, for example:
   a suggestion never says a day is lighter or better.
 - **Accepting.** Reply `go` (or `do it`) to that exact message within 24 hours. Ruby then makes one Todoist due-date
   change request, for the day only, never a time. A second reply does nothing more.
-- **Undoing.** Within 24 hours, reply `undo` to the **original suggestion** or to the later "Applied: …" message. Replying to the
-  message in between ("Okay, doing it now") currently does nothing, although that message suggests it.
+- **Undoing.** Within 24 hours, reply `undo` to the original suggestion, to "Okay, doing it now…" or to the later
+  "Applied: …" message. If Ruby doesn't know yet that the change was made, nothing is undone or cancelled, and Ruby
+  replies "Not undone: this change isn't confirmed yet. When my "Applied" message arrives, reply undo to that."
 - **Too late or changed.** If the suggested day has already passed, or a later check saw the task change, nothing is
   changed and Ruby replies once, for example "Not done: that day has already passed, so nothing in Todoist changed."
 - In practice mode suggestions are stored, not sent, so there is nothing to accept.

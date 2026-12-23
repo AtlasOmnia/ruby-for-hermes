@@ -1170,6 +1170,13 @@ def _run(conn, rec: dict, snapper: "_Snap", *, cfg: dict, jcfg: dict, router, no
                                                   related_refs=related) if nameable else None
             if kept is not None and kept != wording:
                 wording, cut = kept, ("unsupported",) if kept else ("unsupported_only",)
+            if nameable or (_work_offer(item) and not private_work):   # a due day the item's own record contradicts:
+                parts = offer_text._BREAK.split(wording)               # only its questions stay, after the reminder
+                asked = [s for s in parts if offer_text._QUESTIONS.search(s)]
+                if am_dates.due_conflict(" ".join(s for s in parts if s not in asked), [item], to_local(cur()),
+                                         p.refs.values()) is not None:
+                    wording = " ".join(asked) or _record_wording(item, p.refs, cur(), time_critical)
+                    cut += ("due_day",)
             result, append, codes = offer_text.review(
                 wording, item=item, annotation=p.annotations.get(j.item_ref), action_bound=bound,
                 want_ask=want_ask, now=to_local(cur()), lookup_bound=lookup_bound, due_at=lead_at,
@@ -1179,6 +1186,8 @@ def _run(conn, rec: dict, snapper: "_Snap", *, cfg: dict, jcfg: dict, router, no
                 if suggestion:   # T4: the bound sentence stays with the unchanged model wording
                     wording = actions.with_line(wording, suggestion)
                 return wording, want_ask and not any(q in wording for q in "?？؟⁇⁈⁉"), cut + ("dated_task",)
+            if "due_day" in cut and _work_offer(item) and "reminder" in codes:
+                return result, append, cut + codes
             if _work_offer(item) and not private_work and not validate.validate(
                     wording, kind="offer", item=item, records=records + snapper.restricted,
                     home_addresses=jcfg["home_address"], employee_names=jcfg["employee_names"], lane_label=label).ok:

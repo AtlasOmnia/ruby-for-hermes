@@ -1,5 +1,9 @@
 # Changelog
 
+## Beta 11.11 source preview (0.11.11)
+
+- No change to the page. The backend's list of trusted Ruby files matches Ruby 0.21.11. Use with Ruby and feedback plugin 0.21.11.
+
 ## Beta 11.10 source preview (0.11.10)
 
 - A Hermes model permission given before 11.10 shows as **Not active** under **Setup → Connections** until you confirm it again, because Ruby's permission text changed.

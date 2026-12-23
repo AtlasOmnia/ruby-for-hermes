@@ -3,6 +3,15 @@
 All notable changes to Ruby for Hermes are listed here. Releases cover both components in this repository; each
 component also keeps its own version.
 
+## Beta 11.11 source preview — undo and due days
+
+Use Ruby and the feedback plugin 0.21.11 with Controls 0.11.11. See the [update guide](docs/USER-GUIDE.md#beta-1111-changes).
+
+- Replying `undo` to "Okay, doing it now…" now puts the task back, on Telegram and iMessage. Before, only the original suggestion and the "Applied" message took it. If Ruby doesn't know yet that the change was made, it says so and changes nothing; reply `undo` to the "Applied" message then.
+- The morning brief, midday check, wrap-up and check-ins compare a due day in the model's sentence with the item's own date. If they disagree, Ruby sends a fixed reminder built from the item instead, or leaves the line out. Unusual wording and questions can still slip through, and amounts and times of day aren't checked.
+- After an install, the time zone note names the Setup step as Ruby Controls does: **First goal and topics**.
+- Tested with invented data and stand-in services.
+
 ## Beta 11.10 source preview — fixes for reported issues
 
 Use Ruby and the feedback plugin 0.21.10 with Controls 0.11.10. See the [update guide](docs/USER-GUIDE.md#beta-1110-changes).

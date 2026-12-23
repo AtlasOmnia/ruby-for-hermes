@@ -373,8 +373,9 @@ def _record_text_feedback(conn, *, home_chat_id, chat_id, chat_type, from_bot, r
             return out
     if _norm_reply(text) in UNDO_WORDS:  # S10: reply "undo" to an action message (24 h) -> hands.undo
         from . import acting
-        out = acting.undo_by_message(conn, chat_id, reply_to_message_id, now)
-        return None if out is None else {"target": "offer", "offer_id": out.get("offer_id"), "undo": out.get("undo")}
+        out = acting.undo_by_message(conn, chat_id, reply_to_message_id, now, transport)
+        return None if out is None else {"target": "offer", "offer_id": out.get("offer_id"), "undo": out.get("undo"),
+                                         **({"confirm": out["confirm"]} if "confirm" in out else {})}
     if _norm_reply(text) not in TOO_MUCH:
         return None
     row = conn.execute("SELECT offer_id FROM deliveries WHERE chat_id = ? AND message_ref = ? AND status = 'confirmed' "

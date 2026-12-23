@@ -231,8 +231,9 @@ def authorized(ident: dict, *, chat_id, user_id, from_bot) -> bool:
         user_id is not None and str(user_id) in allowed
 
 
-def confirm(conn, profile_home: Path, text: str, now: datetime, transport) -> str:
-    """Send one fixed confirmation through the existing sender; bounded (``caps.CONFIRM_PER_HOUR``)."""
+def confirm(conn, profile_home: Path, text: str, now: datetime, transport, undo_of: int | None = None) -> str:
+    """Send one fixed confirmation through the existing sender; bounded (``caps.CONFIRM_PER_HOUR``). ``undo_of``: the
+    proposal a reply "undo" to this message is about, linked only when the send is confirmed in the expected chat."""
     from . import sender
     if conn is not None:
         try:
@@ -247,6 +248,14 @@ def confirm(conn, profile_home: Path, text: str, now: datetime, transport) -> st
     # #1.5: this profile's own workspace, not the process default (a shared gateway's home is another profile's)
     res = sender.send_text(creds, text, transport or sender.urllib_transport, now=now, conn=conn,
                            data=Path(profile_home) / "workspace", hold_gate=False)
+    chat = str(res.expected_chat_id or creds.chat_id)
+    if undo_of is not None and res.confirmed and res.message_id and str(res.chat_id or chat) == chat:
+        from . import acting
+        try:
+            acting.link_confirmation(conn, undo_of, transport=res.transport or creds.channel, chat_id=chat,
+                                     message_ref=res.message_id, now=now)
+        except Exception:  # noqa: BLE001 — no link: "undo" to this message then does nothing, never a guess
+            pass
     return "sent" if res.confirmed else "unconfirmed"
 
 

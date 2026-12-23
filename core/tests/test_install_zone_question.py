@@ -36,7 +36,7 @@ def test_a_new_install_asks_for_the_zone_with_the_computers_current_name_and_sav
     out = install(tmp_path, "Asia/Calcutta")
     assert "time zone: not chosen yet; Ruby uses America/New_York until you choose one" in out
     assert "This computer is on Asia/Kolkata." in out
-    assert "Ruby Controls asks for it under Setup, in Give Ruby a starting point, filled in with Asia/Kolkata" in out
+    assert "Ruby Controls asks for it under Setup, in First goal and topics, filled in with Asia/Kolkata" in out
     assert "Nothing is saved until you confirm it there." in out
     assert "After you save a zone other than America/New_York, run `rubyctl.py reschedule` so the evening summary and overnight jobs follow it." in out
     assert not (ws / "controls" / "settings.json").exists()
@@ -154,13 +154,13 @@ def test_a_localtime_link_is_read_one_level_only(tmp_path):
 
 def test_the_note_also_names_schedule_and_the_setup_steps_own_condition(tmp_path):
     line = note(tmp_path, "Asia/Calcutta")
-    assert ("Ruby Controls asks for it under Setup, in Give Ruby a starting point, filled in with Asia/Kolkata, "
+    assert ("Ruby Controls asks for it under Setup, in First goal and topics, filled in with Asia/Kolkata, "
             "if you have no goals or notes yet; otherwise choose it under Schedule.") in line
     other = tmp_path / "ny"
-    assert "To use another zone, choose it in Ruby Controls under Setup, in Give Ruby a starting point, or under " \
+    assert "To use another zone, choose it in Ruby Controls under Setup, in First goal and topics, or under " \
            "Schedule." in note(other, NY)
     blank = tmp_path / "blank"
-    assert "Please choose yours in Ruby Controls under Setup, in Give Ruby a starting point, or under Schedule." \
+    assert "Please choose yours in Ruby Controls under Setup, in First goal and topics, or under Schedule." \
         in note(blank, "EST+5")
 
 

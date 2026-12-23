@@ -41,6 +41,9 @@ fixes only *when* and *in what shape*. Generic: no source, need or behaviour is 
   exposing diagnostic history. Model absence wording over a gap is not shown
   (``absence``): a brief / midday item falls back to the validated saferender title + due wording
   (``absence_rendered``); when nothing is left, the brief still goes out as a fixed "couldn't check" message.
+- Due days: a line or suggestion that gives a due day its item's own record contradicts (``am_dates.due_conflict``, on
+  the final text) is replaced by the code-built wording with the record's day (:func:`_due_day_safe`), or dropped when
+  there is none (``due_day``).
 - Outlook (``ruby.planning_outlook``, brief only): persistent commitments (``ruby.planning_dates``: told, goals, follow-ups,
   sources), a dedicated 7-day lookahead over the same collectors (never in the model input or today's lines) and the
   gaps line (``ruby.planning_gaps``) ride as grounded, validated code-built lines inside the same message; they never
@@ -856,6 +859,25 @@ def _absence_safe(item: dict, now: datetime) -> str | None:
     return None
 
 
+def _due_day_safe(item: dict, now: datetime, label: str, ok, *, done: bool = False) -> str | None:
+    """The code-built line for an item whose model text gave a due day that contradicts its own
+    (``am_dates.due_conflict``): the title or bill with the record's day, for an item without a title its reminder, for
+    a pointer-only item the pointer. The first one ``ok`` (the unchanged validator) accepts; None: drop the line."""
+    from . import offer_text
+    local = to_local(now)
+    titled = _absence_safe(item, now)
+    if titled and titled.endswith(" — overdue.") and (done or item.get("source") == "calendar"):
+        titled = _absence_safe({**item, "due": None, "start": None}, now)   # finished, or an event under way
+    texts = [titled, offer_text.untitled_reminder(item, local)]
+    if not validate.pointer_only(item):
+        named, has_name = offer_text._reminder(offer_text._name(item), offer_text._due_text(item, local), MAX_WHY)
+        texts.insert(1, named if has_name else None)
+    if validate.template_only(item):
+        texts += [text for step, text in saferender.offer_ladder(item, label, now) if step.startswith("pointer")]
+    return next((s for s in texts if s and len(s) <= MAX_WHY and not _control(s) and not findings.absence_claim(s)
+                 and ok(s)), None)
+
+
 def _run(conn, pk: int, run_id: str, slot: str, *, data, rcfg, ccfg, jcfg, router, now, mode, collectors,
          intake_cfg, transport, held, local_date, pending_offer=False, route=None) -> dict:
     if is_muted(conn, slot):
@@ -1024,6 +1046,11 @@ def _run(conn, pk: int, run_id: str, slot: str, *, data, rcfg, ccfg, jcfg, route
     slid_prose = []
     shown = []
     finds_left = mail_wider.DAY_CAP - cooldown.finds_today(conn, now, shadow)   # issue #28
+
+    def valid(text: str, rec: dict) -> bool:
+        return validate.validate(text, kind="offer", item=rec, records=vrecords, home_addresses=jcfg["home_address"],
+                                 employee_names=jcfg["employee_names"], lane_label=label).ok
+
     for it in kept:
         item = refs[it["ref"]]
         rendered = found = mail_wider.is_find(item)
@@ -1064,6 +1091,12 @@ def _run(conn, pk: int, run_id: str, slot: str, *, data, rcfg, ccfg, jcfg, route
                 it["why"], kind="offer", item=item, records=vrecords, home_addresses=jcfg["home_address"],
                 employee_names=jcfg["employee_names"], lane_label=label).ok:
             it["why"] = am_reconcile.wording(it["why"], it["ref"], reconciliation)
+        if not rendered and am_dates.due_conflict(it["why"], [item], local, refs.values()) is not None:
+            dropped["due_day"] = dropped.get("due_day", 0) + 1   # never a due day the item's own record contradicts
+            safe = _due_day_safe(item, now, label, lambda s, item=item: valid(s, item), done=it["status"] == "done")
+            if safe is None:
+                continue
+            it["why"] = original = safe
         v = validate.validate(it["why"], kind="offer", item=item, records=vrecords,
                               home_addresses=jcfg["home_address"], employee_names=jcfg["employee_names"],
                               lane_label=label)
@@ -1087,6 +1120,14 @@ def _run(conn, pk: int, run_id: str, slot: str, *, data, rcfg, ccfg, jcfg, route
     if sugg is not None and not verified and findings.absence_claim(sugg):
         dropped["absence"] += 1
         sugg = None
+    wrong = sugg and am_dates.due_conflict(sugg, [refs[s["ref"]] for s in shown if s["status"] == "slid"], local,
+                                           refs.values(), plan=True)
+    if wrong:
+        dropped["due_day"] = dropped.get("due_day", 0) + 1
+        # a finished item is never suggested again, and one reminder is enough
+        sugg = None if wrong.get("wrap_status") == "done" else _due_day_safe(wrong, now, label, lambda s: valid(s, wrong))
+        if sugg in [s["why"] for s in shown]:
+            sugg = None
     if sugg is not None and not validate.validate(sugg, kind="offer", item={"lane": "personal"}, records=vrecords,
                                                   home_addresses=jcfg["home_address"],
                                                   employee_names=jcfg["employee_names"], lane_label=label).ok:

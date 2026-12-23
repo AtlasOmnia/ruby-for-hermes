@@ -29,10 +29,10 @@ Levels, per allowlisted action type (``ruby.hands.protocol.ALLOWLIST``):
   level -> down one (``auto:undo_rate``). Any never-list / WORK-lane violation (:func:`violation`) -> every type to
   practice + ``safety.stop("hands_violation")`` (HOLD + shadow).
 
-Undo: ``rubyctl hands undo <token>``, a reply "undo" to the offer/report message, or a ↩️ reaction on it, within 24 h,
-queues ``hands.undo``; hands re-checks drift before restoring. An undo never relabels the message and is never reported
-with another text. Counts only leave this module (:func:`summary`); proposals keep task ids, fingerprints and dates,
-never task text.
+Undo: ``rubyctl hands undo <token>``, a reply "undo" to the offer/report message or to the "doing it now" confirmation
+(:data:`_CONFIRMATIONS`), or a ↩️ reaction on the offer/report, within 24 h, queues ``hands.undo``; hands re-checks
+drift before restoring. An undo never relabels the message and is never reported with another text. Counts only leave
+this module (:func:`summary`); proposals keep task ids, fingerprints and dates, never task text.
 """
 from __future__ import annotations
 
@@ -533,6 +533,8 @@ APPLY_CONFIRM = {
     "blocked": "Not done: the action could not be queued.",
     "violation": "Not done.",
 }
+# "undo" while Hands has not answered (or its answer is not collected yet): nothing is cancelled and nothing is undone
+UNDO_EARLY = "Not undone: this change isn't confirmed yet. When my \"Applied\" message arrives, reply undo to that."
 # PLAN-R3 T5: a reschedule offer (a day suggestion rides on one) expires when its day passes or the task changed
 APPLY_STALE = {
     "day_passed": "Not done: that day has already passed, so nothing in Todoist changed.",
@@ -597,7 +599,31 @@ def apply_by_message(conn, chat_id, message_id, now: datetime, source: dict | No
         return None
     out = request(conn, data, row["id"], now, grant_source=source)
     return {"target": "offer", "offer_id": d["offer_id"], "proposal": row["id"], "request": out,
-            "confirm": APPLY_CONFIRM.get(out, APPLY_CONFIRM["blocked"])}
+            "confirm": APPLY_CONFIRM.get(out, APPLY_CONFIRM["blocked"]),
+            **({"undo_of": row["id"]} if out == "requested" else {})}    # only this confirmation offers an undo
+
+
+# Which proposal a sent "doing it now" confirmation is about. Kept apart from ``deliveries`` / ``offers`` (a
+# confirmation is no offer: no caps, ratings or chat context). Created by the first link; ``user_version`` is unchanged,
+# so an older Ruby still opens the store and ignores the table.
+_CONFIRMATIONS = "acting_confirmations"
+
+
+def link_confirmation(conn, proposal_id: int, *, transport: str, chat_id, message_ref, now: datetime) -> None:
+    conn.execute(f"CREATE TABLE IF NOT EXISTS {_CONFIRMATIONS} (transport TEXT NOT NULL, chat_id TEXT NOT NULL, "
+                 "message_ref TEXT NOT NULL, proposal_id INTEGER NOT NULL, sent_at TEXT NOT NULL, "
+                 "PRIMARY KEY (transport, chat_id, message_ref))")
+    conn.execute(f"INSERT OR REPLACE INTO {_CONFIRMATIONS}(transport, chat_id, message_ref, proposal_id, sent_at) "
+                 "VALUES (?,?,?,?,?)", (transport, str(chat_id), str(message_ref), proposal_id, store.iso(now)))
+
+
+def _by_confirmation(conn, chat_id, message_id, transport: str | None):
+    if conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?",
+                    (_CONFIRMATIONS,)).fetchone() is None:
+        return None
+    return conn.execute(f"SELECT p.* FROM {_CONFIRMATIONS} c JOIN proposals p ON p.id = c.proposal_id "
+                        "WHERE c.transport = ? AND c.chat_id = ? AND c.message_ref = ?",
+                        (transport, str(chat_id), str(message_id))).fetchone()
 
 
 def _undo_request_id(token: str) -> str:
@@ -647,16 +673,20 @@ def undo(conn, data: Path, *, proposal_id: int | None = None, token: str | None 
     return {"undo": "requested", "proposal": row["id"], "request_id": rid}
 
 
-def undo_by_message(conn, chat_id, message_id, now: datetime) -> dict | None:
-    """A reply "undo" to one of Ruby's confirmed messages that carries an executed action."""
+def undo_by_message(conn, chat_id, message_id, now: datetime, transport: str | None = None) -> dict | None:
+    """A reply "undo" to one of Ruby's confirmed messages that carries an executed action, or to the confirmation
+    sent on ``transport`` for it (:data:`_CONFIRMATIONS`). Before Hands' answer is collected nothing is undone and the
+    result carries the fixed :data:`UNDO_EARLY` notice as ``confirm``."""
     d = conn.execute("SELECT offer_id FROM deliveries WHERE chat_id = ? AND message_ref = ? AND status = 'confirmed' "
                      "ORDER BY id DESC LIMIT 1", (str(chat_id), str(message_id))).fetchone()
-    if d is None:
-        return None
-    row = _by_offer(conn, d["offer_id"])
+    row = _by_offer(conn, d["offer_id"]) if d is not None else _by_confirmation(conn, chat_id, message_id, transport)
     if row is None:
         return None
-    return {"offer_id": d["offer_id"], **undo(conn, _data_of(conn), proposal_id=row["id"], now=now, by="reply")}
+    out = {"offer_id": d["offer_id"] if d is not None else row["offer_id"],
+           **undo(conn, _data_of(conn), proposal_id=row["id"], now=now, by="reply")}
+    if out["undo"] == "not_undoable" and row["status"] == "requested":
+        out["confirm"] = UNDO_EARLY
+    return out
 
 
 # ---------- delivery gate + reports ----------
