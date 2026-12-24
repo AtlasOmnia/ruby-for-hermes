@@ -1,4 +1,5 @@
-"""Create, review, start, answer, pause and cancel a quote comparison. Stdlib only: no model, network, job or goal write.
+"""Create, review, start, answer, revise, pause, close and cancel a quote comparison, and show its result. Stdlib only:
+no model, network, job or goal write.
 
 Two side tables in ``ruby.db``, made by the first create (the store version is unchanged, so an older Ruby still opens
 the store and ignores them). Reading never creates them. ``start`` is the person's consent to exactly the reviewed
@@ -19,7 +20,7 @@ LIST_MAX = 50
 QUOTES = (2, 10)
 CHECKS = (2, 100)   # one scheduled step each; reading the terms and comparing are two
 BUSY_S = 5
-OVER = ("cancelled",)
+OVER = ("closed", "cancelled")
 DDL = """CREATE TABLE IF NOT EXISTS assignments (
     id INTEGER PRIMARY KEY, revision INTEGER NOT NULL, state TEXT NOT NULL, title TEXT NOT NULL, goal_id INTEGER,
     currency TEXT NOT NULL, budget TEXT NOT NULL, deadline TEXT NOT NULL, stop_on TEXT NOT NULL,
@@ -31,8 +32,9 @@ STEPS_DDL = """CREATE TABLE IF NOT EXISTS assignment_steps (
 AMOUNTS = ("goods", "delivery_fee", "tax")
 QUOTE_KEYS = {"id", "vendor", "revision", "as_of", "currency", "goods", "delivery_fee", "tax", "delivers_by"}
 FIELDS = {"list": set(), "pause": {"id"}, "cancel": {"id"}, "start": {"id", "revision"},
-          "answer": {"id", "revision", "quotes"},
+          "answer": {"id", "revision", "quotes"}, "revise": {"id", "revision", "quotes"}, "close": {"id", "revision"},
           "create": {"title", "goal_id", "currency", "budget", "deadline", "stop_on", "max_checks", "quotes"}}
+FROM = {"start": ("draft", "paused"), "answer": ("waiting",), "revise": ("active", "waiting", "compared")}
 _MONEY = re.compile(r"(0|[1-9][0-9]{0,8})(?:\.([0-9]{1,2}))?")
 _DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
 
@@ -132,6 +134,17 @@ def checks_used(conn, key):
     return conn.execute("SELECT count(*) FROM assignment_steps WHERE assignment_id = ?", (key,)).fetchone()[0]
 
 
+def _result(conn, row):
+    """The one current result, or None. A revised quote takes it back at once: nothing shows an earlier one."""
+    if row["state"] not in ("compared", "closed"):
+        return None
+    at, out = conn.execute("SELECT finished_at, output FROM assignment_steps WHERE assignment_id = ? AND step = 'compare' "
+                           "AND state = 'done' ORDER BY id DESC LIMIT 1", (row["id"],)).fetchone()
+    out = json.loads(out)
+    return {"at": at, "decision": "choose" if out["ranking"] else "no_match",
+            **{k: out[k] for k in ("ranking", "totals", "excluded", "sources", "checked")}}
+
+
 def _present(conn, table):
     return conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?", (table,)).fetchone()
 
@@ -163,7 +176,7 @@ def items(conn, now):
             **{k: r[k] for k in ("id", "revision", "state", "title", "currency", "budget", "deadline", "stop_on",
                                  "max_checks", "created_at", "updated_at")},
             "quotes": quotes, "past_stop": past_stop(r, now), "checks_used": checks_used(conn, r["id"]),
-            "needs": needs(r, quotes) if r["state"] == "waiting" else [],
+            "needs": needs(r, quotes) if r["state"] == "waiting" else [], "result": _result(conn, r),
             "goal": None if r["goal_id"] is None else {
                 "id": r["goal_id"], "state": "linked" if _goal_exists(conn, r["goal_id"]) else "missing"}})
     return out
@@ -196,14 +209,15 @@ def _create(conn, now, f):
 
 
 def _open_to_work(conn, row, now, f):
-    """What Start and an answer both need: the version the person saw, a stop date ahead and a check left."""
+    """What Start, an answer and a revised quote need: the version the person saw, a stop date ahead and checks left.
+    A revised quote needs both steps again, so it never takes back a result that Ruby could not replace."""
     if row["revision"] != _count(f["revision"], "revision", 1, 2**63 - 1):
         raise Refused("stale_revision")
-    if row["state"] not in (("waiting",) if f["op"] == "answer" else ("draft", "paused")):
+    if row["state"] not in FROM[f["op"]]:
         raise Refused("bad_state")
     if past_stop(row, now):
         raise Refused("past_stop")
-    if checks_used(conn, row["id"]) >= row["max_checks"]:
+    if checks_used(conn, row["id"]) + (2 if f["op"] == "revise" else 1) > row["max_checks"]:
         raise Refused("limit_reached")
 
 
@@ -223,17 +237,19 @@ def _answered(row, given):
 
 def _move(conn, now, op, f):
     row = get(conn, _count(f["id"], "id", 1, 2**63 - 1))
-    if op in ("start", "answer"):
+    if op in FROM:
         _open_to_work(conn, row, now, f)
-        quotes, step = (_answered(row, f["quotes"]), "terms") if op == "answer" else (row["quotes"], row["step"])
+        quotes, step = (row["quotes"], row["step"]) if op == "start" else (_answered(row, f["quotes"]), "terms")
         conn.execute("UPDATE assignments SET state = 'active', revision = revision + 1, quotes = ?, step = ?, "
                      "consent_at = ?, next_wake = ?, updated_at = ? WHERE id = ?",
                      (quotes, step, _iso(now), _iso(now), _iso(now), row["id"]))
         return
-    target = {"pause": "paused", "cancel": "cancelled"}[op]
+    target, only = {"pause": ("paused", "active"), "close": ("closed", "compared"), "cancel": ("cancelled", None)}[op]
     if row["state"] == target:
         return
-    if row["state"] in OVER or (op == "pause" and row["state"] != "active"):
+    if op == "close" and row["revision"] != _count(f["revision"], "revision", 1, 2**63 - 1):
+        raise Refused("stale_revision")
+    if row["state"] in OVER or (only and row["state"] != only):
         raise Refused("bad_state")
     conn.execute("UPDATE assignments SET state = ?, revision = revision + 1, next_wake = NULL, updated_at = ? "
                  "WHERE id = ?", (target, _iso(now), row["id"]))

@@ -57,6 +57,16 @@ def snapshot(ws):
     return dump, files
 
 
+WAKE = """
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
+from ruby.assignments import worker
+worker._closed = lambda data, now: None            # whatever hour the suite runs at
+print(worker.step(Path(sys.argv[1]), lambda: datetime.now(timezone.utc)))
+"""
+
+
 def test_upgrade_starts_nothing_and_a_cancel_persists(host, ws):
     client, auth = host
     assert client.get(URL).status_code == client.post(URL, json=CREATE).status_code == 401
@@ -91,15 +101,7 @@ def test_a_waiting_comparison_goes_on_with_the_answer(host, ws):
 
     row, = post(**CREATE).json()["items"]
     post(op="start", id=row["id"], revision=1)
-    wake = """
-import sys
-from datetime import datetime, timezone
-from pathlib import Path
-from ruby.assignments import worker
-worker._closed = lambda data, now: None            # whatever hour the suite runs at
-print(worker.step(Path(sys.argv[1]), lambda: datetime.now(timezone.utc)))
-"""
-    assert core(wake).strip() == "done"
+    assert core(WAKE).strip() == "done"
     row, = client.get(URL, headers=auth).json()["items"]
     assert row["state"] == "waiting" and row["needs"] == [{"quote": "q2", "field": "delivery_fee"}]
     answer = {**row["quotes"][1], "revision": 2, "delivery_fee": "95.50"}
@@ -107,9 +109,33 @@ print(worker.step(Path(sys.argv[1]), lambda: datetime.now(timezone.utc)))
     assert (refused.status_code, refused.json()["code"]) == (409, "stale_revision")
     row, = post(op="answer", id=row["id"], revision=2, quotes=[answer]).json()["items"]
     assert row["state"] == "active" and row["quotes"][1] == answer
-    assert [core(wake).strip() for _ in range(3)] == ["done", "done", "idle"]
+    assert [core(WAKE).strip() for _ in range(3)] == ["done", "done", "idle"]
     row, = client.get(URL, headers=auth).json()["items"]
     assert row["state"] == "compared" and row["checks_used"] == 3
+
+
+def test_a_result_is_revised_and_closed_by_the_person(host, ws):
+    client, auth = host
+
+    def post(**body):
+        return client.post(URL, headers=auth, json={"target_profile": "ruby", **body})
+
+    quotes = [{**q, "delivery_fee": fee} for q, fee in zip(CREATE["quotes"], ("60.00", "95.50"))]
+    key = post(**{**CREATE, "quotes": quotes}).json()["items"][0]["id"]
+    post(op="start", id=key, revision=1)
+    assert [core(WAKE).strip() for _ in range(2)] == ["done", "done"]
+    row, = client.get(URL, headers=auth).json()["items"]
+    assert row["state"] == "compared" and row["result"]["ranking"] == ["q1", "q2"]
+    newer = {**quotes[1], "revision": 2, "goods": "1100.00"}
+    row, = post(op="revise", id=key, revision=2, quotes=[newer]).json()["items"]
+    assert (row["state"], row["result"]) == ("active", None)
+    assert [core(WAKE).strip() for _ in range(3)] == ["done", "done", "idle"]
+    row, = client.get(URL, headers=auth).json()["items"]
+    assert row["result"]["ranking"] == ["q2", "q1"] and row["result"]["totals"]["q2"] == "1271.10"
+    refused = post(op="close", id=key, revision=2)
+    assert (refused.status_code, refused.json()["code"]) == (409, "stale_revision")
+    closed, = post(op="close", id=key, revision=3).json()["items"]
+    assert closed["state"] == "closed" and closed["result"] == row["result"]
 
 
 def test_a_deleted_goal_leaves_the_comparison_and_reveals_nothing(host, ws):

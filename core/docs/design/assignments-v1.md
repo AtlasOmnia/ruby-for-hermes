@@ -10,7 +10,7 @@ there is nothing to start.
 
 **Row.** `id`, `revision` (goes up by one on every press, never by a scheduled step), `state`, `title`, `goal_id`,
 `currency`, `budget`, `deadline`, `stop_on`, `max_checks`, `quotes` (JSON, only the newest version of each), `step`,
-`consent_at` (the last start or answer), `next_wake`, `created_at`, `updated_at`.
+`consent_at` (the last start, answer or revised quote), `next_wake`, `created_at`, `updated_at`.
 A quote is `id, vendor, revision, as_of, currency, goods, delivery_fee, tax, delivers_by`. Amounts are decimal strings
 with two places. `null` means the quote does not state it; it is never zero.
 
@@ -19,16 +19,19 @@ with two places. `null` means the quote does not state it; it is never zero.
 | `create` | | `draft` | all the request fields |
 | `start` | `draft`, `paused` | `active` | `id`, `revision` (the one reviewed) |
 | `answer` | `waiting` | `active` | `id`, `revision` (the one shown), `quotes` (newer versions, same id and vendor) |
+| `revise` | `active`, `waiting`, `compared` | `active` | as `answer` |
 | `pause` | `active` | `paused` | `id` |
-| `cancel` | any | `cancelled`, final | `id` |
+| `close` | `compared` | `closed`, final | `id`, `revision` (the result shown) |
+| `cancel` | any but `closed` | `cancelled`, final | `id` |
 
 - `next_wake` is the place in the queue of active comparisons, not a time to wait for. It is empty in every other state.
-- `stop_on` is the last day Ruby may work on it, by this computer's date. After it, `start` and `answer` are refused
-  (`past_stop`).
+- `stop_on` is the last day Ruby may work on it, by this computer's date. After it, `start`, `answer` and
+  `revise` are refused (`past_stop`).
 - `max_checks` (2 to 100) is a total for the whole comparison, not a daily allowance. A check is one scheduled step, also
-  one that was killed or whose result was dropped. At the limit, `start` and `answer` are refused (`limit_reached`).
-- Pausing twice or cancelling twice changes nothing. A pause or cancel is never refused for an old revision.
-- At most 20 comparisons that are not over.
+  one that was killed or whose result was dropped. At the limit, `start` and `answer` are refused (`limit_reached`), and `revise`
+  already with fewer than the two checks it needs.
+- Pausing, closing or cancelling twice changes nothing. A pause or cancel is never refused for an old revision.
+- At most 20 comparisons that are not over (`closed`, `cancelled`).
 
 **Scheduled steps.** Ruby's mission job (`[ruby-missions m...]`, every 10 minutes) does at most one step per fire, after
 its prep work. The job is still turned on only with `rubyctl missions enable`: a start does not create, enable or resume
@@ -49,11 +52,23 @@ comparison goes first, so they take turns. With none active, a fire changes noth
 - HOLD and closed hours leave the comparison as it is. After a STOP, active comparisons become `paused` at the next
   fire that is allowed to work, and need a new start.
 
+**Result.** What the `compare` step saved is the result: `at`, `decision` (`choose`, or `no_match` when none is within the
+limits), `ranking`, `totals`, `excluded`, and per quote its `sources` (revision and quote date) and `checked` (when Ruby
+worked it out).
+
+- A missing term or another currency is `waiting` and has no result. Ruby never converts a currency.
+- Items show it only while `compared` or `closed`. `revise` takes it back in the same transaction, so there is never more
+  than one, and never one from an older quote. The step rows keep the earlier outputs; no reader shows them.
+- After `revise`, Ruby works out only the revised quote again and ranks all. The other quotes keep their `checked` time.
+- Delivered means shown in Controls; no message is sent. The person may still revise until they press Close.
+- Ruby never closes a comparison. `close` records no choice and changes no goal. HOLD, the stop date and the check limit
+  do not block it.
+
 **Goal link.** `goal_id` must name an existing goal at create. Later only `linked` or `missing` is reported. Titles,
 reasons and notes are never read or copied, so a deleted goal reveals nothing and the comparison goes on. The goals
 switch has no effect.
 
 **Controls.** `GET /assignments` and `POST /assignments` (`target_profile`, `op` and the fields above) both answer
 `{ok, items, scheduled}`, or `{ok: false, code}`. `scheduled` says whether the mission job is registered as on. Items add
-`past_stop`, `checks_used` and, while waiting, `needs` (`quote`, `field`). Ruby runs from the bytes pinned in `ASSIGNMENTS_TRUST`. `needs_assignments` is an
+`past_stop`, `checks_used`, `result` (or null) and, while waiting, `needs` (`quote`, `field`). Ruby runs from the bytes pinned in `ASSIGNMENTS_TRUST`. `needs_assignments` is an
 older Ruby and hides the card. `assignments_unavailable` after a POST means the outcome is not known: read again.

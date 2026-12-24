@@ -570,3 +570,163 @@ def test_worker_through_the_real_scheduler(tmp_path, missions_path):
     assert row["state"] == "compared" and row["checks_used"] == due == 4
     fire(None)
     assert not (ws / "missions").exists()                         # prep was never set up, and still is not
+
+
+# ---------------------------------------------------------------- the result (sourced, dated, one current version)
+
+def offer(key, goods, fee, tax, by, revision=1, as_of="2027-01-04", **over):
+    vendor = {"alder": "Alder Supply", "birch": "Birch Works", "cedar": "Cedar Depot"}[key]
+    return quote(id=key, vendor=vendor, revision=revision, as_of=as_of, goods=goods, delivery_fee=fee, tax=tax,
+                 delivers_by=f"2027-01-{by}", **over)
+
+
+ALDER = offer("alder", "1200.00", "60.00", "75.60", 19)
+BIRCH = offer("birch", "1150.00", "95.50", "74.73", 22)
+CEDAR = offer("cedar", "1335.00", "80.00", "85.00", 20)
+ALDER_2 = offer("alder", "1120.00", "60.00", "70.80", 19, revision=2, as_of="2027-01-06")
+
+
+def finished(data, quotes=(ALDER, BIRCH, CEDAR), **over):
+    """A started comparison after its two steps, at NOW and ten minutes later."""
+    key = started(data, quotes=list(quotes), **over)["id"]
+    assert [wake(data, NOW), wake(data, NOW + TEN)] == ["done", "done"]
+    return item(data, key)
+
+
+# Totals, order and reasons were worked out by hand, not with Ruby's code.
+@pytest.mark.parametrize("quotes, totals, ranking, excluded", [
+    ([ALDER, BIRCH, offer("cedar", "1090.00", "45.25", "68.11", 28)],
+     {"alder": "1335.60", "birch": "1320.23", "cedar": "1203.36"}, ["birch", "alder"], {"cedar": ["late"]}),
+    ([ALDER, BIRCH, CEDAR],                                                    # Cedar is exactly the budget
+     {"alder": "1335.60", "birch": "1320.23", "cedar": "1500.00"}, ["birch", "alder", "cedar"], {}),
+    ([BIRCH, offer("alder", "899.50", "20.00", "30.50", 21)],                  # by amount, not as text
+     {"birch": "1320.23", "alder": "950.00"}, ["alder", "birch"], {}),
+    ([ALDER_2, BIRCH, CEDAR],
+     {"alder": "1250.80", "birch": "1320.23", "cedar": "1500.00"}, ["alder", "birch", "cedar"], {}),
+    ([offer("alder", "1480.00", "60.00", "92.40", 19), {**BIRCH, "delivers_by": "2027-01-25"},
+      offer("cedar", "1600.00", "0.00", "96.00", 29)],
+     {"alder": "1632.40", "birch": "1320.23", "cedar": "1696.00"}, [],
+     {"alder": ["over_budget"], "birch": ["late"], "cedar": ["over_budget", "late"]}),
+])
+def test_result_matches_the_ranking_worked_out_by_hand(ws, quotes, totals, ranking, excluded):
+    row = finished(ws, quotes)
+    assert row["state"] == "compared"
+    got = row["result"]
+    assert (got["totals"], got["ranking"], got["excluded"]) == (totals, ranking, excluded)
+    assert got["decision"] == ("choose" if ranking else "no_match")
+    assert got["at"] == store.iso(NOW + TEN)                                   # dated, and every figure has its source
+    assert got["sources"] == {q["id"]: {"revision": q["revision"], "as_of": q["as_of"]} for q in quotes}
+    assert got["checked"] == dict.fromkeys(totals, store.iso(NOW))
+
+
+def test_result_is_withheld_while_a_fee_is_missing_or_a_currency_differs(ws):
+    for quotes, need in (([ALDER, {**BIRCH, "delivery_fee": None}, CEDAR], "delivery_fee"),
+                         ([ALDER, {**BIRCH, "currency": "EUR"}, CEDAR], "currency")):
+        key = started(ws, quotes=quotes)["id"]
+        assert item(ws, key)["result"] is None
+        assert wake(ws, NOW) == "done" and wake(ws, NOW + TEN) == "idle"
+        row = item(ws, key)
+        assert (row["state"], row["result"], row["needs"]) == ("waiting", None, [{"quote": "birch", "field": need}])
+        items(run(ws, op="answer", id=key, revision=2, quotes=[{**BIRCH, "revision": 2}]))
+        assert [wake(ws, NOW + n * TEN) for n in (2, 3)] == ["done", "done"]
+        assert item(ws, key)["result"]["ranking"] == ["birch", "alder", "cedar"]
+
+
+def test_result_revised_quote_takes_it_back_and_only_that_quote_is_worked_out_again(ws):
+    other = finished(ws)
+    row = finished(ws)
+    key = row["id"]
+    row, = [x for x in items(run(ws, op="revise", id=key, revision=2, quotes=[ALDER_2])) if x["id"] == key]
+    assert (row["state"], row["revision"], row["result"]) == ("active", 3, None)       # the old one no longer counts
+    assert wake(ws, NOW + 5 * TEN) == "done" and item(ws, key)["result"] is None
+    assert wake(ws, NOW + 6 * TEN) == "done"
+    got = item(ws, key)["result"]
+    assert got["ranking"] == ["alder", "birch", "cedar"] and got["totals"]["alder"] == "1250.80"
+    assert got["sources"]["alder"] == {"revision": 2, "as_of": "2027-01-06"} and got["at"] == store.iso(NOW + 6 * TEN)
+    assert got["checked"] == {"alder": store.iso(NOW + 5 * TEN), "birch": store.iso(NOW), "cedar": store.iso(NOW)}
+    assert item(ws, other["id"]) == other
+
+
+def test_result_revised_quote_with_a_missing_amount_waits_again(ws):
+    key = finished(ws)["id"]
+    items(run(ws, op="revise", id=key, revision=2, quotes=[{**ALDER_2, "tax": None}]))
+    assert wake(ws, NOW + 2 * TEN) == "done"
+    row = item(ws, key)
+    assert (row["state"], row["result"], row["needs"]) == ("waiting", None, [{"quote": "alder", "field": "tax"}])
+
+
+@pytest.mark.parametrize("fires", [0, 1])
+def test_result_uses_a_quote_revised_while_ruby_works(ws, monkeypatch, fires):
+    key = started(ws, quotes=[ALDER, BIRCH, CEDAR])["id"]
+    for n in range(fires):
+        assert wake(ws, NOW + n * TEN) == "done"
+    monkeypatch.setattr(worker, "_checkpoint",
+                        lambda name: items(run(ws, op="revise", id=key, revision=2, quotes=[ALDER_2])))
+    assert wake(ws, NOW + 2 * TEN) == "dropped" and item(ws, key)["result"] is None
+    monkeypatch.undo()
+    assert [wake(ws, NOW + n * TEN) for n in (3, 4, 5)] == ["done", "done", "idle"]
+    assert item(ws, key)["result"]["ranking"] == ["alder", "birch", "cedar"]
+
+
+@pytest.mark.parametrize("change, code", [
+    ({"quotes": [ALDER]}, "stale_quote"), ({"revision": 1}, "stale_revision"), ({"quotes": []}, "invalid:quotes"),
+    ({"quotes": [{**ALDER_2, "vendor": "Elm"}]}, "invalid:vendor")])
+def test_result_stays_when_a_stale_or_wrong_revision_arrives(ws, change, code):
+    key = finished(ws, [{**ALDER, "revision": 2}, BIRCH, CEDAR])["id"]
+    before = dump(ws)
+    req = {"op": "revise", "id": key, "revision": 2, "quotes": [{**ALDER_2, "revision": 3}], **change}
+    assert run(ws, **req) == {"ok": False, "code": code} and dump(ws) == before
+
+
+def test_result_is_not_taken_back_without_the_checks_or_time_to_replace_it(ws):
+    key = finished(ws, max_checks=3)["id"]
+    before = dump(ws)
+    req = {"op": "revise", "id": key, "revision": 2, "quotes": [ALDER_2]}
+    assert run(ws, **req) == {"ok": False, "code": "limit_reached"}
+    assert run(ws, **req, now=LATER) == {"ok": False, "code": "past_stop"} and dump(ws) == before
+
+
+def test_result_is_delivered_once(ws, monkeypatch):
+    key = started(ws, quotes=[ALDER, BIRCH, CEDAR])["id"]
+    wake(ws, NOW)
+
+    def late(name):                                             # stuck on the last step while a later fire finishes it
+        monkeypatch.setattr(worker, "_checkpoint", lambda name: None)
+        assert wake(ws, NOW + 2 * TEN) == "done"
+    monkeypatch.setattr(worker, "_checkpoint", late)
+    assert wake(ws, NOW + TEN) == "dropped"
+    assert steps(ws)[1:] == [(key, "compare", "lost"), (key, "compare", "done")]
+    before = dump(ws)
+    assert wake(ws, NOW + 3 * TEN) == "idle" and dump(ws) == before
+    assert item(ws, key)["result"]["at"] == store.iso(NOW + 2 * TEN)
+
+
+def test_result_is_closed_only_by_the_person_and_no_goal_changes(ws):
+    ctx, gid, _ = goal(ws)
+    goals_before = [tuple(r) for table in ("goals", "goal_entries") for r in ctx.conn.execute(f"SELECT * FROM {table}")]
+    row = finished(ws, goal_id=gid)
+    key = row["id"]
+    for n in range(2, 5):                                       # Ruby never closes it herself, however long it takes
+        assert wake(ws, NOW + n * TEN) == "idle"
+    assert item(ws, key, LATER)["state"] == "compared"
+    assert run(ws, op="close", id=key, revision=1) == {"ok": False, "code": "stale_revision"}
+    closed, = items(run(ws, op="close", id=key, revision=2, now=LATER))        # also after the stop date
+    assert closed["state"] == "closed" and closed["result"] == row["result"]
+    before = dump(ws)
+    assert items(run(ws, op="close", id=key, revision=2)) == [{**closed, "past_stop": False}] and dump(ws) == before
+    for req in ({"op": "revise", "revision": 3, "quotes": [ALDER_2]}, {"op": "start", "revision": 3}, {"op": "cancel"}):
+        assert run(ws, id=key, **req) == {"ok": False, "code": "bad_state"}
+    assert wake(ws, NOW + 9 * TEN) == "idle" and dump(ws) == before
+    assert [tuple(r) for table in ("goals", "goal_entries")
+            for r in ctx.conn.execute(f"SELECT * FROM {table}")] == goals_before
+    ctx.conn.close()
+
+
+def test_result_must_exist_before_a_close_and_a_closed_one_frees_its_place(ws, monkeypatch):
+    key = started(ws, quotes=[ALDER, BIRCH, CEDAR])["id"]
+    assert run(ws, op="close", id=key, revision=2) == {"ok": False, "code": "bad_state"}
+    assert [wake(ws, NOW), wake(ws, NOW + TEN)] == ["done", "done"]
+    monkeypatch.setattr(lifecycle, "OPEN_MAX", 1)
+    assert lifecycle.command(ws, request(), now=NOW) == {"ok": False, "code": "too_many"}
+    items(run(ws, op="close", id=key, revision=2))
+    assert [x["state"] for x in items(lifecycle.command(ws, request(), now=NOW))] == ["draft", "closed"]

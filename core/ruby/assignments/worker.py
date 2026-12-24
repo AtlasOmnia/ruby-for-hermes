@@ -58,28 +58,40 @@ def _claim(conn, data, now):
     return None
 
 
-def _compare(row, quotes):
-    totals = {q["id"]: sum(Decimal(q[k]) for k in lifecycle.AMOUNTS) for q in quotes}
-    excluded = {}
-    for q in quotes:
-        why = (["over_budget"] if totals[q["id"]] > Decimal(row["budget"]) else []) \
-            + (["late"] if q["delivers_by"] > row["deadline"] else [])
-        if why:
-            excluded[q["id"]] = why
-    ranked = sorted((totals[q["id"]], q["delivers_by"], q["id"]) for q in quotes if q["id"] not in excluded)
-    return {"totals": {k: str(v) for k, v in totals.items()}, "ranking": [r[2] for r in ranked], "excluded": excluded}
+def _before(conn, row):
+    """What the last finished step of this comparison found, or an empty record."""
+    last = conn.execute("SELECT output FROM assignment_steps WHERE assignment_id = ? AND state = 'done' "
+                        "ORDER BY id DESC LIMIT 1", (row["id"],)).fetchone()
+    return json.loads(last[0]) if last else {"sources": {}, "checked": {}}
 
 
-def _work(row):
-    """``(state, next step, output)`` from the stored quotes alone."""
+def _work(row, before, at):
+    """``(state, next step, output)`` from the stored quotes alone. What an earlier step found for the same version of a
+    quote is kept with its time; only a new version is worked out again."""
     quotes = json.loads(row["quotes"])
     needs = lifecycle.needs(row, quotes)
-    out = {"sources": {q["id"]: {"revision": q["revision"], "as_of": q["as_of"]} for q in quotes}, "needs": needs}
+    out = {"sources": {q["id"]: {"revision": q["revision"], "as_of": q["as_of"]} for q in quotes}, "needs": needs,
+           "totals": {}, "excluded": {}, "checked": {}}
+    for q in quotes:
+        key = q["id"]
+        if any(n["quote"] == key for n in needs):
+            continue
+        if key in before["checked"] and before["sources"][key]["revision"] == q["revision"]:
+            total, why, when = before["totals"][key], before["excluded"].get(key), before["checked"][key]
+        else:
+            total, when = str(sum(Decimal(q[k]) for k in lifecycle.AMOUNTS)), at
+            why = (["over_budget"] if Decimal(total) > Decimal(row["budget"]) else []) \
+                + (["late"] if q["delivers_by"] > row["deadline"] else [])
+        out["totals"][key], out["checked"][key] = total, when
+        if why:
+            out["excluded"][key] = why
     if needs:
         return "waiting", "terms", out
     if row["step"] == "terms":
         return "active", "compare", out
-    return "compared", "compare", {**out, **_compare(row, quotes)}
+    ranked = sorted((Decimal(out["totals"][q["id"]]), q["delivers_by"], q["id"]) for q in quotes
+                    if q["id"] not in out["excluded"])
+    return "compared", "compare", {**out, "ranking": [r[2] for r in ranked]}
 
 
 def _save(conn, data, now, row, key, result):
@@ -110,12 +122,13 @@ def step(data, clock):
             if code:
                 return code
             conn.execute("BEGIN IMMEDIATE")
-            taken = _claim(conn, data, clock())
+            now = clock()
+            taken = _claim(conn, data, now)
             conn.execute("COMMIT")
             if taken is None:
                 return "idle"
             _checkpoint("claimed")
-            result = _work(taken[0])
+            result = _work(taken[0], _before(conn, taken[0]), lifecycle._iso(now))
             conn.execute("BEGIN IMMEDIATE")
             said = _save(conn, data, clock(), *taken, result)
             conn.execute("COMMIT")

@@ -818,6 +818,7 @@ To turn it off, set `"mode": "off"` in `prep.json`. Your answers are kept.
 ### Goals and routines
 
 Open **Goals & routines**. It has up to three parts: **Goals**, **Routines** and **Prep work**.
+Under Goals you can also [compare quotes](#compare-quotes).
 
 To add a goal:
 
@@ -842,6 +843,31 @@ Use the switch beside a routine to pause it or turn it back on. **Edit** and **R
 
 **Prep work** is where Ruby gets things ready before a deadline, such as a meeting packet or a checklist. It stays
 off until it has been [set up](#prep-work) on the computer that runs Ruby. Every change there asks you first.
+
+### Compare quotes
+
+Give Ruby quotes you already have, the most you want to pay and the date you need it by. You get back a dated shortlist.
+Ruby uses only what you typed in: no web search, no AI model. She buys nothing and contacts no one.
+
+1. In **Goals & routines**, under **Compare quotes**, select **New comparison**.
+2. Fill in your limits and 2 to 10 quotes. Leave an amount empty when the quote does not state it; 0 means it is free.
+3. Select **Save draft**, then **Review and start…**. Read what Ruby may use and when she stops, then select **Start**.
+
+Ruby works in her scheduled checks, one step about every 10 minutes and within her hours. If the page says these checks are
+off, turn them on with the command it shows. On Windows, use
+`& "$env:LOCALAPPDATA\hermes\hermes-agent\venv\Scripts\python.exe" core\rubyctl.py missions enable`. In Docker, use the
+Python and the `--hermes-home` option from the [Linux guide](LINUX.md). The same checks run Prep work, if you turned that on.
+
+- **Needs your answer:** a quote leaves something out. Ruby ranks nothing until you select **Answer…** and fill it in. She
+  does not convert currencies: get those amounts in the currency of your comparison.
+- **Result ready:** the quotes within your limits, lowest total first, and why others are left out. Each line shows the date
+  and version of its quote. Ruby compares price and arrival only, not quality. The result appears on this page; no message is sent.
+- **Revise a quote…:** for a newer version from a vendor. The old result disappears at once, and a new one follows after two
+  checks.
+- **Close comparison…:** when you have decided. Ruby never closes one herself, and never marks a linked goal as done.
+
+You can pause while Ruby is working, and cancel at any time before the result. Limits can't be changed after you save the
+draft; start a new comparison instead. After a STOP, a comparison Ruby was working on is paused until you continue it.
 
 ### Tell Ruby what to bring up
 

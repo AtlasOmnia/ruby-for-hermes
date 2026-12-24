@@ -354,6 +354,10 @@ Add `--hermes-home <dir>` for a Hermes home other than the default. Registration
 Missed fires are not caught up. A packet that is ready produces one content-free line in the job output (`ruby
 missions: 1 packet(s) ready; open them with the local mission CLI`); its text is only ever shown by `read`.
 
+The same job also works on [quote comparisons](USER-GUIDE.md#compare-quotes) you started in Ruby Controls, one step per
+fire. They need this job, but not prep work: neither one turns the other on. `missions disable` stops the scheduled steps of both.
+The `comparison` packets described here are different: they read a catalog and do not apply a budget or an arrival date.
+
 ## Reviewing, correcting and learning
 
 - **Open**: `inspect` and `read`, as in the example. The Controls app shows each mission's state and kind, and lets

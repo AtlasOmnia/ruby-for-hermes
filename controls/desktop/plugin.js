@@ -565,6 +565,9 @@ const CSS = `
 .rc .rc-cq-quote>div{display:flex;flex-direction:column;gap:3px;min-width:0}
 .rc .rc-cq-quote input{min-width:0;width:100%;box-sizing:border-box;min-height:34px;padding:6px 9px;border:1px solid var(--ui-stroke-secondary);border-radius:6px;background:var(--ui-bg-editor);color:var(--ui-text-primary);font:inherit}
 .rc .rc-cq-scroll{overflow-x:auto}
+.rc ol.rc-list{margin:4px 0 0;padding-left:22px;overflow-wrap:anywhere}
+.rc [data-rc=assignment-result]{display:flex;flex-direction:column;gap:6px}
+.rc [data-rc=assignment-result] p{margin:0}
 .rc .rc-b2-list{list-style:none;margin:8px 0 0;padding:0}
 .rc .rc-b2-item{display:flex;flex-direction:column;gap:8px;margin:0;padding:12px 0;border-top:1px solid var(--ui-stroke-tertiary)}
 .rc .rc-b2-list>.rc-b2-item:first-child{border-top:0;padding-top:4px}
@@ -3720,12 +3723,12 @@ function GoalDetail({ desc, d, ro, busy, run, slot, titles }) {
 // out. GET /assignments lists them, again at each poll; every press is one POST that answers with the new list.
 // An older Ruby or backend has no such route: nothing is drawn and it is not asked again.
 const CQ_STATE = { draft: ['Not started', 'none'], active: ['Started', 'ok'], waiting: ['Needs your answer', 'warn'], paused: ['Paused', 'warn'],
-  compared: ['Compared', 'ok'], cancelled: ['Cancelled', 'none'] }
+  compared: ['Result ready', 'ok'], closed: ['Closed', 'none'], cancelled: ['Cancelled', 'none'] }
 const CQ_FIELD = { title: 'what you are comparing', budget: 'the most you want to pay', currency: 'the currency', deadline: 'the date you need it by',
   stop_on: 'the date to stop', max_checks: 'the number of checks', quotes: 'the quotes', vendor: 'a vendor', as_of: 'the date of a quote', goods: 'a goods amount',
   delivery_fee: 'a delivery fee', tax: 'a tax amount', delivers_by: 'an arrival date' }
 const CQ_CODE = { stale_revision: 'It changed in Ruby since you opened it.', bad_state: 'It has already moved on.', not_found: 'Ruby no longer has it.',
-  goal_not_found: 'That goal no longer exists.', past_stop: 'Its stop date has passed.', limit_reached: 'Ruby has used all its checks.', stale_quote: 'Ruby already has a newer version of that quote.', too_many: 'You have 20 open comparisons. Cancel one first.',
+  goal_not_found: 'That goal no longer exists.', past_stop: 'Its stop date has passed.', limit_reached: 'Ruby does not have enough checks left.', stale_quote: 'Ruby already has a newer version of that quote.', too_many: 'You have 20 open comparisons. Close or cancel one first.',
   no_store: 'Ruby has not run in this profile yet.', store_busy: 'Ruby was busy. Try again in a moment.' }
 const cqUnknown = (x) => x.status === 0 || x.code === 'error' || x.code === 'assignments_unavailable'
 const cqWhy = (code) => {
@@ -3800,6 +3803,44 @@ function AssignmentAnswer({ x, busy, blocked, boxRef, onSave, onClose }) {
     e('div', { className: 'rc-row' },
       e('button', { type: 'button', 'data-kind': 'primary', disabled: busy || blocked || !given.length || !day, onClick: save }, 'Save and continue'),
       e('button', { type: 'button', disabled: busy, onClick: onClose }, 'Not now')))
+}
+
+// A newer version of one quote. Ruby works out that quote again and ranks all of them again; the other quotes stay as read.
+function AssignmentRevise({ x, busy, blocked, boxRef, onSave, onClose }) {
+  const filled = (q) => ({ id: q.id, as_of: cqToday(), delivers_by: q.delivers_by || '', ...Object.fromEntries(CQ_AMOUNTS.map((k) => [k, q.currency === x.currency && q[k] !== null ? q[k] : ''])) })
+  const [f, setF, fb] = useForm(() => filled(x.quotes[0]))
+  const q = x.quotes.find((n) => n.id === f.id)
+  const save = () => onSave([{ ...q, revision: q.revision + 1, currency: x.currency, as_of: f.as_of, ...Object.fromEntries([...CQ_AMOUNTS, 'delivers_by'].map((k) => [k, f[k].trim() || null])) }])
+  return e('div', { className: 'rc-confirm', role: 'group', 'aria-label': 'Revise a quote', 'data-rc': 'assignment-revise', 'data-tone': 'info', tabIndex: -1, ref: boxRef },
+    e('div', { className: 'rc-form' }, e('label', { htmlFor: `rc-cq-which-${x.id}` }, 'Which quote changed?'),
+      e('select', { id: `rc-cq-which-${x.id}`, value: f.id, onChange: (ev) => setF(filled(x.quotes.find((n) => n.id === ev.target.value))) }, ...x.quotes.map((n) => e('option', { key: n.id, value: n.id }, n.vendor)))),
+    e('fieldset', { className: 'rc-cq-quote' }, e('legend', null, `${q.vendor}: the new version, in ${x.currency}`),
+      ...CQ_COLS.filter(([k]) => k !== 'vendor').map(([k, name, label, type]) => e('div', { key: k }, e('span', { 'aria-hidden': 'true', className: 'rc-muted' }, label),
+        e('input', { type, 'aria-label': `New version: ${name}`, maxLength: type === 'text' ? 80 : undefined, ...fb(k) })))),
+    e('p', { className: 'rc-muted' }, `${x.result ? 'When you save, the result you see is taken back. ' : ''}Ruby works out this quote again and ranks all of them again, in two checks. Leave empty what the new version does not state.`),
+    e('div', { className: 'rc-row' },
+      e('button', { type: 'button', 'data-kind': 'primary', disabled: busy || blocked || !f.as_of, onClick: save }, 'Save and compare again'),
+      e('button', { type: 'button', disabled: busy, onClick: onClose }, 'Not now')))
+}
+
+// The one current result: when, which quotes and why, from which version of each quote, and what is left to the person.
+const CQ_OUT = { over_budget: 'costs more than you want to pay', late: 'arrives too late' }
+function AssignmentResult({ x }) {
+  const r = x.result
+  const line = (id) => {
+    const q = x.quotes.find((n) => n.id === id), s = r.sources[id]
+    return [e('strong', { key: 'v' }, q.vendor), `: ${r.totals[id]} ${x.currency} in total (${q.goods} goods, ${q.delivery_fee} delivery, ${q.tax} tax), arrives ${bDate(q.delivers_by)}. `,
+      e('span', { key: 's', className: 'rc-muted' }, `From the quote of ${bDate(s.as_of)}${s.revision > 1 ? `, version ${s.revision}` : ''}, checked ${bStamp(r.checked[id])}.`)]
+  }
+  const out = x.quotes.filter((q) => r.excluded[q.id])
+  return e('div', { 'data-rc': 'assignment-result' },
+    e('p', null, e('strong', null, `Result of ${bDate(r.at)}`), `: ${r.ranking.length ? `${r.ranking.length} of ${x.quotes.length} quotes within your limits${r.ranking.length > 1 ? ', lowest total first' : ''}.` : 'no quote is within your limits.'}`),
+    r.ranking.length ? e('ol', { className: 'rc-list' }, ...r.ranking.map((id) => e('li', { key: id }, ...line(id)))) : null,
+    out.length ? e('p', null, 'Left out:') : null,
+    out.length ? e('ul', { className: 'rc-list' }, ...out.map((q) => e('li', { key: q.id }, ...line(q.id), ` It ${r.excluded[q.id].map((w) => CQ_OUT[w] || w).join(' and ')}.`))) : null,
+    x.state === 'compared' ? e('p', { 'data-rc': 'assignment-decision' }, r.decision === 'choose'
+      ? 'Your decision: which quote to take, if any. Ruby compared only price and arrival. Close this when you have decided.'
+      : 'Your decision: enter a better version of a quote, or close this and start a new comparison with other limits.') : null)
 }
 
 export function AssignmentsPanel({ ctx, goals = null, api = null }) {
@@ -3879,13 +3920,17 @@ export function AssignmentsPanel({ ctx, goals = null, api = null }) {
     const [text, tone] = Object.hasOwn(CQ_STATE, x.state) ? CQ_STATE[x.state] : ['Unknown state', 'warn']
     const idle = x.state === 'draft' || x.state === 'paused'
     const mine = ask && ask.id === x.id ? ask : null
+    const review = (op) => () => { setMsg(null); setAsk({ id: x.id, op, revision: x.revision }) }
+    const revisable = ['active', 'waiting', 'compared'].includes(x.state) && !x.past_stop && x.checks_used + 2 <= x.max_checks
     const over = !['draft', 'active', 'waiting', 'paused'].includes(x.state) ? null : x.past_stop ? 'The stop date has passed'
       : x.checks_used >= x.max_checks ? `Ruby has used all ${x.max_checks} checks` : null
     return e('li', { key: x.id, className: 'rc-b2-item', 'data-assignment': x.id, 'data-state': x.state },
       e('div', { className: 'rc-b2-line' }, e('div', { className: 'rc-b2-text' }, e('strong', null, x.title)), over && !idle ? uiPill('Stopped', { tone: 'warn' }) : uiPill(text, { tone })),
       e('p', { className: 'rc-muted' }, `Up to ${x.budget} ${x.currency}, needed by ${bDate(x.deadline)}. Ruby stops after ${bDate(x.stop_on)} or ${bCount(x.max_checks, 'check')}${x.checks_used ? ` (${x.checks_used} used)` : ''}.`),
       x.state === 'waiting' ? e('p', null, `Ruby cannot compare these yet. Still missing: ${cqGroups(x).map((g) => `${g.q.vendor} (${g.foreign ? `amounts in ${x.currency}` : g.fields.map(([, name]) => name).join(', ')})`).join('; ')}.`) : null,
+      x.result ? e(AssignmentResult, { x }) : null,
       x.goal ? e('p', { className: 'rc-muted' }, goalText(x.goal)) : null,
+      x.state === 'compared' && !revisable ? e('p', { className: 'rc-muted' }, `${x.past_stop ? 'The stop date has passed' : 'Too few checks are left'}, so Ruby cannot compare a revised quote here.`) : null,
       over ? e('p', null, `${over}, so ${idle ? 'this can no longer be started' : 'Ruby no longer works on this'}.`) : null,
       e('details', { className: 'rc-b2-more' }, e('summary', null, `The ${x.quotes.length} quotes you entered`),
         e('div', { className: 'rc-cq-scroll' }, e('table', { className: 'rc-table' },
@@ -3894,16 +3939,23 @@ export function AssignmentsPanel({ ctx, goals = null, api = null }) {
             ...['goods', 'delivery_fee', 'tax'].map((k) => e('td', { key: k }, q[k] === null ? 'not stated' : `${q[k]} ${q.currency}`)),
             e('td', null, q.delivers_by === null ? 'not stated' : bDate(q.delivers_by)))))))),
       mine ? null : e('div', { className: 'rc-row rc-actions' },
-        idle ? e('button', { type: 'button', 'data-kind': 'primary', disabled: locked || !!over, onClick: () => { setMsg(null); setAsk({ id: x.id, op: 'start', revision: x.revision }) } },
+        idle ? e('button', { type: 'button', 'data-kind': 'primary', disabled: locked || !!over, onClick: review('start') },
           x.state === 'draft' ? 'Review and start\u2026' : 'Review and continue\u2026') : null,
-        x.state === 'waiting' && !over ? e('button', { type: 'button', 'data-kind': 'primary', disabled: locked, onClick: () => { setMsg(null); setAsk({ id: x.id, op: 'answer', revision: x.revision }) } }, 'Answer\u2026') : null,
+        x.state === 'waiting' && !over ? e('button', { type: 'button', 'data-kind': 'primary', disabled: locked, onClick: review('answer') }, 'Answer\u2026') : null,
+        x.state === 'compared' ? e('button', { type: 'button', 'data-kind': 'primary', disabled: locked, onClick: review('close') }, 'Close comparison\u2026') : null,
+        revisable ? e('button', { type: 'button', disabled: locked, onClick: review('revise') }, 'Revise a quote\u2026') : null,
         x.state === 'active' ? e('button', { type: 'button', disabled: locked, onClick: () => send('pause', { id: x.id }) }, 'Pause') : null,
-        x.state !== 'cancelled' ? e('button', { type: 'button', disabled: locked, onClick: () => { setMsg(null); setAsk({ id: x.id, op: 'cancel' }) } }, 'Cancel comparison\u2026') : null),
+        !['compared', 'closed', 'cancelled'].includes(x.state) ? e('button', { type: 'button', disabled: locked, onClick: review('cancel') }, 'Cancel comparison\u2026') : null),
       mine && mine.op === 'start' ? uiConfirm({ label: 'Review this comparison', name: 'assignment-start', title: x.state === 'draft' ? 'Start this comparison?' : 'Continue this comparison?',
         lines: assignmentReview(x), confirmLabel: x.state === 'draft' ? 'Start' : 'Continue', cancelLabel: 'Not now', busy, boxRef, blocked: mine.revision !== x.revision,
         onConfirm: () => send('start', { id: x.id, revision: mine.revision }), onCancel: () => setAsk(null) }) : null,
       mine && mine.op === 'answer' ? e(AssignmentAnswer, { x, busy, boxRef, blocked: mine.revision !== x.revision,
         onSave: (quotes) => send('answer', { id: x.id, revision: mine.revision, quotes }), onClose: () => setAsk(null) }) : null,
+      mine && mine.op === 'revise' ? e(AssignmentRevise, { x, busy, boxRef, blocked: mine.revision !== x.revision,
+        onSave: (quotes) => send('revise', { id: x.id, revision: mine.revision, quotes }), onClose: () => setAsk(null) }) : null,
+      mine && mine.op === 'close' ? uiConfirm({ label: 'Close this comparison', name: 'assignment-close', title: 'Close this comparison?', tone: 'info',
+        lines: ['The result stays in this list. Quotes can no longer be revised.', 'Ruby orders nothing and does not mark a goal as done.'], confirmLabel: 'Yes, close it', cancelLabel: 'Not yet', busy, boxRef, blocked: mine.revision !== x.revision,
+        onConfirm: () => send('close', { id: x.id, revision: mine.revision }), onCancel: () => setAsk(null) }) : null,
       mine && mine.op === 'cancel' ? uiConfirm({ label: 'Cancel this comparison', name: 'assignment-cancel', title: 'Cancel this comparison?', tone: 'bad', danger: true,
         lines: ['Ruby stops working on it. It stays in this list and cannot be started again.'], confirmLabel: 'Yes, cancel it', cancelLabel: 'Keep it', busy, boxRef,
         onConfirm: () => send('cancel', { id: x.id }), onCancel: () => setAsk(null) }) : null)

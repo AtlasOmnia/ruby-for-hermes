@@ -20,7 +20,7 @@ let open = null
 async function mount(over = {}) {
   sdk.host.state.profile.set('ruby')
   const m = { items: over.items || [], posts: [], reads: 0, fail: null }
-  const NEXT = { start: 'active', answer: 'active', pause: 'paused', cancel: 'cancelled' }
+  const NEXT = { start: 'active', answer: 'active', revise: 'active', pause: 'paused', close: 'closed', cancel: 'cancelled' }
   const api = m.api = { current: null }
   const ctx = { rest: async (path, opts = {}) => {
     assert.equal(path, '/assignments')
@@ -29,7 +29,7 @@ async function mount(over = {}) {
     if (m.fail) throw new Error(m.fail)
     const { op, target_profile: _, ...f } = opts.body
     m.items = op === 'create' ? [row({ ...f, budget: Number(f.budget).toFixed(2), goal: f.goal_id ? { id: f.goal_id, state: 'linked' } : null }), ...m.items]
-      : m.items.map((x) => (x.id === f.id ? { ...x, state: NEXT[op], revision: x.revision + 1 } : x))
+      : m.items.map((x) => (x.id === f.id ? { ...x, state: NEXT[op], revision: x.revision + 1, result: op === 'close' ? x.result : null } : x))
     return { ok: true, items: m.items }
   } }
   m.el = document.createElement('div'); document.body.append(m.el); const root = createRoot(m.el)
@@ -208,4 +208,72 @@ test('Another profile sees nothing', async () => {
   const m = await mount({ items: [row()] })
   await act(async () => sdk.host.state.profile.set('other'))
   assert.equal(m.el.textContent, '')
+})
+
+const RESULT = { at: '2027-01-07T15:10:00+00:00', decision: 'choose', ranking: ['q2', 'q1'], totals: { q1: '1335.60', q2: '1320.23', q3: '1203.36' }, excluded: { q3: ['late'] },
+  sources: { q1: { revision: 1, as_of: '2027-01-04' }, q2: { revision: 2, as_of: '2027-01-06' }, q3: { revision: 1, as_of: '2027-01-04' } }, checked: { q1: '2027-01-07T15:00:00+00:00', q2: '2027-01-07T15:00:00+00:00', q3: '2027-01-07T15:00:00+00:00' } }
+const compared = (over = {}) => row({ state: 'compared', revision: 2, checks_used: 2, result: RESULT, goal: { id: 4, state: 'linked' },
+  quotes: [Q('q1', 'Alder Supply'), Q('q2', 'Birch Works', { revision: 2, as_of: '2027-01-06', goods: '1150.00', delivery_fee: '95.50', tax: '74.73', delivers_by: '2027-01-22' }), Q('q3', 'Cedar Depot', { goods: '1090.00', delivery_fee: '45.25', tax: '68.11', delivers_by: '2027-01-28' })], ...over })
+const result = (el) => el.querySelector('[data-rc=assignment-result]')
+
+test('The result is dated, says where each figure is from, why a quote is out and what is left to decide', async () => {
+  const { el } = await mount({ items: [compared()] })
+  assert.equal(el.querySelectorAll('[data-rc=assignment-result]').length, 1)
+  const text = result(el).textContent
+  assert.match(text, /Result of Jan 7, 2027: 2 of 3 quotes within your limits, lowest total first/)
+  const ranked = [...result(el).querySelectorAll('ol li')].map((n) => n.textContent)
+  assert.match(ranked[0], /^Birch Works: 1320\.23 USD in total \(1150\.00 goods, 95\.50 delivery, 74\.73 tax\), arrives Jan 22, 2027\. From the quote of Jan 6, 2027, version 2, checked Jan 7, 2027/)
+  assert.match(ranked[1], /^Alder Supply: 1335\.60 USD.*From the quote of Jan 4, 2027, checked/); assert.equal(ranked.length, 2)
+  assert.match(result(el).querySelector(':scope > ul li').textContent, /^Cedar Depot: 1203\.36 USD.* It arrives too late\.$/)
+  assert.match(el.querySelector('[data-rc=assignment-decision]').textContent, /Your decision: which quote to take/)
+})
+
+test('No match and no result are said as they are', async () => {
+  const { el } = await mount({ items: [compared({ result: { ...RESULT, decision: 'no_match', ranking: [], excluded: { q1: ['over_budget'], q2: ['late'], q3: ['over_budget', 'late'] } } }), waiting({ id: 2, result: null })] })
+  assert.match(result(el).textContent, /no quote is within your limits/); assert.ok(!result(el).querySelector('ol'))
+  assert.match(result(el).textContent, /It costs more than you want to pay and arrives too late\./)
+  assert.match(el.querySelector('[data-rc=assignment-decision]').textContent, /better version of a quote/)
+  assert.equal(el.querySelectorAll('[data-rc=assignment-result]').length, 1)
+})
+
+test('Closing is asked for, sends the result that was read, and marks no goal as done', async () => {
+  const { el, posts } = await mount({ items: [compared()] })
+  assert.ok(!button(el, 'Cancel comparison…')); assert.ok(!button(el, 'Pause'))
+  await click(button(el, 'Close comparison…')); assert.equal(posts.length, 0)
+  assert.match(el.querySelector('[data-rc=confirm-assignment-close]').textContent, /does not mark a goal as done/)
+  await click(button(el, 'Yes, close it'))
+  assert.deepEqual(posts, [{ target_profile: 'ruby', op: 'close', id: 1, revision: 2 }]); assert.equal(state(el), 'closed')
+  assert.ok(result(el)); assert.ok(!el.querySelector('[data-rc=assignment-decision]'))
+  for (const gone of ['Close comparison…', 'Revise a quote…', 'Cancel comparison…', 'Review and start…']) assert.ok(!button(el, gone))
+  assert.match(el.textContent, /Part of your goal: Furnish the studio/)
+})
+
+test('A revised quote starts from what is known, sends one newer version and takes the result back', async () => {
+  const { el, posts } = await mount({ items: [compared()] })
+  await click(button(el, 'Revise a quote…'))
+  assert.match(el.querySelector('[data-rc=assignment-revise]').textContent, /the result you see is taken back/)
+  await type(el, 'Which quote changed?', 'q2')
+  assert.equal(el.querySelector('[aria-label="New version: goods"]').value, '1150.00')
+  await type(el, 'New version: goods', '1100'); await type(el, 'New version: tax', ''); await type(el, 'New version: date of the quote', '2027-01-07')
+  await click(button(el, 'Save and compare again'))
+  assert.deepEqual(posts, [{ target_profile: 'ruby', op: 'revise', id: 1, revision: 2, quotes: [Q('q2', 'Birch Works', { revision: 3, as_of: '2027-01-07', goods: '1100', delivery_fee: '95.50', tax: null, delivers_by: '2027-01-22' })] }])
+  assert.equal(state(el), 'active'); assert.ok(!result(el)); assert.ok(!el.querySelector('[data-rc=assignment-revise]'))
+})
+
+test('A quote can be revised while Ruby works or waits, not without the two checks or days it needs', async () => {
+  for (const [over, can] of [[{ state: 'active' }, true], [{ state: 'waiting', needs: [{ quote: 'q2', field: 'delivery_fee' }] }, true], [{ state: 'draft' }, false], [{ state: 'paused' }, false], [{ state: 'closed' }, false],
+    [{ state: 'compared', checks_used: 8 }, true], [{ state: 'compared', checks_used: 9 }, false], [{ state: 'compared', past_stop: true }, false]]) {
+    const m = await mount({ items: [compared({ result: null, ...over })] })
+    assert.equal(!!button(m.el, 'Revise a quote…'), can, JSON.stringify(over))
+    if (over.state === 'compared') { assert.equal(/cannot compare a revised quote here/.test(m.el.textContent), !can); assert.ok(button(m.el, 'Close comparison…')) }
+    await open(); open = null
+  }
+})
+
+test('A result that moved on while a box was open cannot be closed or revised from it', async () => {
+  for (const [opens, yes] of [['Close comparison…', 'Yes, close it'], ['Revise a quote…', 'Save and compare again']]) {
+    const m = await mount({ items: [compared()] })
+    await click(button(m.el, opens)); m.items = [compared({ revision: 4 })]; await poll(m)
+    assert.ok(button(m.el, yes).disabled); assert.equal(m.posts.length, 0); await open(); open = null
+  }
 })
