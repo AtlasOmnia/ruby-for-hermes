@@ -17,3 +17,7 @@ contract/controls-contract-v5-prep.md
 contract/controls-contract-v5-prep-offers.md
 contract/controls-contract-v5-conversations.md
 contract/controls-collectors-setup-v1.md
+contract/controls-contract-v5-dayplan-picks.md
+contract/controls-work-channels-v1.md
+contract/controls-contract-v5-calendar.md
+contract/controls-relay-v1.md

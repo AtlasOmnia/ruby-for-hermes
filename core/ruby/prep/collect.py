@@ -110,6 +110,42 @@ def load_city(data) -> str | None:
     return doc["city"] if pp.check_param("city", doc["city"]) is None else None
 
 
+# ---------------------------------------------------------------- the user's own web-lookup switch (#37)
+
+LOOKUPS_KEY = "web_lookups"     # config.json: {"on": bool, "set_by", "set_at"}; absent = never chosen
+
+
+def lookups_choice(data) -> bool | None:
+    """The user's web-lookup switch: True / False, or None when never chosen (then the earlier rule applies: lookups
+    rode on Todoist changes at ``ask``, so an existing setup keeps exactly what it had). Any doubt reads as off."""
+    from .. import paths
+    try:
+        raw = paths._read_config(Path(data))
+    except (paths.ConfigError, OSError):
+        return False
+    if LOOKUPS_KEY not in raw:
+        return None
+    block = raw[LOOKUPS_KEY]
+    return block["on"] if isinstance(block, dict) and type(block.get("on")) is bool else False
+
+
+def set_lookups(data, on: bool, *, by: str, now: datetime) -> dict:
+    """Turn web lookups on or off (``rubyctl lookups on|off``). Stamped and logged like the other switches. It needs
+    no task list and no ``ruby-hands``; lookups still need the ``ruby-prep`` profile to search."""
+    from .. import paths
+    if type(on) is not bool or not str(by or "").strip() or now.tzinfo is None:
+        raise ValueError("lookups switch needs on/off, a non-empty 'by' and an aware time")
+    d = Path(data)
+    d.mkdir(parents=True, exist_ok=True)
+    raw = paths._read_config(d)
+    at = now.isoformat(timespec="seconds")
+    raw[LOOKUPS_KEY] = {"on": on, "set_by": str(by).strip(), "set_at": at}
+    paths._write_config(d, raw)
+    paths._history(d, {"at": at, "web_lookups": "on" if on else "off", "by": raw[LOOKUPS_KEY]["set_by"],
+                       "via": "rubyctl"})
+    return raw[LOOKUPS_KEY]
+
+
 # ---------------------------------------------------------------- issue (the authenticated reply only)
 
 def issue_request(conn, data, *, item: dict, params: dict, source, now: datetime, shown_sha256: str,

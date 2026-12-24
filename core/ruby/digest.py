@@ -159,7 +159,7 @@ def silent_line(row) -> str:
 
 def _offer_context(conn, offer) -> tuple[dict, list]:
     snap = store.get_snapshot(conn, offer["tick_id"])
-    records = snap["records"] if snap else []
+    records = [r for r in (snap["records"] if snap else []) if r.get("withheld") is not True]   # #38: as rendered
     item = next((r for r in records if r.get("ref") == offer["item_ref"]), None) or {"lane": offer["lane"]}
     return item, records
 
@@ -188,7 +188,8 @@ def _ok_line(text: str) -> bool:
     return "\n" not in text and "\r" not in text and len(text) <= sender.MAX_TEXT
 
 
-def compose(conn, now: datetime, cfg: dict, silent_samples: int | None = None, *, rhythm_only: bool = False) -> dict:
+def compose(conn, now: datetime, cfg: dict, silent_samples: int | None = None, *, rhythm_only: bool = False,
+            keep=None) -> dict:
     """-> {"items": [(kind, offer_id, tick_id, tag, text, rhythm_run_id)], "skipped_validator": n, "not_shown": n,
     "budget": n}. S15a: shadow Daily Rhythm runs are one line each (kind ``rhythm``), placed with the would-send
     offers; ``rhythm_only`` (Ruby in pilot) composes just those. S16b: shadow Day Driver plans add one line each
@@ -216,6 +217,8 @@ def compose(conn, now: datetime, cfg: dict, silent_samples: int | None = None, *
             skipped += 1
             continue
         offers.append((o["kind"], o["id"], o["tick_id"], o["tag"], line, None))
+    if keep is not None:   # #38: lines the digest's route may not carry are left out before the budget is shared
+        offers = [o for o in offers if keep(o[0], o[1], o[5])]
     samples = []
     for row in _silent_candidates(conn, since, k) if k > 0 else []:
         line = silent_line(row)
@@ -270,6 +273,36 @@ def _work_line(conn, kind, offer_id, pk) -> bool:
     return False
 
 
+def _local_line(conn, kind, offer_id, pk) -> bool:
+    """#38: does this line derive from a ``local_only`` record or fact (kept on iMessage whatever the WORK setting)?
+    From stored provenance only; an earlier message of unknown taint, no snapshot or an error = yes (fail closed).
+    Day-plan lines are code-built from block titles, where a local-only block is a pointer."""
+    try:
+        if offer_id is not None:
+            row = conn.execute("SELECT lane, tick_id FROM offers WHERE id = ?", (offer_id,)).fetchone()
+            if row is None or not row["tick_id"]:
+                return True
+            for (state,) in conn.execute("SELECT state FROM offer_topics WHERE offer_id = ?", (offer_id,)):
+                if json.loads(state or "{}").get("u"):
+                    return True
+            snap = store.get_snapshot(conn, row["tick_id"])
+        elif kind == "rhythm" and pk is not None:
+            row = conn.execute("SELECT run_id, items, clear_day FROM rhythm_runs WHERE id = ?", (pk,)).fetchone()
+            if row is None:
+                return True
+            if row["clear_day"] and not (json.loads(row["items"]) if row["items"] else []):
+                return False
+            snap = store.get_snapshot(conn, f"rhythm-{row['run_id']}")
+        else:
+            return False
+        if snap is None:
+            return True
+        return any(isinstance(x, dict) and x.get("local_only") and x.get("withheld") is not True   # #38: never shown
+                   for x in list(snap.get("records") or []) + list(snap.get("facts") or []))
+    except Exception:  # noqa: BLE001
+        return True
+
+
 def _claim(conn, kind, offer_id, tick_id, text, now: datetime, rhythm_run_id=None) -> int:
     """``rhythm_run_id`` is the compose item's 6th field: the rhythm run pk, or the day-plan pk for kind ``dayplan``."""
     nowiso = store.iso(now)
@@ -290,7 +323,7 @@ def run(conn, data: Path, now: datetime, *, trigger: str, transport, creds=None,
     data = Path(data)
     from . import controls
     from . import provider_runtime
-    if provider_runtime.messages_fenced(data):
+    if provider_runtime.surface_reason(data, "digest"):   # #38: the one setting (Runtime.channel_reason)
         return {"outcome": "held", "posted": 0, "unconfirmed": 0, "skipped_validator": 0, "not_shown": 0}
     if controls.effective(data, now).fail_closed:     # safety4: invalid v4 settings -> nothing composed or posted
         return {"outcome": "settings_invalid", "posted": 0, "unconfirmed": 0, "skipped_validator": 0, "not_shown": 0}
@@ -308,19 +341,29 @@ def _run(conn, data: Path, now: datetime, *, trigger, transport, creds, report, 
         cfg = cfg or load_config(data)
     except (paths.ConfigError, ConfigError):
         return {**out, "outcome": "config_invalid"}
+    from . import work_channels
+    carry = work_channels.carry(data, conn=conn, transport=transport) if creds is None else work_channels.Carry(
+        legacy=True)   # an injected creds object is the caller's own channel (as before)
+
+    def keep(kind, offer_id, pk) -> bool:
+        if carry.legacy or not _work_line(conn, kind, offer_id, pk):
+            return True
+        return carry.work and not _local_line(conn, kind, offer_id, pk)
+    keep = None if carry.legacy else keep
     if mode != "shadow":  # S15a: in pilot only shadow Daily Rhythm lines are reviewed here
-        plan = compose(conn, now, cfg, silent_samples, rhythm_only=True)
+        plan = compose(conn, now, cfg, silent_samples, rhythm_only=True, keep=keep)
         if not plan["items"]:
             return {**out, "outcome": "not_shadow"}
         report = report or sender.default_reporter(conn, now)
     else:
         report = report or sender.default_reporter(conn, now)
         sender.sweep(conn, now, report=report)
-        plan = compose(conn, now, cfg, silent_samples)
+        plan = compose(conn, now, cfg, silent_samples, keep=keep)
     out.update(skipped_validator=plan["skipped_validator"], not_shown=plan["not_shown"])
     if plan["items"] and creds is None:
         try:
-            creds = sender.load_credentials(paths.profile_home(data))
+            creds = (work_channels.route_credentials(carry.route) if carry.only_route
+                     else sender.load_credentials(paths.profile_home(data)))
         except sender.CredentialsError:
             report("digest", "no_credentials")
             out["outcome"] = "no_credentials"
@@ -351,8 +394,14 @@ def _run(conn, data: Path, now: datetime, *, trigger, transport, creds, report, 
         except Exception:  # noqa: BLE001 — no durable claim, no send
             report(f"digest:{tag}", "claim_failed")
             continue
-        res = sender.send_text(creds, text, transport, timeout, now=now, data=data, conn=conn,
-                               imessage_only=_work_line(conn, kind, offer_id, rhythm_run_id))
+        work = _work_line(conn, kind, offer_id, rhythm_run_id)
+        via = carry.via(work)     # #38: a WORK line on the route that may carry it (grant read again there)
+        if via is not None:
+            res = sender.send_on_route(via, text, transport, timeout, work=work, now=now, data=data,
+                                       ref=f"digest:{iid}", conn=conn)
+        else:
+            res = sender.send_text(creds, text, transport, timeout, now=now, data=data, conn=conn,
+                                   imessage_only=work)
         if res.state == "held":    # R6 r2, owner decision 3: a WORK line iMessage could not take -- known unsent: drop the
             conn.execute("DELETE FROM digest_items WHERE id = ?", (iid,))   # claim so a later digest may show it
             if own_claim:          # R6 r3 (finding 6): and give its budget slot back; when that was the run's reserved

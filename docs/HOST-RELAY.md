@@ -20,6 +20,132 @@ and adding `--hermes-home <root>` for a non-default Hermes home:
 export HERMES_PY="$HOME/.hermes/hermes-agent/venv/bin/python"
 ```
 
+## Through your main assistant (Ruby Controls)
+
+If your main assistant is another Hermes profile on this computer, Ruby ships a ready-made plugin for it,
+`ruby_relay`. You set it up in Ruby Controls on the **Speak through your main assistant** card:
+
+1. Choose the assistant (a Hermes profile on this computer) from the list.
+2. Press **Install the Ruby plugin in …**. This copies `plugins/ruby_relay` into that profile and runs
+   `hermes plugins enable ruby_relay` there. Nothing is written to another profile without this step. Restart that
+   assistant so it loads the plugin. **Remove the Ruby plugin** disables and deletes it again.
+3. Choose its private chat from the list (by name, from that assistant's own chat list) and press **Send a test
+   message**. Reply to the test message in that chat. Your reply tells Ruby who you are: Hermes' verified sender
+   for that platform. Ruby stores the chat and the person only as digests.
+4. Press **Turn on**. Ruby names the way your messages went before (for example "Ruby's own Telegram chat") and asks
+   you to confirm.
+
+What the plugin does:
+
+- Before every message, the test message included, it asks the chat service itself, with the assistant's own
+  account, whether the chat is still private: Telegram must say `private` with the confirmed chat; Discord a direct
+  message with exactly one person who is not a bot, the confirmed person; Matrix exactly two members, the assistant
+  and the confirmed person, in a room without encryption while the assistant's Matrix encryption (`MATRIX_E2EE_MODE`)
+  is `off`. If the answer is missing, says group, or names someone else, nothing is sent, Ruby counts the message as
+  not sent, and Controls says why. Ruby never sends it elsewhere instead. A chat the assistant's chat list now calls a
+  group is refused without asking. The check runs only when there is something to deliver, beside the gateway.
+- That check can take seconds, so right after it, and directly before the send, the plugin asks Ruby once more about
+  that one message. Ruby says yes only if nothing changed since the plugin took it: the same assistant, relay setup,
+  chat and person (for the test message, the same pairing); no Pause or STOP; Ruby's mode and, if approvals through
+  the assistant were on, approvals still on; for day plans, Max support and Ruby's other own messages, your hours,
+  do not disturb and busy times still allow it now (a confirmation of what you just did does not wait for them); and
+  at least 30 seconds left before the message's own deadline
+  (`deliver_by`), the time Hermes' Discord sender gives a whole send (its Matrix sender allows one message 45 seconds,
+  so a slow Matrix message can still arrive after that deadline). Ruby records her yes first and then reads
+  all of this again before she answers, so a Pause that finishes while she is recording it wins. Otherwise, or if Ruby does not answer, the
+  message is not sent and never sent later, and Controls says why when it would not be obvious ("too late" or "could
+  not ask Ruby"). The plugin then checks that deadline itself and sends with nothing slow in between. A message Ruby
+  cleared in time whose receipt comes after `deliver_by` is recorded as sent, not late, and does not stop Ruby; the
+  terminal relay below keeps its rule. One race is left: a change that lands in the moment between
+  Ruby's answer and the end of that send comes too late for that one message, which may still arrive. Every later
+  message follows the change. If it was a Pause and the message was a suggestion, Ruby records that it went out during
+  a pause and stops sending until you look, as before; a day plan, check-in, brief or confirmation is recorded as sent.
+- Only Telegram, Discord and unencrypted Matrix private chats work. Other chat services are not offered and are
+  refused. Each message gets at most one attempt on the chat service: on Telegram one plain message through Hermes'
+  own connection settings (Hermes' usual Telegram sender repeats a message after a Telegram server error, which can
+  post it twice, so the relay does not use it); on Discord and Matrix Hermes' own sender, which repeats only a message
+  the service refused for sending too fast. A message longer than one Telegram message (4096 characters) is not sent.
+- It delivers Ruby's exact text, each message starting with `Ruby:`, and tells Ruby the platform's message ID. It
+  runs only inside that assistant's gateway and reaches Ruby through Ruby's own profile. Ruby's code never runs in
+  the assistant's process.
+- One Hermes process often serves several profiles. Each profile loads its own copy of the plugin. Each copy works
+  only for its own profile: it sends with that profile's own account and settings, and only to that profile's chats.
+  Only the assistant you chose in Controls is handed Ruby's messages. A message in another assistant's chat is never
+  Ruby's, even when it has the same chat and message IDs.
+- While nothing is set up for that assistant, the plugin only checks one small file in Ruby's folder. It starts no
+  program until you send the test message, and it goes quiet again after **Turn off**.
+- Ruby's check of a reply runs beside the gateway, not in its way: other chats go on while Ruby answers.
+- A message is Ruby's only when it replies to one of Ruby's messages, or when it is exactly an answer Ruby's one
+  waiting message accepts (for example `go` for a day plan or a suggested change, `yes` for a question). Ruby handles
+  those, and the assistant's model never sees them. Every other message reaches the assistant unchanged. If two Ruby
+  messages are waiting, an unquoted answer stays with the assistant: reply to the message itself.
+- Hermes may split a long message into several parts. A reply to any part counts as a reply to the message.
+- Ruby acts on a reply only when the confirmed person wrote it in the confirmed private chat, within 15 minutes.
+  Ruby refuses a reply from anyone else, from a group, written by the assistant or another bot, forwarded or edited,
+  and counts a repeated update once. The plugin has no tools or commands, so the assistant can't approve anything.
+- Each message is sent, not sent, or unknown. Unknown means the assistant took the message but Ruby never got a
+  receipt, or the send failed after a part of it arrived. It may have arrived, and Ruby never hands it over again. A
+  reply to a part of an unknown message changes nothing. If the assistant stops checking for more than 90 seconds,
+  Controls says it is off. Ruby then sends no day plans or support messages and doesn't count them as sent.
+- Day plans and Max support run through the relay once it has a confirmed person and chat. Quiet hours, daily
+  limits and Pause Ruby still apply on Ruby's side: a message waiting while Ruby is paused is not sent later. Your own
+  words work as they do in Ruby's Telegram chat: `done`, `later`, a rating, an answer to a question.
+- Work and local-only items never go through the relay. They are left out item by item, so the personal part of a
+  message still goes.
+- Turning it on is refused while the alert, a saved private channel or a Full messages choice is set up. Disconnect
+  those first. **Turn off** names the earlier way. After you confirm, Ruby restores exactly that way. If you had
+  turned messages off before, or that way has changed since, Ruby restores nothing and holds messages until you
+  choose a way.
+
+### Approving changes through your assistant (off by default)
+
+Some of Ruby's suggestions change something when you reply `go` (for example moving a task to another day), and some
+offer `undo` or numbered choices. These changes are made by `ruby-hands`, which acts only on a reply from a chat and
+person listed in its own settings file (`hands.json`, `grant_source`).
+
+Until you allow approvals through your assistant, Ruby sends only the plain suggestion there, without the `go` line,
+and nothing it sends there can change anything. Web lookups are never offered there.
+
+Day plans offer calendar blocks through your assistant only for your Ruby calendar: the optional `ruby-calendar`
+profile from [Ruby's calendar setup](CALENDAR.md), holding the calendar your day plan uses, with approvals allowed
+(below). Allowing approvals then also adds one entry for exactly this chat and this person to that profile's
+`calendar.json` (`grant_sources`), and the confirmation says so. Ruby checks that the entry is there when it sends the
+plan and again when you reply `go`. A plan sent before you allowed approvals keeps its no-calendar form.
+
+In every other case (no Ruby calendar, your own calendar tool, approvals off, or the entry removed) the plan message
+has no calendar line, and `go` accepts the plan without adding anything to your calendar. Ruby says so and checks in
+at each block. Ruby never writes to another calendar tool's settings.
+
+To allow them, press **Allow approvals from …** on the card and confirm. This is refused while the Hermes folder,
+its `profiles` folder or its `state` folder can be changed by other users of this computer (the same check as Ruby's
+calendar setup); Controls names the folder, and Ruby changes no folder's permissions. While one of them is like that,
+an entry already added is not used, and **Stop approvals** still removes it. Ruby then adds one entry to `ruby-hands`'
+`hands.json` for exactly this chat and this person. The entry holds only Ruby's own codes for them, never the chat's
+or the person's IDs, and no other entry is changed. From then on, your replies there work as they do in Ruby's own
+chat: the same words, time limits, daily limits, confirmations, expiry, repeated-update rules, pause (HOLD) and stop.
+Ruby reports the outcome there too, and `undo` to it works there.
+
+**Stop approvals**, or **Turn off** for the whole relay, removes exactly those entries again (the one in `hands.json`
+and, if it was added, the one in your Ruby calendar profile). If you remove an entry yourself, Controls says so: without
+the `hands.json` entry nothing can be approved there, and without the calendar entry day plans there add nothing to your
+calendar, until you allow approvals again. If Ruby could write only one of the two, Controls says which part is on, and
+you can press **Stop approvals** again until both are gone. If **Turn off** could not remove one of them, Ruby keeps a
+note of exactly that entry (it allows nothing) and Controls says what is left; **Remove Ruby's leftover entries** on the
+card tries again and touches no other entry. A relay set
+up in a terminal (`rubyctl relay enable`, below) has no confirmed person and approves nothing, as before.
+
+### What this does not protect against
+
+The assistant has no tool that reaches Ruby. But Ruby's entry for the plugin is a local program
+(`python -m ruby.relay_cli` in Ruby's profile), and Ruby cannot tell who started it. Any program running as the same
+computer user can start it too, including an assistant that is allowed to run terminal commands. Such a program can
+send Ruby what looks like your reply. There is no cheap protection against this: a secret held by the plugin sits in
+files and memory that the same user can read. If one of your assistants may run terminal commands, keep approvals
+through your assistant off, or do not use the relay.
+
+An older Ruby reads the same relay file unchanged and keeps holding its other message paths. It ignores the entry in
+`hands.json`'s list; turn approvals off before going back to an older Ruby.
+
 ## How the host integration works
 
 1. **Choose a private destination and digest it.** The host selects a stable private conversation it controls,
@@ -158,6 +284,9 @@ to its delivery itself, it may also pass `--ref delivery:12`; the reply must mat
 ## Standalone behaviour and limits
 
 - Tested offline with synthetic fixtures and a simulated host. No live parent assistant or chat platform was part of those runs.
+  The `ruby_relay` plugin was tested with the installed Hermes plugin loader and its gateway hooks, with a stand-in
+  platform send and stand-in answers to its private-chat check. It has not been tested with a real assistant, a real
+  chat or a real Telegram, Discord or Matrix account.
 - When no relay is configured (never enabled, or disconnected), Ruby's existing standalone delivery mechanisms and their behaviour are unchanged; the
   relay adds no requirement for a bot token, chat ID, messaging service or extra process inside Ruby.
 - The host owns delivery and authentication. Ruby cannot verify the destination behind the digest or that the host

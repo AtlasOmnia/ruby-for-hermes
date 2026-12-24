@@ -45,6 +45,8 @@ CALENDAR_ID_RE = re.compile(r"[a-z0-9._-]{1,128}@group\.calendar\.google\.com", 
 BLOCK_ID_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{7,39}", re.ASCII)
 REQUEST_ID_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{7,63}", re.ASCII)
 TITLE_REF_RE = re.compile(r"todoist:[A-Za-z0-9_-]{1,40}", re.ASCII)
+# v2 adds opaque task-list references, never provider credentials or task text.
+TASK_REF_RE = re.compile(r"[a-z][a-z0-9_]{0,31}:[A-Za-z0-9_.:-]{1,160}", re.ASCII)
 RFC3339_RE = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:Z|[+-]\d{2}:\d{2})", re.ASCII)
 
 
@@ -113,7 +115,7 @@ def _block(action: str, b: dict, lane: str, now: datetime) -> dict:
         out.update(start=s, end=e)
     if action == CREATE:
         ref, policy = b["title_ref"], b["title_policy"]
-        if not isinstance(ref, str) or TITLE_REF_RE.fullmatch(ref) is None:
+        if not isinstance(ref, str) or TASK_REF_RE.fullmatch(ref) is None:
             raise RequestError("title_ref")
         if policy not in POLICIES or (lane == "work") != (policy == "pointer_only"):
             raise RequestError("title_policy")
@@ -145,7 +147,8 @@ def build(action: str, blocks: list, *, calendar_id: str, origin_lane: str, now:
     if len(sources) > MAX_SOURCES:
         raise RequestError("evidence_sources")
     rid = request_id(now, seq)
-    return {"v": PROTOCOL, "request_id": rid, "action_type": action,
+    version = 2 if action == CREATE and any(TITLE_REF_RE.fullmatch(b["title_ref"]) is None for b in body) else PROTOCOL
+    return {"v": version, "request_id": rid, "action_type": action,
             "params": {"calendar_id": calendar_id, "blocks": body}, "origin_lane": origin_lane, "level": LEVEL,
             "created_at": ts(now), "expires_at": ts(now + TTL), "evidence_sources": sources,
             "taint": authority.taint_of(sources)}
@@ -162,3 +165,60 @@ def read_response(data: Path, rid: str) -> dict | None:
     if not root.is_dir():
         return None
     return hqueue.read_response(root, rid)
+
+
+NOTICE_TABLE = "calendar_result_notices"
+
+
+def with_result_notice(conn, data, text, *, max_chars):
+    """One plain result sentence on an already-planned message, never a new send.
+
+    Only the optional profile opts into this. An old setup's text and store stay
+    untouched. The caller keeps its existing send transaction and every gate.
+    """
+    if conn is None or data is None:
+        return text, []
+    installed = Path(data).parent.parent / "ruby-calendar" / "workspace" / "calendar-manifest.json"
+    if not installed.is_file():
+        return text, []
+    if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='day_events'").fetchone() is None:
+        return text, []
+    has_notices = conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (NOTICE_TABLE,)).fetchone()
+    seen = {r[0] for r in conn.execute(f"SELECT event_id FROM {NOTICE_TABLE}")} if has_notices else set()
+    ids, confirmed, unsure, refused = [], 0, 0, 0
+    for row in conn.execute("SELECT id, request_id, status FROM day_events WHERE kind='request' AND shadow=0 "
+                            "AND outcome='requested' AND action LIKE 'calendar.block.%' ORDER BY id"):
+        if row[0] in seen:
+            continue
+        status = row[2]
+        if status is None and row[1]:
+            response = read_response(Path(data), row[1])
+            status = response.get("status") if isinstance(response, dict) else None
+        if status not in ("executed", "refused", "rejected", "failed"):
+            continue
+        ids.append(row[0])
+        confirmed += status == "executed"
+        unsure += status == "failed"
+        refused += status in ("refused", "rejected")   # the calendar profile refused it: nothing changed
+    if not ids:
+        return text, []
+    def plural(n):
+        return f"{n} change" + ("" if n == 1 else "s")
+    sentence = f"Calendar update: {plural(confirmed)} confirmed; {plural(unsure)} could not be confirmed"
+    if refused:
+        sentence += (f"; {plural(refused)} {'was' if refused == 1 else 'were'} refused, so nothing changed for "
+                     f"{'it' if refused == 1 else 'them'}")
+    sentence += "."
+    if len(text) + 2 + len(sentence) > max_chars:
+        return text, []  # leave it for the next ordinary message, never cut the user's text
+    conn.execute(f"CREATE TABLE IF NOT EXISTS {NOTICE_TABLE}(event_id INTEGER PRIMARY KEY)")
+    # Use the caller's transaction, just like its existing send claim. No store migration or hidden COMMIT.
+    for event_id in ids:
+        conn.execute(f"INSERT OR IGNORE INTO {NOTICE_TABLE}(event_id) VALUES (?)", (event_id,))
+    return text + "\n\n" + sentence, ids
+
+
+def release_result_notice(conn, ids, result):
+    # A known no-send (or a non-text native handoff) leaves the sentence for the next real message.
+    if ids and getattr(result, "state", None) in ("held", "refused", "not_sent", "native_pending"):
+        conn.executemany(f"DELETE FROM {NOTICE_TABLE} WHERE event_id=?", ((i,) for i in ids))

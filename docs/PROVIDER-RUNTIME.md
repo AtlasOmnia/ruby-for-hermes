@@ -133,8 +133,11 @@ The codes are content-free:
 These paths build their own snapshots, routers or sends. They are not connected to the choices yet, so they are refused
 rather than allowed to fall back:
 
-- **Rhythm, Day Driver and Max support** do not run while any choice is saved. One exception: an active host relay can
-  carry Rhythm, unless a task choice is saved or the saved model can't be used.
+- **Rhythm, Day Driver and Max support** are decided per surface (`Runtime.fence`: the task, then the channel, then the
+  model reason). A chosen task list that meets the task contract's minimum no longer stops them. A saved model choice
+  keeps Day Driver and Max support off a Hermes model; Rhythm runs on it only through a host relay. A saved messages
+  choice lets them run only on a route that carries them (the host relay, or a private full-text channel); the alert
+  alone carries none.
 - **The session scan** does not run while a model choice is saved. It would otherwise build the legacy `router.json`
   router.
 - **With a saved messages choice:**

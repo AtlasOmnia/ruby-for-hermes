@@ -159,6 +159,9 @@ PREP_OFFERS_CONTRACT = "ruby-controls/v5-prep-offers"
 PREP_OFFERS_CONTRACT_SHA256 = "00017e7f26bb80ee605672241565846ada9d7d82fa8400c8ad4efc807d30f2fb"   # docs/design/controls-contract-v5-prep-offers.md
 CONVERSATIONS_CONTRACT = "ruby-controls/v5-conversations"
 CONVERSATIONS_CONTRACT_SHA256 = "de5c2fb72c681cb29922ec4d9320916ee299ee6497a9a1dd7ae68ed9f1b5da07"
+# #37: choosing today's tasks from a list without due dates (docs/design/controls-contract-v5-dayplan-picks.md)
+PICKS_CONTRACT = "ruby-controls/v5-dayplan-picks"
+PICKS_CONTRACT_SHA256 = "ae3c5794072104b8f48cfd6205d13b0e548e3502a869896a87326899c6889b9a"
 PREP_CONTRACT = "ruby-controls/v5-prep"
 PREP_CONTRACT_SHA256 = "3f1ad31e981f79e66b514e7ed8468c8a07e2c12a995db9f81ac70e711731030e"   # docs/design/controls-contract-v5-prep.md
 IDEAS_OPS = {   # action -> the exact fields (all required, nothing else accepted)
@@ -539,6 +542,8 @@ def describe() -> dict:
     out["conversations_contract"] = {"schema": CONVERSATIONS_CONTRACT, "sha256": CONVERSATIONS_CONTRACT_SHA256}
     out["prep_contract"] = {"schema": PREP_CONTRACT, "sha256": PREP_CONTRACT_SHA256}
     out["prep_offers_contract"] = {"schema": PREP_OFFERS_CONTRACT, "sha256": PREP_OFFERS_CONTRACT_SHA256}
+    out["dayplan_picks_contract"] = {"schema": PICKS_CONTRACT, "sha256": PICKS_CONTRACT_SHA256}
+    out["calendar_contract"] = {"schema": "ruby-controls/v5-calendar", "sha256": "2900886790ee85bab0d80cd6409a45f146d9e39c26165adc182310fc793097b0"}
     if eng is not None:   # only a Ruby whose package carries the engine names the addendum
         out["ideas_contract"] = {"schema": IDEAS_CONTRACT, "sha256": IDEAS_CONTRACT_SHA256}
         out["ideas"] = {"engine": IDEAS_ENGINE, "actions": {a: list(f) for a, f in IDEAS_OPS.items()},
@@ -1157,6 +1162,59 @@ def prep_offers_set(data: Path, payload: dict, now: datetime) -> dict:
         raise Refusal("store_busy") from None
 
 
+# ---------------------------------------------------------------- today's tasks (#37, v5-dayplan-picks)
+
+def _today(now: datetime) -> str:
+    from ruby.schedule import to_local
+    return to_local(now).date().isoformat()
+
+
+def dayplan_picks(data: Path, now: datetime) -> dict:
+    """The undated tasks Ruby saw at its last check (nothing is read from the list here) and today's picks.
+    WORK tasks are not listed."""
+    from ruby.dayplan import tasklist
+    day = _today(now)
+    conn = store.open_existing(data)
+    if conn is None:
+        return {"kind": "dayplan_picks", "date": day, "max": tasklist.MAX_PICKS, "tasks": []}
+    try:
+        conn.execute("PRAGMA busy_timeout = 5000")
+        rows = tasklist.choices(conn)
+    except sqlite3.OperationalError:
+        raise Refusal("store_busy") from None
+    finally:
+        conn.close()
+    tasks = [{"ref": r["ref"], "title": str(r["title"] or "")[:200], "lane": r["lane"], "picked": r["picked_on"] == day}
+             for r in rows if r["lane"] != "work"]
+    return {"kind": "dayplan_picks", "date": day, "max": tasklist.MAX_PICKS, "tasks": tasks}
+
+
+def dayplan_pick(data: Path, payload: dict, now: datetime) -> dict:
+    """Today's picks become exactly ``refs``. Only listed (non-WORK) tasks can be picked."""
+    from ruby.dayplan import tasklist
+    refs = payload.get("refs") if isinstance(payload, dict) else None
+    if set(payload or {}) != {"refs"} or not isinstance(refs, list) or len(refs) > tasklist.MAX_PICKS \
+            or not all(isinstance(r, str) and 0 < len(r) <= 200 for r in refs):
+        raise Refusal("invalid:field", field="refs")
+    day = _today(now)
+    try:
+        conn = store.open_existing(data)
+        if conn is None:
+            raise Refusal("no_store")
+        try:
+            conn.execute("PRAGMA busy_timeout = 5000")
+            listed = {r["ref"] for r in tasklist.choices(conn) if r["lane"] != "work"}
+            if any(r not in listed for r in refs):
+                raise Refusal("not_found")
+            got = tasklist.pick(conn, refs, local_date=day, now=now)
+            conn.commit()
+            return {"kind": "dayplan_picks", "saved": True, "date": day, "picked": len(got)}
+        finally:
+            conn.close()
+    except sqlite3.OperationalError:
+        raise Refusal("store_busy") from None
+
+
 # ---------------------------------------------------------------- ideas routines (engine bridge)
 
 @contextlib.contextmanager
@@ -1412,6 +1470,28 @@ def _dispatch(cmd: str, home: Path, data: Path, payload: dict) -> dict:
         return {"ok": True, **prep_review(data, payload, now)}
     if cmd == "prep_offers":
         return {"ok": True, **prep_offers_set(data, payload, now)}
+    if cmd in ("calendar_state", "calendar_preview", "calendar_apply"):
+        import calendarctl
+        root = home.parent.parent
+        try:
+            if cmd == "calendar_state":
+                if payload:
+                    raise ValueError("invalid:field")
+                return {"ok": True, **calendarctl.state(root)}
+            if set(payload) != ({"op"} if cmd == "calendar_preview" else {"op", "revision"}):
+                raise ValueError("invalid:field")
+            if cmd == "calendar_preview":
+                return {"ok": True, "review": calendarctl.preview(root, payload["op"])}
+            return {"ok": True, "result": calendarctl.perform(root, payload["op"], expected=payload["revision"])}
+        except ValueError as exc:
+            code = str(exc)
+            return {"ok": False, "code": code if all(c.isalnum() or c in "_:" for c in code) else "calendar_unavailable"}
+        except Exception:
+            return {"ok": False, "code": "calendar_unavailable"}
+    if cmd == "dayplan_picks":
+        return {"ok": True, **dayplan_picks(data, now)}
+    if cmd == "dayplan_pick":
+        return {"ok": True, **dayplan_pick(data, payload, now)}
     if cmd == "ideas_preview":
         return {"ok": True, **ideas_preview(home, data, payload, now)}
     if cmd == "ideas_save":

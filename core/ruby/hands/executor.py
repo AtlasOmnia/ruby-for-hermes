@@ -7,10 +7,11 @@ import os
 import re
 import stat
 import secrets
+import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from . import authority, log, mission_guard, protocol, queue, todoist
+from . import authority, log, mission_guard, protocol, queue, reminders, todoist
 
 DEFAULT_BUDGETS = protocol.DEFAULT_BUDGETS
 _ENV_KEY = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
@@ -82,8 +83,10 @@ def load_config(data) -> dict:
         except json.JSONDecodeError as exc:
             raise ConfigError("invalid Hands configuration") from exc
     if not isinstance(raw, dict) or set(raw) - {"todoist_base_url", "budgets", "ruby_workspace", "grant_source",
-                                                 "missions"}:
+                                                 "missions", "reminders"}:
         raise ConfigError("unknown Hands configuration key")
+    if "reminders" in raw and type(raw["reminders"]) is not bool:   # #37: Apple Reminders day changes, off unless true
+        raise ConfigError("reminders must be true or false")
     try:
         missions = mission_guard.parse_config(raw.get("missions"))   # Beta 5: absent = mission dispatch off
     except mission_guard.MissionConfigError as exc:
@@ -125,7 +128,8 @@ def load_config(data) -> dict:
     # S17: Ruby's control dir (HOLD / STOP): explicit, else the sibling profile <root>/profiles/ruby/workspace
     control_dir = Path(control) if control else Path(data).expanduser().absolute().parent.parent / "ruby" / "workspace"
     return {"todoist_base_url": base_url, "budgets": budgets, "control_dir": control_dir,
-            "queue_root": queue_root(data), "grant_source": source, "missions": missions}
+            "queue_root": queue_root(data), "grant_source": source, "missions": missions,
+            "reminders": raw.get("reminders") is True}
 
 
 def _env_value(value: str) -> str:
@@ -215,7 +219,7 @@ def _safe_fields(doc):
     if not isinstance(doc, dict):
         return "unknown", None, None, None
     action = doc.get("action_type")
-    if action in (*protocol.ALLOWLIST, protocol.UNDO):
+    if action in (*protocol.ALLOWLIST, *protocol.CHANGERS, protocol.UNDO):
         pass
     elif isinstance(action, str):
         reason = protocol.never_reason(action)
@@ -595,6 +599,32 @@ def _write_halt(config, doc, now, stop) -> str | None:
     return None
 
 
+# A reminder change is not started with less than this left before its approval ends: one change takes a few seconds.
+WRITE_MARGIN = timedelta(seconds=5)
+
+
+def _reminders_halt(config, doc, now, stop, *, started, until=()) -> str | None:
+    """:func:`_write_halt`, then what else can change while a reminder is being read: Hands' own Apple Reminders
+    permission read again from ``hands.json`` (``not_permitted``), Hermes' shared folders (``unsafe_folder``), and the
+    clock (``expired``: ``now`` plus the time since ``started`` against the request's and the grant's ``until``)."""
+    halt = _write_halt(config, doc, now, stop)
+    if halt:
+        return halt
+    try:
+        data = Path(config["queue_root"]).parent
+        on = load_config(data)["reminders"]
+    except (ConfigError, KeyError, TypeError, OSError):
+        return "not_permitted"
+    if on is not True:
+        return "not_permitted"
+    if authority.shared_folder_unsafe(data):
+        return "unsafe_folder"
+    at = now + timedelta(seconds=time.monotonic() - started)
+    if any(at + WRITE_MARGIN >= datetime.fromisoformat(end) for end in until):
+        return "expired"
+    return None
+
+
 def _mission_halt(config, doc, now, stop, guard) -> str | None:
     """Mission writes: HOLD / new STOP (as :func:`_write_halt`), then the fresh deny-only binding / revocation guard."""
     return _write_halt(config, doc, now, stop) or (guard() if guard is not None else None)
@@ -720,6 +750,154 @@ def _do_action(conn, doc, rid, now, factory, config, stop=None, *, guard=None):
     return response_doc
 
 
+# ---------- #37: Apple Reminders day changes (``reminders.reschedule``) ----------
+
+def _undo_type(conn, doc) -> str | None:
+    """The action type of the request a legacy undo token names (None when unknown)."""
+    token = (doc.get("params") or {}).get("undo_token") if isinstance(doc, dict) else None
+    row = log.get_by_token(conn, token) if isinstance(token, str) else None
+    return row["action_type"] if row is not None else None
+
+
+def _rem_read(adapter, task_id):
+    try:
+        return adapter.get(task_id)
+    except Exception:  # noqa: BLE001 — unreadable is never "absent"
+        return None
+
+
+def _do_reminders(conn, doc, rid, now, adapter, config, stop=None, *, started, until):
+    """Read again, refuse drift / done / repeating / undated / unsupported alarms, change only the day, read back.
+    One write per reminder; a write that cannot be read back is ``unverified`` and never retried."""
+    tasks = doc["params"]["tasks"]
+    try:
+        fresh = [adapter.get(item["id"]) for item in tasks]
+    except reminders.AdapterError as exc:
+        return _record_terminal(conn, doc, rid, "failed", exc.code, now, counts={"tasks": len(tasks)})
+    except Exception as exc:  # noqa: BLE001
+        return _record_terminal(conn, doc, rid, "failed", _error_code(exc), now, counts={"tasks": len(tasks)})
+    if any(current is None for current in fresh):
+        return _record_terminal(conn, doc, rid, "refused", "drift", now,
+                                counts={"tasks": len(tasks), "drifted": sum(c is None for c in fresh)})
+    drifted = sum(1 for item, current in zip(tasks, fresh)
+                  if reminders.fingerprint(current.get("title"), current.get("due")) != item["seen"])
+    if drifted:
+        return _record_terminal(conn, doc, rid, "refused", "drift", now,
+                                counts={"tasks": len(tasks), "drifted": drifted})
+    writes = []
+    for item, current in zip(tasks, fresh):
+        try:
+            writes.append(reminders.plan_change(current, item["due_date"]))
+        except reminders.AdapterError as exc:
+            return _record_terminal(conn, doc, rid, "refused", exc.code, now, counts={"tasks": len(tasks)})
+    halt = _reminders_halt(config, doc, now, stop, started=started, until=until)
+    if halt:
+        return _record_terminal(conn, doc, rid, "refused", halt, now, counts={"tasks": len(tasks)})
+    live, why = authority.workspace_live(config.get("control_dir"))
+    if not live:
+        return _record_terminal(conn, doc, rid, "refused", why, now, counts={"tasks": len(tasks)})
+    inverse = [{"id": item["id"], "seen": item["seen"], "old_day": reminders.due_key(cur["due"])[:10],
+                "want": {"due_date": item["due_date"]}, "after_fp": None,
+                "earlier": {k: cur.get(k) for k in ("due", "start", "alarms")}}
+               for item, cur in zip(tasks, fresh)]
+    created = _created_at(doc, now)
+    undo_expires_at = created + timedelta(seconds=protocol.UNDO_WINDOW_S)
+    _log_started(conn, doc, rid, inverse, now, undo_expires_at)
+    written, failure, halt = 0, None, None
+    for index, (item, before, write) in enumerate(zip(tasks, fresh, writes)):
+        halt = _reminders_halt(config, doc, now, stop, started=started, until=until)   # the first one too: the
+        if halt:                                                                       # log entry may have waited
+            failure = halt
+            break
+        try:
+            adapter.set(item["id"], write)
+        except Exception:  # noqa: BLE001 — the answer is not the postcondition: the read-back decides
+            pass
+        observed = _rem_read(adapter, item["id"])
+        if observed is not None:
+            inverse[index]["after_fp"] = reminders.state_fp(observed)
+            log.update_inverse(conn, rid, inverse)
+        # Exactly the planned write, or "could not confirm": a read-back that differs in any field (even one that
+        # looks like nothing changed) is never reported done and never "not changed".
+        state = "verified" if reminders.landed(before, observed, write) else "unknown"
+        _check(conn, rid, item["id"], "write", state, now)
+        if state != "verified":
+            failure = "unverified"
+            break
+        written += 1
+    if failure:
+        status = "refused" if halt and not written else "failed"        # refused = nothing was changed
+        response_doc = _response(rid, status, failure, now, counts={"tasks": len(tasks), "written": written})
+        _finish(conn, rid, status, failure, now, response_doc, inverse=inverse)
+        return response_doc
+    undo_token = secrets.token_urlsafe(24)
+    response_doc = _response(rid, "executed", "ok", now, ok=True, result_ref=f"reminders:{len(tasks)}",
+                             undo_token=undo_token, undo_expires_at=_utc_iso(undo_expires_at),
+                             counts={"tasks": len(tasks), "written": len(tasks)})
+    _finish(conn, rid, "executed", "ok", now, response_doc, inverse=inverse, undo_token=undo_token,
+            undo_expires_at=undo_expires_at)
+    return response_doc
+
+
+def _undo_reminders(conn, doc, rid, now, adapter, config):
+    """Put the old day back within 24 hours, only over exactly our own read-back (else ``undo_drift``)."""
+    original = log.get_by_token(conn, doc["params"]["undo_token"])
+    if original is None or original["action_type"] not in protocol.CHANGERS:
+        return _record_terminal(conn, doc, rid, "refused", "undo_unknown", now)
+    if original["status"] == "undone":
+        return _record_terminal(conn, doc, rid, "refused", "undo_done", now)
+    if original["status"] != "executed" or not original["undo_expires_at"]:
+        return _record_terminal(conn, doc, rid, "refused", "undo_unknown", now)
+    expiry = datetime.fromisoformat(original["undo_expires_at"])
+    if _created_at(doc, now) > expiry or now > expiry + timedelta(hours=12):
+        return _record_terminal(conn, doc, rid, "refused", "undo_expired", now)
+    try:
+        inverse = json.loads(original["inverse"] or "[]")
+    except (TypeError, json.JSONDecodeError):
+        inverse = []
+    if not isinstance(inverse, list) or not inverse:
+        return _record_terminal(conn, doc, rid, "refused", "undo_unknown", now)
+    fresh = [_rem_read(adapter, item["id"]) for item in inverse]
+    if any(f is None for f in fresh):
+        return _record_terminal(conn, doc, rid, "failed", "read_failed", now, counts={"tasks": len(inverse)})
+    drifted = sum(1 for item, cur in zip(inverse, fresh)
+                  if not item.get("after_fp") or not isinstance(item.get("earlier"), dict)
+                  or reminders.state_fp(cur) != item["after_fp"])
+    if drifted:
+        return _record_terminal(conn, doc, rid, "refused", "undo_drift", now,
+                                counts={"tasks": len(inverse), "drifted": drifted})
+    try:
+        writes = [reminders.inverse_write(cur, item["earlier"]) for item, cur in zip(inverse, fresh)]
+    except reminders.AdapterError:
+        return _record_terminal(conn, doc, rid, "refused", "undo_drift", now, counts={"tasks": len(inverse)})
+    live, why = authority.workspace_live(config.get("control_dir"))
+    if not live:
+        return _record_terminal(conn, doc, rid, "refused", why, now, counts={"tasks": len(inverse)})
+    _log_started(conn, doc, rid, [], now)
+    written, failure = 0, None
+    for item, cur, write in zip(inverse, fresh, writes):
+        try:
+            adapter.set(item["id"], write)
+        except Exception:  # noqa: BLE001 — the read-back decides
+            pass
+        observed = _rem_read(adapter, item["id"])
+        state = "verified" if reminders.landed(cur, observed, write) else "unknown"
+        _check(conn, rid, item["id"], "undo", state, now)
+        if state != "verified":
+            failure = "unverified"
+            break
+        written += 1
+    if failure:
+        response_doc = _response(rid, "failed", failure, now, counts={"tasks": len(inverse), "written": written})
+        _finish(conn, rid, "failed", failure, now, response_doc)
+        return response_doc
+    response_doc = _response(rid, "undone", "undone", now, ok=True, result_ref=f"reminders:{len(inverse)}",
+                             counts={"tasks": len(inverse), "written": len(inverse)})
+    _finish(conn, rid, "executed", "undone", now, response_doc)
+    log.mark_undone(conn, original["request_id"], rid, now)
+    return response_doc
+
+
 def _over_budget(conn, action_type, tasks_count, now, config) -> bool:
     since = _utc_iso(now - timedelta(hours=24))
     budgets = config["budgets"][action_type]
@@ -779,9 +957,12 @@ def _process_mission(conn, doc, rid, now, factory, config) -> dict:
     return _do_action(conn, doc, rid, now, factory, config, stop, guard=guard)
 
 
-def process(conn, doc, *, now, adapter_factory, config) -> dict:
-    """Process one request exactly once; started rows are interrupted, never retried."""
+def process(conn, doc, *, now, adapter_factory, config, reminders_adapter=None) -> dict:
+    """Process one request exactly once; started rows are interrupted, never retried. #37: ``reminders.reschedule``
+    (and its undo) runs on the Apple Reminders adapter, only with the Hands ``reminders`` permission; it needs no
+    Todoist token. ``reminders_adapter``: injectable for tests (default: EventKit through osascript)."""
     now = _now_value(now)
+    started = config.get("started") or time.monotonic()      # when ``now`` was read: the tick's, else this call's
     rid = _safe_request_id(doc)
     existing = _terminal_existing(conn, rid, now)
     if existing is not None:
@@ -812,6 +993,23 @@ def process(conn, doc, *, now, adapter_factory, config) -> dict:
         if _over_budget(conn, action_type, tasks_count, now, config):
             return _record_terminal(conn, doc, rid, "rejected", "budget", now,
                                     counts={"tasks": tasks_count})
+    on_reminders = action_type in protocol.CHANGERS or (
+        action_type == protocol.UNDO and _undo_type(conn, doc) in protocol.CHANGERS)
+    if action_type in protocol.CHANGERS and not config.get("reminders"):
+        return _record_terminal(conn, doc, rid, "refused", "not_permitted", now, counts=counts0)
+    if on_reminders:
+        adapter = reminders_adapter if reminders_adapter is not None else reminders.Adapter()
+        if action_type == protocol.UNDO:
+            return _undo_reminders(conn, doc, rid, now, adapter, config)
+        if authority.shared_folder_unsafe(Path(config["queue_root"]).parent):    # before the grant is used up
+            return _record_terminal(conn, doc, rid, "refused", "unsafe_folder", now, counts=counts0)
+        seen: dict = {}
+        ok, gcode = authority.authorize(config.get("queue_root"), doc, now, source_cfg=config.get("grant_source"),
+                                        stop=stop, seen=seen)
+        if not ok:
+            return _record_terminal(conn, doc, rid, "refused", gcode, now, counts=counts0)
+        return _do_reminders(conn, doc, rid, now, adapter, config, stop, started=started,
+                             until=(doc["expires_at"], seen["expires_at"]))
     if not config.get("token"):
         return _record_terminal(conn, doc, rid, "failed", "no_token", now,
                                 counts={"tasks": tasks_count} if tasks_count else {})
@@ -837,6 +1035,7 @@ def _readable_rejection(conn, request_id, code, now):
 def run_once(*, now=None, data=None, adapter_factory=None, transport=None) -> dict:
     """Claim, process, answer, and finish each pending request without printing."""
     now = _now_value(now)
+    started = time.monotonic()
     directory = Path(data).expanduser() if data is not None else data_dir()
     if _unsafe_data_dir(directory):
         return {"tick": "refused", "reason": "not_hands_profile"}
@@ -849,6 +1048,7 @@ def run_once(*, now=None, data=None, adapter_factory=None, transport=None) -> di
         except ConfigError:
             return {"tick": "failed", "reason": "config"}
         config["token"] = read_token(directory)
+        config["started"] = started
         factory = adapter_factory or (
             lambda cfg: todoist.Adapter(cfg["todoist_base_url"], cfg.get("token"), transport=transport)
         )

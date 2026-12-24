@@ -752,9 +752,22 @@ def _report(conn, data: Path, cfg: dict, row, now: datetime, transport) -> str:
     _set(conn, row["id"], now, report_offer_id=oid, report_due=0)
     if shadow:
         return "shadow_prepared"
+    route = _report_route(data)   # #43: approved through the main assistant -> reported back the same way
     return sender.deliver_offer(conn, oid, data=data, now=now, transport=transport or sender.urllib_transport,
                                 revalidate=lambda t: validate.validate(t, kind="offer", item=item, records=[]),
-                                work_taint=False)   # R6 r3: a fixed report (counts / dates), no model, no record text
+                                work_taint=False,   # R6 r3: a fixed report (counts / dates), no model, no record text
+                                **({"channel_binding": route} if route is not None else {}))
+
+
+def _report_route(data: Path):
+    """#43: while approvals through the user's main assistant are on (``ruby.relay_assistant.approvals_ready``), its
+    relay route, so the outcome report (and its undo) reaches the chat the change was approved in; else None (the
+    report goes as before)."""
+    from . import host_relay, relay_assistant
+    try:
+        return host_relay.route(data) if relay_assistant.approvals_ready(data) is True else None
+    except Exception:  # noqa: BLE001 — as before
+        return None
 
 
 def collect(conn, data: Path, cfg: dict, now: datetime, transport=None) -> dict:

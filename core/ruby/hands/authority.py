@@ -26,6 +26,7 @@ import os
 import re
 import secrets
 import stat
+import sys
 from datetime import datetime, time, timedelta, timezone
 from pathlib import Path
 from time import sleep as _sleep
@@ -498,9 +499,72 @@ def consume(root, path: Path) -> bool:
     return True
 
 
-def authorize(root, doc: dict, now: datetime, *, source_cfg, stop) -> tuple[bool, str]:
-    """Find, validate and consume the one grant for ``doc``. ``(True, "ok")`` exactly once per grant."""
-    return _authorize(root, doc, now, source_cfg=source_cfg, stop=stop, expect=None)
+_MACOS_WRITE = (2, 4, 5, 6, 8, 10, 12, 13)     # as permissions.DARWIN_WRITE_RIGHTS: add, delete, append, change rights
+
+
+def _acl_lets_others_write(path) -> bool:
+    """macOS: an access list on the folder ``path`` allows anyone a write-type right (mode bits do not show it).
+    Deny entries only take access away. Raises ``OSError`` when the list cannot be read."""
+    if sys.platform != "darwin":
+        return False
+    import ctypes
+    lib, vp = ctypes.CDLL(None, use_errno=True), ctypes.c_void_p
+    lib.acl_get_fd_np.restype, lib.acl_get_fd_np.argtypes = vp, (ctypes.c_int, ctypes.c_int)
+    lib.acl_get_entry.argtypes = (vp, ctypes.c_int, ctypes.POINTER(vp))
+    lib.acl_get_tag_type.argtypes = (vp, ctypes.POINTER(ctypes.c_int))
+    lib.acl_get_permset.argtypes = (vp, ctypes.POINTER(vp))
+    lib.acl_get_perm_np.argtypes, lib.acl_free.argtypes = (vp, ctypes.c_int), (vp,)
+    fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        acl = lib.acl_get_fd_np(fd, 0x100)                      # ACL_TYPE_EXTENDED
+        if not acl:
+            if ctypes.get_errno() in (errno.ENOENT, errno.ENOTSUP, errno.EOPNOTSUPP):
+                return False
+            raise OSError(ctypes.get_errno(), "access list unreadable")
+        try:
+            entry, tag, perms, which = vp(), ctypes.c_int(0), vp(), 0
+            while lib.acl_get_entry(acl, which, ctypes.byref(entry)) == 0:
+                which = -1                                      # ACL_NEXT_ENTRY
+                if lib.acl_get_tag_type(entry, ctypes.byref(tag)) or lib.acl_get_permset(entry, ctypes.byref(perms)):
+                    raise OSError(errno.EIO, "access list unreadable")
+                if tag.value != 2 and any(lib.acl_get_perm_np(perms, 1 << bit) for bit in _MACOS_WRITE):
+                    return True                                 # 2 = a deny entry; anything else may allow
+            return False
+        finally:
+            lib.acl_free(acl)
+    finally:
+        os.close(fd)
+
+
+def shared_folder_unsafe(data) -> bool:
+    """True when the Hermes folder around this installed profile (``<home>/profiles/<name>/workspace``), its
+    ``profiles`` or its ``state`` is not a real folder of this user that nobody else can modify (owner, mode bits,
+    macOS access list): the rule ``handsctl reminders on`` applies with ``ruby.missions.permissions``, read here
+    because the isolated executor has no other Ruby module. Another layout has no shared folders. Reads only."""
+    if os.name != "posix":
+        return False
+    profiles = Path(data).absolute().parent.parent
+    if profiles.name != "profiles":
+        return False
+    home = profiles.parent
+    for path in (home, profiles, home / "state"):
+        try:
+            info = path.lstat()
+            if (not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o022
+                    or _acl_lets_others_write(path)):
+                return True
+        except FileNotFoundError:
+            if path.name != "state":
+                return True
+        except OSError:
+            return True
+    return False
+
+
+def authorize(root, doc: dict, now: datetime, *, source_cfg, stop, seen: dict | None = None) -> tuple[bool, str]:
+    """Find, validate and consume the one grant for ``doc``. ``(True, "ok")`` exactly once per grant. ``seen``
+    receives the consumed grant's ``expires_at``."""
+    return _authorize(root, doc, now, source_cfg=source_cfg, stop=stop, expect=None, seen=seen)
 
 
 def authorize_bound(root, doc: dict, now: datetime, *, source_cfg, stop, grant_id: str,
@@ -511,7 +575,7 @@ def authorize_bound(root, doc: dict, now: datetime, *, source_cfg, stop, grant_i
     return _authorize(root, doc, now, source_cfg=source_cfg, stop=stop, expect=(grant_id, source))
 
 
-def _authorize(root, doc, now, *, source_cfg, stop, expect) -> tuple[bool, str]:
+def _authorize(root, doc, now, *, source_cfg, stop, expect, seen=None) -> tuple[bool, str]:
     directory = Path(root) / "grants"
     if not _real_dir(directory):
         return False, "no_grant"
@@ -533,6 +597,8 @@ def _authorize(root, doc, now, *, source_cfg, stop, expect) -> tuple[bool, str]:
         return False, "grant:used"
     if not consume(root, path):
         return False, "grant:used"
+    if seen is not None:
+        seen["expires_at"] = grant["expires_at"]
     return True, "ok"
 
 

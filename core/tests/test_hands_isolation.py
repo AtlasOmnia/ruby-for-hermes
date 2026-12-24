@@ -20,7 +20,7 @@ SCRIPT = REPO / "scripts" / "ruby_hands.py"
 def test_all_hands_modules_and_entrypoint_exist_and_import_only_safe_modules():
     expected = {
         "__init__.py", "protocol.py", "queue.py", "log.py", "todoist.py", "executor.py", "authority.py", "mission_guard.py",
-        "winacl.py",
+        "winacl.py", "reminders.py",
     }
     files = sorted(path for path in HANDS.glob("*.py"))
     assert {path.name for path in files} == expected

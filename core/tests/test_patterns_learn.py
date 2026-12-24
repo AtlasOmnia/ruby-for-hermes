@@ -19,7 +19,7 @@ import pytest
 from acting_helpers import T0, queue_dirs, rec
 from conftest import REPO, et
 from judge_helpers import bill, cal, collectors, decision, make_router, posted_user_text, ready_script, task
-from send_helpers import FakeTelegram, write_env
+from send_helpers import FakeTelegram, allow_work, write_env
 from ruby import dream, feedback, paths, patterns, prompt, store, validate
 
 NIGHT = "2026-11-26"                     # Thursday; reviewed day
@@ -491,11 +491,12 @@ def test_configured_label_reaches_tick_validation(pilot):
     records = [rec(900, "Facility walkthrough", lane="work")]
     doc = decision("offer", item_ref="todoist:900", text="A OFFICE item needs you today — check OFFICE tasks.",
                    trigger="due", lane="work")
+    allow_work(pilot)   # #38 part 1 recorded pin edit: Telegram carries the WORK offer only with the permission
     row, tg, transport = _tick(pilot, records, doc, extra={"lane_labels": {"work": "OFFICE"}})
-    # R6 r2 recorded pin edit (owner decision 3): the labelled pointer passes validation; a WORK text is iMessage-only
-    # and this harness is Telegram-only, so it is held (was: sent over Telegram)
-    assert row["decision"] == "offer" and row["reason"] == "send_refused:held_work_imessage_only", row
-    assert tg.calls == [] and "A OFFICE item needs you" in json.dumps(transport.posts()[0][2])
+    # the labelled pointer passes validation; with the permission for this exact bot and chat it is sent on Telegram
+    # (was: held, Telegram-only harness)
+    assert row["decision"] == "offer" and row["reason"] == "sent", row
+    assert len(tg.texts()) == 1 and "A OFFICE item needs you" in json.dumps(transport.posts()[0][2])
 
 
 # ---------- rubyctl patterns ----------

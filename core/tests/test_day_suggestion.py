@@ -199,8 +199,11 @@ def test_work_local_only_and_pointer_only_items_cannot_be_suggested_about(data_d
     item = {**ITEM, **over}
     row, tg, transport = run([item, OTHER], offer())
     shown = [ln for ln in user(transport).splitlines() if 'ref="todoist:100"' in ln]
-    assert shown and FIELD not in shown[0]               # no candidate days offered for it
-    assert row["suggestion"] == f"rejected:{code}"
+    if code == "lane:pointer_only":
+        assert shown and FIELD not in shown[0]           # no candidate days offered for it
+        assert row["suggestion"] == f"rejected:{code}"
+    else:   # #38 part 1 recorded pin edit (issue #38: a WORK item never holds the personal part; left out per item before composition on Telegram)
+        assert shown == [] and row.get("suggestion") in (None, f"rejected:{code}")
     assert not any("Suggested day" in t or "Reply go" in t for t in tg.texts())
     assert q(data, "SELECT id FROM proposals") == [] and incoming(qroot) == []
 

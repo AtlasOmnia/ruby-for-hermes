@@ -118,20 +118,24 @@ def test_max_identity_and_stance():
 
 
 def test_schema_variants_are_explicit_selectable_and_versioned():
-    assert tuple(prompt.VARIANTS) == ("base", "template", "day_suggestion", "event_lookup")
+    assert tuple(prompt.VARIANTS) == ("base", "template", "day_suggestion", "event_lookup", "lookup_only")
     assert prompt.VARIANTS["base"]["version"] == prompt.PROMPT_VERSION
-    assert len({v["version"] for v in prompt.VARIANTS.values()}) == 4
+    assert len({v["version"] for v in prompt.VARIANTS.values()}) == 5
     sel = prompt.select_variant
     assert sel("balanced") == sel("balanced", day_suggestion=True, event_lookup=True) == "template"
+    assert sel("balanced", event_lookup=True) == sel("balanced", day_suggestion=True) == "template"
+    for level in (None, "quiet"):
+        assert sel(level, event_lookup=True) == sel(level, day_suggestion=True, event_lookup=True) == "base"
     for level in ("active", "close", "max"):
         assert sel(level) == "template"
         assert sel(level, day_suggestion=True) == "day_suggestion"
         assert sel(level, day_suggestion=True, event_lookup=True) == "event_lookup"
-        assert sel(level, event_lookup=True) == "template"                  # lookup rides on day suggestions
+        assert sel(level, event_lookup=True) == "lookup_only"               # #37: lookups have their own switch
         assert sel(level, day_suggestion=1, event_lookup="yes") == "template"   # any doubt: off
     seen = {}
     for level in TEMPLATE:
-        for flags in ({}, {"day_suggestion": True}, {"day_suggestion": True, "event_lookup": True}):
+        for flags in ({}, {"day_suggestion": True}, {"day_suggestion": True, "event_lookup": True},
+                      {"event_lookup": True}):
             p = build(level=level, **flags)
             assert p.rules_version == prompt.rules_version(level=level, **flags)
             assert p.messages[0]["content"].startswith(
@@ -140,7 +144,7 @@ def test_schema_variants_are_explicit_selectable_and_versioned():
     by_variant = {}
     for (level, variant), rv in seen.items():
         by_variant.setdefault(variant, set()).add(rv)
-    assert set(by_variant) == {"template", "day_suggestion", "event_lookup"}
-    assert len(set(seen.values())) == len(seen) == 10 and RULES_VERSION not in seen.values()
+    assert set(by_variant) == {"template", "day_suggestion", "event_lookup", "lookup_only"}
+    assert len(set(seen.values())) == len(seen) == 13 and RULES_VERSION not in seen.values()
     for name in prompt.VARIANTS:
         assert prompt.schema_for(name)["required"] == prompt.SCHEMA["required"]

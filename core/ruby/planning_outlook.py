@@ -204,13 +204,15 @@ def _caveat(now: datetime, look: dict) -> str | None:
 
 def build(conn, now: datetime, *, ccfg: dict, held_items, item_cap, band: str | None, snap: dict | None = None,
           collectors=None, label: str | None = None, brief_items: int = 0, brief_records=(), records=(),
-          home_addresses=(), employee_names=()) -> dict:
+          home_addresses=(), employee_names=(), carry=None) -> dict:
     """The brief's outlook section. ``band``: the brief's band name (required; off the weekday band -- or unknown --
     business / WORK-lane items are left out before anything is drafted, held, capped, counted or marked);
     ``snap``: the brief's own (unfiltered) snapshot, observed with ``ccfg``'s
     windows; ``brief_items``: items the brief already shows (counted against a learned ``max_items``);
     ``brief_records``: the records behind them (and their related refs) -- never repeated here; ``records``: the
-    validator's records. -> ``{contract, lines, gaps, work, items, shown, codes}``; ``shown`` feeds :func:`mark`."""
+    validator's records. ``carry`` (#38, a ``work_channels.Carry``): the brief's route; items it may not carry (WORK
+    lane, protected) are left out per item before anything is drafted, like the band rule. None: as before.
+    -> ``{contract, lines, gaps, work, items, shown, codes}``; ``shown`` feeds :func:`mark`."""
     label = label or validate.DEFAULT_LANE_LABEL
     codes = {"items": 0, "compact": 0, "held": 0, "ungrounded": 0, "validator": 0, "overflow": 0, "off_band": 0,
              "errors": []}
@@ -232,6 +234,8 @@ def build(conn, now: datetime, *, ccfg: dict, held_items, item_cap, band: str | 
     if not weekday_lane_ok(band):   # S14.1 band rule, in code (as ``rhythm``'s inputs): no work lanes off the band
         codes["off_band"] = sum(1 for it in items if it["lane"] in WEEKDAY_LANES)
         items = [it for it in items if it["lane"] not in WEEKDAY_LANES]
+    if carry is not None and not carry.legacy:
+        items = [it for it in items if carry.keeps({"lane": it["lane"], "local_only": bool(it["protected"])})]
     said = {planning_dates.link_ref(r) for r in brief_records if isinstance(r, dict)}
     codes["already_in_brief"] = sum(1 for it in items if said & set(it["refs"]))
     items = [it for it in items if not said & set(it["refs"])

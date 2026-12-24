@@ -40,6 +40,8 @@ from . import channel_adapter, model_binding, provider_setup, task_sources
 from . import router as router_mod
 
 ROLES = provider_setup.ROLES
+SURFACES = ("dayplan", "support", "rhythm", "digest")   # #38: Runtime.channel_reason / fence
+REPLY_SURFACES = ("dayplan", "support")                  # interactive: verified replies required
 LEGACY_TASK_SOURCES = ("todoist", "reminders")   # the collectors.json task managers a saved tasks choice replaces
 CHANNEL_LEDGER = ("channels", "ledger.sqlite3")
 NATIVE_KEY = "native"                              # Runtime.selected["messages"] for a native notice route
@@ -82,10 +84,16 @@ class RuntimeHost:
     model: model_binding.HermesHost | None = field(default=None, repr=False)
     tasks: TaskHost | None = field(default=None, repr=False)
     channels: ChannelHost | None = field(default=None, repr=False)
+    # #38 part 1, the documented hook part 2 fills: ``full_text() -> work_channels.MinimumRoute | None`` is a trusted
+    # Hermes channel (Discord, Matrix ...) that supplies its exact route identity, a fresh membership proof
+    # (``MinimumRoute.current``) and a definite send result (``MinimumRoute.send``). Called once per run.
+    full_text: Callable | None = field(default=None, repr=False)
 
     def __post_init__(self):
         if not callable(self.inventory):
             raise ValueError("inventory must be a host callable")
+        if self.full_text is not None and not callable(self.full_text):
+            raise ValueError("full_text capability unreviewed")
         for name, kind in (("model", model_binding.HermesHost), ("tasks", TaskHost), ("channels", ChannelHost)):
             value = getattr(self, name)
             if value is not None and not isinstance(value, kind):
@@ -139,10 +147,11 @@ class Runtime:
     task_binding: object = field(default=None, repr=False)
     router: object = field(default=None, repr=False)
     channel_route: object = field(default=None, repr=False)
+    text_route: object = field(default=None, repr=False)     # #38: a host full-text route (``RuntimeHost.full_text``)
 
     @property
     def legacy(self) -> bool:
-        return not self.saved
+        return not self.saved and self.text_route is None
 
     def summary(self) -> dict:
         """Content-free: ``{role: "legacy" | "selected" | "refused:<code>"}``."""
@@ -173,11 +182,66 @@ class Runtime:
     def snapshot_refusal(self) -> str | None:
         return f"provider:tasks:{self.refused['tasks']}" if "tasks" in self.refused else None
 
+    def task_reason(self, surface: str) -> str | None:
+        """#37: may ``surface`` (``dayplan`` / ``support`` / ``rhythm`` / ``digest``) read this run's task list?
+        ``None``: the legacy collectors (nothing saved) or a selected list that meets the task contract's minimum.
+        A saved choice that did not resolve is ``task:unavailable`` and never falls back to the legacy collectors.
+        Choosing a list never disables a surface by itself; channel and model reasons are composed elsewhere."""
+        from . import task_contract
+        if surface not in ("dayplan", "support", "rhythm", "digest"):
+            raise ValueError("unknown surface")
+        if "tasks" not in self.saved:
+            return None
+        if "tasks" in self.refused or not isinstance(self.task_binding, task_sources.TaskBinding):
+            return "task:unavailable"
+        return task_contract.task_reason(task_sources.capabilities(self.task_binding.mapping))
+
+    def channel_reason(self, surface: str) -> str | None:
+        """#38: None when this run's full-text delivery can carry ``surface`` (``dayplan`` / ``support`` need verified
+        replies, ``rhythm`` / ``digest`` full text), else the channel decision's fixed reason. A fixed alert alone is
+        not full text; beside a host full-text route it no longer stops the others. Never a legacy substitute."""
+        if surface not in SURFACES:
+            raise ValueError("unknown surface")
+        from . import native_offers, work_channels
+        from .channel_contract import TextPolicy, may_send
+        if isinstance(self.text_route, work_channels.MinimumRoute):
+            ch = self.text_route.read()
+            if ch is None:
+                return "channel:not_current"
+            return may_send(ch, TextPolicy(), require_reply=surface in REPLY_SURFACES).reason
+        if "messages" not in self.saved:
+            return None                                   # the profile's own Telegram / iMessage, as before
+        if "messages" in self.refused or "messages" not in self.selected:
+            return f"provider:messages:{self.refused.get('messages', 'unselected')}"
+        r = self.channel_route
+        if isinstance(r, native_offers.NativeRoute):
+            if r.platform.startswith("relay_") and surface == "rhythm":
+                return None                               # the host relay carries Rhythm text (as before)
+            return "channel:relay_only" if r.platform.startswith("relay_") else "channel:fixed_alert_only"
+        return "channel:unsupported_surface"              # a W5 gateway channel carries judged offers only
+
+    def model_reason(self, surface: str) -> str | None:
+        """#38 split of the old fence: a saved model choice still keeps day plans and support off a Hermes model, and
+        Rhythm on it only through a selected host relay (unchanged)."""
+        if surface not in SURFACES:
+            raise ValueError("unknown surface")
+        if "model" not in self.saved or surface == "digest":
+            return None
+        if "model" not in self.selected:
+            return f"provider:model:{self.refused.get('model', 'unselected')}"
+        if surface == "rhythm" and self.relay_route is not None:
+            return None
+        return "model:saved_choice"
+
+    def fence(self, surface: str) -> str | None:
+        """The one composition for every secondary surface: task (i37's :meth:`task_reason`), then channel, then
+        model reason (None = runs). A usable chosen task list no longer turns a surface off by itself."""
+        return self.task_reason(surface) or self.channel_reason(surface) or self.model_reason(surface)
+
     @property
     def secondary_fenced(self) -> bool:
-        """Rhythm, Day Driver and Max support build their own snapshots / sends and are not wired to the choices: with
-        any saved choice they do not run (never on a legacy provider, never on the chosen channel)."""
-        return bool(self.saved)
+        """Day Driver and Max support (``fence("dayplan")`` / ``fence("support")``)."""
+        return bool(self.fence("dayplan") or self.fence("support"))
 
     @property
     def relay_route(self):
@@ -189,21 +253,13 @@ class Runtime:
 
     @property
     def rhythm_fenced(self) -> bool:
-        """Keep upstream fencing whenever no host relay is selected; a selected host-relay route may carry Rhythm
-        text, unless a task source is saved or a saved model choice is not usable. Day Driver and Max support stay on
-        :attr:`secondary_fenced`: they are Todoist-only and need Telegram/iMessage replies."""
-        if self.relay_route is None:
-            return self.secondary_fenced
-        if "tasks" in self.saved:
-            return True
-        if "model" in self.saved and "model" not in self.selected:
-            return True
-        return False
+        """Rhythm (``fence("rhythm")``): a selected host relay or a host full-text route may carry it."""
+        return bool(self.fence("rhythm"))
 
     @property
     def messages_fenced(self) -> bool:
-        """A saved ``messages`` choice: no surface other than judged offers may send (they have no route here)."""
-        return "messages" in self.saved
+        """A saved ``messages`` choice or a host full-text route: no surface without an explicit route may send."""
+        return "messages" in self.saved or self.text_route is not None
 
 
 def saved_roles(data) -> frozenset:
@@ -211,6 +267,9 @@ def saved_roles(data) -> frozenset:
     ``native-notices.json`` exists in any form or the ``messages-disconnected`` hold is there: either fences every
     other message path. Raises :class:`provider_setup.SetupError`."""
     roles = frozenset(provider_setup.load(Path(data)))
+    from . import work_channel_setup
+    if work_channel_setup.present(data):
+        roles |= {"messages"}
     if "messages" not in roles:
         if provider_setup.native_present(data):
             return roles | {"messages"}
@@ -238,10 +297,22 @@ def resolve(data, host: RuntimeHost | None, *, injected_router=None) -> Runtime:
     data = Path(data)
     saved = saved_roles(data)                                   # SetupError -> the tick holds
     rt = Runtime(saved=saved)
+    _full_text(data, host, rt)
     if not saved:
         return rt
     hosted = saved
-    if provider_setup.native_present(data):    # native notices own the messages role: never the host's channels
+    from . import work_channel_setup
+    if work_channel_setup.present(data):
+        hosted = saved - {"messages"}
+        if rt.text_route is None:
+            rt.refused["messages"] = "full_text_unavailable"
+        else:
+            rt.selected["messages"] = rt.text_route.channel.identity.platform
+            if provider_setup.native_file_present(data) or _relay_present(data):
+                _native(data, rt)  # the alert keeps judged offers; daily text uses the explicit full-text choice
+        if not hosted:
+            return rt
+    elif provider_setup.native_present(data):    # native notices own the messages role: never the host's channels
         _native(data, rt)
         hosted = saved - {"messages"}
         if not hosted:
@@ -281,6 +352,47 @@ def resolve(data, host: RuntimeHost | None, *, injected_router=None) -> Runtime:
         rt.selected[role] = key
         setattr(rt, {"tasks": "task_binding", "model": "router", "messages": "channel_route"}[role], built)
     return rt
+
+
+def _relay_present(data) -> bool:
+    """#43: the assistant relay (``ruby.host_relay``) exists in any form; it then carries judged offers and Rhythm
+    (:func:`_native`) beside its own full-text route. Unreadable counts as present."""
+    from . import host_relay
+    try:
+        return host_relay.present(data)
+    except host_relay.RelayError:
+        return True
+
+
+def _full_text(data: Path, host, rt: Runtime) -> None:
+    """#38: the host's full-text route for this run, or none. Never beside a saved private channel or after a
+    messages disconnect (a hold without a native alert); beside a native alert it carries what the alert cannot."""
+    fn = getattr(host, "full_text", None) if isinstance(host, RuntimeHost) else None
+    if fn is None:
+        return
+    from . import work_channels
+    if "messages" in provider_setup.load(data):
+        return
+    from . import work_channel_setup
+    if "messages" in rt.saved and not provider_setup.native_present(data) and not work_channel_setup.owns_hold(data):
+        return                                                  # the disconnect hold: nothing resumes
+    try:
+        route = fn()
+    except Exception:  # noqa: BLE001 — a host that cannot answer offers nothing
+        return
+    if isinstance(route, work_channels.MinimumRoute) and route.read() is not None \
+            and route.ledger_path == Path(os.path.abspath(data)).joinpath(*CHANNEL_LEDGER):
+        rt.text_route = route
+
+
+def surface_reason(data, surface: str) -> str | None:
+    """``Runtime.channel_reason(surface)`` for a job with no host (the digest): a host route is never present there."""
+    try:
+        from . import hermes_host, work_channel_setup
+        host = hermes_host.scheduled_host(data) if work_channel_setup.present(data) else None
+        return resolve(data, host).channel_reason(surface)
+    except Exception:  # noqa: BLE001 — unreadable settings: fenced
+        return "channel:settings_unreadable"
 
 
 class _Refused(Exception):

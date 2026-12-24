@@ -150,6 +150,7 @@ CLARIFY = {
     "yes": "Nothing changed yet. To mark it done, reply done.",
     "shape": "Nothing changed. Reply drop, shrink, or fixed time.",
     "plan": "Nothing was added. To put these blocks on your Ruby calendar, reply go to the plan message.",
+    "plan_no_calendar": "Nothing changed. To keep this plan, reply go to the plan message.",
 }
 ACK = {
     "end_check": "Okay, keep going. I won't add time or move it. Reply done when you're finished.",

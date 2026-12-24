@@ -204,7 +204,7 @@ def test_go_later_in_the_day_still_accepts_and_then_calendar_behaviour_applies(d
     run(t(9, 10), w, r, tg)
     assert _block_pings(data_dir)
     assert out["accepted"] is True and out["partial"] is False and out["blocks"] == 3
-    assert out["confirm"] == "Putting 3 blocks on your Ruby calendar."
+    assert out["confirm"] == "I requested 3 blocks on your Ruby calendar. The changes are not confirmed yet."
     assert len(incoming(calq)) == 3 and {b["cal"] for b in blocks(data_dir)} == {"requested"}
     run(t(9, 40), w, r, tg)
     assert tg.texts()[-1].endswith("done? Reply done · +30 · later · tomorrow · skip")    # accepted wording

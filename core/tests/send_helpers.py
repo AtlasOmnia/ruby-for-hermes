@@ -30,6 +30,8 @@ class FakeTelegram:
         self.next_id = first_id
 
     def __call__(self, url, payload, timeout):
+        if url.endswith("/getChat"):   # #38: Telegram's own chat data (a private chat with the user); not a send
+            return 200, json.dumps({"ok": True, "result": {"id": int(payload["chat_id"]), "type": "private"}}).encode()
         self.calls.append({"url": url, "payload": dict(payload), "timeout": timeout})
         if self.on_call:
             self.on_call(url, payload)
@@ -43,6 +45,24 @@ class FakeTelegram:
 
     def texts(self) -> list[str]:
         return [c["payload"]["text"] for c in self.calls]
+
+
+def allow_work(data_dir, token: str = TOKEN, chat: str = CHAT) -> None:
+    """#38: the owner's confirmed WORK permission for Ruby's own bot and private chat (exact identity)."""
+    from datetime import datetime, timezone
+    from ruby import store, work_channels as wc
+    from ruby.channel_contract import Channel, ChannelCapabilities, ChannelIdentity
+    ident = ChannelIdentity("telegram", profile=Path(data_dir).parent.name, account=token.split(":", 1)[0],
+                            owner=chat, destination=chat)
+    ch = Channel(ident, ChannelCapabilities(private_chat=True, fixed_destination=True, confirmed_destination=True,
+                                            full_text=True, delivery_outcome=True, verified_replies=True,
+                                            reactions=True), current=True)
+    conn = store.open_store(data_dir)
+    try:
+        wc.change(conn, ch, enabled=True, now=datetime(2026, 11, 1, tzinfo=timezone.utc),
+                  confirmation=wc.preview(conn, ch)["confirmation"])
+    finally:
+        conn.close()
 
 
 class Boom:

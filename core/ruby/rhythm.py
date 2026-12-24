@@ -349,7 +349,7 @@ def _notify_mutes(conn, data, now: datetime, mode: str, transport, held, route=N
             verdict = sender.deliver_offer(conn, oid, data=data, now=now, transport=None,
                                            revalidate=lambda _t: validate.Verdict(True), channel_binding=route,
                                            work_taint=False, claim_kind="notice")
-            if verdict == "unconfirmed":
+            if verdict in ("unconfirmed", "confirmed"):   # handed to the relay, or sent on a host full-text route
                 n += 1
             else:       # not handed over: nothing was said, so the notice stays owed and is tried again
                 conn.execute("UPDATE offers SET state = 'expired', state_reason = ? WHERE id = ? AND state = 'prepared'",
@@ -861,7 +861,7 @@ def compose(pk: int, slot: str, shown: list, sugg: str | None, clear_day: bool, 
 
 def maybe_run(conn, rec: dict, *, data, cfg: dict, rcfg: dict, ccfg: dict, jcfg: dict, router, now: datetime,
               collectors=None, intake_cfg=None, transport=None, held=lambda: False, clock=None,
-              pending_offer=False, route=None) -> dict | None:
+              pending_offer=False, route=None, task_binding=None) -> dict | None:
     """Evaluate the rhythm slot due at ``now`` (if any). Never raises past the caller's guard; always leaves one
     ``rhythm_runs`` row for an evaluated slot and copies slot / outcome / items / silent reason onto the tick row.
     ``clock`` (monotonic seconds, default :func:`time.monotonic`) only dates the Beta 4 Google hook after the run."""
@@ -893,7 +893,8 @@ def maybe_run(conn, rec: dict, *, data, cfg: dict, rcfg: dict, ccfg: dict, jcfg:
     try:
         out = _run(conn, pk, run_id, slot, data=data, rcfg=rcfg, ccfg=ccfg, jcfg=jcfg, router=router, now=now,
                    mode=mode, collectors=collectors, intake_cfg=intake_cfg, transport=transport, held=held, route=route,
-                   local_date=local_date, pending_offer=pending_offer)
+                   local_date=local_date, pending_offer=pending_offer,
+                   **({"task_binding": task_binding} if task_binding is not None else {}))
     except Exception as exc:  # noqa: BLE001 — a rhythm bug never breaks the tick
         out = {"outcome": "failed", "reason": f"error:{type(exc).__name__}", "consumed": 0}
     finally:
@@ -989,7 +990,7 @@ def _dated_safe(item: dict, now: datetime, label: str, ok) -> str | None:
 
 
 def _run(conn, pk: int, run_id: str, slot: str, *, data, rcfg, ccfg, jcfg, router, now, mode, collectors,
-         intake_cfg, transport, held, local_date, pending_offer=False, route=None) -> dict:
+         intake_cfg, transport, held, local_date, pending_offer=False, route=None, task_binding=None) -> dict:
     if is_muted(conn, slot):
         return _silent("muted")
     dt = day_type(now)
@@ -1009,8 +1010,9 @@ def _run(conn, pk: int, run_id: str, slot: str, *, data, rcfg, ccfg, jcfg, route
         if why is not None:
             return {"outcome": "refused", "reason": f"send_refused:{why}", "consumed": 0}
     band = band_at(now).name
-    try:
-        snap = snapshot.build(ccfg, now, collectors=collectors)
+    try:   # #37: the chosen task list (``task_binding``) is read like the legacy collectors; None = as before
+        snap = (snapshot.build(ccfg, now, collectors=collectors) if task_binding is None else
+                snapshot.build(ccfg, now, collectors=collectors, task_binding=task_binding))
     except Exception:  # noqa: BLE001
         return {"outcome": "failed", "reason": "snapshot_error"}
     if snap["skip_tick"]:
@@ -1022,8 +1024,12 @@ def _run(conn, pk: int, run_id: str, slot: str, *, data, rcfg, ccfg, jcfg, route
         cands, _ = judge_tick.candidate_records(conn, now, intake_cfg, band=band)
     except Exception:  # noqa: BLE001
         cands, cands_ok = [], False      # §7.1: a failed read is "couldn't check", never a verified zero
+    from . import work_channels
+    carry = (work_channels.carry(data, conn=conn, route=route, transport=transport)
+             if mode == "live" and data is not None else work_channels.Carry(legacy=True))
     found = mail_wider.trim(conn, snap["records"], now, shadow=mode != "live", ccfg=ccfg,
-                            work=sender.work_deliverable(data, route, router), band=band)   # issue #28
+                            work=sender.work_deliverable(data, route, router) or (carry.work and not _hosted(router)),
+                            band=band)   # issue #28 uses the same exact-destination permission as the other items
     records = [r for r in found + cands if isinstance(r, dict)]
     if not weekday_lane_ok(band):  # S14.1 band rule, in code: no work lanes outside the weekday band
         records = [r for r in records if r.get("lane") not in WEEKDAY_LANES]
@@ -1057,6 +1063,20 @@ def _run(conn, pk: int, run_id: str, slot: str, *, data, rcfg, ccfg, jcfg, route
         inputs, facts = kept, shared
         if excluded and not inputs:   # only items that may not leave: a quiet slot, no request
             return _silent("all_work_excluded", **out, dropped={"work_excluded": left_out})
+    # #38: leave channel-ineligible items out before composition. The hosted-model
+    # rule above stays independent of the channel permission.
+    coverage_only = False
+    if not carry.legacy:
+        kept, shared = [r for r in inputs if carry.keeps(r)], [f for f in facts if carry.keeps_fact(f)]
+        excluded += len(inputs) - len(kept)
+        left_out += len(inputs) - len(kept) + len(facts) - len(shared)
+        if len(kept) < len(inputs) and not kept:
+            # Channel permission is not the hosted-model rule above. A failed source must
+            # still be reported, without model text or any clue about excluded records.
+            coverage_only = slot == "brief" and bool(findings.gaps(snap["coverage"])["failed"])
+            if not coverage_only:
+                return _silent("all_work_excluded", **out, dropped={"work_excluded": left_out})
+        inputs, facts = kept, shared
     restricted = validate.fact_records(learned.active_facts(conn))
     label = ((ccfg or {}).get("lane_labels") or {}).get("work") or validate.DEFAULT_LANE_LABEL
     steer = steering.section(conn, data, now)   # the user's steering page (switch on, checked page) or None
@@ -1085,7 +1105,8 @@ def _run(conn, pk: int, run_id: str, slot: str, *, data, rcfg, ccfg, jcfg, route
             inputs, now, slot=slot, band=band, facts=facts, jcfg=jcfg, lane_label=label, steering=steer,
             left_out=bool(excluded))
     # issue #3: items left out for a hosted route went unreviewed, so they can never make a verified zero
-    gaps = findings.gaps(snap["coverage"], records, dropped=omitted + excluded, candidates_ok=cands_ok, ccfg=ccfg)
+    gaps = findings.gaps(snap["coverage"], records, dropped=0 if coverage_only else omitted + excluded,
+                         candidates_ok=cands_ok, ccfg=ccfg)
     verified = findings.complete(gaps) and not _google_unchecked(data)   # Beta 4: a Google calendar outside it
     # Validate model claims before constructing the outlook from the selected items.
     if verified and slot == "brief":
@@ -1105,21 +1126,24 @@ def _run(conn, pk: int, run_id: str, slot: str, *, data, rcfg, ccfg, jcfg, route
         store.save_snapshot(conn, f"rhythm-{run_id}", now, band, list(refs.values()), seen_facts)
     except Exception:  # noqa: BLE001
         pass
-    grace = float(jcfg.get("offline_grace_s", judge.DEFAULTS["offline_grace_s"]))
-    try:
-        res = router.complete(messages, SCHEMA, schema_name=SCHEMA_NAME, deadline_s=float(rcfg["deadline_s"]),
-                              offline_grace_s=grace, transport_retries=1, purpose="judge", restricted=bool(taint),
-                              **({"opaque_ids": _opaque_ids(refs.values())} if _hosted(router) else {}))
-    except Exception as exc:  # noqa: BLE001
-        return {**out, "outcome": "failed", "reason": f"router:error:{type(exc).__name__}"}
-    out.update(model=res.model, tokens_in=res.tokens_in, tokens_out=res.tokens_out, latency_ms=res.latency_ms)
-    if res.outcome == "invalid_output":
-        return {**out, "outcome": "failed", "reason": "invalid:schema"}
-    if res.outcome != "ok":   # review 10: the final secret gate's refusal keeps its code (content-free)
-        code = ":refused:secret_detected" if res.error == "refused:secret_detected" else ""
-        return {**out, "outcome": "failed", "reason": f"router:{res.outcome}{code}"}
-    reply, bad_lines = res.data, 0
-    if slot == "brief":   # issue #3: one line naming an unshown record is left out, not the whole brief
+    if coverage_only:
+        reply, bad_lines = {"slot": slot, "items": []}, 0
+    else:
+        grace = float(jcfg.get("offline_grace_s", judge.DEFAULTS["offline_grace_s"]))
+        try:
+            res = router.complete(messages, SCHEMA, schema_name=SCHEMA_NAME, deadline_s=float(rcfg["deadline_s"]),
+                                  offline_grace_s=grace, transport_retries=1, purpose="judge", restricted=bool(taint),
+                                  **({"opaque_ids": _opaque_ids(refs.values())} if _hosted(router) else {}))
+        except Exception as exc:  # noqa: BLE001
+            return {**out, "outcome": "failed", "reason": f"router:error:{type(exc).__name__}"}
+        out.update(model=res.model, tokens_in=res.tokens_in, tokens_out=res.tokens_out, latency_ms=res.latency_ms)
+        if res.outcome == "invalid_output":
+            return {**out, "outcome": "failed", "reason": "invalid:schema"}
+        if res.outcome != "ok":   # review 10: the final secret gate's refusal keeps its code (content-free)
+            code = ":refused:secret_detected" if res.error == "refused:secret_detected" else ""
+            return {**out, "outcome": "failed", "reason": f"router:{res.outcome}{code}"}
+        reply, bad_lines = res.data, 0
+    if slot == "brief" and not coverage_only:   # issue #3: one line naming an unshown record is left out, not the whole brief
         split = drop_unknown_lines(res.data, refs)
         if split is not None:
             reply, bad_lines = split
@@ -1129,7 +1153,7 @@ def _run(conn, pk: int, run_id: str, slot: str, *, data, rcfg, ccfg, jcfg, route
         return {**out, "outcome": "failed", "reason": f"invalid:{why}"}
     refusal = {**out, "outcome": "failed", "reason": "invalid:unknown_ref"}   # nothing valid left: exactly as before
     out["items_proposed"] = len(items)
-    dropped = {"limit": 0, "validator": 0, "cooldown": 0, "validator_rules": {}, "absence": 0, "absence_rendered": 0,
+    dropped = {"limit": 0, "validator": 0, "cooldown": 0, "validator_rules": {}, "absence": int(coverage_only), "absence_rendered": 0,
                "coverage_gaps": dict(gaps, checked=len(gaps["checked"]))}   # codes and counts only
     if bad_lines:
         dropped["model_lines"] = {"unknown_ref": bad_lines}
@@ -1253,20 +1277,21 @@ def _run(conn, pk: int, run_id: str, slot: str, *, data, rcfg, ccfg, jcfg, route
         dropped["validator_rules"]["suggestion"] = dropped["validator_rules"].get("suggestion", 0) + 1
         sugg = None
     section = None
-    if slot == "brief":   # commitments, This week (dedicated lookahead) and gaps: code-built, grounded, validated
+    if slot == "brief" and not coverage_only:   # commitments, This week (dedicated lookahead) and gaps: code-built, grounded, validated
         try:
             section = planning_outlook.build(conn, now, ccfg=ccfg, snap=snap, collectors=collectors, label=label,
                                          held_items=_outlook_held, item_cap=learned_cap, band=band,
                                          brief_items=len(shown), records=vrecords,
                                          brief_records=[refs[r] for s in shown for r in (s["ref"], *s["related_refs"])],
-                                         home_addresses=jcfg["home_address"], employee_names=jcfg["employee_names"])
+                                         home_addresses=jcfg["home_address"], employee_names=jcfg["employee_names"],
+                                         **({"carry": carry} if not carry.legacy else {}))
             dropped["outlook"] = section["codes"]
         except Exception as exc:  # noqa: BLE001 — the outlook never breaks the brief
             dropped["outlook"] = {"error": type(exc).__name__}
     out.update(dropped=dropped, items_shown=len(shown), suggestion=int(sugg is not None))
     clear_day = withheld = False
     if not shown and sugg is None:
-        if items and slot == "brief" and not verified and dropped["absence"]:
+        if coverage_only or (items and slot == "brief" and not verified and dropped["absence"]):
             clear_day = withheld = True   # REVIEW B1: an unconfirmable claim over a gap never silences the fault line
         elif items:
             return _silent("all_dropped", **out)
@@ -1318,7 +1343,7 @@ def _run(conn, pk: int, run_id: str, slot: str, *, data, rcfg, ccfg, jcfg, route
         return {**out, "outcome": "shadow"}
     if held() or data is None:
         return {**out, "outcome": "refused", "reason": "send_refused:held", "consumed": 0}
-    if route is not None:      # host relay: the message becomes one ordinary personal offer the host carries once
+    if route is not None and not isinstance(route, work_channels.MinimumRoute):   # host relay: one personal offer
         work = (taint and not fixed_empty) or any(refs[s["ref"]].get("lane") == "work" for s in shown) or bool(
             section and section["work"])
         return _send_via_relay(conn, out, route, slot, text, work=work, now=now, data=data, run_pk=pk,
@@ -1326,7 +1351,8 @@ def _run(conn, pk: int, run_id: str, slot: str, *, data, rcfg, ccfg, jcfg, route
                                remember=lambda: (_remember(conn, run_id, shown, refs, records, now, shadow=False),
                                                  _items(conn, run_id, shown, refs)))
     try:
-        creds = sender.load_credentials(paths.profile_home(data))
+        creds = (work_channels.route_credentials(carry.route) if carry.only_route
+                 else sender.load_credentials(paths.profile_home(data)))
     except sender.CredentialsError:
         return {**out, "outcome": "refused", "reason": "send_refused:no_credentials"}
     from . import caps
@@ -1343,8 +1369,13 @@ def _run(conn, pk: int, run_id: str, slot: str, *, data, rcfg, ccfg, jcfg, route
     # "couldn't check" empty brief -- its lines are code-built labels, counts and times)
     work = (taint and not fixed_empty) or any(refs[s["ref"]].get("lane") == "work" for s in shown) or bool(
         section and section["work"])     # an outlook line from a WORK-lane / protected commitment: iMessage only
-    result = sender.send_text(creds, text, transport or sender.urllib_transport, now=now, data=data, conn=conn,
-                              imessage_only=work)
+    via = carry.via(work)     # #38: WORK text on the route that may carry it; the exact grant is read again there
+    if via is not None:
+        result = sender.send_on_route(via, text, transport or sender.urllib_transport, work=work, now=now, data=data,
+                                      ref=f"rhythm:{run_id}", conn=conn)
+    else:
+        result = sender.send_text(creds, text, transport or sender.urllib_transport, now=now, data=data, conn=conn,
+                                  imessage_only=work)
     if result.state == "held":                    # known not sent: no cooldown, budget slot given back
         _update(conn, pk, {"state": None})
         caps.release_unsent(conn, surface="rhythm", ref=run_id, now=now)

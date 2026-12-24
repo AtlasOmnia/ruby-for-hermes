@@ -377,7 +377,9 @@ def test_r3_held_digest_lines_give_their_slot_back(data_dir):
         seed_offer(conn, T_MORN + timedelta(hours=1), text="Return the drill today.", records=[PERSONAL, WORK_MAIL])
         tg = Boom()
         out = digest.run(conn, data_dir, T_DIGEST, trigger="scheduled", transport=tg, silent_samples=0)
-        assert out["posted"] == 0 and out["not_shown"] == 2 and tg.calls == []
+        # #38 part 1 recorded pin edit (issue #38 item 1: on Telegram a WORK / local-only item is left out per item before composition;
+        # was: not_shown == 2): the WORK-tainted lines are left out before the digest is composed, not reported as held
+        assert out["posted"] == 0 and out["not_shown"] == 0 and tg.calls == []
         assert conn.execute("SELECT count(*) FROM send_ledger").fetchone()[0] == 0      # no slot used
         seed_offer(conn, T_MORN + timedelta(hours=2), text="Water the plants today.", records=[PERSONAL])
         tg2 = FakeTelegram()

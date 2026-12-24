@@ -3390,9 +3390,10 @@ export function ControlsRoot({ ctx }) {
   const settings = e(ControlsPage, { key: 'page', ctx, place: shown, hosted, onCaps, onZone, api: page, forYou: hosted ? forYou : [], go: hosted ? go : null })
   const kids = shown === 'helps' ? [onPrep ? e(MissionsPanel, { key: 'ms', ctx, m: ms.m, stale: ms.stale || null, reload: loadMs })
     : shownSub === 'routines' && live5 ? e(NightIdeas, { key: 'night', night, stale: !!v5.stale }) : null,
+    shownSub === 'routines' && live5 && !onPrep ? e(DayPicks, { key: 'picks', ctx }) : null,
     onPrep ? null : v5Panel(shownSub === 'routines' ? 'ideas' : 'goals'), settings]
     : shown === 'style' ? [settings, v5Panel('steering')]
-      : shown === 'setup' ? [e(CollectorsSetupSection, { key: 'collectors-setup', ctx }), live5 && v5.desc?.conversations_contract?.schema === 'ruby-controls/v5-conversations' ? e(ConversationsPanel, { key: 'conversations', ctx }) : null, live5 ? e(StartSetup, { key: 'start', start }) : null, v5Panel('activity'), livePv ? e(ProvidersPanel, { key: 'pv', ctx, p: pvs.p, stale: pvs.stale || null, reload: loadPv }) : null, settings]
+      : shown === 'setup' ? [e(CollectorsSetupSection, { key: 'collectors-setup', ctx }), live5 && v5.desc?.conversations_contract?.schema === 'ruby-controls/v5-conversations' ? e(ConversationsPanel, { key: 'conversations', ctx }) : null, live5 ? e(StartSetup, { key: 'start', start }) : null, live5 ? e(CalendarSetup, { key: 'calendar', ctx }) : null, v5Panel('activity'), livePv ? e(ProvidersPanel, { key: 'pv', ctx, p: pvs.p, stale: pvs.stale || null, reload: loadPv }) : null, settings]
         : [hosted && live5 ? e(StartHome, { key: 'start', start, go }) : null, settings]
   return e('div', hosted ? { className: 'rc-shell', 'data-view': shown, 'data-sub': shownSub || undefined } : {}, bar, head, subBar, off,
     e('div', { className: 'rc-place', 'data-place': shown }, kids.filter(Boolean)))
@@ -4689,6 +4690,136 @@ export function nightEmpty(p) {
   if (!p.looked) return 'No ideas to review yet. Ruby hasn\u2019t finished a night run in the last two weeks.'
   if (p.looked === p.quiet) return `No ideas to review yet. Ruby looked at ${p.looked} of the last ${p.nights} nights, and nothing was coming up.`
   return `No ideas to review yet. Ruby looked at ${p.looked} of the last ${p.nights} nights and found nothing she could back up with enough evidence.`
+}
+// #37 "Today's tasks" (contract v5-dayplan-picks): the undated tasks Ruby saw at her last check of your task list
+// (a list without due dates, such as Kanban). Ticked ones go into today's plan; a pick ends with the day. The page
+// reads no task list and changes nothing in one. An older Ruby names no addendum: the card is not drawn.
+export function picksOf(r) {
+  if (!r || r.ok !== true || r.kind !== 'dayplan_picks' || !/^\d{4}-\d{2}-\d{2}$/.test(String(r.date)) || !Number.isInteger(r.max) || !Array.isArray(r.tasks)) return null
+  const ok = r.tasks.every((t) => !!t && bStr(t.ref) && typeof t.title === 'string' && typeof t.picked === 'boolean')
+  return ok ? { date: r.date, max: r.max, tasks: r.tasks.map((t) => ({ ref: t.ref, title: t.title, picked: t.picked })) } : null
+}
+// #45: no credentials cross this component. Every action is reviewed then confirmed with a single-use intent.
+export function CalendarSetup({ ctx }) {
+  const [v, setV] = useState(null)
+  const [choices, setChoices] = useState([])
+  const [zone, setZone] = useState('UTC')
+  const [review, setReview] = useState(null)
+  const [busy, setBusy] = useState(false)
+  const [msg, setMsg] = useState(null)
+  const [canDelete, setCanDelete] = useState(false)
+  const live = useRef(true)
+  const load = useCallback(async () => {
+    try {
+      const r = await ctx.rest('/calendar/state')
+      if (live.current) setV(r && r.ok === true && r.kind === 'calendar' && typeof r.installed === 'boolean' ? r : null)
+    } catch (_e) { if (live.current) setV(null) }
+  }, [ctx])
+  useEffect(() => { live.current = true; load(); return () => { live.current = false } }, [load])
+  const prepare = async (op) => {
+    if (busy) return
+    setBusy(true); setMsg(null); setReview(null)
+    try {
+      const r = await ctx.rest('/calendar/preview', { method: 'POST', body: { target_profile: TARGET, op } })
+      if (live.current) {
+        if (r && r.ok === true && typeof r.intent === 'string' && r.review && typeof r.review.message === 'string') setReview({ op, ...r })
+        else setMsg('Ruby could not confirm the review. Nothing is shown as changed.')
+      }
+    } catch (_e) { if (live.current) setMsg('Ruby could not confirm the review. Nothing is shown as changed.') }
+    if (live.current) setBusy(false)
+  }
+  const commit = async () => {
+    if (busy || !review) return
+    setBusy(true)
+    try {
+      const r = await ctx.rest('/calendar/commit', { method: 'POST', body: { target_profile: TARGET, op: review.op, intent: review.intent } })
+      if (!live.current) return
+      if (!r || r.ok !== true || !r.result || typeof r.result !== 'object') setMsg('Ruby could not confirm the result. Check before trying again.')
+      else {
+        const p = r.result
+        if (Array.isArray(p.choices)) setChoices(p.choices.filter((c) => c && c.choice === 1 && typeof c.name === 'string'))
+        if (review.op.action === 'create' && p.choice === 1) setChoices([{ choice: 1, name: p.name || 'Ruby' }])
+        if (review.op.action === 'remove_all') {
+          setCanDelete(p.can_delete === true)
+          setMsg(`Removed ${p.removed} Ruby blocks (confirmed). ${p.refused} left in place; ${p.unconfirmed} could not be confirmed.`)
+        } else setMsg(p.message || (p.deleted === true ? 'The empty Ruby-created calendar was deleted (confirmed).' : 'Ruby confirmed this step.'))
+        await load()
+      }
+    } catch (_e) { if (live.current) setMsg('Ruby could not confirm the result. Check before trying again.') }
+    if (live.current) { setReview(null); setBusy(false) }
+  }
+  if (!v) return null // old Ruby: no card and no new ability
+  const button = (label, op) => e('button', { key: label, type: 'button', disabled: busy || !!review, onClick: () => prepare(op) }, label)
+  const changed = review && Array.isArray(review.review.changed) ? review.review.changed : []
+  return e('section', { className: 'rc-card', 'data-rc': 'calendar-setup', 'aria-label': 'Ruby calendar setup' },
+    e('h2', null, 'Ruby calendar'), e('p', { role: 'status' }, v.message),
+    e('p', null, v.access), e('p', { className: 'rc-muted' }, 'Optional and separate from ruby-hands. No task token is shared. Tested against a stand-in for Google, not a real account.'),
+    v.supported === false ? null : !v.installed ? button('Install optional calendar profile', { action: 'install' }) : e('div', null,
+      e('p', null, 'Google sign-in stays in your terminal. Set GOOGLE_CLIENT_SECRET to your desktop client file, then run:'),
+      e('pre', null, v.oauth_command), e('p', null, v.oauth_next),
+      button('Check Google sign-in', { action: 'check_google' }),
+      e('label', null, 'Calendar time zone ', e('input', { value: zone, disabled: busy || !!review, onChange: (ev) => { if (!busy && !review) setZone(ev.target.value) } })),
+      button('Make Ruby calendar', { action: 'create', zone }), button('List Ruby calendars by name', { action: 'choices' }),
+      choices.length ? e('div', { role: 'group', 'aria-label': 'Ruby calendars' }, ...choices.map((c) => button(`Choose ${c.name}`, { action: 'select', choice: c.choice, zone }))) : null,
+      e('p', null, v.enabled ? 'Poll job is on. Blocks still need your exact go reply.' : 'Poll job is off.'),
+      button(v.enabled ? 'Turn poll job off' : 'Turn poll job on', { action: v.enabled ? 'off' : 'on' }),
+      button('Review removal of every Ruby block', { action: 'remove_all', include_changed: false }),
+      canDelete ? button('Delete the empty Ruby-created calendar', { action: 'delete_calendar' }) : null,
+      button('Upgrade calendar profile', { action: 'upgrade' }), button('Uninstall calendar profile (keep Google calendar)', { action: 'uninstall' })),
+    review ? e('div', { role: 'group', 'aria-label': 'Confirm calendar change' },
+      e('p', null, review.review.message), e('p', null, review.review.access),
+      review.op.action === 'remove_all' ? e('p', null, `Reviewed count: ${review.review.count}. ${review.op.include_changed ? 'Including the edited or uncertain owned blocks listed here.' : 'Edited or uncertain owned blocks are not included in this first choice.'}`) : null,
+      changed.length ? e('ul', null, ...changed.map((id) => e('li', { key: id }, id))) : null,
+      changed.length && !review.op.include_changed ? e('button', { type: 'button', disabled: busy, onClick: () => prepare({ action: 'remove_all', include_changed: true }) }, 'Review removing edited Ruby blocks too') : null,
+      e('button', { type: 'button', disabled: busy, onClick: commit }, 'Confirm calendar change'),
+      e('button', { type: 'button', disabled: busy, onClick: () => setReview(null) }, 'Cancel')) : null,
+    msg ? e('p', { role: 'status' }, msg) : null)
+}
+
+export function DayPicks({ ctx }) {
+  const [v, setV] = useState(null)          // picksOf(read) or null (not drawn)
+  const [sel, setSel] = useState(null)      // the refs ticked on this visit (null = as Ruby read them)
+  const [msg, setMsg] = useState(null)      // { tone, text }
+  const [busy, setBusy] = useState(false)
+  const live = useRef(true)
+  const load = useCallback(async () => {
+    try {
+      const got = picksOf(await ctx.rest('/dayplan/picks'))
+      if (live.current) { setV(got); setSel(null) }
+    } catch (_e) { if (live.current) setV(null) }
+  }, [ctx])
+  useEffect(() => { live.current = true; load(); return () => { live.current = false } }, [load])
+  if (!v) return null
+  const chosen = sel || v.tasks.filter((t) => t.picked).map((t) => t.ref)
+  const flip = (ref) => { setMsg(null); setSel(chosen.includes(ref) ? chosen.filter((r) => r !== ref) : [...chosen, ref]) }
+  const save = async () => {
+    if (busy) return
+    setBusy(true)
+    let text = null
+    try {
+      const r = await ctx.rest('/dayplan/picks', { method: 'POST', body: { target_profile: TARGET, refs: chosen } })
+      text = r && r.ok === true && r.saved === true && r.picked === chosen.length ? null : 'Ruby didn\u2019t confirm your choice. Try again.'
+    } catch (err) {
+      const code = parseRestError(err).code
+      text = code === 'not_found' ? 'One of these tasks is no longer in your list, so nothing was saved.' : 'Ruby didn\u2019t confirm your choice. Try again.'
+    }
+    if (!live.current) return
+    setBusy(false)
+    setMsg(text ? { tone: 'warn', text } : { tone: 'ok', text: `Saved: ${chosen.length} task${chosen.length === 1 ? '' : 's'} for today\u2019s plan.` })
+    if (!text) load()
+  }
+  const over = chosen.length > v.max
+  return e('section', { className: 'rc-card', 'data-rc': 'day-picks', 'aria-labelledby': 'rc-day-picks-h' },
+    e('h2', { id: 'rc-day-picks-h' }, 'Today\u2019s tasks'),
+    e('p', { className: 'rc-muted' }, 'Tasks without a due date that Ruby saw at her last check. Tick the ones that belong in today\u2019s day plan; your picks end with the day. Ruby changes nothing in your task list here.'),
+    v.tasks.length ? e('div', { role: 'group', 'aria-label': 'Tasks for today' }, ...v.tasks.map((t) => e('label', { key: t.ref, className: 'rc-check' },
+      e('input', { type: 'checkbox', name: 'pick', value: t.ref, checked: chosen.includes(t.ref), disabled: busy, onChange: () => flip(t.ref) }),
+      e('span', null, t.title || 'Untitled task'))))
+      : e('p', null, 'No tasks to pick right now. Ruby lists tasks without a due date after her next check of your task list.'),
+    v.tasks.length ? e('div', { className: 'rc-row' },
+      e('button', { type: 'button', 'data-rc': 'day-picks-save', disabled: busy || over, onClick: save }, 'Save today\u2019s tasks'),
+      over ? e('span', { className: 'rc-muted' }, `At most ${v.max} tasks a day.`) : null) : null,
+    msg ? e('div', { className: 'rc-msg', 'data-tone': msg.tone, role: msg.tone === 'warn' ? 'alert' : 'status' }, msg.text) : null)
 }
 // The review's own read and write, kept by the root so Home can count. A read that started before a save ended is
 // dropped (it may not know the answer yet); a failed read keeps the last good one, marked stale.
@@ -6408,6 +6539,7 @@ function PracticePanel({ ctx, stale }) {
 }
 
 export function ProvidersPanel({ ctx, p, stale = null, reload }) {
+  const [fullText, setFullText] = useState(false)
   const [pick, setPick] = useState({})          // role -> option key being considered
   const [ack, setAck] = useState({})            // role -> confirm code of the disclosure the user ticked as read
   const [open, setOpen] = useState(null)        // the role whose picker is open: one at a time, never preset
@@ -6612,7 +6744,9 @@ export function ProvidersPanel({ ctx, p, stale = null, reload }) {
       hostBox, cliBox, msgAt(null),
       e('div', { className: 'rc-c-rows' }, item(PROVIDER_ROLES[0]),
         e(TickTickSection, { key: 'ticktick', ctx, refresh: p, locked }), ...PROVIDER_ROLES.slice(1).map(item),
-        e(NoticesSection, { key: 'notices', ctx, refresh: p, stale, messages: p.roles.messages }))),
+        e(NoticesSection, { key: 'notices', ctx, refresh: p, stale, messages: p.roles.messages, fullText }),
+        e(WorkChannelsSection, { key: 'work-channels', ctx, onState: setFullText }),
+        e(RelaySection, { key: 'relay', ctx }))),
     almanacCard(p.almanac, locked, review, slot))
 }
 
@@ -7097,7 +7231,233 @@ const NOTICE_TITLE = 'Alert when a suggestion is waiting'
 const NOTICE_LEAD = 'One short generic alert. The suggestion itself stays on this computer.'
 
 // A row of the Connections card (ProvidersPanel mounts it after the three role rows).
-export function NoticesSection({ ctx, refresh = null, stale = null, messages = null }) {
+// Optional #38 Controls addendum. No raw identity or capability is sent by the page. Opening the page reads only what
+// is saved on this computer (GET); Telegram, Discord and Matrix are asked only when Check my channels is pressed.
+export function WorkChannelsSection({ ctx, onState = null }) {
+  const [st, setSt] = useState(null)
+  const [pick, setPick] = useState('')
+  const [review, setReview] = useState(null)
+  const [busy, setBusy] = useState(false)
+  const [message, setMessage] = useState(null)
+  const lock = useRef(false)
+  const okDoc = doc => doc?.ok && doc.contract === 'ruby-work-channels/v1' && Array.isArray(doc.options)
+  const read = async () => {
+    const doc = await ctx.rest('/work-channels')
+    if (!okDoc(doc)) throw new Error('unavailable')
+    setSt(doc); setPick(''); onState?.(doc.revision > 0 && !!doc.personal?.current)
+    return doc
+  }
+  const check = async () => {
+    if (lock.current) return
+    lock.current = true; setBusy(true); setMessage(null)
+    try {
+      const doc = await ctx.rest('/work-channels', { method: 'POST', body: { target_profile: 'ruby', op: 'check' } })
+      if (!okDoc(doc)) throw new Error('unavailable')
+      setSt(doc); onState?.(doc.revision > 0 && !!doc.personal?.current)
+    } catch (_) {
+      setMessage('Ruby could not check the channels. Try again.')
+    } finally { lock.current = false; setBusy(false) }
+  }
+  useEffect(() => { let live = true; ctx.rest('/work-channels').then(doc => {
+    if (live && okDoc(doc)) { setSt(doc); onState?.(doc.revision > 0 && !!doc.personal?.current) }
+  }).catch(() => {}); return () => { live = false } }, [ctx])
+  if (!st) return null // older Ruby: leave the existing Setup page alone
+  const option = st.options.find(o => o.choice === pick)
+  const where = value => value ? `${value.platform} · ${value.destination}${value.current ? '' : ' (unavailable)'}` : 'None'
+  const save = async body => {
+    if (lock.current) return
+    lock.current = true; setBusy(true); setMessage(null); setReview(null)
+    try {
+      const answer = await ctx.rest('/work-channels', { method: 'POST', body: { target_profile: 'ruby', ...body } })
+      if (!answer?.ok || !(answer.saved || answer.disabled || answer.disconnected)) throw new Error('unconfirmed')
+      await read()
+      setMessage('Saved. The destination and work permission are checked again before sending.')
+    } catch (_) {
+      setMessage('Ruby could not confirm the change. Refresh before trying again.')
+    } finally { lock.current = false; setBusy(false) }
+  }
+  return e('section', { className: 'rc-card', 'aria-label': 'Full messages and work', 'data-rc': 'work-channels' },
+    e('h3', null, 'Full messages and work'),
+    e('p', null, `Personal messages: ${where(st.personal)}`),
+    e('p', null, `Work messages: ${where(st.work)}`),
+    st.held ? e('p', { role: 'status' }, 'The chosen channel is unavailable or disconnected. Ruby will not use a backup.') : null,
+    st.checked ? null : e('p', { className: 'rc-muted', 'data-rc': 'work-not-checked' },
+      'Ruby has not asked Telegram, Discord or Matrix anything yet. Check my channels asks them which private destinations you can choose.'),
+    st.checked ? e('label', null, 'Private channel ', e('select', { 'data-rc': 'work-pick', value: pick, disabled: busy || !!review,
+      onChange: ev => { if (!review && !busy) setPick(ev.target.value) } },
+      e('option', { value: '' }, 'Choose a private destination'),
+      ...st.options.map(o => e('option', { key: o.choice, value: o.choice }, `${o.platform} · ${o.destination}`)))) : null,
+    option && !option.replies ? e('p', { className: 'rc-muted' }, 'One-way full text. Interactive day plans and follow-ups need verified replies and will not run here.') : null,
+    e('button', { type: 'button', 'data-rc': 'work-select', disabled: !option || busy || !!review,
+      onClick: () => setReview({ op: 'select', option }) }, 'Use for personal messages'),
+    e('button', { type: 'button', 'data-rc': 'work-on', disabled: !option || busy || !!review || option.work_enabled,
+      onClick: () => setReview({ op: 'work_on', option }) }, 'Allow work messages'),
+    e('button', { type: 'button', 'data-rc': 'work-off', disabled: busy,
+      onClick: () => save({ op: 'work_off' }) }, 'Turn work messages off'),
+    e('button', { type: 'button', disabled: busy || !!review,
+      onClick: () => save({ op: 'disconnect' }) }, 'Disconnect full messages'),
+    e('button', { type: 'button', 'data-rc': 'work-check', disabled: busy || !!review,
+      onClick: () => { check() } }, 'Check my channels'),
+    review ? e('div', { className: 'rc-msg', 'data-tone': 'warn', 'data-rc': 'work-confirm', role: 'group', 'aria-label': 'Confirm channel change' },
+      e('p', null, `${review.option.platform} · ${review.option.destination}`),
+      e('p', null, review.op === 'work_on' ? review.option.disclosure : 'Send full personal messages to this exact private destination. Work starts off. Ruby will not use a backup.'),
+      e('button', { type: 'button', 'data-rc': 'work-confirm-yes', onClick: () => save({ op: review.op, choice: review.option.choice,
+        ...(review.op === 'work_on' ? { confirmation: review.option.confirmation } : {}) }) }, 'Confirm'),
+      e('button', { type: 'button', onClick: () => setReview(null) }, 'Cancel')) : null,
+    ...(st.unavailable || []).map(o => e('p', { key: o.platform, className: 'rc-muted' }, `${o.platform}: ${o.reason}`)),
+    message ? e('p', { role: 'status' }, message) : null)
+}
+
+// #43 optional addendum (ruby-relay-assistant/v1): speak through the main assistant. The page sends only names and
+// opaque choices it was given; the assistant, chat and person are always re-read by Ruby.
+const RELAY_CONTRACT = 'ruby-relay-assistant/v1'
+const RELAY_TEST = { waiting: 'Waiting for the assistant to send it.', taken: 'The assistant is sending it.',
+  sent: 'Sent. Reply to it in that chat (any word).', not_sent: 'Not sent. Is the assistant running? Try again.',
+  unknown: 'Unknown: it may have arrived. Check the chat before trying again.' }
+// The assistant's own check before each message (it asks the chat service itself): why it sent nothing.
+const RELAY_REFUSED = {
+  not_private: 'The chat is no longer a private chat between you and your assistant (someone else may be in it), so nothing was sent there. Turn this off and set it up again with a private chat.',
+  other_person: 'Someone other than the person who confirmed this chat is in it now, so nothing was sent there.',
+  no_proof: 'Your assistant could not check with the chat service that this chat is still private, so nothing was sent. Ruby checks again with the next message.',
+  matrix_encrypted: 'This Matrix room is encrypted (or your assistant\u2019s Matrix encryption is not off). Ruby only uses unencrypted Matrix rooms for now, so nothing was sent.',
+  unsupported_platform: 'This chat service is not supported yet. Ruby works with Telegram, Discord and unencrypted Matrix.',
+  too_long: 'A message was too long to send in one piece there, so it was not sent.',
+  chat_unknown: 'Your assistant no longer knows this chat, so nothing was sent.',
+  late: 'A message could no longer reach you in time after your assistant\u2019s check, so it was not sent. Ruby never sends it later.',
+  check_failed: 'Your assistant could not ask Ruby whether a message may still go out just before sending it, so nothing was sent. Ruby asks again with the next message.' }
+const RELAY_CLEANUP = { hands: 'ruby-hands', calendar: 'your Ruby calendar profile' }
+const relayOk = d => d?.ok === true && d.contract === RELAY_CONTRACT && Array.isArray(d.assistants) && d.relay
+const RELAY_APPROVALS = {
+  on: p => `Approvals through your assistant: on. ${p} can approve Ruby\u2019s suggested changes there (go, undo, the choices Ruby offers), as in Ruby\u2019s own chat.`,
+  off: () => 'Approvals through your assistant: off. Ruby sends only plain suggestions there, nothing that would change something.',
+  hands_missing: () => 'Approvals were allowed, but ruby-hands no longer lists them, so nothing can be approved there. Stop them, then allow them again.',
+  left: () => 'Approvals through your assistant are off, but Ruby\u2019s entry is still in ruby-hands. Press Stop approvals to remove it.' }
+// Day-plan calendar blocks through the assistant (Ruby's own calendar profile only; #43 with #45)
+const RELAY_CALENDAR = {
+  on: () => 'Day plans you accept there can add blocks to your Ruby calendar.',
+  missing: () => 'Your Ruby calendar profile does not list this chat, so day plans you accept there add nothing to your calendar. Stop approvals, then allow them again.',
+  left: () => 'Ruby\u2019s entry is still in your Ruby calendar profile. Press Stop approvals to remove it.' }
+const relayLeftovers = ans => [ans.hands_entry_removed === false ? 'ruby-hands' : null,
+  ans.calendar_entry_removed === false ? 'your Ruby calendar profile' : null].filter(Boolean)
+const RELAY_BLOCKED = { 'relay:hands_not_installed': 'Set up ruby-hands first: it makes the changes you approve.',
+  'relay:hands_sources_full': 'ruby-hands already lists two chats that may approve. Remove one there first.',
+  'relay:hands_config_invalid': 'ruby-hands\u2019 settings file could not be read, so Ruby will not change it.',
+  'relay:hands_config_unsafe': 'ruby-hands\u2019 settings file is not a plain file, so Ruby will not change it.',
+  ...Object.fromEntries([['home', 'Hermes folder'], ['profiles', 'Hermes profiles folder'], ['state', 'Hermes state folder']]
+    .map(([k, what]) => [`relay:unsafe_folder:${k}`, `Your ${what} can be changed by other users of this computer, so Ruby adds no approvals and uses none. Make it writable only by you (for example: chmod go-w on that folder), then reload this page.`])) }
+
+export function RelaySection({ ctx }) {
+  const [st, setSt] = useState(null)
+  const [profile, setProfile] = useState('')
+  const [chat, setChat] = useState('')
+  const [review, setReview] = useState(null)
+  const [busy, setBusy] = useState(false)
+  const [message, setMessage] = useState(null)
+  const lock = useRef(false)
+  const read = async () => {
+    const doc = await ctx.rest('/relay')
+    if (!relayOk(doc)) throw new Error('unavailable')
+    setSt(doc)
+    return doc
+  }
+  useEffect(() => { let live = true; ctx.rest('/relay').then(doc => { if (live && relayOk(doc)) setSt(doc) })
+    .catch(() => {}); return () => { live = false } }, [ctx])
+  if (!st) return null // older Ruby: no card
+  const post = async (body, done) => {
+    if (lock.current) return null
+    lock.current = true; setBusy(true); setMessage(null)
+    try {
+      const answer = await ctx.rest('/relay', { method: 'POST', body: { target_profile: 'ruby', ...body } })
+      if (!answer?.ok) throw new Error(answer?.code || 'unconfirmed')
+      if (done) setMessage(done(answer))
+      await read()
+      return answer
+    } catch (err) {
+      setMessage(`Ruby could not confirm the change (${String(err?.message || 'unconfirmed')}). Refresh before trying again.`)
+      return null
+    } finally { lock.current = false; setBusy(false) }
+  }
+  const r = st.relay
+  const on = r.state !== 'off'
+  const a = st.assistants.find(x => x.profile === profile)
+  const c = a?.chats.find(x => x.chat === chat)
+  const preview = async (op, extra = {}) => { const pv = await post({ op, ...extra }); if (pv?.confirm) setReview({ op, ...extra, ...pv }) }
+  const confirmText = rv => rv.op === 'on'
+    ? `Ruby's messages will go through ${st.pairing?.profile} to ${st.pairing?.chat_name}, each starting with “Ruby:”. When you turn this off, Ruby goes back to: ${rv.earlier}.`
+    : rv.op === 'approvals' ? rv.says
+      : `Turn off and go back to: ${rv.earlier}.${rv.restores ? '' : ' Ruby will not send messages anywhere until you choose a way.'}`
+  const left = ans => relayLeftovers(ans).length ? ` Ruby could not remove its entry from ${relayLeftovers(ans).join(' and ')}; ${rv0(ans)}` : ''
+  const rv0 = ans => ans.off ? 'press Remove Ruby\u2019s leftover entries to try again.' : 'press Stop approvals again.'
+  const doneText = (rv, ans) => Array.isArray(ans.cleanup) && !on ? (ans.cleanup.length
+      ? `Ruby could not remove its entry from ${ans.cleanup.map(k => RELAY_CLEANUP[k] || k).join(' and ')} yet; press Remove Ruby\u2019s leftover entries again.`
+      : 'Ruby removed its leftover entries. Nothing else changed.')
+    : rv.op === 'on' ? 'On. Ruby speaks through your assistant now.'
+    : rv.op === 'approvals' ? (rv.on
+      ? (ans.calendar_entry === 'failed' ? 'Approvals through your assistant are on for suggested changes. Ruby could not add its entry to your Ruby calendar profile, so day plans there add nothing to your calendar.'
+        : 'Approvals through your assistant are on.')
+      : 'Approvals through your assistant are off.' + left(ans))
+      : (ans.restored ? `Off. Messages go back to: ${ans.restored}.` : 'Off. Ruby is holding messages until you choose a way.') + left(ans)
+  const confirmBox = review ? e('div', { className: 'rc-msg', 'data-tone': 'warn', 'data-rc': 'relay-confirm', role: 'group',
+    'aria-label': review.op === 'on' ? 'Confirm turning on' : review.op === 'approvals' ? 'Confirm approvals' : 'Confirm turning off' },
+    e('p', null, confirmText(review)),
+    e('button', { type: 'button', 'data-rc': 'relay-confirm-yes', disabled: busy, onClick: () => {
+      const rv = review; setReview(null)
+      post({ op: rv.op, ...(rv.op === 'approvals' ? { on: rv.on } : {}), confirm: rv.confirm }, ans => doneText(rv, ans))
+    } }, 'Confirm'),
+    e('button', { type: 'button', onClick: () => setReview(null) }, 'Cancel')) : null
+  const counts = r.texts ? `Last 7 days: ${r.texts.sent} delivered, ${r.texts.not_sent} not sent, ${r.texts.unknown} unknown (may have arrived).` : null
+  const body = on ? [
+    e('p', { key: 'who', 'data-rc': 'relay-where' }, r.bound ? `Through ${r.profile} · ${r.chat_name} · replies from ${r.person}` : 'Set up without a confirmed person: replies cannot approve anything.'),
+    r.assistant !== 'running' ? e('p', { key: 'off', role: 'status', 'data-rc': 'relay-assistant-off' },
+      'The assistant is off or not checking for Ruby\u2019s messages. Nothing is being delivered, and Ruby does not count those messages as sent.') : null,
+    counts ? e('p', { key: 'n', className: 'rc-muted', 'data-rc': 'relay-counts' }, counts) : null,
+    r.bound && RELAY_APPROVALS[r.approvals] ? e('p', { key: 'ap', 'data-rc': 'relay-approvals' }, RELAY_APPROVALS[r.approvals](r.person)) : null,
+    r.bound && RELAY_CALENDAR[r.calendar] ? e('p', { key: 'apc', 'data-rc': 'relay-calendar' }, RELAY_CALENDAR[r.calendar]()) : null,
+    RELAY_REFUSED[r.refused] ? e('p', { key: 'rf', role: 'status', 'data-rc': 'relay-refused' }, RELAY_REFUSED[r.refused]) : null,
+    r.bound && r.approvals === 'off' && r.approvals_blocked && RELAY_BLOCKED[r.approvals_blocked]
+      ? e('p', { key: 'apb', className: 'rc-muted', 'data-rc': 'relay-approvals-blocked' }, RELAY_BLOCKED[r.approvals_blocked]) : null,
+    r.bound && r.approvals === 'off' ? e('button', { key: 'apon', type: 'button', 'data-rc': 'relay-approvals-on',
+      disabled: busy || !!review || !!r.approvals_blocked, onClick: () => preview('approvals', { on: true }) }, `Allow approvals from ${r.person}`) : null,
+    r.bound && (['on', 'hands_missing', 'left'].includes(r.approvals) || r.calendar === 'left') ? e('button', { key: 'apoff', type: 'button', 'data-rc': 'relay-approvals-off',
+      disabled: busy || !!review, onClick: () => preview('approvals', { on: false }) }, 'Stop approvals') : null,
+    e('button', { key: 'b', type: 'button', 'data-rc': 'relay-off', disabled: busy || !!review, onClick: () => preview('off') }, 'Turn off')]
+  : [
+    ...(r.cleanup?.length ? [e('p', { key: 'cl', role: 'status', 'data-rc': 'relay-cleanup' },
+      `Ruby\u2019s entry is still in ${r.cleanup.map(k => RELAY_CLEANUP[k] || k).join(' and ')}. It allows nothing; press Remove Ruby\u2019s leftover entries to try again.`),
+    e('button', { key: 'clb', type: 'button', 'data-rc': 'relay-cleanup-retry', disabled: busy || !!review,
+      onClick: () => preview('approvals', { on: false }) }, 'Remove Ruby\u2019s leftover entries')] : []),
+    st.full_text_selected ? e('p', { key: 'ft', role: 'status' }, 'Disconnect Full messages first: Ruby uses one way to send at a time.') : null,
+    e('label', { key: 'a' }, 'Assistant ', e('select', { 'data-rc': 'relay-profile', value: profile, disabled: busy,
+      onChange: ev => { setProfile(ev.target.value); setChat('') } },
+      e('option', { value: '' }, 'Choose your main assistant'),
+      ...st.assistants.map(x => e('option', { key: x.profile, value: x.profile }, x.profile)))),
+    a && a.plugin !== 'enabled' ? e('button', { key: 'i', type: 'button', 'data-rc': 'relay-install', disabled: busy,
+      onClick: () => post({ op: 'install', profile }, ans => ans.enabled
+        ? `Installed in ${profile}. Restart ${profile} so it loads the plugin.` : `Copied to ${profile}, but Hermes did not enable it. Run: hermes plugins enable ruby_relay (in ${profile}).`) },
+      a.plugin === 'outdated' ? `Update the Ruby plugin in ${profile}` : `Install the Ruby plugin in ${profile}`) : null,
+    a && a.plugin !== 'absent' ? e('button', { key: 'u', type: 'button', 'data-rc': 'relay-uninstall', disabled: busy,
+      onClick: () => post({ op: 'uninstall', profile }, () => `Removed from ${profile}.`) }, `Remove the Ruby plugin from ${profile}`) : null,
+    a && a.plugin === 'enabled' ? e('label', { key: 'c' }, 'Private chat ', e('select', { 'data-rc': 'relay-chat', value: chat, disabled: busy,
+      onChange: ev => setChat(ev.target.value) }, e('option', { value: '' }, 'Choose the private chat'),
+      ...a.chats.map(x => e('option', { key: x.chat, value: x.chat }, `${x.name} (${x.platform})`)))) : null,
+    a && a.plugin === 'enabled' && !a.chats.length ? e('p', { key: 'nc', className: 'rc-muted' }, 'No private chat found. Send your assistant a message first, then refresh.') : null,
+    c ? e('button', { key: 't', type: 'button', 'data-rc': 'relay-test', disabled: busy,
+      onClick: () => post({ op: 'pair', profile, platform: c.platform, chat: c.chat }) }, 'Send a test message') : null,
+    st.pairing ? e('p', { key: 'p', role: 'status', 'data-rc': 'relay-test-state' }, st.pairing.person
+      ? `Test reply received from ${st.pairing.person} in ${st.pairing.chat_name}.` : `Test message to ${st.pairing.chat_name}: ${RELAY_REFUSED[st.pairing.reason] ? 'Not sent. ' + RELAY_REFUSED[st.pairing.reason] : RELAY_TEST[st.pairing.test] || RELAY_TEST.not_sent}`) : null,
+    st.pairing?.person ? e('button', { key: 'on', type: 'button', 'data-rc': 'relay-on', disabled: busy || !!review || st.full_text_selected,
+      onClick: () => preview('on') }, 'Turn on') : null]
+  return e('section', { className: 'rc-card', 'aria-label': 'Speak through your main assistant', 'data-rc': 'relay' },
+    e('h3', null, 'Speak through your main assistant'),
+    e('p', { className: 'rc-muted' }, 'Ruby\u2019s messages arrive in your assistant\u2019s private chat, each starting with \u201cRuby:\u201d. Replies to them, and an exact answer to Ruby\u2019s one waiting question, go to Ruby; everything else stays with your assistant. The assistant itself can never approve anything: only your own replies can, and only after you allow approvals here.'),
+    e('p', { className: 'rc-muted', 'data-rc': 'relay-excluded' }, st.excluded),
+    e('p', { className: 'rc-muted', 'data-rc': 'relay-platforms' }, 'Works with Telegram, Discord and unencrypted Matrix private chats. Other chat services are not supported yet. Before each message your assistant checks with the chat service that the chat is still private between you and it; if it cannot, nothing is sent.'),
+    ...body, confirmBox,
+    e('button', { type: 'button', disabled: busy, onClick: () => read().catch(() => setMessage('Ruby could not refresh this.')) }, 'Refresh'),
+    message ? e('p', { role: 'status', 'data-rc': 'relay-message' }, message) : null)
+}
+
+export function NoticesSection({ ctx, refresh = null, stale = null, messages = null, fullText = false }) {
   const [st, setSt] = useState(null)              // null = reading | { s } | { err }
   const [pick, setPick] = useState(null)          // platform being considered; never preset
   const [open, setOpen] = useState(false)         // the picker; closed until Change is pressed
@@ -7141,7 +7501,7 @@ export function NoticesSection({ ctx, refresh = null, stale = null, messages = n
   }, [stale])
 
   // Where the alert goes and who can see it. In the open while choosing; folded, not removed, the rest of the time.
-  const about = e('ul', { className: 'rc-list', 'data-rc': 'notices-about' }, ...NOTICE_ABOUT.map((t, i) => e('li', { key: String(i) }, t)))
+  const about = e('ul', { className: 'rc-list', 'data-rc': 'notices-about' }, ...(fullText ? [NOTICE_ABOUT[0], NOTICE_ABOUT[2], NOTICE_ABOUT[3], NOTICE_ABOUT[4], 'The separate Full messages and work choice can carry supported daily messages. Its destination, availability, permission and limits still apply. Turning the alert off does not choose a different full-text destination.'] : NOTICE_ABOUT).map((t, i) => e('li', { key: String(i) }, t)))
   const aboutFold = cFold('What this alert does and does not do', 'notices-about-fold', about, noticesReadBox())
   const box = (state, ...kids) => e('div', { className: 'rc-c-item', role: 'group', 'aria-label': NOTICE_TITLE, 'data-rc': 'notices', 'data-state': state }, ...kids)
   if (st === null) return box('reading', cRowHead(NOTICE_TITLE, NOTICE_LEAD), e('p', { className: 'rc-muted' }, 'Reading notification choices\u2026'), aboutFold)
@@ -7173,7 +7533,7 @@ export function NoticesSection({ ctx, refresh = null, stale = null, messages = n
       effects: [
         `Hermes sends only this fixed alert to the home channel this profile has set for ${name}: \u201c${NOTICE_TEXT}\u201d`,
         `Only for personal, non-work suggestions. The suggestion stays on this computer; see \u201c${NOTICE_READ}\u201d above.`,
-        'This replaces Ruby\u2019s usual messaging path: while notices are on, Ruby sends no other messages anywhere.',
+        fullText ? 'Personal suggestions use the fixed alert. Supported daily messages use the separately confirmed full-text channel; its own permission and limits still apply.' : 'This replaces Ruby\u2019s usual messaging path: while notices are on, Ruby sends no other messages anywhere.',
         'Ruby reads no replies there, and nothing there approves, answers or does anything.',
         `If that home channel changes in Hermes or ${name} stops being available, Ruby sends nothing and does not switch to another platform. Anyone who can see that channel can see the alert.`,
         ...(s.selected && s.selected !== o.platform ? [`Your current choice, ${noticePlatformText(s.selected)}, is replaced.`] : [])
@@ -7186,7 +7546,7 @@ export function NoticesSection({ ctx, refresh = null, stale = null, messages = n
       label: s.selected ? `Turn off notices to ${noticePlatformText(s.selected)}` : 'Turn off notices',
       effects: [
         'Ruby stops sending notices.',
-        'Ruby\u2019s messages stay held: Ruby sends nothing on any channel, including earlier delivery settings, until you choose a platform again or press \u201cSend normal messages again\u201d.',
+        fullText ? 'The alert stops. The separate full-text choice is not changed; supported daily messages remain subject to its own settings.' : 'Ruby\u2019s messages stay held: Ruby sends nothing on any channel, including earlier delivery settings, until you choose a platform again or press \u201cSend normal messages again\u201d.',
         'Earlier delivery settings are not changed or removed.'
       ] })
   }
@@ -7196,7 +7556,7 @@ export function NoticesSection({ ctx, refresh = null, stale = null, messages = n
     setPending({ id: ++rid.current, op: 'resume', revision: s.revision, body: { target_profile: TARGET, op: 'resume', revision: s.revision },
       label: 'Send normal messages again',
       effects: [
-        'Ruby can send its usual messages again, through the Telegram or iMessage connection you set up before. If you never set one up, Ruby still sends nothing.',
+        fullText ? 'The notice hold ends. Full messages still use the separately confirmed destination, not an earlier connection.' : 'Ruby can send its usual messages again, through the Telegram or iMessage connection you set up before. If you never set one up, Ruby still sends nothing.',
         'Your messages will carry their full text again, not the generic alert.',
         'Practice mode, a pause, your hours and your limits still apply. This does not turn on live messages.',
         'If the evening digest is running, it can post to Telegram again, even in practice mode.',
@@ -7265,7 +7625,7 @@ export function NoticesSection({ ctx, refresh = null, stale = null, messages = n
       e('button', { type: 'button', 'data-rc': 'notices-disconnect', disabled: !canOff, onClick: reviewOff }, 'Turn off'))) : aboutFold
   // At rest: title, the one line about where the suggestion stays, the pill and the button. A state line only when
   // the pill does not say it all; it names the chosen platform, so there is no separate "Your choice" line.
-  const explain = s.state === 'off' && s.options.length ? null : noticesStateText(s)
+  const explain = fullText ? `Alert: ${NOTICE_STATE_LABEL[s.state]}. The separate full-text destination can carry supported daily messages, subject to its own settings.` : s.state === 'off' && s.options.length ? null : noticesStateText(s)
   return box(s.state,
     cRowHead(NOTICE_TITLE, NOTICE_LEAD,
       cPill(NOTICE_STATE_LABEL[s.state], NOTICE_STATE_TONE[s.state] || 'none', 'notices-state'),

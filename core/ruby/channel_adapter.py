@@ -186,12 +186,16 @@ class Ledger:
         return self.conn.execute("INSERT INTO receipts(fingerprint, ref, state, claimed_at) VALUES (?,?,'claimed',?)",
                                  (binding.fingerprint, ref, _iso(now))).lastrowid
 
-    def finish(self, rid: int, now: datetime, *, anchors=(), reason: str | None = None) -> None:
+    def finish(self, rid: int, now: datetime, *, anchors=(), reason: str | None = None,
+               keep_uncertain: bool = False) -> None:
         fp = self.conn.execute("SELECT fingerprint FROM receipts WHERE id = ?", (rid,)).fetchone()["fingerprint"]
         self.conn.execute("BEGIN IMMEDIATE")
         try:
+            # Minimum full-text routes retain an uncertain intent indefinitely: pruning a
+            # maybe-sent ref would turn a later attempt into a duplicate message.
+            state = "confirmed" if anchors else "claimed" if keep_uncertain else "unconfirmed"
             self.conn.execute("UPDATE receipts SET state = ?, reason = ?, sent_at = ? WHERE id = ? AND state = "
-                              "'claimed'", ("confirmed" if anchors else "unconfirmed", reason, _iso(now), rid))
+                              "'claimed'", (state, reason, _iso(now), rid))
             for mid in anchors:
                 self.conn.execute("INSERT INTO anchors(fingerprint, message_id, receipt_id) VALUES (?,?,?)",
                                   (fp, mid, rid))

@@ -93,7 +93,9 @@ def test_a_brief_with_work_content_is_never_relayed(relay):
     run(et(*MON, 8, 0), {"todoist": [TASK], "mail": [WORK]}, r, Boom())
     assert _offers(relay) == []
     row = q(relay, "SELECT outcome, reason FROM rhythm_runs ORDER BY id")[0]
-    assert row["outcome"] == "refused" and "work" in row["reason"]
+    # #38 part 1 recorded pin edit (issue #38 item 1: on Telegram a WORK / local-only item is left out per item before composition;
+    # was: refused for its WORK content): the WORK mail is never shown, so the line about it fails validation
+    assert row["outcome"] in ("refused", "failed") and "Resident" not in r.rhythm_user()
 
 
 def test_the_model_call_names_the_judge_scope_and_the_taint(relay, monkeypatch):

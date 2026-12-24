@@ -657,11 +657,14 @@ def _ref_id(ref) -> int:
 
 
 def confirm(conn, *, data, now: datetime, ref: str, message_ids: list[str] | tuple = (),
-            evidence: str = "message_id", delivered_at: datetime | None = None) -> dict:
+            evidence: str = "message_id", delivered_at: datetime | None = None,
+            cleared_at: datetime | None = None) -> dict:
     """The host delivered a taken handoff at ``delivered_at`` (default: now). ``evidence="message_id"``: the platform
     message id(s) it got back (first = the main message). ``evidence="host_ack"``: its delivery layer acknowledged the
     send positively but returned no id (no anchor yet; the first bound reply adopts one). Nothing else confirms. A
-    delivery past ``deliver_by`` or after a HOLD appeared is recorded as such and trips a safety stop."""
+    delivery past ``deliver_by`` or after a HOLD appeared is recorded as such and trips a safety stop. ``cleared_at``
+    (only the assistant plugin's own entry passes it: when Ruby cleared this send just before it started) judges
+    lateness by that time instead; a HOLD is still judged by the delivery time."""
     from . import safety
     d = Path(data)
     _owned(conn, d)
@@ -706,7 +709,7 @@ def confirm(conn, *, data, now: datetime, ref: str, message_ids: list[str] | tup
             mark = CONFIRMED
             if held:
                 mark, stop = CONFIRMED_HELD, "hold_violation"
-            elif when >= deliver_by:
+            elif (min(when, to_utc(cleared_at)) if cleared_at is not None else when) >= deliver_by:
                 mark, stop = CONFIRMED_LATE, "relay_late"
             for m in message_ids:
                 if lconn.execute("SELECT 1 FROM anchors WHERE fingerprint = ? AND message_id = ?",

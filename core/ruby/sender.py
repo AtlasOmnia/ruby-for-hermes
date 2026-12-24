@@ -302,7 +302,28 @@ def _firewall_refusal(data) -> str | None:
 
 def send_text(creds: Credentials, text: str, transport, timeout: float = DEFAULT_TIMEOUT_S, *,
               now: datetime | None = None, data: Path | None = None, ref: str | None = None,
-              conn=None, imessage_only: bool = False, channel_binding=None, hold_gate: bool = True) -> SendResult:
+              conn=None, imessage_only: bool = False, channel_binding=None, hold_gate: bool = True,
+              text_policy=None) -> SendResult:
+    # #45's optional writer reports results on this already-planned message, never a separate send.
+    # The complete existing send path below still applies, including every channel and privacy gate.
+    from .dayplan import calq
+    ids = []
+    try:
+        text, ids = calq.with_result_notice(conn, data, text, max_chars=MAX_TEXT)
+    except Exception:
+        log.warning("ruby calendar result notice unavailable")
+    result = _send_text(creds, text, transport, timeout, now=now, data=data, ref=ref, conn=conn,
+                        imessage_only=imessage_only, channel_binding=channel_binding, hold_gate=hold_gate,
+                        text_policy=text_policy)
+    if ids:
+        calq.release_result_notice(conn, ids, result)
+    return result
+
+
+def _send_text(creds: Credentials, text: str, transport, timeout: float = DEFAULT_TIMEOUT_S, *,
+               now: datetime | None = None, data: Path | None = None, ref: str | None = None,
+               conn=None, imessage_only: bool = False, channel_binding=None, hold_gate: bool = True,
+               text_policy=None) -> SendResult:
     """One send attempt on the profile's channel. Telegram: one ``sendMessage``. iMessage: one journaled imsg send
     (``ref`` correlates it with the caller's claim row; with ``data`` a HOLD that appears after the caller's claim
     still stops it, and stops the fallback). A non-iMessage row (``refused_service``) trips the ``wrong_recipient``
@@ -315,7 +336,12 @@ def send_text(creds: Credentials, text: str, transport, timeout: float = DEFAULT
     the one attempt goes to that private chat through the reviewed host capability (:func:`_send_channel`) -- never
     Telegram or iMessage, no fallback; any known no-send is ``held``. ``hold_gate=False`` (a phone-control
     confirmation, which answers the HOLD it may just have written): ``data`` names the profile's workspace for the
-    service stop, firewall and stop records only; a HOLD does not hold the iMessage attempt."""
+    service stop, firewall and stop records only; a HOLD does not hold the iMessage attempt.
+
+    ``text_policy`` is the opt-in full-text adapter API. A ``work_channels.MinimumRoute``
+    must pass the frozen channel contract and the current exact-destination work grant.
+    Legacy ``imessage_only=True`` still forbids that path, even with a grant. No scheduled
+    caller or Controls setup selects MinimumRoute in this implementation yet."""
     stop_dir = _service_stop_dir(creds, data)
     if stop_dir == SERVICE_STOP_UNKNOWN:  # N3: stop location unknowable -> refuse (no listing: no known stop dir)
         return SendResult(False, reason=SERVICE_STOP_UNKNOWN, transport=None, state="refused")
@@ -325,13 +351,39 @@ def send_text(creds: Credentials, text: str, transport, timeout: float = DEFAULT
     why = _firewall_refusal(data)
     if why is not None:
         return SendResult(False, reason=why, transport=None, state="held")
+    if text_policy is not None:
+        from .channel_contract import TextPolicy
+        from . import work_channels
+        if not isinstance(text_policy, TextPolicy):
+            return SendResult(False, reason="channel:policy_required", state="held")
+        if isinstance(channel_binding, work_channels.MinimumRoute):
+            if imessage_only:    # an old caller's stricter flag is never a work grant
+                return SendResult(False, reason=HELD_WORK, state="held")
+            b = channel_binding.channel.identity
+            if (creds.channel != b.platform or str(creds.chat_id) != b.destination
+                    or data is None or channel_binding.ledger_path != Path(data).absolute() / "channels" / "ledger.sqlite3"):
+                return SendResult(False, reason="channel:binding_mismatch", state="held")
+            def minimum_gate():
+                if paths.hold_path(Path(data)).exists():
+                    return "channel:held"
+                if _service_stop_dir(creds, data) is not None:
+                    return "service_stop"
+                return _firewall_refusal(data)
+            r = work_channels.deliver(channel_binding, text, conn=conn, ref=ref,
+                                      now=now or datetime.now(timezone.utc), policy=text_policy, gate=minimum_gate)
+            return SendResult(r.confirmed, message_id=r.message_id, reason=r.reason, chat_id=r.chat_id,
+                              transport=r.transport, expected_chat_id=r.expected_chat_id, state=r.state)
+        # Existing dedicated routes retain their strict safety meaning, including iMessage's
+        # no-fallback behavior. A platform name is never an implicit work permission.
+        imessage_only = imessage_only or text_policy.work or text_policy.local_only
     if channel_binding is not None:
         from . import native_offers
         if isinstance(channel_binding, native_offers.NativeRoute):
             return _send_native(creds, channel_binding, data=data, ref=ref, imessage_only=imessage_only)
         return _send_channel(creds, channel_binding, text, now=now, data=data, ref=ref, imessage_only=imessage_only)
-    from . import provider_runtime
-    if provider_runtime.messages_fenced(data if data is not None else paths.data_dir()):
+    from . import provider_runtime, work_channels
+    if provider_runtime.messages_fenced(data if data is not None else paths.data_dir()) \
+            or work_channels.scoped_route() is not None:   # a host full-text route runs: never the legacy channel
         return SendResult(False, reason="channel:binding_required", transport=None, state="held")
     if creds.channel not in (TRANSPORT, "imessage"):   # platform creds without their binding: never Telegram
         return SendResult(False, reason="channel:unbound", transport=None, state="held")
@@ -341,6 +393,17 @@ def send_text(creds: Credentials, text: str, transport, timeout: float = DEFAULT
     if imessage_only:      # Telegram is the only channel: a WORK-derived text is never sent there
         return SendResult(False, reason=HELD_WORK, transport=None, state="held")
     return _send_telegram(creds, text, transport, timeout)
+
+
+def send_on_route(route, text: str, transport=None, timeout: float = DEFAULT_TIMEOUT_S, *, work: bool,
+                  local_only: bool = False, now: datetime | None, data, ref: str, conn) -> SendResult:
+    """#38: one message of a scheduled surface through a ``work_channels.MinimumRoute`` (``Carry.via``): every gate of
+    :func:`send_text` plus the frozen channel decision; the WORK grant and the route are read again after the claim."""
+    from . import work_channels
+    from .channel_contract import TextPolicy
+    return send_text(work_channels.route_credentials(route), text, transport, timeout, now=now, data=data, ref=ref,
+                     conn=conn, channel_binding=route,
+                     text_policy=TextPolicy(work=bool(work), local_only=bool(local_only)))
 
 
 def _send_channel(creds: Credentials, route, text: str, *, now, data, ref, imessage_only: bool) -> SendResult:
@@ -495,11 +558,13 @@ def deliver_offer(conn, offer_id: int, *, data: Path, now: datetime, transport, 
     tag = row["tag"]
     if row["shadow"]:
         return "refused:shadow_offer"
-    native = None
+    native = minimum = None
     if channel_binding is not None:
-        from . import channel_adapter, native_offers
+        from . import channel_adapter, native_offers, work_channels
         if isinstance(channel_binding, native_offers.NativeRoute):
             native = channel_binding
+        elif isinstance(channel_binding, work_channels.MinimumRoute):
+            minimum = channel_binding    # #38: Ruby's own Telegram for WORK text, or a host full-text channel
         elif not isinstance(channel_binding, channel_adapter.ChannelRoute):
             return "refused:channel_unreviewed"
         if creds is not None:
@@ -544,11 +609,16 @@ def deliver_offer(conn, offer_id: int, *, data: Path, now: datetime, transport, 
         report(tag, why)
         return f"refused:{why}"
     line = CHANNEL_ONBOARDING if channel_binding is not None else ONBOARDING
-    onboard = native is None and needs_onboarding(conn) and _onboarding_ok(text, line)
+    if minimum is not None:   # reactions: the Telegram line; replies only: the reply line; one-way: no onboarding
+        caps_ = minimum.channel.capabilities
+        line = ONBOARDING if caps_.reactions else CHANNEL_ONBOARDING if caps_.verified_replies else None
+    onboard = native is None and line is not None and needs_onboarding(conn) and _onboarding_ok(text, line)
     if onboard:
         text = f"{text}\n\n{line}"
     if native is not None:               # native: the pinned route's identity only, no .env, nothing to send with
         creds = Credentials(token="", chat_id=native.chat_ref, channel=native.transport)
+    elif minimum is not None:            # the route's identity; its own send callback holds what it needs
+        creds = work_channels.route_credentials(minimum)
     elif channel_binding is not None:    # the chosen private channel: identities from the binding, no Telegram .env
         b = channel_binding.binding
         creds = Credentials(token="", chat_id=b.destination, channel=b.platform)
@@ -579,8 +649,13 @@ def deliver_offer(conn, offer_id: int, *, data: Path, now: datetime, transport, 
         return "refused:held_after_claim"
     # R6 r2/r3, owner decision 3: from the offer's own lane and what its model call saw, never from the text
     work = row["lane"] == "work" or (offer_taint(conn, offer_id) if work_taint is None else bool(work_taint))
-    result = send_text(creds, text, transport, timeout, now=now, data=Path(data), ref=f"delivery:{delivery_id}",
-                       conn=conn, imessage_only=work, channel_binding=channel_binding)
+    if minimum is not None:      # #38: the frozen channel decision and the WORK grant, read again after the claim
+        from .channel_contract import TextPolicy
+        result = send_text(creds, text, transport, timeout, now=now, data=Path(data), ref=f"delivery:{delivery_id}",
+                           conn=conn, channel_binding=channel_binding, text_policy=TextPolicy(work=work))
+    else:
+        result = send_text(creds, text, transport, timeout, now=now, data=Path(data), ref=f"delivery:{delivery_id}",
+                           conn=conn, imessage_only=work, channel_binding=channel_binding)
     if result.state == "held":         # not sent (known): expire unsent, release its budget slot; a later tick may retry
         store.finish_unsent(conn, offer_id, delivery_id, now, reason=result.reason or HELD_WORK)
         from . import caps
@@ -623,7 +698,8 @@ def offer_taint(conn, offer_id: int) -> bool:
         snap = store.get_snapshot(conn, row["tick_id"])
         if snap is None:
             return True
-        return validate.work_tainted(snap.get("records") or [], snap.get("facts") or [])
+        shown = [r for r in snap.get("records") or [] if not (isinstance(r, dict) and r.get("withheld") is True)]
+        return validate.work_tainted(shown, snap.get("facts") or [])   # #38: a record left out was never shown
     except Exception:  # noqa: BLE001 — unknown provenance: iMessage only
         return True
 

@@ -14,7 +14,7 @@ import pytest
 from conftest import et
 from judge_helpers import MODEL, FETCHED, collectors, decision, make_router, posted_user_text, ready_script
 from router_helpers import FakeClock, FakeTransport, completion_doc, models_doc, slots_doc
-from send_helpers import CHAT, FakeTelegram, write_env
+from send_helpers import CHAT, FakeTelegram, allow_work, write_env
 import importlib
 
 from ruby import actions, feedback, judge, paths, prompt, questions, router, store, tick
@@ -295,11 +295,12 @@ def test_ask_when_appends_line_and_records_commitment(setup):
 
 def test_ask_when_never_on_work_item(setup):
     data = setup()
+    allow_work(data)   # #38 part 1 recorded pin edit: Telegram carries the WORK offer only with the permission
     t = FakeTelegram()
     rec = run(MON, {"todoist": [ptask(1, "2026-11-23", lane="work")]},
               offer("todoist:1", "A WORK item needs you today — check WORK calendar.", ask_when=True), t)
-    # R6 r2 recorded pin edit (owner decision 3: WORK texts iMessage-only; this harness is Telegram-only -> held)
-    assert rec["reason"] == "send_refused:held_work_imessage_only" and t.calls == []
+    # was: held (Telegram-only harness); now sent with the permission, and still never with the ask line
+    assert rec["reason"] == "sent" and len(t.texts()) == 1
     assert all(_m("commitments").ASK_LINE not in r["text"] for r in q(data, "SELECT text FROM offers"))
     assert q(data, "SELECT * FROM commitments") == []
 

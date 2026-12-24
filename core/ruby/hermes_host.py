@@ -260,7 +260,25 @@ def build_host(data, *, llm=None, plugin_profile=None):
     tasks = provider_runtime.TaskHost(read=_reader(registry, profile),
                                       accounts={a.key: profile for a in CATALOG if a.role == "tasks"},
                                       mappings={b: m for b, (m, _) in REVIEWED_TASKS.items()}, timeout_s=TIMEOUT_S)
-    return provider_runtime.RuntimeHost(inventory=lambda: _inventory(home), tasks=tasks, model=model)
+    from . import work_channel_setup
+
+    def full_text():
+        # #43: while the assistant relay is set up it is the full-text route (verified replies), never another one
+        if _relay_present(data):
+            from . import relay_assistant
+            return relay_assistant.text_route(data)
+        return work_channel_setup.route(data)
+    return provider_runtime.RuntimeHost(inventory=lambda: _inventory(home), tasks=tasks, model=model,
+                                        full_text=full_text)
+
+
+def _relay_present(data) -> bool:
+    """#43: a host relay exists in any form (unreadable counts as present: no other route then)."""
+    from . import host_relay
+    try:
+        return host_relay.present(data)
+    except host_relay.RelayError:
+        return True
 
 
 def scheduled_host(data):

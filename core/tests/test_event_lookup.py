@@ -274,7 +274,11 @@ def test_an_extra_key_is_refused(world):
 def test_work_local_only_pointer_only_and_health_origins_are_refused(world, rec, lane, code):
     data, root = world
     row, tg, _ = run([rec, OTHER], offer(lane=lane))
-    assert row["lookup"] == f"rejected:{code}"
+    if rec.get("lane") == "work" or (rec.get("local_only") and not rec.get("pointer_only")):
+        # #38 part 1 recorded pin edit (issue #38 item 1: on Telegram a WORK / local-only item is left out per item before composition on Telegram): never shown, so never looked up
+        assert row.get("lookup") in (None, f"rejected:{code}")
+    else:
+        assert row["lookup"] == f"rejected:{code}"
     assert not any("search service" in t for t in tg.texts())
     assert not any("search service" in (r["text"] or "") for r in q(data, "SELECT text FROM offers"))
     assert q(data, "SELECT * FROM prep_offers") == [] and files(root, "incoming") == []

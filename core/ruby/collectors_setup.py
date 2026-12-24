@@ -57,6 +57,14 @@ def _declarable(exc, doc, parts):
         return None
     if str(cause).split(': ', 1)[-1].split(', ') != [f'{name}=unknown_provenance']:
         return None
+    # Offer it only if the same checks accept a copy with it (review revA3 P2): a harness seam, such as a weather
+    # test address, can never be declared production, so no declaration is offered for it.
+    trial = copy.deepcopy(doc)
+    try:
+        trial['firewall'].setdefault('sources', {})[name] = env
+        config.parse(trial)
+    except (config.ConfigError, AttributeError, TypeError):
+        return None
     return {'source': name, 'environment': env}
 
 

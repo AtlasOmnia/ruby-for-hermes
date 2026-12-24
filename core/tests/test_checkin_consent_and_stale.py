@@ -330,7 +330,7 @@ def test_every_style_sends_its_wording_and_natural_replies_behave_the_same(tmp_p
     for s, g in got.items():
         for k in ("confirms", "ends", "blocks", "replies", "cal", "hands", "accepted"):
             assert g[k] == first[k], (s, k)
-    want = (["Putting 1 blocks on your Ruby calendar."] if accepted else []) + [
+    want = (["I requested 1 block on your Ruby calendar. The changes are not confirmed yet."] if accepted else []) + [
         "I can't set a time like that here, so nothing changed. " + (
             "Reply later for the next free time today, or tomorrow." if accepted else
             "Should I move it to the next free time today? Reply later for that."),

@@ -22,12 +22,15 @@ Run with Hermes' own Python so the supported cron store API (file-locked, same a
   ~/.hermes/hermes-agent/venv/bin/python rubyctl.py dream status [--json] | run --dry-run   [--data-dir DIR]
   ~/.hermes/hermes-agent/venv/bin/python rubyctl.py level [--json] | level set <type> <practice|ask|act> [--by NAME] [--override]
   ~/.hermes/hermes-agent/venv/bin/python rubyctl.py hands install|upgrade|status|verify|uninstall [--dry-run] [--json] [--force]
+  ~/.hermes/hermes-agent/venv/bin/python rubyctl.py calendar install|upgrade|status|verify|uninstall|on|off|remove-all
   ~/.hermes/hermes-agent/venv/bin/python rubyctl.py hands undo <undo_token>   (S10: queue an undo for hands)
   ~/.hermes/hermes-agent/venv/bin/python rubyctl.py missions status|enable|disable|remove|recover [--dry-run] [--json]
                  (Beta 5: the optional mission job; install never creates it, and registering it authorizes nothing)
   ~/.hermes/hermes-agent/venv/bin/python rubyctl.py patterns list [--all] [--json] | export <file> [--all] | import <file>
                  | retire <id> | learn-gym <outcomes.jsonl>   (S13 learned need-patterns) [--data-dir DIR]
                  | reaudit [--apply] [--json]   (S13.1: remove false recurring-completion misses; dry run by default)
+  ~/.hermes/hermes-agent/venv/bin/python rubyctl.py channels status|select|work-on|work-off|disconnect
+                 [--choice CODE] [--confirmation CODE] [--hermes-home DIR]
   ~/.hermes/hermes-agent/venv/bin/python rubyctl.py notices status|review | feedback TAG helpful|not-helpful
                  | select PLATFORM --confirm CODE
                  | disconnect --revision REV | resume --revision REV | api   (W2 native notices for the ruby profile; api: one JSON request on
@@ -293,6 +296,10 @@ def sources() -> dict[str, Path]:
            "ruby_missions.py": REPO / "ruby_missions.py",  # Beta 5: fixed entry of the optional mission job
            "ruby_monitor.py": REPO / "ruby_monitor.py",  # opt-in check monitor, run by the OS scheduler
            NOTICE_ENTRY: REPO / NOTICE_ENTRY}  # W2: guarded entry of the native notice job (ruby.native_jobs)
+    out.update({"calendarctl.py": REPO / "calendarctl.py", "rubyctl.py": REPO / "rubyctl.py",
+                "ruby_calendar.py": REPO / "scripts" / "ruby_calendar.py"})
+    for name in ("__init__.py", "plugin.yaml"):   # #43: the assistant plugin, copied by Controls only (never loaded here)
+        out[f"plugins/ruby_relay/{name}"] = REPO / "plugins" / "ruby_relay" / name
     for src in sorted((REPO / "ruby").rglob("*.py")):  # subpackages too (ruby/collectors/ since S2)
         if "__pycache__" not in src.parts and src.relative_to(REPO).as_posix() not in HANDS_ONLY | PREP_ONLY:
             out[src.relative_to(REPO).as_posix()] = src
@@ -2598,10 +2605,114 @@ def dayplan_cmd(data: Path, rest: list[str], by: str | None, day: str | None) ->
         print(f"dayplan calendar_id set ({len(block['calendar_id'])} chars) by {block['calendar_set_by']} at "
               f"{block['calendar_set_at']} ({data / 'config.json'})")
         return 0
+    if verb == "pick":
+        return dayplan_pick(data, rest[1:], now)
     print(f"usage: rubyctl.py dayplan [status | titles | show [--date YYYY-MM-DD] | set-mode {'|'.join(driver.MODES)} "
-          f"[--by NAME] | set-calendar <id>@group.calendar.google.com [--by NAME]]  "
+          f"[--by NAME] | set-calendar <id>@group.calendar.google.com [--by NAME] | pick [REF ... | none]]  "
           f"({'/'.join(driver.REFUSED_MODES)} are not available)")
     return 2
+
+
+def dayplan_pick(data: Path, refs: list[str], now) -> int:
+    """#37 ``dayplan pick``: without refs, list the undated tasks Ruby can plan today (from the last check's read of
+    your task list; nothing is read now) and today's picks; with refs, today's picks become exactly those
+    (``none`` clears them). A pick lasts until the end of the day."""
+    from ruby import store
+    from ruby.dayplan import tasklist
+    from ruby.schedule import to_local
+
+    local = to_local(now).date().isoformat()
+    conn = store.open_existing(data)
+    if conn is None:
+        print("no Ruby store yet: nothing to pick (Ruby lists your undated tasks after its next check)")
+        return 0 if not refs else 2
+    try:
+        if refs:
+            try:
+                got = tasklist.pick(conn, [] if refs == ["none"] else refs, local_date=local, now=now)
+                conn.commit()
+            except tasklist.PickError as exc:
+                print(f"REFUSED: {exc}; nothing was changed")
+                return 2
+            print(f"today's picks ({local}): {len(got)}")
+            return 0
+        rows = tasklist.choices(conn)
+    finally:
+        conn.close()
+    if not rows:
+        print("no undated tasks to pick (dated tasks are planned without a pick)")
+        return 0
+    for r in rows:
+        mark = "[x]" if r["picked_on"] == local else "[ ]"
+        print(f"{mark} {r['ref']}  {r['title']}" + (f"  ({r['lane']})" if r["lane"] != "personal" else ""))
+    print("pick with: rubyctl.py dayplan pick REF [REF ...]   (none clears today's picks)")
+    return 0
+
+
+def lookups_cmd(data: Path, rest: list[str], by: str | None) -> int:
+    """#37 ``lookups [status | on | off]``: web lookups' own switch. Lookups need the ruby-prep profile and a level
+    with suggestions (Active, Close, Max); they do not need Todoist or ruby-hands."""
+    import getpass
+    from datetime import timezone
+
+    from ruby.prep import collect as prep_collect
+    verb = rest[0] if rest else "status"
+    if verb == "status" and len(rest) <= 1:
+        choice = prep_collect.lookups_choice(data)
+        print("web lookups: " + {True: "on", False: "off", None: "not chosen (follows day suggestions, as before)"}[choice])
+        return 0
+    if verb in ("on", "off") and len(rest) == 1:
+        try:
+            block = prep_collect.set_lookups(data, verb == "on", by=by or getpass.getuser(),
+                                             now=datetime.now(timezone.utc).astimezone())
+        except (OSError, ValueError) as exc:
+            print(f"REFUSED: {exc}")
+            return 2
+        print(f"web lookups {verb} set by {block['set_by']} at {block['set_at']} ({data / 'config.json'})")
+        return 0
+    print("usage: rubyctl.py lookups [status | on | off] [--by NAME]")
+    return 2
+
+
+def suggestions_cmd(data: Path, rest: list[str], by: str | None) -> int:
+    """#37 ``suggestions [status | on | off]``: day suggestions for a task list other than Todoist (Apple Reminders,
+    TickTick, any connected list with due dates). Ruby only names a day; it changes nothing in that list. Todoist's
+    suggestions keep their own rule (Todoist changes at ask)."""
+    import getpass
+    from datetime import timezone
+
+    from ruby import task_changes
+    verb = rest[0] if rest else "status"
+    if verb == "status" and len(rest) <= 1:
+        print(f"day suggestions for other task lists: {'on' if task_changes.suggestions_on(data) else 'off'}")
+        return 0
+    if verb in ("on", "off") and len(rest) == 1:
+        try:
+            block = task_changes.set_suggestions(data, verb == "on", by=by or getpass.getuser(),
+                                                 now=datetime.now(timezone.utc).astimezone())
+        except (OSError, ValueError) as exc:
+            print(f"REFUSED: {exc}")
+            return 2
+        print(f"day suggestions for other task lists {verb} set by {block['set_by']} at {block['set_at']}")
+        return 0
+    print("usage: rubyctl.py suggestions [status | on | off] [--by NAME]")
+    return 2
+
+
+def hands_reminders_cmd(data: Path, on: bool, by: str | None) -> int:
+    """#37: Ruby's own switch for Apple Reminders day changes, written after Hands accepted its own."""
+    import getpass
+    from datetime import timezone
+
+    from ruby import task_changes
+    try:
+        task_changes.set_permitted(data, "reminders", on, by=by or getpass.getuser(),
+                                   now=datetime.now(timezone.utc).astimezone())
+    except (OSError, ValueError) as exc:
+        print(f"REFUSED: Ruby's side was not changed ({exc})")
+        return 2
+    print(f"Ruby asks for Apple Reminders day changes: {'on' if on else 'off'}")
+    return 0
 
 
 def digest_cmd(data: Path) -> int:
@@ -2852,10 +2963,11 @@ HOME_POLICY = {
     "verify": "refuse", "hands": "refuse", "missions": "refuse", "patterns": "refuse", "digest": "refuse",
     "bench-export": "refuse",
     "hold": "exempt", "unhold": "exempt",
-    "goals": "own", "notes": "own", "notices": "own", "monitor": "own", "relay": "own", "practice": "own", "context": "own", "providers": "own", "imessage": "own",
+    "goals": "own", "notes": "own", "notices": "own", "channels": "own", "monitor": "own", "calendar": "own", "relay": "own", "practice": "own", "context": "own", "providers": "own", "imessage": "own",
     "apple": "own",
     "facts": ("list", "show"), "mode": (None,), "level": (None,), "rhythm": (None, "status"),
     "dayplan": (None, "status", "show", "titles"), "firewall": ("status",), "dream": ("status", "run"),
+    "lookups": (None, "status"), "suggestions": (None, "status"),
     "questions": ("list",), "asks": ("list",), "intake": ("list", "status"), "deferrals": (None,), "bench": (None,),
 }
 
@@ -3256,6 +3368,52 @@ def apple_main(argv: list[str]) -> int:
         doc = apple_events_setup.setup(a.sources, a.ask)
     print(json.dumps(doc, indent=2, sort_keys=True, ensure_ascii=True))
     return 0 if doc.get("result") != "unsupported" and doc.get("settings") != "invalid" else 1
+
+
+def channels_main(argv: list[str]) -> int:
+    """The same channel selection / disclosure service as Ruby Controls; JSON stays local."""
+    ap = argparse.ArgumentParser(prog="rubyctl.py channels", allow_abbrev=False)
+    ap.add_argument("verb", nargs="?", default="status", choices=["status", "select", "work-on", "work-off", "disconnect"])
+    ap.add_argument("--choice")
+    ap.add_argument("--confirmation")
+    ap.add_argument("--hermes-home", default=str(default_hermes_home()))
+    a = ap.parse_args(argv)
+    home = Path(a.hermes_home).expanduser().absolute()
+    if _redirected_home(home):
+        ap.error("requires an unredirected home")
+    if (a.verb in ("select", "work-on")) != bool(a.choice) or (a.verb == "work-on") != bool(a.confirmation):
+        ap.error("select needs --choice; work-on needs --choice and --confirmation from status")
+    profile = home / "profiles" / "ruby"
+    data = profile / "workspace"
+    if not data.is_dir():
+        print('{"ok":false,"code":"no_workspace"}')
+        return 1
+    from ruby import work_channel_setup, paths as ruby_paths
+    from ruby.hermes_channels import _quiet
+    req = {"op": a.verb.replace("-", "_")}
+    if a.choice:
+        req["choice"] = a.choice
+    if a.confirmation:
+        req["confirmation"] = a.confirmation
+    old = os.environ.get("HERMES_HOME")
+    os.environ["HERMES_HOME"] = str(profile)
+    try:
+        with _quiet():
+            if a.verb not in ("work-off", "disconnect"):
+                agent = ruby_paths.hermes_agent_dir()
+                sys.path.insert(0, str(agent))
+                ruby_paths.attach_hermes_packages(agent)
+            answer = work_channel_setup.command(data, req, now=datetime.now(timezone.utc))
+        print(json.dumps({"ok": True, **answer}, sort_keys=True))
+        return 0
+    except (Exception, SystemExit):
+        print('{"ok":false,"code":"channel:unavailable"}')
+        return 1
+    finally:
+        if old is None:
+            os.environ.pop("HERMES_HOME", None)
+        else:
+            os.environ["HERMES_HOME"] = old
 
 
 def notices_main(argv: list[str]) -> int:
@@ -3676,10 +3834,18 @@ def main() -> int:
         return goals_cmd(sys.argv[2:])
     if sys.argv[1:2] == ["notes"]:   # the switch of the "What Ruby should bring up" notes
         return goals_cmd(sys.argv[2:], kind="notes")
+    if sys.argv[1:2] == ["channels"]:
+        return channels_main(sys.argv[2:])
     if sys.argv[1:2] == ["notices"]:   # W2 native notices: its own option set, the ruby profile only
         return notices_main(sys.argv[2:])
     if sys.argv[1:2] == ["apple"]:     # issue #39: built-in Apple Calendar / Reminders reader (status, setup)
         return apple_main(sys.argv[2:])
+    if sys.argv[1:2] == ["calendar"]:
+        import calendarctl
+        target = argparse.ArgumentParser(add_help=False, allow_abbrev=False)
+        target.add_argument("--hermes-home", "--home", type=Path, default=default_hermes_home())
+        opts, rest = target.parse_known_args(sys.argv[2:])
+        return calendarctl.main(["--home", str(opts.hermes_home), *rest])
     if sys.argv[1:2] == ["monitor"]:   # opt-in check monitor (monitorctl): its own option set
         import monitorctl
         return monitorctl.main(sys.argv[2:])
@@ -3689,13 +3855,16 @@ def main() -> int:
     ap.add_argument("cmd", choices=["install", "upgrade", "reschedule", "uninstall", "status", "verify", "hold", "unhold", "facts",
                                         "bench", "mode", "digest", "bench-export", "questions", "asks", "intake", "context",
                                         "dream", "level", "hands", "patterns", "deferrals", "rhythm",
-                                        "dayplan", "firewall", "missions", "providers"])
+                                        "dayplan", "firewall", "missions", "providers", "lookups",
+                                        "suggestions", "channels"])
     ap.add_argument("rest", nargs="*", help="facts: list | show <id> | forget <id>; mode: pilot | shadow; "
                                             "questions / asks: list; intake: list | status; "
                                             "dream: status | run --dry-run; level: [set <type> <level>]; "
-                                            "hands: install | upgrade | status | verify | uninstall | undo <token>; "
+                                            "hands: install | upgrade | status | verify | uninstall | undo <token> | "
+                                            "reminders status|on|off; lookups / suggestions: status | on | off; "
                                             "rhythm: status | set-mode off|shadow|live | unmute <slot>; "
-                                            "dayplan: status | titles | show [--date D] | set-mode off|shadow|live | set-calendar ID; "
+                                            "dayplan: status | titles | show [--date D] | set-mode off|shadow|live | set-calendar ID | "
+                                            "pick [REF ... | none]; "
                                             "missions: status | enable | disable | remove | recover")
     ap.add_argument("--date", dest="day", help="dayplan show: local date YYYY-MM-DD (default today)")
     ap.add_argument("--by", help="mode / level / rhythm set: who is switching (default: the OS user)")
@@ -3791,7 +3960,13 @@ def main() -> int:
         if a.rest[:1] == ["undo"]:
             return hands_undo_cmd(data, a.rest)
         import handsctl  # the ruby-hands profile skeleton (install | upgrade | status | verify | uninstall)
-        return handsctl.hands_cmd(home, a.rest, a.dry_run, a.json, a.force)
+        if a.rest == ["reminders", "off"] and not a.dry_run:
+            off = hands_reminders_cmd(data, False, a.by)    # #37: turning off always works on Ruby's side first
+            return max(off, handsctl.hands_cmd(home, a.rest, a.dry_run, a.json, a.force))
+        rc = handsctl.hands_cmd(home, a.rest, a.dry_run, a.json, a.force)
+        if rc == 0 and a.rest == ["reminders", "on"] and not a.dry_run:
+            return hands_reminders_cmd(data, True, a.by)     # #37: Ruby's own switch, after Hands accepted its own
+        return rc
     if a.cmd == "missions":
         if a.data_dir:
             ap.error("--data-dir does not apply to missions (the job lives in the profile's own cron store)")
@@ -3814,6 +3989,10 @@ def main() -> int:
         return rhythm_cmd(data, a.rest, a.by)
     if a.cmd == "dayplan":
         return dayplan_cmd(data, a.rest, a.by, a.day)
+    if a.cmd == "lookups":
+        return lookups_cmd(data, a.rest, a.by)
+    if a.cmd == "suggestions":
+        return suggestions_cmd(data, a.rest, a.by)
     if a.cmd == "digest":
         return digest_cmd(data)
     if a.cmd == "firewall":

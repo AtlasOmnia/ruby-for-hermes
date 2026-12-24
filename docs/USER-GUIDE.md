@@ -9,7 +9,7 @@ helps decide whether to check in. Ruby then applies your quiet hours, privacy an
 A new install is in **practice mode** with every scheduled job paused: Ruby prepares messages and stores them instead of
 sending them. Choosing Max does not turn on live messages.
 
-This guide describes the current version, **Beta 11.14** (Ruby and its feedback plugin 0.21.14, Ruby Controls 0.11.14). Keep
+This guide describes the current version, **Beta 11.15** (Ruby and its feedback plugin 0.21.15, Ruby Controls 0.11.15). Keep
 those versions together.
 
 | I want to… | Go to |
@@ -20,6 +20,46 @@ those versions together.
 | Connect tasks, a model or alerts | [Connections](#connections) · [What Ruby reads from your chats](#what-ruby-reads-from-your-chats) · [Your own profile names](#use-your-own-hermes-profile-names) |
 | Let Ruby do more | [Day suggestions](#day-suggestions) · [Web lookups](#web-lookups-for-events-optional-ruby-prep-profile) · [Prep work](#prep-work) · [Bills you've already opened](#find-bills-youve-already-opened) · [Overnight ideas](#review-rubys-overnight-ideas) |
 | Fix a problem | [If something looks wrong](#if-something-looks-wrong) · [Alert when checks stop](#get-an-alert-when-checks-stop) · [Recovery](RECOVERY.md) |
+
+## Work messages on private channels
+
+Work messages no longer require iMessage or a Mac. Open **Ruby Controls → Setup → Connections → Full messages and work**.
+The card shows where personal messages go and where work messages go. Choose a private destination, press **Use for
+personal messages**, check the exact service and destination, then **Confirm**. Work starts off on that destination.
+Press **Allow work messages**, read the service/employer warning, then **Confirm** to allow work there. **Turn work
+messages off** revokes work permission in one press, even when the service is unavailable. It does not disable the
+existing iMessage rule. **Disconnect full messages** holds sending; it never resumes older credentials. To send again,
+choose and confirm a currently available destination. Existing setups are unchanged until you choose a new channel.
+
+| Channel | Full text | What is checked / limits |
+| --- | --- | --- |
+| Ruby's own Telegram bot | Personal and, after confirmation, work | Telegram must report a private chat with the configured user. Existing verified replies still work. |
+| Discord through Hermes | Personal and, after confirmation, work | The enabled Hermes home channel must be a DM with exactly one human recipient. One-way: no verified reply/action authority. |
+| Matrix through Hermes | Personal and, after confirmation, work | Joined members must be exactly the bot and one user. `m.direct` is not proof. Only unencrypted rooms with Hermes E2EE explicitly off are qualified; encrypted rooms are refused. One-way. |
+| Existing iMessage | Unchanged, including local-only items | Needs a Mac and the existing binding. There is no new fallback. |
+| Fixed alert | Only the existing generic alert | Not full text. A separate eligible full-text channel can carry daily messages. |
+
+Discord and Matrix use the installed Hermes sender and credentials, not a second bot. A changed account, user,
+destination, membership or grant stops work there. When the chosen route is unavailable, Ruby does not use a backup.
+Unknown delivery is recorded as unconfirmed and that attempt is never repeated. Matrix's installed encrypted sender
+can retry an ambiguous error, so this bridge refuses that path rather than risking a duplicate or sending plaintext.
+No Telegram, Discord or Matrix service was contacted for qualification: all channel and Controls tests used invented data.
+
+Without work permission, Ruby leaves work items out before composing and still sends personal items. Local-only stays
+limited to iMessage. A morning brief whose remaining items cannot be sent still reports a failed source with the fixed
+“couldn't check” line; it contains no model text or hint about excluded items. The separate hosted-model rule is unchanged:
+work and local-only items never enter that model, and a slot containing only those items stays quiet.
+Interactive day plans and support/follow-ups require verified replies: they stay off on minimum one-way routes and the
+card says so. A fixed alert alone still cannot carry those messages. The work setting never permits work-task changes
+or work text in a Hermes model request. It does not change any validator, quiet hour, HOLD or spending/message limit.
+
+The terminal uses the same service: `rubyctl.py channels status` prints the exact choices, disclosure and confirmation
+codes locally. Use `channels select --choice CODE`, read a fresh `channels status`, then
+`channels work-on --choice CODE --confirmation CODE`. `channels work-off` revokes in one step;
+`channels disconnect` holds the selected route. Add `--hermes-home DIR` for the Hermes root home.
+A saved legacy provider message choice or host relay must be disconnected first. Confirming a new full-text choice
+replaces the delivery hold for that exact choice. Older Ruby versions keep the hold, rather than resuming an older
+destination after rollback. To return from a held/disconnected selection, explicitly choose and confirm a destination.
 
 ## What does Ruby actually say?
 
@@ -53,7 +93,7 @@ read its Telegram messages on another: Windows, Android, iPhone, Mac or Linux. Y
 | Run Ruby on Windows | [Follow the Windows guide](WINDOWS.md). It's a **practice preview**: installing, practice mode and simulated Telegram messages have been tested, but not for every update. The Controls page, real accounts and live delivery haven't been checked. |
 | Run Ruby on a Mac | [Follow the quickstart](QUICKSTART.md). |
 | Use Apple Calendar, Reminders, Notes, Mail or iMessage | Ruby has to run on a Mac. On other computers, use the [other connections](#connections). |
-| Receive reminders | Start with Telegram for personal reminders. Work reminders require iMessage and are held without it. [The alert](PROVIDERS.md#inbox-notifications-through-hermes) can post one fixed line to a Hermes home channel instead. |
+| Receive reminders | Start with Telegram for personal reminders. Work reminders can use an explicitly allowed private channel; local-only still requires iMessage. [The alert](PROVIDERS.md#inbox-notifications-through-hermes) can post one fixed line to a Hermes home channel instead. |
 
 ## Try Ruby on Windows 11
 
@@ -95,6 +135,7 @@ channel and your sources are needed only when you go beyond practice; see
 <a name="levels-suggestions-and-web-lookups"></a>
 <a name="update"></a>
 <a name="after-updating"></a>
+<a name="beta-1115-changes"></a>
 <a name="beta-1114-changes"></a>
 <a name="beta-1113-changes"></a>
 <a name="beta-1112-changes"></a>
@@ -173,6 +214,11 @@ HERMES_PY=~/.hermes/hermes-agent/venv/bin/python
 
 Notes for some setups:
 
+- **Coming from Beta 11.14.** Nothing you set up changes. A task list you chose no longer turns off the day plan or
+  the daily messages. New and optional: [day plans with any task list](#day-plans-with-any-task-list) and today's picks,
+  [private channels for full messages and work](#work-messages-on-private-channels), the
+  [Ruby calendar](CALENDAR.md) for day-plan blocks, and [speaking through your main assistant](HOST-RELAY.md). Web
+  lookups now have their own switch; you keep what you had. [What changed](../CHANGELOG.md).
 - **Coming from Beta 11.13.** Nothing you set up changes. If you installed `ruby-hands` but haven't added the
   Todoist token or the grant source yet, its `upgrade` and `verify` now end with `SETUP INCOMPLETE (installed
   correctly)` and the missing steps instead of `VERIFY OK`; that is not a failure. New and optional: the
@@ -335,25 +381,107 @@ set as in the [quickstart](QUICKSTART.md).
 
 ### Turn on the day plan
 
-The day plan proposes times for your Todoist tasks. It needs [Todoist](INTEGRATIONS.md#gmail-and-todoist) as the task list and
-the ID of a separate Google calendar for Ruby, even if you only want the plan and its check-ins:
+The day plan proposes times for the tasks in your task list ([any one list that meets the minimum](#day-plans-with-any-task-list)).
+A separate Google calendar for Ruby is optional: without one you get the plan and its check-ins, and nothing is put on a
+calendar.
 
 ```sh
-"$HERMES_PY" core/rubyctl.py dayplan set-calendar <id>@group.calendar.google.com
+# Optional: use calendarctl's numbered calendar choice; no calendar ID to find (see CALENDAR.md).
 "$HERMES_PY" core/rubyctl.py dayplan set-mode live
 "$HERMES_PY" core/rubyctl.py dayplan status
 ```
 
 - **Without a reply,** Ruby still tells you when a planned task starts and asks how it went.
-- **Reply `go`** to put the blocks on that calendar. This needs a separate calendar executor that isn't included. Without
-  one, Ruby answers "Putting 0 blocks on your Ruby calendar" and nothing is added. After you accept, your answers move the
-  blocks, and a block whose check-in you don't answer can move later the same day.
+- **Reply `go`** to keep the plan. Without a calendar Ruby says so and adds nothing anywhere. Through your
+  [main assistant](HOST-RELAY.md#approving-changes-through-your-assistant-off-by-default) the plan offers calendar
+  blocks only when you allowed approvals there and your Ruby calendar profile (`ruby-calendar`) holds the plan's
+  calendar; otherwise `go` there adds nothing to a calendar. The optional
+  [`ruby-calendar` profile](CALENDAR.md) is included for Google Calendar writes, with separate permission and Controls
+  or terminal setup. No calendar ID is needed. Plans from any connected task list can add fixed-title focus blocks;
+  the profile holds no task token. Acceptance says requested, not confirmed; a change needs readback, and its result
+  rides the next ordinary message instead of an extra one. **Tested with a stand-in for Google, not a real account.**
+  Automatic moves without a new reply are off in this profile; later explicit answers can request moves or removals.
+  Setup also offers poll on/off, upgrade and uninstall. **Review removal of every Ruby block** includes past blocks
+  without the automatic eight-block cap, lists edited or uncertain owned blocks for a second explicit choice, and
+  leaves unprovable ownership alone. It offers calendar deletion only after verifying the Ruby-created calendar is
+  empty. [Commands, safety rules and cleanup](CALENDAR.md#remove-every-ruby-block-including-old-ones).
 - **`tomorrow`** changes the task's date in Todoist only after you accepted the plan, and only with
-  [`ruby-hands`](#set-up-ruby-hands-todoist-changes).
+  [`ruby-hands`](#set-up-ruby-hands-todoist-changes). For Apple Reminders see below; for other lists `tomorrow` only
+  takes the task out of today's plan.
 - `set-mode shadow` prepares plans without sending them; `off` stops them.
 
 [Morning plans and title privacy](morning-plans.md) explains late replies and where task names may appear. Work task names
 stay hidden unless you opt in.
+
+### Day plans with any task list
+
+The day plan, day suggestions and the daily messages work with whichever task list you connected in Ruby Controls:
+Todoist, Apple Reminders, TickTick, Hermes Kanban, or a list added later. Choosing TickTick or Kanban no longer turns the
+day plan or the daily messages off. Ruby uses one list at a time.
+
+A task list must provide:
+
+| A task list must provide | Why |
+| --- | --- |
+| Read access to open tasks | Ruby needs something to plan. Read-only is enough |
+| A title for each task | So you know what a block is for |
+| An ID that stays the same between reads | So Ruby can follow a task through the day |
+| A clear difference between "no tasks" and "couldn't read" | So a failed read never looks like a finished list |
+| A privacy setting, for the list or for each task | So work and local-only tasks keep their protections |
+
+What else a list provides changes what Ruby can do:
+
+| If the list also provides | Ruby can | Without it |
+| --- | --- | --- |
+| Due dates | Pick out what's due today, and suggest a better day | You choose today's tasks (below) |
+| Priorities | Put important tasks first | Ruby plans without them |
+| Its complete set of open tasks, or a finished status | Notice when a task is done | Ruby waits for you to say `done`. A missing task doesn't count as finished, and neither does anything from a read that failed or came back partial |
+| A way to change dates | Move the task when you reply `tomorrow` in an accepted plan | `tomorrow` only takes the task out of today's plan, and a suggested day is one you change in the app yourself |
+
+**Choosing today's tasks from a list without due dates** (such as Kanban): open **Ruby Controls → Goals & routines →
+Routines → Today's tasks** and tick the ones that belong in today's plan, or use the terminal:
+
+```sh
+"$HERMES_PY" core/rubyctl.py dayplan pick              # list the tasks you can pick, today's picks ticked
+"$HERMES_PY" core/rubyctl.py dayplan pick REF [REF ...] # today's picks become exactly these
+"$HERMES_PY" core/rubyctl.py dayplan pick none          # clear today's picks
+```
+
+The list shows the tasks Ruby saw at her last check; nothing is read for it. Picks end with the day. Work tasks are not
+listed in Ruby Controls.
+
+**Day suggestions for a list other than Todoist** are off until you turn them on with `rubyctl.py suggestions on`
+(`off` turns them off again). Ruby then names a day for a dated task and says she won't change it; you move it in the
+app. Todoist's suggestions keep their own rule (reply `go`, with `ruby-hands`).
+
+**Apple Reminders date changes** (Mac): Ruby can move a reminder to tomorrow when you reply `tomorrow` in an accepted
+plan. It is off until you allow it, separately from Todoist changes, and connecting Reminders never allows it:
+
+```sh
+"$HERMES_PY" core/rubyctl.py hands reminders on      # also: status, off
+```
+
+This needs the [`ruby-hands`](#set-up-ruby-hands-todoist-changes) profile, and macOS must already allow it to use
+Reminders; Ruby never asks macOS for access on a scheduled run. `on` is refused, naming the folder, while the Hermes
+folder or its `profiles` or `state` folder can be changed by other users of this computer; `off` always works, and an
+`off` that lands while `ruby-hands` is reading a reminder stops the change. So does a folder that others can change by
+then, or an approval that ran out in the meantime (none is started in its last five seconds). Before the change
+`ruby-hands` reads the reminder again and stops if it changed since you saw it. It changes only the day: the time, time zone, title, notes and list stay, and
+an alarm at the due time stays at that clock time on the new day, also across a daylight-saving change. It does not move
+a reminder that repeats or is done, or one whose alarm or start date is on another day, and it refuses a time that
+doesn't exist or happens twice on the new day (for example 2:30 on the night clocks go forward). It reads the reminder
+back and checks the due date and time zone, start, alarms, title and done; if anything differs it says it could not
+confirm the change, never that it was done or that nothing changed. `rubyctl.py hands undo <token>` puts back the exact
+earlier date, time, zone and alarm within 24 hours, and refuses if you edited the reminder in between. Ruby's reply to `tomorrow`
+says she asked for the change; it never says the date changed. Apple Reminders have no deadline apart from the due date. TickTick and Kanban stay read-only.
+
+**Web lookups** have their own switch: `rubyctl.py lookups on` or `off` (`lookups status` shows it). They don't need
+Todoist or `ruby-hands`, only the Active level or higher and the `ruby-prep` profile. If you never chose, Ruby keeps the
+earlier rule: lookups are offered only while Todoist changes are at `ask`, so an existing setup keeps what it had and a
+new one starts with them off.
+
+Not tested with real services: Apple Reminders changes through EventKit, a real TickTick or Kanban list, and a real
+search service. The tests use invented tasks and stand-ins for each app.
 
 <a name="new-in-beta-3"></a>
 
@@ -782,8 +910,22 @@ a model and alerts separately in **Ruby Controls → Setup → Connections**, or
   the alert or a saved private channel is chosen, or while messages are still on hold after turning the alert off.
   `rubyctl relay status` tells an empty queue from a relay that is off or can't be read, and `relay take` refuses an old
   generation number. `rubyctl relay disable` pauses it but keeps the route; use `rubyctl relay disconnect` before choosing another.
-- **Private chats** on Discord, Matrix, Signal and others aren't available. Hermes doesn't yet let Ruby's scheduled check send
-  through a gateway or confirm that a chat is one-to-one. [Why](CHANNEL-ADAPTERS.md)
+  If your main assistant is another Hermes profile on this computer, set it up on the **Speak through your main
+  assistant** card in Ruby Controls instead: install Ruby's plugin there, send one test message, reply to it, then turn
+  it on. Ruby's messages start with "Ruby:", only replies to them reach Ruby, and only yours count. Day plans and Max
+  support then run through it. Work and local-only items never go this way. Approving Ruby's suggested changes there
+  (`go`, `undo`) is a separate choice, off by default: **Allow approvals from …** on the same card. It is refused,
+  naming the folder, while the Hermes folder or its `profiles` or `state` folder can be changed by other users of this
+  computer. Right before each message goes out, after checking with the chat service, the assistant asks Ruby once
+  more: if you paused or stopped Ruby, changed the setup or approvals, your hours ended or do not disturb began (except
+  for a confirmation of what you just did), or the message would arrive too late, it is not
+  sent, now or later.
+  [What it allows](HOST-RELAY.md#approving-changes-through-your-assistant-off-by-default) **Turn off** brings back the way you used
+  before, after you confirm. [How it works](HOST-RELAY.md#through-your-main-assistant-ruby-controls)
+- **Private chats on Discord and Matrix** carry full personal and work messages: see
+  [Work messages on private channels](#work-messages-on-private-channels) (one-way; encrypted Matrix rooms are refused).
+  Signal and other services aren't available yet, and the older gateway channel API (`HostGateway`) still has no send
+  bridge in Hermes. [Why](CHANNEL-ADAPTERS.md)
 - **Calendar and mail.** [Google Calendar and Gmail](CONNECTORS.md) are read through Hermes and don't need a Mac.
 - **Apple Calendar and Reminders (Mac)** need no extra app. On the **Apple Calendar and Reminders** card in **Setup**,
   choose **Use the built-in reader…**, turn on what you want, then run `python rubyctl.py apple setup --ask` once in
@@ -836,12 +978,14 @@ allowed the overnight run, it keeps its own permission and keeps running.
 
 | While you use | These stop |
 | --- | --- |
-| Hermes Kanban | Daily messages, day planning, Max support and the overnight run |
+| Hermes Kanban | The overnight run |
 | A Hermes model | Daily messages (unless the [host relay](HOST-RELAY.md) carries them), day planning, Max support, the overnight run and reading your other assistants' conversations. You can [allow the overnight run separately](HERMES-MODEL.md#the-overnight-dream-off-by-default) |
-| TickTick, or the alert | Daily messages, day planning and Max support |
-| The host relay | Day planning and Max support |
+| The alert | Daily messages, day planning and Max support, unless a private channel for [full messages](#work-messages-on-private-channels) carries them |
+| The host relay | Day planning and Max support, unless it was set up in Controls with a confirmed person and chat and the assistant is running |
 
-Todoist, Reminders, a local model, Gmail and Google Calendar stop nothing. Day plans and task changes work only with Todoist.
+Todoist, Reminders, TickTick, a local model, Gmail and Google Calendar stop nothing. Day plans work with any connected task list
+([what a list must provide](#day-plans-with-any-task-list)). Ruby changes dates only in Todoist and, with its own
+permission, Apple Reminders; TickTick and Kanban stay read-only.
 [Details](PROVIDER-RUNTIME.md#paths-that-are-fenced-not-wired)
 
 ### Connect a notes app
@@ -1473,9 +1617,9 @@ Keep the settings already in your `mail` section. Set `enabled` to `false`, or r
   text if your limit is two or more. A spam count returns after a week at the earliest, and only if it has grown or a month
   has passed.
 - **Read-only.** Nothing is marked, moved or changed.
-- **Work mail needs iMessage and a local model.** Ruby sends anything about work only by iMessage, and her checks and
-  briefs never show it to a cloud model. Without both, or if you set Telegram as the fallback for iMessage, bills found in work mail, or in an account you haven't given a category, are not raised. If Ruby delivers to
-  the alert, only bills in personal mail are.
+- **Work mail needs a model that may see it and a channel allowed to carry it.** Checks and briefs never show work
+  to a cloud model. An explicit private-channel work permission can carry the code-built work-mail wording; local-only
+  remains iMessage-only. A fixed alert alone still carries no work text.
 
 To see which folders are checked, counted or not checked, run this from the `core` folder of the source. Add
 `--preview` to see how it would be with the search on, without turning it on:
@@ -1556,7 +1700,8 @@ the block, nothing changes. This fictional demo workspace reads only a declared 
   names a street address, or breaks the lane rules. The [demo](../demo/README.md) shows one such line being dropped.
 - Lanes: every item is `personal`, `business`, `work` or `ruby`. `work` (shown as WORK) is the strictest: its text is
   never written to another lane's stores, unmapped notes fall into it, and a message built from any WORK record goes
-  out over iMessage only; without an iMessage binding it is held, never sent over Telegram or as the alert.
+  out only over the exact private route you allowed for work (or the existing iMessage binding). Without permission,
+  work items are left out before composing; personal reminders can still go out. A fixed alert never carries work text.
   WORK content is also never sent to a Hermes model route.
 - Going live is a separate, explicit step (`rubyctl.py mode pilot`, or `install --live`), with low caps at the start
   and automatic fallback to practice mode on safety violations. Details: [core/README.md](../core/README.md).

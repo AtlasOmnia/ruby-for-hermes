@@ -201,8 +201,10 @@ def test_a_work_brief_held_off_telegram_keeps_its_label_and_its_retry(data_dir):
     _told(data_dir, MON - timedelta(days=1))                            # a weekday brief: WORK lines are allowed
     r, tg = brief(MON, world([], []))
     row = last_run(data_dir)
-    assert (row["outcome"], row["reason"], row["consumed"]) == ("refused", "send_refused:held:work_imessage_only", 0)
-    assert tg.calls == [] and n_shown(data_dir) == 0                    # held: unsent, never marked as delivered
-    assert _q(data_dir, "SELECT count(*) n FROM send_ledger WHERE surface = 'rhythm'")[0]["n"] == 0
+    # #38 part 1 recorded pin edit (issue #38: a WORK item never holds the personal part; left out per item before composition
+    # on Telegram; was: the whole brief held as work_imessage_only): the personal part is sent, no WORK title shown
+    assert (row["outcome"], row["consumed"]) == ("sent", 1)
+    assert len(tg.texts()) == 1 and "garden prep" in tg.texts()[0]
+    assert not any(w in tg.texts()[0] or w in r.rhythm_user() for w in WORK_TITLES)
     assert _q(data_dir, "SELECT count(*) n FROM rhythm_items")[0]["n"] == 0
     assert len(r.rhythm_posts()) == 1

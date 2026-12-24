@@ -24,7 +24,12 @@ for P in ruby assistant; do
   printf 'plugins:\n  enabled:\n  - ruby-controls\n' > "$ROOT/profiles/$P/config.yaml"
 done
 mkdir -p "$ROOT/profiles/ruby/scripts"
+# Ruby's own workspace is owner-only, as rubyctl install leaves it (it opens the store first, which makes it 0700);
+# the root, profiles, state and the other profile keep the caller's umask, as Hermes makes them (usually 0755).
+chmod 700 "$ROOT/profiles/ruby/workspace"
 ENTRIES="ruby ruby_tick.py ruby_controls.py"
+# #45 optional profile setup is shipped with Ruby; old candidates retain their original entry set.
+for F in calendarctl.py rubyctl.py scripts/ruby_calendar.py; do [ -f "$CAND/$F" ] && ENTRIES="$ENTRIES $F"; done
 if [ -n "${RC_RUBY_WORKTREE:-}" ]; then
   for F in ruby_goals.py ruby_controls_goals.py ruby_ideas_run.py ruby_notice.py; do [ -f "$CAND/$F" ] && ENTRIES="$ENTRIES $F"; done
   (cd "$CAND" && tar -cf - --exclude __pycache__ --exclude '*.pyc' $ENTRIES) | tar -xf - -C "$ROOT/profiles/ruby/scripts"

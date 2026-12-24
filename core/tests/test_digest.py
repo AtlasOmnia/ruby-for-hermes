@@ -127,7 +127,9 @@ def test_validator_applied_to_offer_text_with_stored_snapshot(ws):
     assert all(i["offer_id"] != 3 for i in items(conn))
     # R6 r2 recorded pin edit (owner decision 3): the WORK-lane line is iMessage-only; this profile has no iMessage
     # binding, so it is held (not shown, unclaimed for a later digest) and never posted to Telegram
-    assert "Resident fall incident needs a report." not in str(t.calls) and out["not_shown"] >= 1
+    # #38 part 1 recorded pin edit (issue #38 item 1: on Telegram a WORK / local-only item is left out per item before composition;
+    # was: also out["not_shown"] >= 1): the WORK-lane line is left out before composition, not reported as held
+    assert "Resident fall incident needs a report." not in str(t.calls)
     assert all(i["offer_id"] != 2 for i in items(conn))
 
 

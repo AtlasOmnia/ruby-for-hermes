@@ -10,6 +10,9 @@ from . import authority
 
 PROTOCOL = 2   # S17: v2 adds evidence_sources + taint; the executor ignores ``level`` (grants decide)
 ALLOWLIST = ("todoist.reschedule", "todoist.set_priority")
+# #37: day changes in another app, each behind its own Hands permission. Not offered to the judge as actions (they are
+# not in ALLOWLIST); Ruby asks for them only from a verified reply (the day plan's ``tomorrow``).
+CHANGERS = ("reminders.reschedule",)
 UNDO = "hands.undo"
 MAX_BATCH = 50
 UNDO_WINDOW_S = 86400
@@ -22,6 +25,7 @@ ORIGIN_LANES = ("personal", "business")
 DEFAULT_BUDGETS = {
     "todoist.reschedule": {"tasks_per_day": 60, "requests_per_day": 10},
     "todoist.set_priority": {"tasks_per_day": 30, "requests_per_day": 10},
+    "reminders.reschedule": {"tasks_per_day": 20, "requests_per_day": 10},
 }
 REQUEST_KEYS = frozenset({
     "v", "request_id", "action_type", "params", "why_ref", "origin_lane", "level",
@@ -198,8 +202,10 @@ def validate_request(doc, now) -> tuple[bool, str]:
     reason = never_reason(action_type)
     if reason is not None:
         return False, f"never:{reason}"
-    if action_type not in ALLOWLIST and action_type != UNDO:
+    if action_type not in ALLOWLIST and action_type not in CHANGERS and action_type != UNDO:
         return False, "not_allowlisted"
+    if action_type in CHANGERS and is_reserved(doc):
+        return False, "not_allowlisted"     # missions never carry another app's day change
     if set(doc) != REQUEST_KEYS:
         return False, "schema:keys"
     version = doc.get("v")
@@ -257,7 +263,7 @@ def validate_request(doc, now) -> tuple[bool, str]:
         return False, "schema:tasks"
     if len(tasks) > MAX_BATCH:
         return False, "batch_too_large"
-    task_keys = {"id", "seen", "due_date"} if action_type == "todoist.reschedule" else {
+    task_keys = {"id", "seen", "due_date"} if action_type in ("todoist.reschedule", *CHANGERS) else {
         "id", "seen", "priority"
     }
     seen_ids = set()
@@ -273,7 +279,7 @@ def validate_request(doc, now) -> tuple[bool, str]:
         seen = item.get("seen")
         if not isinstance(seen, str) or FP_RE.fullmatch(seen) is None:
             return False, "schema:seen"
-        if action_type == "todoist.reschedule":
+        if action_type in ("todoist.reschedule", *CHANGERS):
             if not _valid_date(item.get("due_date")):
                 return False, "schema:due_date"
         else:

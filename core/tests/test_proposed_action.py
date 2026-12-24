@@ -342,10 +342,11 @@ def test_ask_offer_is_one_reply_and_go_executes_via_hands(pilot, qroot):
 def test_rejected_action_still_sends_the_plain_offer(pilot, qroot):
     row, tg, _ = _tick(pilot, overdue_records(3, 2),
                        offer_doc(pa(tasks=[{"ref": "todoist:900", "due_date": "2026-11-30"}])))
-    assert row["decision"] == "offer" and row["action_outcome"] == "rejected:lane:work"
-    # R6 r3 recorded pin edit (owner decision 3, review R2 finding 2): the prompt showed WORK records, so the plain offer
-    # is iMessage-only; this harness is Telegram-only, so it is held (was: sent over Telegram). Still a plain offer.
-    assert row["reason"] == "send_refused:held_work_imessage_only" and tg.calls == []
+    # #38 part 1 recorded pin edit (issue #38 item 1: on Telegram a WORK / local-only item is left out per item before composition;
+    # was: rejected:lane:work, then held as work_imessage_only): the WORK task was never shown, so the action naming it is
+    # an unknown ref; the plain offer is sent without it. Still a plain offer.
+    assert row["decision"] == "offer" and row["action_outcome"] == "rejected:params:unknown_ref"
+    assert row["reason"] == "sent" and len(tg.texts()) == 1
     conn = store.open_store(pilot)
     assert "Todoist tasks" not in conn.execute("SELECT text FROM offers").fetchone()[0]
     assert conn.execute("SELECT count(*) FROM proposals").fetchone()[0] == 0

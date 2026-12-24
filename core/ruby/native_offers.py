@@ -97,10 +97,32 @@ def relay_route(route) -> bool:
     return isinstance(route, NativeRoute) and route.platform.startswith("relay_")
 
 
+def approvals(conn, route) -> str:
+    """#43 round 2: what a native ``route`` may carry that changes something. ``legacy``: not the assistant relay
+    with a confirmed person (native notices, the terminal-only host relay): proposals are refused as before.
+    ``plain``: the assistant relay, approvals through it off: nothing that would change something is offered (the
+    plain suggestion still goes). ``approve``: the user turned approvals through the assistant on and ``ruby-hands``
+    lists exactly this binding's entry (``ruby.relay_assistant.approvals_ready``). Any doubt is ``plain``."""
+    if not relay_route(route):
+        return "legacy"
+    from . import controls, relay_assistant
+    try:
+        data = controls._data_of(conn)
+        ready = relay_assistant.approvals_ready(data, route.fingerprint) if data is not None else False
+    except Exception:  # noqa: BLE001 — unreadable: nothing can be approved
+        ready = False
+    return "legacy" if ready is None else ("approve" if ready is True else "plain")
+
+
+def _has_proposal(conn, offer_id) -> bool:
+    return conn.execute("SELECT 1 FROM proposals WHERE offer_id = ? LIMIT 1", (offer_id,)).fetchone() is not None
+
+
 def eligibility(conn, offer_id: int, route=None) -> str | None:
     """Native-only gate before any claim: ``None`` or a fixed refusal code. Only a personal-lane ``offer`` without an
     attached proposal qualifies: a proposal needs authority and a notice carries no reply. On a host-relay ``route``
-    a ``question`` also qualifies (the host feeds the reply back)."""
+    a ``question`` also qualifies (the host feeds the reply back). #43 round 2: on the assistant relay a proposal
+    qualifies only while :func:`approvals` is ``approve`` (re-checked in :func:`take_rows` right before handoff)."""
     row = conn.execute("SELECT lane, kind FROM offers WHERE id = ?", (offer_id,)).fetchone()
     if row is None:
         return "native:unknown_offer"
@@ -108,7 +130,7 @@ def eligibility(conn, offer_id: int, route=None) -> str | None:
         return "native:lane"
     if row["kind"] != "offer" and not (row["kind"] == "question" and relay_route(route)):
         return "native:kind"
-    if conn.execute("SELECT 1 FROM proposals WHERE offer_id = ? LIMIT 1", (offer_id,)).fetchone() is not None:
+    if _has_proposal(conn, offer_id) and approvals(conn, route) != "approve":
         return "native:proposal"
     return None
 
@@ -252,6 +274,14 @@ def take_rows(conn, data: Path, now: datetime, route: NativeRoute, *, limit: int
         for r in live:
             _lapse(conn, r, now, "native:not_current")
         return []
+    if any(_has_proposal(conn, r["oid"]) for r in live) and approvals(conn, route) != "approve":
+        keep = []
+        for r in live:            # #43: approvals turned off (or the Hands entry gone) since the claim: never handed
+            if _has_proposal(conn, r["oid"]):
+                _lapse(conn, r, now, "native:no_approval")
+            else:
+                keep.append(r)
+        live = keep
     taken = []
     for r in live[:limit] if limit is not None else live:
         if conn.execute("UPDATE deliveries SET error = ? WHERE id = ? AND status = 'unconfirmed' AND error = ?",

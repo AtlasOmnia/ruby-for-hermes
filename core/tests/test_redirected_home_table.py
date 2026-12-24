@@ -55,6 +55,9 @@ TABLE = [
     ("refuse", MAIN, None, ("hands", "verify")),
     ("refuse", MAIN, None, ("hands", "uninstall")),
     ("refuse", MAIN, None, ("hands", "undo", TOKEN)),
+    ("refuse", MAIN, None, ("hands", "reminders", "status")),
+    ("refuse", MAIN, None, ("hands", "reminders", "on")),
+    ("refuse", MAIN, None, ("hands", "reminders", "off")),
     ("refuse", MAIN, None, ("missions",)),
     ("refuse", MAIN, None, ("missions", "status")),
     ("refuse", MAIN, None, ("missions", "enable")),
@@ -63,6 +66,14 @@ TABLE = [
     ("refuse", MAIN, None, ("missions", "recover")),
     # --- own option sets
     ("refuse", MAIN, 2, ("imessage", "setup")),
+    ("refuse", "redirected_home", None, ("calendar", "status")),
+    ("refuse", "redirected_home", None, ("calendar", "install")),
+    ("refuse", "redirected_home", None, ("calendar", "upgrade")),
+    ("refuse", "redirected_home", None, ("calendar", "uninstall")),
+    ("refuse", "redirected_home", None, ("calendar", "verify")),
+    ("refuse", "redirected_home", None, ("calendar", "remove-all")),
+    ("refuse", "redirected_home", None, ("calendar", "on")),
+    ("refuse", "redirected_home", None, ("calendar", "off")),
     ("refuse", MAIN, None, ("goals", "list")),
     ("refuse", MAIN, None, ("goals", "on")),
     ("refuse", MAIN, None, ("goals", "off")),
@@ -70,6 +81,11 @@ TABLE = [
     ("refuse", MAIN, None, ("notes", "on")),
     ("refuse", MAIN, None, ("notes", "off")),
     ("refuse", MAIN, None, ("goals", "create", "--title", "Run a 10k", "--category", "health")),
+    ("refuse", OWN, None, ("channels", "status")),
+    ("refuse", OWN, None, ("channels", "select")),
+    ("refuse", OWN, None, ("channels", "work-on")),
+    ("refuse", OWN, None, ("channels", "work-off")),
+    ("refuse", OWN, None, ("channels", "disconnect")),
     ("refuse", OWN, None, ("context", "status")),
     ("refuse", OWN, None, ("context", "enable")),
     ("refuse", OWN, None, ("providers",)),
@@ -119,6 +135,12 @@ TABLE = [
     ("refuse", MAIN, 0, ("dayplan", "set-mode", "shadow")),
     ("refuse", MAIN, 0, ("dayplan", "set-calendar", CAL)),
     ("refuse", MAIN, 0, ("dayplan", "titles", "calendar", "protected")),
+    ("refuse", MAIN, 0, ("dayplan", "pick")),
+    ("refuse", MAIN, 2, ("dayplan", "pick", "task_0000000000000000:t1")),
+    ("refuse", MAIN, 0, ("lookups", "on")),
+    ("refuse", MAIN, 0, ("lookups", "off")),
+    ("refuse", MAIN, 0, ("suggestions", "on")),
+    ("refuse", MAIN, 0, ("suggestions", "off")),
     ("refuse", MAIN, None, ("firewall", "provision")),
     ("refuse", MAIN, None, ("firewall", "provision", "--dry-run")),
     ("refuse", MAIN, 1, ("facts", "forget", "1")),
@@ -138,6 +160,10 @@ TABLE = [
     ("read", MAIN, 0, ("rhythm",)),
     ("read", MAIN, 0, ("rhythm", "status")),
     ("read", MAIN, 0, ("dayplan",)),
+    ("read", MAIN, 0, ("lookups",)),
+    ("read", MAIN, 0, ("lookups", "status")),
+    ("read", MAIN, 0, ("suggestions",)),
+    ("read", MAIN, 0, ("suggestions", "status")),
     ("read", MAIN, 0, ("dayplan", "status")),
     ("read", MAIN, 0, ("dayplan", "show")),
     ("read", MAIN, 0, ("dayplan", "titles")),
@@ -161,14 +187,16 @@ HAND_VERBS = {
     "mode": {None, "pilot", "shadow"},
     "level": {None, "set"},
     "rhythm": {None, "status", "set-mode", "unmute"},
-    "dayplan": {None, "status", "show", "titles", "set-mode", "set-calendar"},
+    "dayplan": {None, "status", "show", "titles", "set-mode", "set-calendar", "pick"},
+    "lookups": {None, "status", "on", "off"},
+    "suggestions": {None, "status", "on", "off"},
     "firewall": {"status", "provision"},
     "dream": {"status", "run"},
     "patterns": {"list", "export", "import", "retire", "learn-gym", "reaudit", "deny-audit"},
     "questions": {"list"},
     "asks": {"list"},
     "intake": {"list", "status"},
-    "hands": {"install", "upgrade", "status", "verify", "uninstall", "undo"},
+    "hands": {"install", "upgrade", "status", "verify", "uninstall", "undo", "reminders"},
     "missions": {None, "status", "enable", "disable", "remove", "recover"},
 }
 
@@ -348,12 +376,12 @@ def test_every_parser_choice_is_classified():
     found = parser_choices("rubyctl.py")
     # a new positional with choices anywhere in rubyctl must be added here and to TABLE
     assert set(found) == {"argv", "main:cmd", "notices_main:verb", "notices_main:label", "relay_main:verb",
-                          "practice_main:op", "providers_cmd:verb", "imessage_cmd:verb", "apple_main:verb"}
+                          "practice_main:op", "providers_cmd:verb", "imessage_cmd:verb", "apple_main:verb", "channels_main:verb"}
     top = found["main:cmd"] | found["argv"]
     rows = {r[3] for r in TABLE}
     assert top == {a[0] for a in rows}, "a rubyctl command has no row in TABLE (or a row names no command)"
     assert top == set(rubyctl.HOME_POLICY), "a rubyctl command has no redirected-home policy"
-    nested = {"imessage": found["imessage_cmd:verb"], "notices": found["notices_main:verb"], "relay": found["relay_main:verb"], "apple": found["apple_main:verb"],
+    nested = {"channels": found["channels_main:verb"], "imessage": found["imessage_cmd:verb"], "notices": found["notices_main:verb"], "relay": found["relay_main:verb"], "apple": found["apple_main:verb"],
               "practice": found["practice_main:op"], "providers": found["providers_cmd:verb"] | {None}}
     for cmd, verbs in {**nested, **HAND_VERBS}.items():
         have = {a[1] if len(a) > 1 else None for a in rows if a[0] == cmd}

@@ -1,9 +1,12 @@
 # Task adapters (provider-neutral, read-only)
 
-Status: **unshipped seam**. `ruby.task_sources` and `ruby.collectors.task_adapter` exist and are tested offline with
-two synthetic adapters (`core/tests/test_tasks4.py`). Nothing in setup, the snapshot builder or `rubyctl` calls them
-yet. The parent owns that wiring (see *Wiring seam* below). Todoist keeps its existing collectors (`todoist`,
-`connector_tasks`), which this change does not touch.
+Status: **wired, read-only.** `ruby.task_sources` and `ruby.collectors.task_adapter` run in the tick. The saved `tasks`
+choice (Ruby Controls or `rubyctl`) becomes one `task_sources.TaskBinding` (`ruby.provider_runtime`). It joins the
+snapshot (`snapshot.build(task_binding=...)`, `snapshot._task_job`). Its items then reach the dates ledger
+(`task_sources.sync_snapshot`, called in `judge_tick._Snap.collect` after `planning_policy.fresh_snapshot`). The
+reviewed mappings are TickTick Today (`ruby.ticktick_setup`, its own setup card) and Hermes' Kanban board
+(`HERMES_KANBAN_LIST`, the `kanban_list` tool). The day plan reads the same records (#37, below). Todoist keeps its
+own collectors (`todoist`, `connector_tasks`). No real TickTick account or Kanban board was used in these tests.
 
 ## What it does
 
@@ -63,36 +66,39 @@ Todoist:
 - **No configuration-defined tools.** A dict, a callable or an expression in place of the mapping is refused.
   `TaskMapping` accepts only JSON scalars, field-name paths and fixed pairs.
 
-## Wiring seam (parent-owned)
+## Day plans, day suggestions and picks (issue #37)
+
+- **The day plan reads one task list** through the same records: a chosen adapter, Todoist or Apple Reminders. A list
+  that meets the minimum (open tasks, titles, stable IDs, a privacy setting, and a read outcome that tells "no tasks"
+  from "couldn't read") works without day-plan code of its own (`ruby.dayplan.tasklist`). A failed or partial read
+  never closes a block. For other lists a windowed read doesn't either: a missing task counts as finished only after a
+  complete read of a list that says so. Todoist keeps its earlier rule (`tasklist.absence_closes`): an error-free
+  Todoist read, which covers a window of due dates, may close a block whose task is missing.
+- **Undated tasks wait for a pick** (`rubyctl.py dayplan pick`, or Ruby Controls → Today's tasks). Ruby remembers the
+  undated open tasks of the last read that worked; a pick lasts for that local day.
+- **Day suggestions** for a dated task of such a list are a code sentence that names the day and says Ruby won't change
+  it (`suggestions.sentence_only`); no action rides on them. They are off until `rubyctl.py suggestions on`.
+- **Still no writes here.** The only other app that can change a date is Apple Reminders, through `ruby-hands`
+  (`reminders.reschedule`, its own permission). Adapter lists stay read-only.
+
+## How it is wired
 
 ```python
-from ruby import provider_choices, task_sources
-from ruby.collectors import task_adapter
-
-inventory = provider_choices.discover(registry=..., gateway=..., model_routes=..., adapters=REVIEWED_CATALOG)
-res = task_adapter.collect({"adapter": alias, "account": exact_profile_account, "timeout_s": 20}, now,
-                           inventory=inventory, mapping=REVIEWED_MAPPINGS[alias], read=host_read)
-# snapshot: res.records / res.coverage join the snapshot like any collector result (source = res.coverage["source"])
-# after commitments.observe and planning_policy.fresh_snapshot in judge_tick._Snap.collect:
-task_sources.sync(conn, res, now)        # own SAVEPOINT; raises SourceError("not_a_task_source") on a forged result
+# ruby.provider_runtime: the saved "tasks" choice -> task_sources.bind(...) -> rt.task_binding
+snap = snapshot.build(ccfg, now, collectors=..., task_binding=rt.task_binding)   # snapshot._task_job runs the collector
+planning_policy.fresh_snapshot(conn, snap, now, ccfg=ccfg)
+task_sources.sync_snapshot(conn, snap, now)      # judge_tick._Snap.collect; own SAVEPOINT per source, never raises
 ```
 
-Missing before this can ship:
+Still true of this wiring:
 
-- **Host catalog.** Reviewed `TaskMapping`s per real adapter, plus the host `read` that dispatches only the resolved
-  binding for the selected account. No real adapter has been mapped or exercised.
-- **Snapshot and config.** A `snapshot.build` entry (the sources are dynamic `task_…` names), firewall admission for
-  the section, and coverage summary/freshness for dynamic source names.
-- **`planning_dates` treats these sources as non-dated in `_verified`, `readiness` and `_prune`.** As a result:
-  - an item is never marked "not re-checked since";
-  - `stale:<source>` is never a blocker;
-  - a far-out title is scrubbed only by `sync` itself, so if a source stops running, its stored titles stay until the
-    item closes or expires.
-
-  The fix is to promote a public `sync_source` into `planning_dates` with dated-source treatment.
-- **No paging.** One read must return every open item of the account (`MAX_ITEMS` = 200). A windowed or filtered read
-  is not supported, because absence would then be wrongly treated as completion.
-- **Judge and prompt.** These records have a `source` the prompt and validators have not seen before. Check
-  `prompt`, `validate`, `cooldown`, `changes` and `dream` rendering before exposing them to the judge.
-- **Setup UI** (A5). Selecting the adapter, preview, and change/disconnect controls.
-- **Separate rights** (A2). Edit, complete and undo for neutral tasks, with read-back through the same provider.
+- **`planning_dates` treats these sources as non-dated in `_verified`, `readiness` and `_prune`**
+  (`planning_dates.DATED_SOURCES` is Todoist, Reminders, calendar and bills). So an item is never marked "not
+  re-checked since", `stale:<source>` is never a blocker, and if a source stops running its stored titles stay until
+  the item closes or expires. Only `sync` itself scrubs a far-out title.
+- **Reads are bounded.** One read returns at most `MAX_ITEMS` (200) open items. A windowed read (TickTick Today)
+  updates only the tasks it returned and never treats a missing task as finished.
+- **No writes.** Edit, complete and undo stay separate `provider_choices` features that no adapter has. The only other
+  app that can change a task's date is Apple Reminders, through `ruby-hands` (above).
+- **Other adapters** need their own reviewed `TaskMapping` before they can be chosen. A configuration-defined mapping
+  is refused.

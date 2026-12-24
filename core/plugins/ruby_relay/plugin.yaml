@@ -1,0 +1,9 @@
+name: ruby_relay
+version: 0.21.15
+author: Ruby for Hermes contributors
+license: MIT
+description: "Ruby's messages in your main assistant's private chat (install it only in that assistant's profile, from Ruby Controls). It delivers Ruby's exact words, each starting with \"Ruby:\", and passes your replies to Ruby before any model turn: a reply to a Ruby message, or exactly the answer Ruby's one waiting message accepts, goes to Ruby and the assistant's model never sees it; every other message reaches the assistant unchanged. Ruby acts on a reply only from the person and private chat you confirmed with a test message. It has no tools and no commands, so the assistant cannot approve anything for you."
+requires_hermes: ">=1.0"
+provides_hooks:
+  - pre_gateway_dispatch
+  - post_gateway_admission

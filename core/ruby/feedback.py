@@ -294,7 +294,8 @@ def _hours_doc(conn, now: datetime):
 
 def record_text_feedback(conn, *, home_chat_id, chat_id, chat_type, from_bot, reply_to_message_id, text,
                          now: datetime, sender_id=None, allowed_users=None, message_id=None,
-                         transport: str | None = None) -> dict | None:
+                         transport: str | None = None, relay_source: dict | None = None,
+                         relay_plan_source: dict | None = None) -> dict | None:
     """Explicit assessments and keyboard emoji label one confirmed output without action or grant authority.
 
     v0.11: a reply of exactly "too much" (or "too many" / "too often") to one of Ruby's live texts labels that
@@ -307,19 +308,29 @@ def record_text_feedback(conn, *, home_chat_id, chat_id, chat_type, from_bot, re
     invalid (zone unknown) only the label ("too much") and undo replies are handled; every approval, grant, request
     or marker path is refused with ``reason: settings_invalid`` and nothing is written.
 
-    W7: a reply to another transport's delivery (:func:`foreign_delivery`) is refused before any path runs."""
+    W7: a reply to another transport's delivery (:func:`foreign_delivery`) is refused before any path runs.
+
+    #43: ``relay_source`` (only ``ruby.relay_assistant`` passes it, for the assistant relay's confirmed person while
+    approvals through it are on) is that reply's grant source, made of the relay binding's pointers; it is used only on
+    a ``native:relay_*`` transport and replaces nothing else. ``relay_plan_source`` is the same source for the day
+    plan's replies only, passed while the plan's calendar part through the assistant is ready (the calendar profile
+    lists this relay), so a ``go`` there can request blocks even when approvals through ``ruby-hands`` are not."""
     from . import controls
     if foreign_delivery(conn, chat_id, reply_to_message_id, transport):
         return None
+    if not str(transport or "").startswith("native:relay_"):
+        relay_source = relay_plan_source = None
     with controls.conn_zone_scope(conn, now):
         return _record_text_feedback(conn, home_chat_id=home_chat_id, chat_id=chat_id, chat_type=chat_type,
                                      from_bot=from_bot, reply_to_message_id=reply_to_message_id, text=text, now=now,
                                      sender_id=sender_id, allowed_users=allowed_users, message_id=message_id,
-                                     transport=transport)
+                                     transport=transport, relay_source=relay_source,
+                                     relay_plan_source=relay_plan_source)
 
 
 def _record_text_feedback(conn, *, home_chat_id, chat_id, chat_type, from_bot, reply_to_message_id, text,
-                          now: datetime, sender_id=None, allowed_users=None, message_id=None, transport=None) -> dict | None:
+                          now: datetime, sender_id=None, allowed_users=None, message_id=None, transport=None,
+                          relay_source=None, relay_plan_source=None) -> dict | None:
     from . import controls
     from .questions import _is_the_user  # one identity rule for every reply Ruby acts on
 
@@ -339,7 +350,7 @@ def _record_text_feedback(conn, *, home_chat_id, chat_id, chat_type, from_bot, r
         if transport == "imessage" and (not sender_id or sender_id == "*" or sender_id not in (allowed_users or ())):
             return None
         return _save_rating(conn, chat_id, reply_to_message_id, rating, now)
-    source = grant_source(chat_id, sender_id, allowed_users, message_id)
+    source = relay_source if relay_source is not None else grant_source(chat_id, sender_id, allowed_users, message_id)
     from . import backlog, followups  # S18 Max: the reset's numbered choice, then replies to Ruby's follow-ups
     out = backlog.on_reply(conn, chat_id=chat_id, message_id=reply_to_message_id, text=text, now=now, source=source)
     if out is not None:
@@ -350,7 +361,7 @@ def _record_text_feedback(conn, *, home_chat_id, chat_id, chat_type, from_bot, r
         return out
     from .dayplan import driver as dayplan_driver  # S16c: done / +30 / later / tomorrow / skip; S17: go on the plan
     out = dayplan_driver.on_reply(conn, chat_id=chat_id, message_id=reply_to_message_id, text=text, now=now,
-                                  source=source)
+                                  source=relay_plan_source if relay_plan_source is not None else source)
     if out is not None:
         return out
     from . import mission_bridge  # Beta 5 W2: "approve <code>" (or bare consent) to a delivered mission offer

@@ -20,6 +20,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from ruby import controls  # noqa: E402
 
 MAX_STDIN = 16384
+RELAY_CONTRACT_SHA256 = "47d15f3c2d6270681bd194ad4907917d77849f3d3f94d0060e844c383413e5e1"   # sha256 of docs/design/controls-relay-v1.md (the addendum text)
 _REPARSE_POINT = getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400)
 
 
@@ -51,6 +52,10 @@ def _out(doc: dict) -> int:
 
 def run(cmd: str, payload: dict) -> dict:
     now = _now()
+    if cmd == "describe-work-channels":
+        return {"ok": True, "contract": "ruby-work-channels/v1", "contract_sha256": "fd75f1ba00c95899a3a8c24846d06d4964edb9a3717989802bdacffdd4fb5066"}
+    if cmd == "describe-relay":   # #43 optional addendum: speak through the main assistant
+        return {"ok": True, "contract": "ruby-relay-assistant/v1", "contract_sha256": RELAY_CONTRACT_SHA256}
     if cmd == "describe":   # S18: {"contract": "ruby-controls/v2"} selects the v2 description; default = v1 bytes
         return {"ok": True, **controls.describe(payload.get("contract"))}
     home = os.environ.get("HERMES_HOME")  # never RUBY_DATA or a caller-supplied path: the profile home only
@@ -61,6 +66,27 @@ def run(cmd: str, payload: dict) -> dict:
         return {"ok": False, "code": "no_workspace"}
     if controls.profile_of(data) != "ruby":
         return {"ok": False, "code": "wrong_profile"}
+    if cmd == "work-channels":
+        from ruby import paths, work_channel_setup
+        from ruby.hermes_channels import _quiet
+        try:
+            with _quiet():
+                if payload.get("op") not in ("work_off", "disconnect", "saved"):   # saved: this computer only
+                    agent = paths.hermes_agent_dir()
+                    sys.path.insert(0, str(agent))
+                    paths.attach_hermes_packages(agent)
+                return {"ok": True, **work_channel_setup.command(data, payload, now=now)}
+        except SystemExit:
+            return {"ok": False, "code": "channel:host_unavailable"}
+        except ValueError as exc:
+            code = str(exc)
+            return {"ok": False, "code": code if code.startswith("channel:") else "channel:unavailable"}
+    if cmd == "relay":
+        from ruby import relay_setup
+        try:
+            return {"ok": True, **relay_setup.command(data, payload, now=now)}
+        except relay_setup.SetupError as exc:
+            return {"ok": False, "code": str(exc.args[0])}
     if cmd == "status":   # v4: {"contract": "ruby-controls/v4"} adds Ruby's own v1-v3 -> v4 upgrade (upgrade_view)
         #                   and (Phase A) the read-only acceptance summary (acceptance_view)
         doc = {"ok": True, **controls.status(data, now)}

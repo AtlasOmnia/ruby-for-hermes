@@ -189,6 +189,19 @@ class TaskBinding:
         return {"adapter": self.adapter, "account": self.account, "timeout_s": float(self.timeout_s)}
 
 
+def capabilities(mapping: TaskMapping):
+    """#37: what a reviewed mapping lets Ruby rely on (``ruby.task_contract.TaskCapabilities``). Every mapping meets
+    the minimum: ids are required and unique, titles required, a lane per item, and the answer's own completeness
+    flag tells "no tasks" from "couldn't read". Only an unwindowed mapping returns the whole open set. Nothing here
+    can change a date: these lists are read-only."""
+    from .task_contract import TaskCapabilities
+    if not isinstance(mapping, TaskMapping):
+        return TaskCapabilities()
+    return TaskCapabilities(read_open=True, stable_ids=True, titles=True, privacy=True, read_outcome=True,
+                            due_dates=mapping.due is not None, priorities=mapping.priority is not None,
+                            complete_open_set=not mapping.windowed)
+
+
 def bind(*, adapter: str, account: str, inventory: dict, mapping: TaskMapping, read, timeout_s: float = 20.0
          ) -> TaskBinding:
     return TaskBinding(adapter=adapter, account=account, inventory=inventory, mapping=mapping, read=read,

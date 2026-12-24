@@ -37,7 +37,7 @@ from pathlib import Path
 
 from .. import __version__, checkin_style, judge, judge_tick, paths, prompt, saferender, snapshot, store, validate
 from ..schedule import WEEKDAY_LANES, current_zone, band_at, to_local, to_utc, weekday_lane_ok
-from . import cadence, calq, placer, replan, replies, schema
+from . import cadence, calq, placer, replan, replies, schema, tasklist
 from .. import hours as _h
 
 CONTRACT = "ruby-dayplan/v1"
@@ -46,7 +46,11 @@ SCHEMA_NAME = "ruby_dayplan"
 MODES = ("off", "shadow", "live")    # S16c: live = the owner's level "ask" (S17: a reply go applies the plan)
 REFUSED_MODES = ("ask", "act")        # "act" (apply without 👍) needs the owner's level-up; "ask" is spelled "live"
 RUBY_CALENDAR = "Ruby"                # §11a.1: Ruby's dedicated secondary calendar (by name in shadow rows)
-TASK_SOURCES = ("todoist",)           # blocks track Todoist tasks (completion is read back from Todoist)
+TASK_SOURCES = tasklist.LEGACY         # #37: legacy task lists; the plan reads ONE list (``tasklist.selected``)
+# #37: a reply ``tomorrow`` asks the block's own list to move the task. The request row keeps the action
+# ``todoist.reschedule`` (the store's own check); its ``target`` names the list: NULL = Todoist (unchanged),
+# ``reminders`` (its own permission), ``read_only`` (nothing ever leaves Ruby).
+LIST_TARGETS = ("reminders", "read_only")
 QUESTIONS = ("end_check", "ask_shape")
 SHAPE_REPLIES = ("drop", "shrink", "fixed")
 STAMP = ("mode_set_by", "mode_set_at", "mode_set_via", "calendar_set_by", "calendar_set_at")
@@ -59,11 +63,11 @@ PLAN_OFFER = "plan_offer"
 OFFER_LEAD = timedelta(minutes=15)
 GO_WORDS = frozenset({"go"})
 GO_CONFIRM = {
-    "accepted": "Putting {n} blocks on your Ruby calendar.",
+    "accepted": "I requested {n} blocks on your Ruby calendar. The changes are not confirmed yet.",
     # R5: go after soft-plan changes -- only the blocks still exactly as the plan message showed them
-    "accepted_partial": "Putting {n} blocks on your Ruby calendar. Blocks that changed since the plan message stay off it.",
+    "accepted_partial": "I requested {n} blocks on your Ruby calendar. The changes are not confirmed yet. Blocks that changed since the plan message stay off it.",
     "started": "These blocks have already started or passed, so nothing was added to your calendar.",
-    "late_partial": "Putting {n} blocks on your Ruby calendar. Blocks already started or changed stay off it.",
+    "late_partial": "I requested {n} blocks on your Ruby calendar. The changes are not confirmed yet. Blocks already started or changed stay off it.",
     "plan_changed": "That plan changed since I sent it. Nothing was added; wait for the next plan message.",
     # R6 (review R5 finding 1): a late go after every shown block moved or ended (same refusal, plainer words;
     # there is no other plan message that day)
@@ -75,6 +79,17 @@ GO_CONFIRM = {
     "already": "That plan was already answered. Nothing changed.",
     "expired": "That plan is from another day. Nothing was added.",
     "held": "Ruby is on hold. Nothing was added; reply go again after resume.",
+    # #37: the plan works without a calendar; go accepts it and nothing is claimed about a calendar
+    "accepted_no_calendar": "Plan accepted. No calendar is set up, so nothing was added to one. I'll check in at "
+                            "each block.",
+    "accepted_none": "Plan accepted, but no blocks could be requested for your Ruby calendar right now. I'll check "
+                     "in at each block.",
+    # #43: through the user's main assistant a calendar change is offered only for Ruby's own calendar profile (#45)
+    # after approvals there are allowed (that step adds the assistant's chat to its list); otherwise go accepts the plan
+    # as a plan without a calendar
+    "accepted_relay": "Plan accepted. Nothing was added to your calendar: through your assistant, only your Ruby "
+                      "calendar can take blocks, after you allow approvals there in Ruby Controls. I'll check in at "
+                      "each block.",
 }
 # S17 R7: a busy meeting landed on Ruby blocks and no allowed same-day slot is left -> one question listing exactly
 # those blocks; only the authorized user's reply remove / go / do it to THAT message removes them (exact grants)
@@ -157,8 +172,7 @@ def parse_config(block) -> dict:
             raise ConfigError("dayplan calendar_id must be Ruby's Google secondary calendar id "
                               "(<id>@group.calendar.google.com, lower-case ASCII)")
         cfg["calendar_id"] = block["calendar_id"]
-    if cfg["mode"] == "live" and not cfg["calendar_id"]:
-        raise ConfigError("dayplan mode live needs calendar_id (rubyctl dayplan set-calendar <id>)")
+    # #37: a calendar is optional. Live without calendar_id sends the plan and its check-ins; go adds nothing.
     cfg.update({k: block[k] for k in STAMP if k in block})
     if "start_nudges" in block:
         if not isinstance(block["start_nudges"], bool):
@@ -238,6 +252,23 @@ def set_calendar(d: Path, calendar_id: str, *, by: str, now: datetime) -> dict:
     paths._write_config(d, raw)
     paths._history(d, {"at": at, "dayplan_calendar": "set", "by": block["calendar_set_by"], "via": "rubyctl"})
     return block
+
+
+def clear_calendar(d: Path, calendar_id: str, *, by: str, now: datetime) -> bool:
+    """A confirmed calendar deletion clears only that exact selection; another choice is untouched."""
+    if not calq.valid_calendar_id(calendar_id) or not str(by or "").strip() or now.tzinfo is None:
+        raise ConfigError("invalid calendar removal")
+    d = Path(d)
+    if load_config(d)["calendar_id"] != calendar_id:
+        return False
+    raw = paths._read_config(d)
+    block = dict(raw.get("dayplan") or {})
+    block.update(calendar_id=None, calendar_set_by=str(by).strip(), calendar_set_at=now.isoformat(timespec="seconds"))
+    parse_config(block)
+    raw["dayplan"] = block
+    paths._write_config(d, raw)
+    paths._history(d, {"at": block["calendar_set_at"], "dayplan_calendar": "unset", "by": block["calendar_set_by"], "via": "rubyctl"})
+    return True
 
 
 def live_ok(data, cfg: dict | None) -> bool:
@@ -327,11 +358,20 @@ def _event(conn, plan, *, kind: str, now: datetime, block=None, **fields) -> int
     return _insert(conn, "day_events", row)
 
 
+def _day_target(ref) -> str | None:
+    """#37: which list a ``tomorrow`` intent asks (``None`` = Todoist, exactly as before)."""
+    from .. import task_changes
+    if str(ref).startswith(("todoist:", "todoist_mcp:")):
+        return None
+    return "reminders" if task_changes.app_of(ref) == "reminders" else "read_only"
+
+
 def _request(conn, plan, block, action: str, now: datetime, *, reason=None, start=None, end=None, due=None,
              title=None) -> int:
     todo = action.startswith("todoist.")
     eid = _event(conn, plan, kind="request", now=now, block=block, action=action, reason=reason,
-                 calendar=None if todo else RUBY_CALENDAR, target=None if todo else block["block_id"],
+                 calendar=None if todo else RUBY_CALENDAR,
+                 target=(_day_target(block["ref"]) if todo else block["block_id"]),
                  start=store.iso(start) if start else None, end=store.iso(end) if end else None,
                  due=due.isoformat() if due else None,
                  title_policy=schema.TITLE_POINTER_ONLY if block["pointer_only"] else schema.TITLE_TASK,
@@ -375,6 +415,11 @@ def _effect(conn, eid: int, now: datetime) -> str:
         if soft:
             _set_event(conn, eid, outcome="skipped", code="not_accepted")
             return "skipped"
+        if ev["target"] == "read_only":             # #37: a read-only list: nothing is asked of any app
+            _set_event(conn, eid, outcome="skipped", code="read_only")
+            return "skipped"
+        if ev["target"] == "reminders":
+            return _list_reschedule(conn, ev, b, data, now)
         return _hands_reschedule(conn, ev, b, data, now)
     if ev["action"] != "calendar.block.create" and b["cal"] not in ("requested", "on"):
         _set_event(conn, eid, outcome="skipped", code="not_on_calendar")
@@ -394,6 +439,15 @@ def _effect(conn, eid: int, now: datetime) -> str:
     if ev["action"] == "calendar.block.create":
         blk.update(title_ref=b["ref"], title_policy=_exec_policy(b))
     return _enqueue_cal(conn, [eid], ev["action"], [blk], b["lane"], dcfg, data, now, rows=[b])
+
+
+def _task_fp(rec) -> str | None:
+    """The drift fingerprint the list's day change compares: Todoist's own ``fp``; for Apple Reminders the
+    title + due fingerprint Hands reads again (``ruby.task_changes.seen``); None for read-only lists."""
+    if isinstance(rec.get("fp"), str):
+        return rec["fp"]
+    from .. import task_changes
+    return task_changes.seen(rec)
 
 
 def block_evidence(b) -> list:
@@ -428,8 +482,10 @@ def _record_evidence(rec: dict) -> list:
 def _preview_only(data, blocks) -> bool:
     # The executor supports generic entries only for protected work. Never
     # relabel another lane or ask for approval of a subset the user didn't see.
+    # #37: calendar privacy is about calendar titles; a plan without a calendar puts nothing on one.
     try:
-        return load_config(data)["calendar_titles"] == "protected" and (
+        dcfg = load_config(data)
+        return dcfg["calendar_titles"] == "protected" and bool(dcfg["calendar_id"]) and (
             not blocks or any(b["lane"] != "work" for b in blocks))
     except ConfigError:
         return True
@@ -535,6 +591,32 @@ def _hands_reschedule(conn, ev, b, data: Path, now: datetime) -> str:
     return "blocked"
 
 
+def _list_reschedule(conn, ev, b, data: Path, now: datetime) -> str:
+    """#37: a reply ``tomorrow`` on a block from Apple Reminders: one ``reminders.reschedule`` request through
+    ruby-hands (``ruby.task_changes``), only with its own permission and the user's reply as the grant. WORK and
+    pointer-only blocks never leave Ruby. Off = skipped ``not_permitted``: the reminder is not changed."""
+    from .. import task_changes
+    if b["lane"] == "work" or b["pointer_only"]:
+        _set_event(conn, ev["id"], outcome="blocked", reason="work_lane")
+        return "blocked"
+    if not task_changes.permitted(data, "reminders"):
+        _set_event(conn, ev["id"], outcome="skipped", code="not_permitted")
+        return "skipped"
+    if not isinstance(b["fp"], str) or not b["fp"]:
+        _set_event(conn, ev["id"], outcome="blocked", reason="no_fingerprint")
+        return "blocked"
+    rid = f"d{int(ev['id']):06d}-" + hashlib.sha256(f"{ev['id']}|{ev['at']}|{b['block_id']}".encode()).hexdigest()[:12]
+    state, got = task_changes.request_day(conn, data, ref=b["ref"], seen_fp=b["fp"], day=ev["due"],
+                                          origin_lane=b["lane"], evidence_sources=block_evidence(b),
+                                          why_ref=f"dayplan:{b['block_id']}", request_id=rid,
+                                          grant_source=_SOURCE.get(), now=now)
+    if state == "requested":
+        _set_event(conn, ev["id"], outcome="requested", request_id=got)
+        return "requested"
+    _set_event(conn, ev["id"], outcome="blocked", reason=got)
+    return "blocked"
+
+
 def apply_plan(conn, plan, now: datetime, *, source: dict | None = None, only=None) -> int:
     """A reply ``go`` to the plan message (S17; 👍 before v0.18.0): one ``calendar.block.create`` request per lane
     (≤ 8 blocks each) for every planned block that has not started yet, each with the user's exact grant (``source``;
@@ -593,6 +675,17 @@ def collect(conn, data: Path, now: datetime) -> dict:
                         "AND request_id IS NOT NULL ORDER BY id").fetchall()
     seen: dict = {}
     for ev in rows:
+        if ev["action"] == "todoist.reschedule" and ev["target"] == "reminders":   # #37: Hands' own answer
+            from .. import task_changes
+            resp = task_changes.response(data, ev["request_id"])
+            if isinstance(resp, dict) and resp.get("status") in ("executed", "undone", "rejected", "refused",
+                                                                 "failed"):
+                tok = resp.get("undo_token") if isinstance(resp.get("undo_token"), str) else None
+                _set_event(conn, ev["id"], status=resp["status"], code=str(resp.get("code") or "")[:40] or None,
+                           undo_token=tok[:64] if tok else None,
+                           undo_expires_at=str(resp.get("undo_expires_at"))[:40] if resp.get("undo_expires_at")
+                           else None)
+            continue
         if ev["action"] == "todoist.reschedule":
             p = conn.execute("SELECT status, code, undo_token, undo_expires_at FROM proposals WHERE id = ?",
                              (ev["proposal_id"],)).fetchone()
@@ -760,6 +853,16 @@ def _plan_due(conn, local_date: str) -> bool:
                         (local_date,)).fetchone() is None
 
 
+def _picked_since(conn, local_date: str) -> bool:
+    """#37: today's brief found nothing to plan (``empty``) and the user picked tasks after it: plan once more."""
+    if conn.execute("SELECT 1 FROM day_plans WHERE local_date = ? AND outcome = 'planned' LIMIT 1",
+                    (local_date,)).fetchone() is not None:
+        return False
+    last = conn.execute("SELECT max(created_at) FROM day_plans WHERE local_date = ? AND outcome = 'empty'",
+                        (local_date,)).fetchone()[0]
+    return last is not None and tasklist.picks_newer_than(conn, local_date, last)
+
+
 def _make_plan(conn, rec: dict, *, mode: str, dcfg: dict, jcfg: dict, ccfg, router, now: datetime, snap: dict,
                local_date: str, current_time) -> str:
     plan_id = uuid.uuid4().hex
@@ -782,7 +885,7 @@ def _make_plan(conn, rec: dict, *, mode: str, dcfg: dict, jcfg: dict, ccfg, rout
 
 def _plan_body(conn, plan_id: str, row: dict, *, mode, dcfg, jcfg, ccfg, router, now, snap, day: date, current_time) -> dict:
     band = band_at(now).name
-    tasks = [r for r in snap["records"] if isinstance(r, dict) and r.get("source") in TASK_SOURCES]
+    tasks = tasklist.plan_records(conn, snap, tasklist.selected(snap), row["local_date"])
     if not weekday_lane_ok(band):  # S14.1 band rule, in code: no work lanes outside the weekday band
         tasks = [r for r in tasks if r.get("lane") not in WEEKDAY_LANES]
     if not tasks:
@@ -832,7 +935,7 @@ def _plan_body(conn, plan_id: str, row: dict, *, mode, dcfg, jcfg, ccfg, router,
             "planned_start": store.iso(blk.start), "planned_end": store.iso(blk.end),
             "start": store.iso(blk.start), "end": store.iso(blk.end), "state": "planned",
             "slips": task_slips(conn, blk.ref), "moves": 0,
-            "fp": None if blk.pointer_only else (recd.get("fp") if isinstance(recd.get("fp"), str) else None),
+            "fp": None if blk.pointer_only else _task_fp(recd),
             "evidence_sources": _record_evidence(recd),
             "created_at": store.iso(now), "updated_at": store.iso(now)})
         shown_blocks.append({"block_id": bid, "ref": blk.ref, "start": store.iso(blk.start),
@@ -923,7 +1026,10 @@ class Live:
     WORK / secret validator) and the HOLD / pilot gate."""
 
     def __init__(self, data, cfg: dict | None, transport, records: list, label: str, *,
-                 private_snapshot=None, now=None, jcfg=None, current_time=None):
+                 private_snapshot=None, now=None, jcfg=None, current_time=None, channel_binding=None):
+        from .. import work_channels
+        # #38: the plan's route: an explicit binding, else the run's scoped host full-text route, else the profile's own
+        self.channel_binding = channel_binding if channel_binding is not None else work_channels.scoped_route()
         self.current_time = current_time
         self.jcfg = jcfg
         self.snapshot_time = now
@@ -998,11 +1104,13 @@ class Live:
         return (band and weekday_lane_ok(band.name) and self.snapshot_time is not None
                 and timedelta(0) <= to_utc(now) - to_utc(self.snapshot_time) <= timedelta(minutes=2))
 
-    def _wire_copy(self, creds, plan, block, kind, generic, now, shown):
+    def _wire_copy(self, creds, plan, block, kind, generic, now, shown, *, routed: bool = False):
         # Credentials already passed the binding parser. A service-neutral chat is not an opt-in destination.
+        # #38 ``routed``: a route with a current exact-destination WORK grant and private-chat proof instead.
         binding = creds.imsg
-        if (creds.channel != "imessage" or not binding or not binding.enabled or not binding.allowed_sender
-                or creds.chat_id != binding.chat_guid or binding.chat_guid != f"iMessage;-;{binding.allowed_sender}"):
+        if not routed and (creds.channel != "imessage" or not binding or not binding.enabled
+                           or not binding.allowed_sender or creds.chat_id != binding.chat_guid
+                           or binding.chat_guid != f"iMessage;-;{binding.allowed_sender}"):
             return None
         if not self._title_eligible(now):
             return None
@@ -1056,14 +1164,18 @@ class Live:
             text = base["text"] = _preview_text(text)
         if not self._valid(text, b) or len(text) > sender.MAX_TEXT - 16 or "\r" in text:
             return _event(conn, plan, outcome="refused", reason="validator", **base)
+        from .. import work_channels
+        carry = work_channels.carry(self.data, conn=conn, route=self.channel_binding, transport=self.transport)
         try:
-            creds = sender.load_credentials(paths.profile_home(Path(self.data)))
+            creds = (work_channels.route_credentials(carry.route) if carry.only_route
+                     else sender.load_credentials(paths.profile_home(Path(self.data))))
         except sender.CredentialsError:
             return _event(conn, plan, outcome="refused", reason="no_credentials", **base)
         private = None
         if self.task_prefix and (ladder is None or got.step == "legacy"):
             try:
-                private = self._wire_copy(creds, plan, b, ping_kind, text, now, shown)
+                private = self._wire_copy(creds, plan, b, ping_kind, text, now, shown,
+                                          routed=carry.work and carry.route is not None)
             except Exception:  # Optional data must never displace the validated pointer on failure.
                 private = None
         if offer_check is not None:
@@ -1087,9 +1199,15 @@ class Live:
                     private = None
             except Exception:  # Optional title eligibility unavailable: retain the validated pointer.
                 private = None
-        res = sender.send_text(creds, f"[D{plan['id']}] {private or text}", self.transport or sender.urllib_transport,
-                               now=now, data=Path(self.data), conn=conn,
-                               imessage_only=private is not None or _work_derived(conn, plan, b))
+        work = private is not None or _work_derived(conn, plan, b)
+        via = carry.via(work)     # #38: WORK text on the route that may carry it; the exact grant is read again there
+        wire = f"[D{plan['id']}] {private or text}"
+        if via is not None:
+            res = sender.send_on_route(via, wire, self.transport or sender.urllib_transport, work=work, now=now,
+                                       data=Path(self.data), ref=f"dayplan:{eid}", conn=conn)
+        else:
+            res = sender.send_text(creds, wire, self.transport or sender.urllib_transport,
+                                   now=now, data=Path(self.data), conn=conn, imessage_only=work)
         if res.state == "held":        # R6 r2, owner decision 3: a WORK text iMessage could not take -- not sent
             _set_event(conn, eid, outcome="refused", reason=res.reason or sender.HELD_WORK)   # or firewall:<code>
             caps.release_unsent(conn, surface="dayplan", ref=f"D{plan['id']}", now=now)
@@ -1249,12 +1367,14 @@ def _backoff(conn, plan, now: datetime, dcfg: dict) -> None:
 def _loop(conn, plan, *, dcfg: dict, now: datetime, snap: dict, counts: dict, live=None) -> None:
     records = [r for r in snap["records"] if isinstance(r, dict)]
     events = busy_events(records)
-    fps = {r.get("ref"): r.get("fp") for r in records if r.get("source") in TASK_SOURCES and isinstance(r.get("fp"), str)}
+    source = tasklist.selected(snap)
+    listed = tasklist.records(snap, source)
+    fps = {r.get("ref"): _task_fp(r) for r in listed if _task_fp(r)}
     busy_now = _busy_now(events, now)
     from ..snapshot import ok_ref_prefixes
     prefixes = ok_ref_prefixes(snap.get("coverage"))
-    tasks_ok = all(_source_ok(snap, s) for s in TASK_SOURCES)
-    open_refs = {r.get("ref") for r in records if r.get("source") in TASK_SOURCES}
+    tasks_ok = tasklist.absence_closes(snap, source)     # #37: a failed / partial / windowed read never closes
+    open_refs = {r.get("ref") for r in listed}
     wait = timedelta(minutes=int(dcfg["no_reply_after_min"]))
     cfg = placer.PlacerConfig()
     _update(conn, "day_plans", plan["id"], {"busy": [[store.iso(e.start), store.iso(e.end)] for e in events]})
@@ -1520,12 +1640,18 @@ def _removed_for(conn, ev, b) -> bool:
 
 def plan_text(conn, plan) -> str:
     """The plan message (one line; titles validated at send time; pointer-only blocks show the constant pointer)."""
-    return _plan_text(_blocks(conn, plan["plan_id"]))
+    return _plan_text(_blocks(conn, plan["plan_id"]), calendar=_calendar_set(_data_of(conn)))
 
 
-def _plan_text(blocks, titles=None) -> str:
+PLAN_HEAD_NO_CALENDAR = "Plan for today — Reply go to keep it, and I'll check in at each block: "
+
+
+def _plan_text(blocks, titles=None, *, calendar: bool = True) -> str:
+    """#37: ``calendar=False`` (no calendar set up) never offers to put anything on a calendar."""
     titles = titles or {}
     items = " · ".join(f"{_hm(b['start'])}-{_hm(b['end'])} {titles.get(b['block_id']) or _display(b)}" for b in blocks)
+    if not calendar:
+        return PLAN_HEAD_NO_CALENDAR + items
     return f"Plan for today — Reply go to put these blocks on your Ruby calendar: {items}"
 
 
@@ -1646,23 +1772,30 @@ def _offer_plan(conn, plan, now: datetime, dcfg: dict, live, *, current_time, bu
             return at, "lead_time"
         return at, None
 
-    live.send(conn, plan, None, PLAN_OFFER, _plan_text(shown), now, blocks=offer, plan_sha=_offer_set_sha(offer),
-              ladder=plan_ladder(conn, plan, live, rows=shown), omitted=omitted, offer_check=check_offer, shown=shown)
+    live.send(conn, plan, None, PLAN_OFFER, _plan_text(shown, calendar=_calendar_set(_data_of(conn))), now,
+              blocks=offer, plan_sha=_offer_set_sha(offer), ladder=plan_ladder(conn, plan, live, rows=shown),
+              omitted=omitted, offer_check=check_offer, shown=shown)
 
 
 def plan_ladder(conn, plan, live, *, rows=None) -> list:
     """Use the same blocks and times for both legacy and pointer-safe messages."""
     if rows is None:
         rows = _blocks(conn, plan["plan_id"])
-    return saferender.plan_ladder([_entry(b) for b in rows], legacy=_plan_text(rows),
+    return saferender.plan_ladder([_entry(b) for b in rows],
+                                  legacy=_plan_text(rows, calendar=_calendar_set(_data_of(conn))),
                                   ok_title=lambda s: live._ok(s, None))
 
 
 def step(conn, rec: dict, *, dcfg: dict, rcfg: dict, ccfg, jcfg: dict, router, now: datetime, collectors=None,
-         data=None, cfg=None, transport=None) -> dict:
+         data=None, cfg=None, transport=None, task_binding=None, channel_binding=None) -> dict:
     """One tick of the Day Driver. Plans at the brief slot, then walks today's plan. Never raises past the caller's
     guard; copies counts onto the tick row. Shadow sends nothing and writes only Ruby's store; live (S16c, while
-    Ruby is in pilot) sends the plan / nudges / checks and writes executor + hands requests."""
+    Ruby is in pilot) sends the plan / nudges / checks and writes executor + hands requests.
+
+    #37: ``task_binding`` (the host-selected task list, ``ruby.task_sources.TaskBinding``) is read into the same
+    snapshot; None = the legacy collectors exactly as before. ``channel_binding`` is reserved for the channel lane
+    and is not used here. A plan for a list without due dates waits for today's picks (``tasklist.pick``): when the
+    brief found nothing to plan, a pick saved later plans the day at the next check."""
     from .. import rhythm
     counts = {"pings": 0, "suppressed": 0, "moves": 0}
     out: dict = {"plan": None, **counts}
@@ -1687,11 +1820,22 @@ def step(conn, rec: dict, *, dcfg: dict, rcfg: dict, ccfg, jcfg: dict, router, n
         return out  # Private busy times are not available for placement.
     local_date = to_local(now).date().isoformat()
     try:
-        snap = snapshot.build(ccfg, now, collectors=collectors)
+        if task_binding is None:
+            snap = snapshot.build(ccfg, now, collectors=collectors)
+        else:
+            snap = snapshot.build(ccfg, now, collectors=collectors, task_binding=task_binding)
     except Exception:  # noqa: BLE001
         return out
     if snap.get("skip_tick"):   # calendar unavailable: no placement, no busy check — do nothing this tick
         return out
+    try:   # #37 with #39: the Reminders list's undated open reminders, for today's picks
+        snap = tasklist.with_open_reminders(snap, ccfg, now, tasklist.open_reader(ccfg, collectors))
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        tasklist.remember(conn, snap, tasklist.selected(snap), now)
+    except Exception:  # noqa: BLE001 — the pick list is a convenience; the plan never depends on it
+        pass
     plan_mode = "live" if mode == "live" and live_ok(data, cfg) else "shadow"
     label = ((ccfg or {}).get("lane_labels") or {}).get("work") or validate.DEFAULT_LANE_LABEL
     private_snapshot = snap if dcfg.get("work_message_titles") == "private" else None
@@ -1699,7 +1843,7 @@ def step(conn, rec: dict, *, dcfg: dict, rcfg: dict, ccfg, jcfg: dict, router, n
                 private_snapshot=private_snapshot, now=now, jcfg=jcfg, current_time=current_time) \
         if mode == "live" else None
     hit = rhythm.slot_at(now, rcfg)
-    if hit is not None and hit[0] == "brief" and _plan_due(conn, local_date):
+    if (hit is not None and hit[0] == "brief" and _plan_due(conn, local_date)) or _picked_since(conn, local_date):
         out["plan"] = _make_plan(conn, rec, mode=plan_mode, dcfg=dcfg, jcfg=jcfg, ccfg=ccfg, router=router, now=now,
                                  snap=snap, local_date=local_date, current_time=current_time)
     decision = current_time()
@@ -1833,7 +1977,9 @@ def _go(conn, ev, now: datetime, source: dict | None) -> dict:
     if phone.before_stop(data, ev["at"]) or phone.before_stop(data, now):
         return {**out, "reason": "stopped", "confirm": GO_CONFIRM["stopped"]}
     shown = _signed_offer(ev)
-    if _preview_only(data, shown):
+    offered_at = _dt(ev["at"])      # through the assistant: the calendar choice must predate the plan message
+    calendar = _calendar_set(data, offered_at)
+    if calendar and _preview_only(data, shown):
         return {**out, "reason": "calendar_privacy", "confirm": "Calendar privacy is on. Nothing was added."}
     if paths.hold_path(data).exists():   # S17 R6: a HOLD refuses go itself (not accepted, no grant, no request)
         return {**out, "reason": "held", "confirm": GO_CONFIRM["held"]}
@@ -1859,11 +2005,48 @@ def _go(conn, ev, now: datetime, source: dict | None) -> dict:
         only = future
     _update(conn, "day_plans", plan["id"], {"accepted_at": store.iso(now)})
     plan = conn.execute("SELECT * FROM day_plans WHERE id = ?", (plan["id"],)).fetchone()
+    if not calendar:            # #37: no calendar: the plan is accepted (check-ins, tomorrow) and no request is made
+        return {**out, "accepted": True, "blocks": 0, "partial": only is not None, "calendar": False,
+                "confirm": GO_CONFIRM["accepted_relay" if _relay_hides_calendar(data, offered_at) else
+                                      "accepted_no_calendar"]}
     n = apply_plan(conn, plan, now, source=source, only=future if only is None else only)
     key = "accepted" if only is None else "accepted_partial"
     if late:
         key = "late_partial"
-    return {**out, "accepted": True, "blocks": n, "partial": only is not None, "confirm": GO_CONFIRM[key].format(n=n)}
+    if n == 0:                  # #37: apply_plan counts requests; none made is never "Putting 0 blocks"
+        key = "accepted_none"
+    return {**out, "accepted": True, "blocks": n, "partial": only is not None, "confirm": GO_CONFIRM[key].format(n=n).replace(f"{n} blocks on", f"{n} block{'s' if n != 1 else ''} on")}
+
+
+def _calendar_set(data, since: datetime | None = None) -> bool:
+    """#37: is a calendar for the plan's blocks set up? An unreadable dayplan block counts as set (the calendar path
+    then refuses as before), so only a valid block without ``calendar_id`` is the no-calendar plan. #43: while Ruby
+    speaks through a host relay the plan is the no-calendar plan too (:func:`_relay_hides_calendar`)."""
+    try:
+        cal = bool(load_config(data)["calendar_id"])
+    except ConfigError:
+        return True
+    return cal and not _relay_hides_calendar(data, since)
+
+
+def _relay_hides_calendar(data, since: datetime | None = None) -> bool:
+    """#43: a calendar is set up and a host relay is configured (while it is, it is Ruby's only way to send): no
+    calendar change is offered, because the calendar executor accepts only the chats its own settings list. Unless
+    the calendar is Ruby's own calendar profile (#45) and, with approvals through the assistant on, that profile lists
+    exactly this relay's chat and person (``relay_assistant.calendar_ready``, read again when the plan is offered and
+    at ``go``). An unreadable relay state counts as configured."""
+    try:
+        if not load_config(data)["calendar_id"]:
+            return False
+    except ConfigError:
+        return False
+    from .. import host_relay, relay_assistant
+    try:
+        if host_relay.status(data)["state"] == "off":
+            return False
+    except Exception:  # noqa: BLE001
+        return True
+    return relay_assistant.calendar_ready(data, since=since) is not True
 
 
 def on_reply(conn, *, chat_id, message_id, text, now: datetime, source: dict | None = None) -> dict | None:
@@ -2056,7 +2239,7 @@ def _plan_natural(conn, ev, text, now: datetime, source: dict | None) -> dict | 
     shown = _signed_offer(ev)
     if not shown or _preview_only(data, shown):
         return {**out, "reason": "calendar_privacy", "confirm": "Preview only. Nothing was added to your calendar."}
-    return {**out, "confirm": replies.CLARIFY["plan"]}
+    return {**out, "confirm": replies.CLARIFY["plan" if _calendar_set(data) else "plan_no_calendar"]}
 
 
 # ---------- digest / rubyctl ----------
@@ -2127,7 +2310,8 @@ def _live_line(plan, blocks, evs, by_block, plan_txt, state, moved, supp_txt, so
         if not rows:
             continue
         why = key not in ("executed", "pending", "undone")
-        detail = ", ".join(sorted({acts.get(e["action"], e["action"])
+        detail = ", ".join(sorted({(e["target"] if e["target"] in LIST_TARGETS and e["action"] == "todoist.reschedule"
+                                    else acts.get(e["action"], e["action"]))
                                    + (("/" + (e["code"] or e["reason"])) if why and (e["code"] or e["reason"]) else "")
                                    for e in rows}))
         req_parts.append(f"{key} {len(rows)} ({detail})")

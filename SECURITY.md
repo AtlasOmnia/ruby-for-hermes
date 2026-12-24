@@ -11,7 +11,7 @@ consent. Follow [the shutdown order](docs/MISSIONS.md#stopping-and-rolling-back)
 
 ## Supported versions
 
-Ruby for Hermes is a pre-release beta. Only the latest source preview (Beta 11.14: Ruby 0.21.14, Controls 0.11.14)
+Ruby for Hermes is a pre-release beta. Only the latest source preview (Beta 11.15: Ruby 0.21.15, Controls 0.11.15)
 receives fixes. The last tagged prerelease, `v0.1.0-beta.5`, no longer does.
 
 ## Reporting a vulnerability
@@ -65,9 +65,16 @@ clarification. Other messages pass through unchanged. The model never decides an
 carries something that looks like a credential, claims Ruby did something itself, names a street address or an
 employee, names a protected work place, or breaks a pointer-only rule. Learned facts never store a credential.
 
-**Protected work lane.** Records in the `work` lane (WORK) are the most restricted: their text is never written to
-another lane's stores, unmapped notes default to it, and a message built from any WORK record is sent only over
-iMessage. Without an iMessage binding it is held, not sent another way.
+**Protected work lane.** Records in the `work` lane (WORK) remain restricted; unmapped notes default to it.
+Work text can leave through an explicitly confirmed private Telegram, Discord or Matrix destination, without a Mac.
+The service/employer disclosure is required per exact account, user and destination. Membership and permission are read
+again before dispatch; groups, a changed destination and a revoked grant are refused. No work permission is inferred
+from a model, a directory label or Matrix's `m.direct`. Unknown delivery never permits a retry or fallback. The current
+Matrix bridge refuses encrypted/E2EE-enabled paths because the installed host retries ambiguous E2EE errors.
+Composers leave ineligible work items out and retain personal ones. Local-only still requires the unchanged iMessage
+path. Existing `imessage_only` callers stay strict. No work-task changes or work in a Hermes model request is authorized.
+Controls exposes the setting behind an optional addendum; older Controls/Ruby keep their existing settings path.
+Channel qualification used invented membership/send answers only; real Telegram, Discord and Matrix were not tested.
 
 **Stops that stick.** `HOLD` stops every tick and the digest. An SMS/RCS downgrade on iMessage writes a service stop
 that refuses every send on every channel until you remove it. See [docs/RECOVERY.md](docs/RECOVERY.md).
@@ -256,6 +263,18 @@ It is kept with her other messages, and like them it is given to the chat model 
   you reply by quoting a message, the chat gateway may include the quoted text in what Ruby's chat model sees. Ruby
   stores no offer for a result message, so its feedback plugin does not attach it, but it cannot remove a quote the
   gateway adds. That is gateway behaviour outside Ruby and was not tested here.
+- Speaking through your main assistant (the `ruby_relay` plugin, [docs/HOST-RELAY.md](docs/HOST-RELAY.md)): the
+  assistant has no tool that reaches Ruby, but the plugin reaches Ruby through a local program
+  (`python -m ruby.relay_cli` in Ruby's profile) and Ruby cannot tell who started it. Any program running as the same
+  operating-system user, including an assistant that is allowed to run terminal commands, could start it and send
+  Ruby what looks like your reply in the confirmed chat. Ruby adds no secret for this: a secret the plugin holds sits
+  in files and memory that the same user can read, so it would not stop such a program. With approvals through your
+  assistant on (off by default), such a reply could approve a change Ruby suggested there, within the same limits as
+  your own reply. If one of your assistants may run terminal commands, keep approvals through your assistant off.
+  Turning them on adds one entry to `ruby-hands`' `hands.json` for exactly that chat and person; turning them or the
+  relay off removes it. Before every message the plugin asks the chat service, with the assistant's own account,
+  whether the chat is still private with the confirmed person (Telegram, Discord and unencrypted Matrix only); if not,
+  nothing is sent and nothing goes elsewhere. Each message gets at most one attempt on the service.
 - Ruby and the `ruby-prep` worker run as the same operating-system user. The prep queue folders are created with mode
   0700, which keeps other users out but not other programs running as you. Such a program can read a request file
   (including its parameter hash) and write a matching file into `responses/`. Ruby reads only the response file of

@@ -129,14 +129,14 @@ def valid(doc, now):
 
 # ---- config / modes ---------------------------------------------------------------------------------------------
 
-def test_live_refuses_without_calendar_id(data_dir):
+def test_live_works_without_calendar_id_and_bad_ids_are_refused(data_dir):
+    # #37: a calendar is optional for the plan and its check-ins; an invalid calendar id is still refused
     from ruby import dayplan
     from ruby.dayplan import driver
     setup(data_dir, dayplan_mode=None)
-    with pytest.raises(driver.ConfigError, match="calendar"):
-        driver.parse_config({"mode": "live"})
-    with pytest.raises(driver.ConfigError, match="calendar"):
-        dayplan.set_mode(data_dir, "live", by="test", now=t(12))
+    assert driver.parse_config({"mode": "live"})["calendar_id"] is None
+    dayplan.set_mode(data_dir, "live", by="test", now=t(12))
+    assert json.loads((data_dir / "config.json").read_text())["dayplan"]["mode"] == "live"
     for bad in ("primary", "someone@example.com", "C_ABC@group.calendar.google.com", "x" * 129 +
                 "@group.calendar.google.com", "c_ab@group.calendar.google.com.evil.example", "c_ab\u0430@group.calendar"
                 ".google.com"):
@@ -149,12 +149,14 @@ def test_live_refuses_without_calendar_id(data_dir):
     assert driver.parse_config({"mode": "live", "calendar_id": CAL})["calendar_id"] == CAL
 
 
-def test_hand_edited_live_without_calendar_holds_the_tick(data_dir):
+def test_hand_edited_live_without_calendar_runs_the_tick(data_dir):
+    # #37: live without a calendar is a valid setting now (the plan works without one); the tick is not held
     setup(data_dir)
     raw = json.loads((data_dir / "config.json").read_text())
     raw["dayplan"]["mode"] = "live"
     (data_dir / "config.json").write_text(json.dumps(raw))
-    assert run(t(8, 0), world(), Routed())["reason"] == "config_invalid"
+    assert run(t(8, 0), world(), Routed(plans=[plan_doc()]))["reason"] != "config_invalid"
+    assert q(data_dir, "SELECT mode, outcome FROM day_plans") == [{"mode": "live", "outcome": "planned"}]
 
 
 @pytest.mark.parametrize("mode", ["ask", "act"])
@@ -687,8 +689,11 @@ def _ctl(data_dir, *args, env=None):
 def test_rubyctl_set_calendar_set_mode_live_and_status(data_dir, queues):
     calq, _ = queues
     setup(data_dir, dayplan_mode=None)
-    bad = _ctl(data_dir, "set-mode", "live", "--by", "test")
-    assert bad.returncode == 2 and "calendar" in (bad.stdout + bad.stderr)
+    # #37: live without a calendar is allowed (plan and check-ins only); status says no calendar is set up
+    first = _ctl(data_dir, "set-mode", "live", "--by", "test")
+    assert first.returncode == 0, first.stdout + first.stderr
+    nocal = _ctl(data_dir, "status", env={"RUBY_CALENDAR_QUEUE": str(calq)})
+    assert nocal.returncode == 0 and "dayplan mode live" in nocal.stdout and "dayplan calendar not set" in nocal.stdout
     assert _ctl(data_dir, "set-calendar", "primary", "--by", "test").returncode == 2
     ok = _ctl(data_dir, "set-calendar", CAL, "--by", "test")
     assert ok.returncode == 0

@@ -559,3 +559,43 @@ def check_tree(path, *, max_entries: int = 10000) -> int:
                 elif not check_file(entry.path, private=True):
                     raise UnsafeStorage("unsafe_link")            # vanished while walking: raced
     return count
+
+
+# ---------------------------------------------------------------- Hermes' shared folders
+
+SHARED_FOLDERS = ("home", "profiles", "state")
+
+
+class SharedFolderUnsafe(ValueError):
+    """A shared Hermes folder Ruby does not own (``home``, ``profiles``, ``state``) can be changed by someone else."""
+
+    def __init__(self, name: str, path):
+        super().__init__("shared_folder_unsafe:" + name)
+        self.name, self.path = name, path
+
+
+def check_shared_dir(path, name: str) -> None:
+    """One Hermes folder shared with Hermes and other profiles (the Hermes home, ``profiles``, ``state``): a real
+    directory of this user that nobody else can modify. Hermes makes ``profiles`` and ``state`` 0755, so others may
+    read it; its mode is never changed here. A link is ``ValueError("redirected_home")``; a missing or raced folder
+    stays :class:`UnsafeStorage`; one others can modify is :class:`SharedFolderUnsafe` naming it."""
+    if os.path.islink(path):
+        raise ValueError("redirected_home")
+    try:
+        check_dir(path, private=False)
+    except UnsafeStorage as exc:
+        if exc.code in ("unsafe_link", "missing"):
+            raise
+        raise SharedFolderUnsafe(name, path) from None
+
+
+def check_hermes_folders(home) -> None:
+    """The one check for Hermes' shared folders before Ruby writes or uses a permission in another profile (calendar
+    setup, the relay's approvals entries, Apple Reminders day changes): the home, and ``profiles`` and ``state`` when
+    present, each by :func:`check_shared_dir`. Reads only."""
+    home = os.path.abspath(os.fspath(home))
+    check_shared_dir(home, "home")
+    for name in ("profiles", "state"):
+        path = os.path.join(home, name)
+        if os.path.lexists(path):
+            check_shared_dir(path, name)

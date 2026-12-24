@@ -258,7 +258,7 @@ NO_LOOKUP_RULES = """Web lookups: you cannot look anything up. Never offer or pr
 anything on the web or online, in any words.
 """
 _VARIANT_RULES = {"template": NO_LOOKUP_RULES, "day_suggestion": DAY_RULES + "\n" + NO_LOOKUP_RULES,
-                  "event_lookup": DAY_RULES + "\n" + LOOKUP_RULES}
+                  "event_lookup": DAY_RULES + "\n" + LOOKUP_RULES, "lookup_only": LOOKUP_RULES}
 
 
 def _level_head(level: str) -> str:
@@ -293,6 +293,7 @@ VARIANTS = {
     "template": {"version": "judge-v8", "properties": {}},
     "day_suggestion": {"version": "judge-v8+day_suggestion", "properties": {}},
     "event_lookup": {"version": "judge-v8+day_suggestion+event_lookup", "properties": {}},
+    "lookup_only": {"version": "judge-v8+event_lookup", "properties": {}},    # #37: lookups without day suggestions
 }
 # PLAN-R3 T4 (RC8, N5): the ``day_suggestion`` output field, structured only. Code (``ruby.suggestions``) checks the day
 # against the record's code-computed ``suggest_days``, builds the sentence with the day and the reply line, and keeps
@@ -329,15 +330,18 @@ EVENT_LOOKUP = {
                     "matters. Otherwise null."),
 }
 VARIANTS["event_lookup"]["properties"]["event_lookup"] = EVENT_LOOKUP
+VARIANTS["lookup_only"]["properties"]["event_lookup"] = EVENT_LOOKUP
 
 
 def select_variant(level, *, day_suggestion=False, event_lookup=False) -> str:
     """Base levels -> "base"; balanced -> "template"; active, close, max -> "template", or "day_suggestion" when the
-    caller says day suggestions may be offered, or "event_lookup" when lookups may be offered as well. Anything but
-    ``True`` counts as no."""
+    caller says day suggestions may be offered, or "event_lookup" when lookups may be offered as well; #37: active,
+    close, max -> "lookup_only" when only lookups may be offered. Anything but ``True`` counts as no."""
     lvl = rules_level(level)
     if lvl is None:
         return "base"
+    if lvl in SUGGESTION_LEVELS and day_suggestion is not True and event_lookup is True:
+        return "lookup_only"         # #37: web lookups have their own switch, without day suggestions
     if lvl not in SUGGESTION_LEVELS or day_suggestion is not True:
         return "template"
     return "event_lookup" if event_lookup is True else "day_suggestion"
@@ -782,7 +786,7 @@ def build(records: list, now: datetime, *, band: str | None, facts, changed=None
         section.append(str(preferences)[:1200])
     if steer:  # steering page (user-written data under a fixed header; never in the system message)
         section.append(steer)
-    if prep_ready and variant == "event_lookup":  # T6b: content-free ready records (``ruby.prep.collect``)
+    if prep_ready and variant in ("event_lookup", "lookup_only"):  # T6b: content-free ready records (``ruby.prep.collect``)
         section.append(str(prep_ready)[:1200])
     reconciliation = am_reconcile.reconcile(refs, shown_facts)
     if reconciliation:

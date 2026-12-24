@@ -202,6 +202,9 @@ def test_request_still_holding_work_content_is_refused_as_before(data_dir, monke
     """The backstop: if anything restricted were still shown, the router refuses the whole request, unchanged."""
     _setup(data_dir)
     monkeypatch.setattr(rhythm, "_may_leave", lambda x: True, raising=False)
+    from ruby import work_channels   # #38 part 1 recorded pin edit: the channel's own per-item filter is opened too,
+    monkeypatch.setattr(work_channels.Carry, "keeps", lambda self, r: True)          # so the backstop is still reached
+    monkeypatch.setattr(work_channels.Carry, "keeps_fact", lambda self, f: True)
     llm = Llm(_doc("brief", [("todoist:1", GOOD1)]))
     tg, seen = FakeTelegram(), []
     _tick(CLOUD, et(*MON, 8, 0), {"todoist": [TASK, WORK]}, llm, tg, seen)
@@ -218,11 +221,12 @@ def test_reviewed_local_route_still_sees_everything(data_dir):
     tg = FakeTelegram()
     _tick(LOCAL, et(*MON, 8, 0), {"todoist": [TASK, WORK, LOCAL_ONLY]}, llm, tg)
     sent = llm.sent()
-    assert "Quarterly planning deck" in sent and "Dentist referral letter" in sent
     row = _runs(data_dir)[0]
-    # unchanged: a message written from a prompt that showed WORK content goes by iMessage only, whole
-    assert (row["outcome"], row["reason"]) == ("refused", "send_refused:held:work_imessage_only")
-    assert "work_excluded" not in json.loads(row["dropped"]) and tg.calls == []
+    # #38 part 1 recorded pin edit (issue #38 item 1; was: the local model saw both and the whole brief was held as
+    # work_imessage_only): this profile delivers on Telegram, which may not carry WORK (no permission) or local-only
+    # items, so they are left out before composition whatever the model route; the personal brief is sent
+    assert "Quarterly planning deck" not in sent and "Dentist referral letter" not in sent
+    assert row["outcome"] == "sent" and json.loads(row["dropped"])["work_excluded"] >= 2 and len(tg.texts()) == 1
 
 
 def test_what_may_leave_is_the_check_in_rule():

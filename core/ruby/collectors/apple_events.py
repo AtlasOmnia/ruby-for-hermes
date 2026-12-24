@@ -333,7 +333,7 @@ def make_runner(*, travel=None, osascript: str | None = None, clock=time.monoton
     return run
 
 
-# What the built-in Reminders reader can vouch for (names of ``ruby.task_contract.TaskCapabilities``, lane-seams).
+# What the built-in Reminders reader can vouch for (names of ``ruby.task_contract.TaskCapabilities``).
 # Not ``finished_status``: it reads open reminders only, so a missing one is not evidence it was finished.
 REMINDER_CAPABILITIES = ("read_open", "stable_ids", "titles", "privacy", "read_outcome", "due_dates",
                          "complete_open_set")

@@ -11,7 +11,7 @@ import pytest
 
 from conftest import et
 from judge_helpers import MODEL, collectors, decision, make_router, ready_script, task
-from send_helpers import FakeTelegram, write_env
+from send_helpers import FakeTelegram, allow_work, write_env
 from ruby import learned, paths, store, tick, validate
 
 CCFG = {"schema": "ruby-collectors/v1", "timeouts_s": {"default": 2},
@@ -61,17 +61,18 @@ def test_work_fact_words_now_leave_in_a_personal_offer(pilot):
     t = FakeTelegram()
     doc = decision("offer", "todoist:1", "Grab groceries. The Halvorsen sprinkler binder gets a quarterly review.")
     rec = run(T0, {"todoist": [PERSONAL_TASK]}, doc, t)
-    # R6 r3 recorded pin edit (owner decision 3, review R2 finding 2): still validated (no validator rule), but the
-    # prompt showed a WORK fact, so the text is iMessage-only; this harness is Telegram-only -> held (was: sent)
-    assert rec["reason"] == "send_refused:held_work_imessage_only" and t.calls == [] and not rec.get("validator_rule")
+    # #38 part 1 recorded pin edit (issue #38 item 1: on Telegram a WORK / local-only item is left out per item before composition;
+    # was: held, since the prompt showed the WORK fact): the fact is not shown, so the text is personal and sent
+    assert rec["reason"] == "sent" and len(t.texts()) == 1 and not rec.get("validator_rule")
 
 
 def test_personal_offer_without_fact_words_still_sends(pilot):
     _fact(pilot, WORK_FACT, "work")
     t = FakeTelegram()
     rec = run(T0, {"todoist": [PERSONAL_TASK]}, decision("offer", "todoist:1", "Pick up groceries on the way home."), t)
-    # R6 r3 recorded pin edit: the model saw the WORK fact -> iMessage-only; Telegram-only harness -> held (was: sent)
-    assert rec["reason"] == "send_refused:held_work_imessage_only" and t.calls == [] and not rec.get("validator_rule")
+    # #38 part 1 recorded pin edit (issue #38 item 1: on Telegram a WORK / local-only item is left out per item before composition;
+    # was: held): the WORK fact is not shown, so the personal offer is sent (as before R6 r3)
+    assert rec["reason"] == "sent" and len(t.texts()) == 1 and not rec.get("validator_rule")
 
 
 def test_fact_cannot_supply_an_unrelated_deadline(pilot):
@@ -93,12 +94,13 @@ def test_personal_fact_words_are_not_restricted(pilot):
 def test_pointer_only_work_offer_unchanged_with_work_fact(pilot):
     _fact(pilot, WORK_FACT, "work")
     work_task = task(7, "2026-11-23", lane="work", title="Halvorsen binder review")
+    allow_work(pilot)   # #38 part 1 recorded pin edit: Telegram may carry this WORK offer only with the permission
     t = FakeTelegram()
     doc = decision("offer", "todoist:7", validate.POINTER_EXAMPLES[1].replace("calendar", "tasks"), lane="work")
     rec = run(T0, {"todoist": [work_task]}, doc, t)
-    # R6 r2 recorded pin edit (owner decision 3): validated and prepared as before; a WORK text is iMessage-only and
-    # this harness is Telegram-only, so it is held (was: sent over Telegram)
-    assert rec["reason"] == "send_refused:held_work_imessage_only" and t.calls == [] and not rec.get("validator_rule")
+    # #38 part 1 recorded pin edit (was: held, Telegram-only harness): validated and prepared as before; with the
+    # permission for this exact bot and chat the WORK text is sent on Telegram
+    assert rec["reason"] == "sent" and len(t.texts()) == 1 and not rec.get("validator_rule")
 
 
 def test_restricted_facts_never_enter_snapshot_records(pilot):

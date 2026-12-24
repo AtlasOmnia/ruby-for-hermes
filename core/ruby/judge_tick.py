@@ -567,22 +567,32 @@ def _finds_fit(conn, cfg: dict, now: datetime) -> bool:
 
 class _Snap:
     def __init__(self, conn, rec, ccfg, collectors, jcfg, band_name, intake_cfg=None, shadow=False, task_binding=None,
-                 level=None, suggest=False, lookup=False, finds=None):
+                 level=None, suggest=False, lookup=False, finds=None, carry=None):
         self.finds = finds or {}   # issue #28: which mail finds this check may offer (``mail_wider.trim``)
         self.conn, self.rec, self.ccfg, self.collectors, self.jcfg, self.band, self.intake_cfg = (
             conn, rec, ccfg, collectors, jcfg, band_name, intake_cfg)
         self.task_binding = task_binding
         self.shadow = bool(shadow)
+        # #38: what the route may not carry is never shown to the judge (``work_channels.Carry``); None = as before
+        self.carry = carry if carry is not None and not carry.legacy else None
+        self.excluded = 0
         self.facts = _facts(conn)
+        if self.carry is not None:
+            self.facts = [f for f in self.facts if self.carry.keeps_fact(f)]
         # S13.1 (G2): local_only / WORK-lane facts are rendered to the judge, so the validator's WORK context covers them
         self.restricted = validate.fact_records(learned.active_facts(conn))
         self.profile_hash = prompt.profile_hash(self.facts)
         self.label = ((ccfg or {}).get("lane_labels") or {}).get("work") or validate.DEFAULT_LANE_LABEL
         self.level = level   # PLAN-R3 T3: the tick's one level read (None = base rules)
-        self.suggest = suggest is True   # T4: day suggestions may be offered this tick (``_suggest``)
-        self.lookup = self.suggest and lookup is True   # T6b: lookups too (prep installed, ``_lookup``)
-        self.rules = prompt.rules_version(self.label, level, **({"day_suggestion": True, "event_lookup": self.lookup}
-                                                                 if self.suggest else {}))
+        # T4: day suggestions may be offered this tick (``_suggest``); #37: ``suggest`` may name the task lists
+        # (``suggestions.lists``: "todoist" and/or "other"); ``True`` keeps meaning Todoist only
+        self.lists = tuple(suggest) if isinstance(suggest, tuple) else (("todoist",) if suggest is True else ())
+        self.suggest = bool(self.lists)
+        # T6b: lookups too (prep installed, ``_lookup``); #37: their own switch (``_web_lookup_enabled``) decides
+        self.lookup = lookup is True
+        self.rules = prompt.rules_version(self.label, level, **({"day_suggestion": self.suggest,
+                                                                  "event_lookup": self.lookup}
+                                                                 if self.suggest or self.lookup else {}))
         self.preview = None
         self.prev = store.get_wake_state(conn)
         self.last_records = None
@@ -622,13 +632,22 @@ class _Snap:
         found = mail_wider.trim(self.conn, snap["records"], now, shadow=self.shadow, ccfg=self.ccfg,
                                 band=self.band, **self.finds)   # issue #28
         records = found + cands
+        withheld = []
+        if self.carry is not None:   # #38: left out per item before anything is judged or composed
+            kept = [r for r in records if self.carry.keeps(r)]
+            self.excluded = len(records) - len(kept)
+            # the saved snapshot stays the superset every other reader expects (tripwires, observe, handling); what
+            # was not shown is tagged, so the taint of what this tick composed is read from what it rendered
+            withheld = [dict(r, withheld=True) for r in records if not self.carry.keeps(r)]
+            found, cands = [r for r in found if self.carry.keeps(r)], [r for r in cands if self.carry.keeps(r)]
+            records = kept
         try:  # S14 spec §17: ``deferrals`` record feature in hint mode only; a failure never breaks a tick
             records = changes.annotate(self.conn, records, self.jcfg, now, shadow=self.shadow)
         except Exception:  # noqa: BLE001
             records = found + cands
         if self.suggest:   # T4: code-computed candidate days on eligible records (only code sets the field)
-            records = suggestions.annotate(records, now)
-        self.last_records = records
+            records = suggestions.annotate(records, now, self.lists)
+        self.last_records = records + withheld
         try:  # S14.4: a recently offered timed task entering due-within-3-h wakes the gate
             deferred = list(deferred) + cooldown.wake_times(self.conn, records, now, self.shadow,
                                                             float(self.jcfg.get("thread_days", 7)) or 7)
@@ -718,10 +737,17 @@ def run(conn, rec: dict, *, cfg: dict, ccfg: dict, jcfg: dict, router, now: date
     band_name = band_at(now).name
     from . import native_offers
     level = None if preview is not None else tick_level(conn, data, now)   # T3: live path only, read once
+    from . import work_channels
+    # #38: what this check's route may carry, decided before collection (pilot only; shadow and preview as before)
+    carry = (work_channels.carry(data, conn=conn, route=channel_binding, transport=transport)
+             if preview is None and data is not None and cfg.get("mode") == "pilot" else None)
+    cloud = getattr(getattr(router, "hermes", None), "location", None) == "cloud"
     snapper = _Snap(conn, rec, ccfg, collectors, jcfg, band_name, intake_cfg, shadow=cfg.get("mode") == "shadow",
-                    task_binding=task_binding, level=level, suggest=_suggest(conn, level, cfg, data),
-                    lookup=_lookup(level, data, now),
-                    finds={"work": sender.work_deliverable(data, channel_binding, router),
+                    task_binding=task_binding, level=level,
+                    suggest=suggestions.lists(_suggest(conn, level, cfg, data), level, data),
+                    lookup=_web_lookup_enabled(conn, level, cfg, data, now), carry=carry,
+                    finds={"work": sender.work_deliverable(data, channel_binding, router)
+                           or bool(carry is not None and carry.work and not cloud),
                            "personal_only": isinstance(channel_binding, native_offers.NativeRoute),
                            "fits": _finds_fit(conn, cfg, now)})
     try:
@@ -760,6 +786,9 @@ def _run(conn, rec: dict, snapper: "_Snap", *, cfg: dict, jcfg: dict, router, no
         except Exception:  # noqa: BLE001 — bookkeeping never fails a tick
             pass
     records, g = got
+    if snapper.excluded and not records:   # #38: only items this route may not carry: no request, nothing hinted
+        _finish(rec, "gated_silent", "all_work_excluded", "silent", now)
+        return
     if data is not None and _busy_gate(conn, Path(data), records, now):  # Controls v0.1: busy meeting, no judgment
         _finish(rec, "gated_off_band", "controls_busy", "silent", now)
         return
@@ -860,6 +889,8 @@ def _run(conn, rec: dict, snapper: "_Snap", *, cfg: dict, jcfg: dict, router, no
         except Exception:  # noqa: BLE001
             th = {}
         hints = _hints(conn, records, cur(), jcfg)
+        if snapper.carry is not None:   # #38: an earlier message that was WORK (or unknown) is not shown either
+            th = {ref: t for ref, t in th.items() if not threads.tainted(th, [ref])}
         if hosted:
             # review 7 / 9: a thread in which Ruby recognises a secret (her earlier text, the reply, what changed
             # since) is left out whole, as a WORK one is: decided by threads.collect on the whole stored values, before
@@ -1149,7 +1180,13 @@ def _run(conn, rec: dict, snapper: "_Snap", *, cfg: dict, jcfg: dict, router, no
             rec["action_outcome"] = "rejected:status_uncertain"
     else:
         action = _proposed(conn, rec, j, item, p, cfg=cfg, data=data, now=cur())
-    if getattr(j, "day_suggestion", None) is not None:   # T4: rides on the existing todoist.reschedule action
+    only = None   # #37: a day suggestion for a list Ruby does not change: a code sentence, never an action
+    if getattr(j, "day_suggestion", None) is not None and suggestions.list_of(item) not in (None, "todoist"):
+        if no_action:
+            rec["suggestion"] = "rejected:" + no_action
+        else:
+            only = suggestions.offer_only(rec, j, item, records, snapper.suggest, now=cur(), lists=snapper.lists)
+    elif getattr(j, "day_suggestion", None) is not None:   # T4: rides on the existing todoist.reschedule action
         if no_action == "status_uncertain":
             rec["suggestion"] = "rejected:" + no_action
         else:   # for a completion claim this only records the suggestion's own refusal (``done_claim`` at the latest)
@@ -1158,6 +1195,15 @@ def _run(conn, rec: dict, snapper: "_Snap", *, cfg: dict, jcfg: dict, router, no
     lookup = None   # T6b: the shown-is-sent lookup sentence; never an action, nothing leaves before the reply
     if getattr(j, "event_lookup", None) is not None:
         lookup = _looked_up(rec, j, item, action, snapper.lookup, data=data, conn=conn)
+    if (action is not None or lookup is not None) and data is not None:
+        from . import native_offers   # #43: through the main assistant, only what its confirmed person can approve
+        mode = native_offers.approvals(conn, channel_binding)
+        if mode != "legacy" and action is not None and mode != "approve":
+            rec.update(action_outcome="rejected:relay_no_approval",
+                       **({"suggestion": "rejected:relay_no_approval"} if action.get("suggestion") else {}))
+            action = None
+        if mode != "legacy" and lookup is not None:     # a lookup's go needs ruby-prep's grant: never through it
+            rec["lookup"], lookup = "rejected:relay", None
     shadow_mode = cfg["mode"] == "shadow"
     keys = cooldown.topic_keys(item, j.trigger, getattr(j, "related_refs", None))
     followup = cooldown.is_followup(conn, keys, cur(), shadow_mode, tdays or cooldown.DEFAULT_THREAD_DAYS)
@@ -1182,7 +1228,7 @@ def _run(conn, rec: dict, snapper: "_Snap", *, cfg: dict, jcfg: dict, router, no
     # A rewrite must never make a rejected proposal eligible to act.
     base_text = j.text
     unnamed = False   # F9: the guarded wording cannot name its item (``offer_text.name_item``)
-    sugg = action.get("suggestion") if action is not None else (lookup or {}).get("sentence")   # T4 / T6b
+    sugg = action.get("suggestion") if action is not None else (lookup or only or {}).get("sentence")  # T4/T6b/#37
     if j.decision == "offer" and not found and j.item_ref in p.reconciliation and validate.validate(
             j.text, kind="offer", item=item, records=records + snapper.restricted,
             home_addresses=jcfg["home_address"], employee_names=jcfg["employee_names"], lane_label=label).ok:
@@ -1555,10 +1601,13 @@ def _run(conn, rec: dict, snapper: "_Snap", *, cfg: dict, jcfg: dict, router, no
         _finish(rec, j.decision, "send_refused:no_data_dir", "dropped", at)
         return
 
+    # #38: WORK text takes the route that may carry it (exact grant read again at send); context is never routed
+    via = snapper.carry.via(taint and not context_used, local_only=context_used) if snapper.carry is not None else None
+    route = via if via is not None else channel_binding
     out = sender.deliver_offer(conn, oid, data=data, now=at, transport=transport or sender.urllib_transport,
                                revalidate=revalidate, work_taint=taint,
-                               **({"channel_binding": channel_binding} if channel_binding is not None else {}))
-    if out == "refused:held_work_imessage_only":
+                               **({"channel_binding": route} if route is not None else {}))
+    if out == "refused:held_work_imessage_only" or (via is not None and out.startswith("refused:channel:")):
         # R6 r3 (finding 3): known not sent -- re-arm the wake gate (the state before this judgment), so the next tick
         # asks again as soon as iMessage can take it (a leave-by while its bucket lasts), not after the 3 h silence
         store.restore_wake_state(conn, snapper.prev, at)
@@ -1679,6 +1728,23 @@ def _suggest(conn, level, cfg: dict, data) -> bool:
         return acting.judge_level(acting.effective_level(conn, suggestions.ACTION_TYPE, cfg, Path(data))) == "ask"
     except Exception:  # noqa: BLE001
         return False
+
+
+def _web_lookup_enabled(conn, level, cfg: dict, data, now: datetime) -> bool:
+    """#37: web lookups may be offered this tick. Their own switch (``rubyctl lookups on|off``,
+    ``prep.collect.lookups_choice``) decides, with no task list or ``ruby-hands`` needed; never chosen = the earlier
+    rule (only while day suggestions are on), so existing setups keep what they had and new ones start off. Either
+    way: a suggestion level and the ``ruby-prep`` profile installed and running (``_lookup``). Any doubt means no."""
+    if not _lookup(level, data, now):
+        return False
+    try:
+        from .prep import collect as prep_collect
+        choice = prep_collect.lookups_choice(data)
+    except Exception:  # noqa: BLE001
+        return False
+    if choice is None:
+        return _suggest(conn, level, cfg, data)
+    return choice is True
 
 
 def _suggested(conn, rec: dict, j, item: dict, p, records: list, offered: bool, *, cfg: dict, data,
