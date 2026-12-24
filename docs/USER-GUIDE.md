@@ -1148,8 +1148,9 @@ offer would use. Ruby shows you those exact words, sends nothing until you reply
 a subject with a recognised health word, and shows the answer only as fixed fields (dates, venue, source) labelled
 "From the web, not verified". Treat a lookup offer for an email from someone you don't know with care.
 
-- **When.** Only at Active, Close or Max, only while day suggestions are on (Todoist changes at `ask`), and only once
-  the `ruby-prep` profile is installed.
+- **When.** Only at Active, Close or Max, only while the `ruby-prep` profile is installed and running, and only while
+  lookups are on: `"$HERMES_PY" core/rubyctl.py lookups on`. They don't need Todoist or `ruby-hands`. If you never
+  chose `on` or `off`, Ruby offers them only while Todoist changes are at `ask`, as before.
 - **Never for** WORK, local-only or pointer-only items, or anything that looks health-related: an item whose
   category is `health`; an item with a `health` question, goal or learned fact linked to it (a question or answer
   about that item); or any of about 60 listed words anywhere in the item, such as "clinic", "doctor", "Dr",

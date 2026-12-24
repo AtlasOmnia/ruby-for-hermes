@@ -125,8 +125,9 @@ been made. It has not been installed on any other platform.
 When the optional `ruby-prep` profile is installed, Ruby may offer to look up the dates of a public event or
 performer named in one of your items. These rules are in code:
 
-- **When.** Only at the Active, Close and Max levels, only on a check where day suggestions are on (Todoist changes
-  at `ask`, or at `act`, which the model's offers treat as `ask`), and only while the prep profile counts as
+- **When.** Only at the Active, Close and Max levels, only while web lookups are on (`rubyctl.py lookups on`; if you
+  never chose `on` or `off`, only on a check where Todoist day suggestions are on, which means Todoist changes at `ask`,
+  or at `act`, which the model's offers treat as `ask`), and only while the prep profile counts as
   installed and running: `prepctl.py`'s manifest is a regular file holding a JSON object, the prep queue folders
   exist, and the worker wrote its heartbeat within the last 10 minutes. The worker writes the heartbeat on each poll
   only when its settings file is usable and names a model. Any doubt means no lookup. A paused poll job stops the
