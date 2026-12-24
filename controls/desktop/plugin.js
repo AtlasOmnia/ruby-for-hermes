@@ -561,6 +561,10 @@ const CSS = `
 .rc-shell .rc .rc-b-add:has(>select,>input[type=date])>input:not([type=date]){flex-basis:100%}.rc-shell .rc .rc-b-add>button{min-height:38px}}
 .rc .rc-b2-stack{display:grid;grid-template-columns:minmax(0,1fr);gap:12px}
 .rc .rc-b2-stack>*{min-width:0;margin-top:0;margin-bottom:0}
+.rc .rc-cq-quote{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px;align-items:end;margin:6px 0;padding:8px 10px;border:1px solid var(--ui-stroke-tertiary);border-radius:8px}
+.rc .rc-cq-quote>div{display:flex;flex-direction:column;gap:3px;min-width:0}
+.rc .rc-cq-quote input{min-width:0;width:100%;box-sizing:border-box;min-height:34px;padding:6px 9px;border:1px solid var(--ui-stroke-secondary);border-radius:6px;background:var(--ui-bg-editor);color:var(--ui-text-primary);font:inherit}
+.rc .rc-cq-scroll{overflow-x:auto}
 .rc .rc-b2-list{list-style:none;margin:8px 0 0;padding:0}
 .rc .rc-b2-item{display:flex;flex-direction:column;gap:8px;margin:0;padding:12px 0;border-top:1px solid var(--ui-stroke-tertiary)}
 .rc .rc-b2-list>.rc-b2-item:first-child{border-top:0;padding-top:4px}
@@ -3391,7 +3395,8 @@ export function ControlsRoot({ ctx }) {
   const kids = shown === 'helps' ? [onPrep ? e(MissionsPanel, { key: 'ms', ctx, m: ms.m, stale: ms.stale || null, reload: loadMs })
     : shownSub === 'routines' && live5 ? e(NightIdeas, { key: 'night', night, stale: !!v5.stale }) : null,
     shownSub === 'routines' && live5 && !onPrep ? e(DayPicks, { key: 'picks', ctx }) : null,
-    onPrep ? null : v5Panel(shownSub === 'routines' ? 'ideas' : 'goals'), settings]
+    onPrep ? null : v5Panel(shownSub === 'routines' ? 'ideas' : 'goals'),
+    shownSub === 'goals' && live5 ? e(AssignmentsPanel, { key: 'assignments', ctx, goals: v5.st.goals && v5.st.goals.ok ? v5.st.goals.goals : null }) : null, settings]
     : shown === 'style' ? [settings, v5Panel('steering')]
       : shown === 'setup' ? [e(CollectorsSetupSection, { key: 'collectors-setup', ctx }), live5 && v5.desc?.conversations_contract?.schema === 'ruby-controls/v5-conversations' ? e(ConversationsPanel, { key: 'conversations', ctx }) : null, live5 ? e(StartSetup, { key: 'start', start }) : null, live5 ? e(CalendarSetup, { key: 'calendar', ctx }) : null, v5Panel('activity'), livePv ? e(ProvidersPanel, { key: 'pv', ctx, p: pvs.p, stale: pvs.stale || null, reload: loadPv }) : null, settings]
         : [hosted && live5 ? e(StartHome, { key: 'start', start, go }) : null, settings]
@@ -3706,6 +3711,155 @@ function GoalDetail({ desc, d, ro, busy, run, slot, titles }) {
       e('button', { type: 'button', 'data-rc': 'goal-complete', disabled: off, onClick: () => run('goals', opBody('complete', { goal }), at('close'), B_ASK.complete) }, 'Mark goal as done'),
       e('button', { type: 'button', 'data-kind': 'danger', 'data-rc': 'goal-delete', disabled: busy || ro, onClick: () => run('goals', opBody('delete', { goal }), at('close'), B_ASK.delete) }, 'Delete')),
     slot(at('close')))
+}
+
+// ---- Quote comparisons (Ruby's docs/design/assignments-v1.md): the person types in the quotes, reads what Ruby may use
+// and when she stops, then starts it. GET /assignments lists them; every press is one POST that answers with the new list.
+// An older Ruby or backend has no such route: nothing is drawn and it is not asked again.
+const CQ_STATE = { draft: ['Not started', 'none'], active: ['Started', 'ok'], paused: ['Paused', 'warn'], cancelled: ['Cancelled', 'none'] }
+const CQ_FIELD = { title: 'what you are comparing', budget: 'the most you want to pay', currency: 'the currency', deadline: 'the date you need it by',
+  stop_on: 'the date to stop', max_checks: 'the number of checks', quotes: 'the quotes', vendor: 'a vendor', as_of: 'the date of a quote', goods: 'a goods amount',
+  delivery_fee: 'a delivery fee', tax: 'a tax amount', delivers_by: 'an arrival date' }
+const CQ_CODE = { stale_revision: 'It changed in Ruby since you opened it.', bad_state: 'It has already moved on.', not_found: 'Ruby no longer has it.',
+  goal_not_found: 'That goal no longer exists.', past_stop: 'Its stop date has passed.', too_many: 'You have 20 open comparisons. Cancel one first.',
+  no_store: 'Ruby has not run in this profile yet.', store_busy: 'Ruby was busy. Try again in a moment.' }
+const cqUnknown = (x) => x.status === 0 || x.code === 'error' || x.code === 'assignments_unavailable'
+const cqWhy = (code) => {
+  const f = /^invalid:(.+)$/.exec(code)
+  return f ? `Check ${CQ_FIELD[f[1]] || 'what you entered'}.` : CQ_CODE[code] || 'Ruby did not accept this.'
+}
+const CQ_QUOTE = { vendor: '', as_of: '', goods: '', delivery_fee: '', tax: '', delivers_by: '' }
+const CQ_COLS = [['vendor', 'vendor', 'Vendor', 'text'], ['as_of', 'date of the quote', 'Quote date', 'date'], ['goods', 'goods', 'Goods', 'text'],
+  ['delivery_fee', 'delivery fee', 'Delivery fee', 'text'], ['tax', 'tax', 'Tax', 'text'], ['delivers_by', 'arrives by', 'Arrives by', 'date']]
+const CQ_NEW = () => ({ title: '', goal: '', currency: 'USD', budget: '', deadline: '', stop_on: '', max_checks: '10', quotes: [1, 2, 3].map(() => ({ ...CQ_QUOTE })) })
+const CQ_NOTE = 'Ruby buys nothing, contacts no one and never marks a goal as done.'
+// What Start allows, from what Ruby saved (never from the form).
+export const assignmentReview = (x) => [
+  `Ruby may use only the ${x.quotes.length} quotes you entered: ${x.quotes.map((q) => q.vendor).join(', ')}. No web search, no other files and no AI model.`,
+  `You get a dated shortlist here: which quotes stay within ${x.budget} ${x.currency} in total and arrive by ${bDate(x.deadline)}, or what is missing.`,
+  `Ruby stops after ${bDate(x.stop_on)}, or sooner after ${bCount(x.max_checks, 'check')}.`,
+  CQ_NOTE]
+
+function AssignmentForm({ goals, busy, onSave, onClose }) {
+  const [f, setF, fb] = useForm(CQ_NEW)
+  const setQ = (i, k, v) => setF((x) => ({ ...x, quotes: x.quotes.map((q, n) => (n === i ? { ...q, [k]: v } : q)) }))
+  const field = (k, label, props = {}) => [e('label', { key: `${k}l`, htmlFor: `rc-cq-${k}` }, label), e('input', { key: k, id: `rc-cq-${k}`, ...fb(k, props) })]
+  const ready = [f.title, f.currency, f.budget, f.deadline, f.stop_on, f.max_checks].every((v) => v.trim()) && f.quotes.every((q) => q.vendor.trim() && q.as_of)
+  const save = () => onSave({ title: f.title, goal_id: f.goal ? Number(f.goal) : null, currency: f.currency.trim().toUpperCase(), budget: f.budget.trim(), deadline: f.deadline,
+    stop_on: f.stop_on, max_checks: Number(f.max_checks), quotes: f.quotes.map((q, i) => ({ id: `q${i + 1}`, revision: 1, currency: f.currency.trim().toUpperCase(),
+      ...Object.fromEntries(CQ_COLS.map(([k]) => [k, q[k].trim() || null])) })) })
+  return e('div', { className: 'rc-b-new', role: 'group', 'aria-label': 'New comparison' },
+    e('div', { className: 'rc-form' },
+      ...field('title', 'What are you comparing?', { maxLength: 120, placeholder: 'For example: twelve task chairs' }),
+      goals.length ? e('label', { htmlFor: 'rc-cq-goal' }, 'Part of a goal') : null,
+      goals.length ? e('select', { id: 'rc-cq-goal', ...fb('goal') }, e('option', { value: '' }, '(no goal)'), ...goals.map((g) => e('option', { key: g.id, value: String(g.id) }, g.title))) : null,
+      ...field('budget', 'Most you want to pay', { inputMode: 'decimal', placeholder: '1500.00' }),
+      ...field('currency', 'Currency', { maxLength: 3 }),
+      ...field('deadline', 'Needed by', { type: 'date' }),
+      ...field('stop_on', 'Stop working on this after', { type: 'date' }),
+      ...field('max_checks', 'Most checks Ruby may make', { type: 'number', min: 1, max: 100 })),
+    ...f.quotes.map((q, i) => e('fieldset', { key: i, className: 'rc-cq-quote' }, e('legend', null, `Quote ${i + 1}`),
+      ...CQ_COLS.map(([k, name, label, type]) => e('div', { key: k }, e('span', { 'aria-hidden': 'true', className: 'rc-muted' }, label),
+        e('input', { type, 'aria-label': `Quote ${i + 1}: ${name}`, maxLength: type === 'text' ? 80 : undefined, value: q[k], onChange: (ev) => setQ(i, k, ev.target.value) }))),
+      f.quotes.length > 2 ? e('button', { type: 'button', onClick: () => setF((x) => ({ ...x, quotes: x.quotes.filter((_, n) => n !== i) })) }, `Remove quote ${i + 1}`) : null)),
+    e('p', { className: 'rc-muted' }, 'Leave an amount or the arrival date empty when the quote does not state it. Enter 0 only when it says it is free.'),
+    e('div', { className: 'rc-row' },
+      e('button', { type: 'button', disabled: f.quotes.length >= 10, onClick: () => setF((x) => ({ ...x, quotes: [...x.quotes, { ...CQ_QUOTE }] })) }, 'Add a quote'),
+      e('button', { type: 'button', 'data-kind': 'primary', disabled: busy || !ready, onClick: save }, 'Save draft'),
+      e('button', { type: 'button', disabled: busy, onClick: onClose }, 'Close')))
+}
+
+export function AssignmentsPanel({ ctx, goals = null }) {
+  const profile = useValue(host.state.profile)
+  const [st, setSt] = useState(null)         // { items } | { error } | { hidden }; null until Ruby answers
+  const [adding, setAdding] = useState(false)
+  const [ask, setAsk] = useState(null)       // { id, op, revision }: the open review
+  const [busy, setBusy] = useState(false)
+  const [msg, setMsg] = useState(null)       // { text, code } of the last refusal
+  const gen = useRef(0)
+  const flight = useRef(false)
+  const boxRef = useFocusOnOpen(ask ? `${ask.op}${ask.id}` : null)
+  const current = (n) => n === gen.current && host.state.profile.get() === TARGET
+  const load = useCallback(async () => {
+    const n = ++gen.current
+    try {
+      const r = await ctx.rest('/assignments')
+      if (current(n)) setSt(r && r.ok === true && Array.isArray(r.items) ? { items: r.items } : { error: 'error' })
+    } catch (err) {
+      const x = parseRestError(err)
+      if (current(n)) setSt(x.status === 404 || x.code === 'needs_assignments' ? { hidden: true } : { error: x.code })
+    }
+  }, [ctx])
+  useEffect(() => {
+    setSt(null); setAdding(false); setAsk(null); setMsg(null); setBusy(false); flight.current = false
+    if (profile === TARGET) load()
+    return () => { gen.current++ }
+  }, [profile, load])
+  if (profile !== TARGET || !st || st.hidden) return null
+  const wrap = (...kids) => e('div', { className: 'rc', role: 'region', 'aria-label': 'Compare quotes' },
+    e('section', { className: 'rc-card', 'data-rc': 'assignments' }, ...kids))
+  if (st.error) return wrap(e('h2', null, 'Compare quotes'), e('p', { role: 'alert' }, 'Your comparisons could not be read, so their state is not known. Nothing can be changed here.'),
+    b2Code(st.error), e('button', { type: 'button', onClick: load }, 'Try again'))
+  const send = async (op, fields) => {
+    if (flight.current) return
+    flight.current = true
+    const n = gen.current
+    setBusy(true); setMsg(null)
+    try {
+      const r = await ctx.rest('/assignments', { method: 'POST', body: { target_profile: TARGET, op, ...fields } })
+      if (!current(n)) return
+      if (!r || r.ok !== true || !Array.isArray(r.items)) throw new Error('unusable answer')
+      setSt({ items: r.items }); setAsk(null)
+      if (op === 'create') setAdding(false)
+    } catch (err) {
+      if (!current(n)) return
+      const x = parseRestError(err)
+      setAsk(null)
+      setMsg({ code: x.code, text: cqUnknown(x) ? 'Ruby could not confirm whether this was saved. The list below shows what Ruby has now.' : `${cqWhy(x.code)} Nothing was changed.` })
+      if (op !== 'create' || cqUnknown(x)) await load()
+    } finally { flight.current = false; setBusy(false) }
+  }
+  const active = (goals || []).filter((g) => g.status === 'active')
+  const locked = busy || !!ask
+  const goalText = (g) => {
+    if (g.state !== 'linked') return 'The linked goal no longer exists. This comparison is kept.'
+    const known = (goals || []).find((x) => x.id === g.id)
+    return known ? `Part of your goal: ${known.title}` : `Linked to goal ${g.id}`
+  }
+  const row = (x) => {
+    const [text, tone] = Object.hasOwn(CQ_STATE, x.state) ? CQ_STATE[x.state] : ['Unknown state', 'warn']
+    const idle = x.state === 'draft' || x.state === 'paused'
+    const mine = ask && ask.id === x.id ? ask : null
+    return e('li', { key: x.id, className: 'rc-b2-item', 'data-assignment': x.id, 'data-state': x.state },
+      e('div', { className: 'rc-b2-line' }, e('div', { className: 'rc-b2-text' }, e('strong', null, x.title)), uiPill(text, { tone })),
+      e('p', { className: 'rc-muted' }, `Up to ${x.budget} ${x.currency}, needed by ${bDate(x.deadline)}. Ruby stops after ${bDate(x.stop_on)} or ${bCount(x.max_checks, 'check')}.`),
+      x.goal ? e('p', { className: 'rc-muted' }, goalText(x.goal)) : null,
+      idle && x.past_stop ? e('p', null, 'The stop date has passed, so this can no longer be started.') : null,
+      e('details', { className: 'rc-b2-more' }, e('summary', null, `The ${x.quotes.length} quotes you entered`),
+        e('div', { className: 'rc-cq-scroll' }, e('table', { className: 'rc-table' },
+          e('thead', null, e('tr', null, ...CQ_COLS.map(([k, , label]) => e('th', { key: k, scope: 'col' }, label)))),
+          e('tbody', null, ...x.quotes.map((q) => e('tr', { key: q.id }, e('td', null, q.vendor), e('td', null, bDate(q.as_of)),
+            ...['goods', 'delivery_fee', 'tax'].map((k) => e('td', { key: k }, q[k] === null ? 'not stated' : `${q[k]} ${q.currency}`)),
+            e('td', null, q.delivers_by === null ? 'not stated' : bDate(q.delivers_by)))))))),
+      mine ? null : e('div', { className: 'rc-row rc-actions' },
+        idle ? e('button', { type: 'button', 'data-kind': 'primary', disabled: locked || x.past_stop, onClick: () => { setMsg(null); setAsk({ id: x.id, op: 'start', revision: x.revision }) } },
+          x.state === 'draft' ? 'Review and start\u2026' : 'Review and continue\u2026') : null,
+        x.state === 'active' ? e('button', { type: 'button', disabled: locked, onClick: () => send('pause', { id: x.id }) }, 'Pause') : null,
+        x.state !== 'cancelled' ? e('button', { type: 'button', disabled: locked, onClick: () => { setMsg(null); setAsk({ id: x.id, op: 'cancel' }) } }, 'Cancel comparison\u2026') : null),
+      mine && mine.op === 'start' ? uiConfirm({ label: 'Review this comparison', name: 'assignment-start', title: x.state === 'draft' ? 'Start this comparison?' : 'Continue this comparison?',
+        lines: assignmentReview(x), confirmLabel: x.state === 'draft' ? 'Start' : 'Continue', cancelLabel: 'Not now', busy, boxRef, blocked: mine.revision !== x.revision,
+        onConfirm: () => send('start', { id: x.id, revision: mine.revision }), onCancel: () => setAsk(null) }) : null,
+      mine && mine.op === 'cancel' ? uiConfirm({ label: 'Cancel this comparison', name: 'assignment-cancel', title: 'Cancel this comparison?', tone: 'bad', danger: true,
+        lines: ['Ruby stops working on it. It stays in this list and cannot be started again.'], confirmLabel: 'Yes, cancel it', cancelLabel: 'Keep it', busy, boxRef,
+        onConfirm: () => send('cancel', { id: x.id }), onCancel: () => setAsk(null) }) : null)
+  }
+  return wrap(
+    e('div', { className: 'rc-b-top' }, e('h2', null, 'Compare quotes'),
+      adding ? null : e('button', { type: 'button', 'data-kind': 'primary', disabled: locked, onClick: () => { setMsg(null); setAdding(true) } }, 'New comparison')),
+    e('p', { className: 'rc-muted' }, `Enter quotes you already have and what matters to you. Nothing starts until you review it. ${CQ_NOTE}`),
+    msg ? e('div', { className: 'rc-msg', 'data-tone': 'bad', role: 'alert' }, e('span', null, msg.text), b2Code(msg.code)) : null,
+    adding ? e(AssignmentForm, { goals: active, busy, onSave: (f) => send('create', f), onClose: () => setAdding(false) }) : null,
+    st.items.length ? e('ul', { className: 'rc-b2-list' }, ...st.items.map(row)) : adding ? null : e('p', { className: 'rc-muted' }, 'No comparisons yet.'))
 }
 
 // ---------------------------------------------------------------- Ideas engine v1 (routines)

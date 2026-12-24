@@ -3972,6 +3972,75 @@ async def practice_change(request: Request):
     del doc["target_profile"]
     return await run_in_threadpool(_watch_call, scope["home"], doc) or _fail("practice_unavailable")
 
+
+# Quote comparisons (Ruby's docs/design/assignments-v1.md). Its own stdlib-only closure, one process per request; Ruby
+# validates every field and keeps the state. ``assignments_unavailable`` on a POST means the outcome is not known.
+ASSIGNMENTS_TRUST = {
+    "ruby/__init__.py": "2ee2309c6431f5164c92d1152edbbdda8f96a4d6a54392a3b383e31622dc68db",
+    "ruby/assignments/__init__.py": "a35fc90af3fb56fb977378bfaad6d2a0bb6fdd544f331f185551b64c356367a4",
+    "ruby/assignments/lifecycle.py": "1a5cf017ca0bf419caeb8b5b426595bdb23241e28b03d8cf2010013605d11173",
+}
+ASSIGNMENTS_OPS = ("create", "start", "pause", "cancel")
+STATUS.update({"needs_assignments": 501, "assignments_unavailable": 503})
+_ASSIGNMENTS_DRIVER = """
+import json, os, sys
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).parent))
+from ruby.assignments.lifecycle import command
+print(json.dumps(command(Path(os.environ['HERMES_HOME']) / 'workspace', json.load(sys.stdin))))
+"""
+
+
+def _assignments_call(home, req):
+    files, bad = _provider_files(home, ASSIGNMENTS_TRUST, optional="ruby/assignments/lifecycle.py")
+    if bad:
+        return {"ok": False, "code": "needs_assignments" if bad in ("host_absent", "needs_providers") else bad}
+    failed = {"ok": False, "code": "assignments_unavailable"}
+    env = _child_env(home)
+    if env is None:
+        return failed
+    snap = _mission_snapshot(home, {**files, "assignments.py": _ASSIGNMENTS_DRIVER.encode()}, prefix="rc-assignments-")
+    if snap is None:
+        return failed
+    try:
+        p = subprocess.run([_child_python(), "-I", "-B", str(snap / "assignments.py")], input=json.dumps(req),
+                           capture_output=True, env=env, timeout=15, cwd=str(home), **_child_options())
+        doc = json.loads(p.stdout) if p.returncode == 0 else None
+    except (OSError, ValueError, RecursionError, subprocess.SubprocessError):
+        return failed
+    finally:
+        shutil.rmtree(snap, ignore_errors=True)
+    if isinstance(doc, dict) and (doc.get("ok") is True and isinstance(doc.get("items"), list)
+                                  or doc.get("ok") is False and _code_ok(doc.get("code"))):
+        return doc
+    return failed
+
+
+@router.get("/assignments")
+async def assignments_state():
+    scope = _scope()
+    if scope["state"] != "ruby":
+        return _fail(scope["state"])
+    res = await run_in_threadpool(_assignments_call, scope["home"], {"op": "list"})
+    return res if res["ok"] else _fail(res["code"])
+
+
+@router.post("/assignments")
+async def assignments_change(request: Request):
+    doc, err = await _body(request)
+    if err:
+        return _fail(err)
+    scope = _scope()
+    bad = _target_ok(scope, doc)
+    if bad:
+        return _fail(bad)
+    if doc.get("op") not in ASSIGNMENTS_OPS:
+        return _fail("invalid:op")
+    del doc["target_profile"]
+    res = await run_in_threadpool(_assignments_call, scope["home"], doc)
+    return res if res["ok"] else _fail(res["code"])
+
+
 # TickTick is a separate, exclusive task reader. Never probe MCP here.
 # Pin ruby/ticktick_setup.py and the Ruby files it imports, except ruby/feedback.py and ruby/channel_feedback.py: only
 # ruby/host_relay.py imports those, inside its handler for relayed replies, which status and apply never reach. An import

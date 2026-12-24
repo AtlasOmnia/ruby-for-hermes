@@ -72,6 +72,13 @@ def test_personal_module_stays_inside_preview_snapshot():
     assert closure('ruby/personal.py') <= set(table('PERSONAL_PREVIEW_TRUST'))
 
 
+def test_assignments_trust_is_the_exact_import_closure():
+    pins = table('ASSIGNMENTS_TRUST')
+    check_bytes(pins)
+    # The entry's own packages run first; closure() lists them only when something names them.
+    assert set(pins) == closure('ruby/__init__.py', 'ruby/assignments/__init__.py', 'ruby/assignments/lifecycle.py')
+
+
 def test_other_trust_tables_match_core():
     for name in ('PROVIDER_TRUST', 'HOST_TRUST', 'COMMUNITY_PREVIEW_TRUST', 'WATCH_TRUST'):
         check_bytes(table(name))
