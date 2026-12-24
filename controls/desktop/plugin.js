@@ -2669,7 +2669,7 @@ export function V4Board({ ctx, desc, st, reload, place = 'home', wide = true, fo
     forYouCard || accCard ? e('div', { className: 'rc-grid' }, forYouCard, accCard) : null]
     : place === 'schedule' ? [intro('When and how much', 'Set it once. Ruby follows it every day until you change it.'), ...upgradeNotes, levelCard, hoursCard, timesCard]
       : place === 'style' ? [intro('How Ruby talks to you', 'This changes Ruby\u2019s wording. It never changes how often Ruby texts.'), ...upgradeNotes, toneCard, checkinCard, followCard]
-        : place === 'setup' ? [limitsCard, permsCard, !stale && e(PracticeLab, { key: labEpoch(), ctx })]
+        : place === 'setup' ? [limitsCard, permsCard, !stale && e(NotesSetup, { key: 'notes', ctx }), !stale && e(PracticeLab, { key: labEpoch(), ctx })]
           : null
   const region = own ? e('div', { key: 'own', className: 'rc', 'data-wide': String(wide), role: 'region', 'aria-label': 'Ruby Controls', 'data-rc': 'settings', tabIndex: -1, ref: regionRef },
     e('div', { key: place, className: 'rc-v4', 'data-v4': 'true', 'data-place': place }, ...own)) : null
@@ -3130,6 +3130,102 @@ export function forYouItems({ ready = 0, activity = null, night = 0, go = null }
   return out
 }
 
+const CONVERSATION_SKIP_TEXT = {
+  automated: 'Automated', app_off: 'App switched off', group_identity_unavailable: 'Group (an earlier Ruby skipped every group)',
+  chat_type_unknown: 'Chat type is not saved or not understood', ruby_ask: 'Ruby’s own assistant request',
+  group_not_confirmed: 'Group messages written by someone else, or saved without who wrote them',
+  group_no_direct_chat: 'Group in an app with no direct chat to match you with: message the assistant directly in that app once',
+  group_several_people: 'Group in an app where several people chat with the assistant directly, so Ruby cannot tell which one is you',
+  group_records_unknown: 'Group in a Hermes store that does not save who wrote each message in a form Ruby knows'
+}
+
+export function ConversationsPanel({ ctx }) {
+  const profile = useValue(host.state.profile)
+  const [st, setSt] = useState(null)
+  const [draft, setDraft] = useState(null)
+  const [error, setError] = useState(null)
+  const [hidden, setHidden] = useState(false)
+  const [review, setReview] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [message, setMessage] = useState('')
+  const [appName, setAppName] = useState('')
+  const generation = useRef(0)
+  const load = useCallback(async () => {
+    if (host.state.profile.get() !== TARGET) return
+    const n = ++generation.current
+    try {
+      const r = await ctx.rest('/conversations/state')
+      if (n !== generation.current || host.state.profile.get() !== TARGET) return
+      if (!r || !r.ok || !r.conversations) throw new Error(`409: ${JSON.stringify(r || {})}`)
+      setSt(r.conversations); setDraft(r.conversations.choice || null); setError(null); setHidden(false)
+    } catch (err) {
+      if (n !== generation.current || host.state.profile.get() !== TARGET) return
+      const x = parseRestError(err)
+      setHidden(x.status === 404 || x.code === 'needs_conversations')
+      setError(x.code || 'unreachable'); setSt(null); setDraft(null)
+    }
+  }, [ctx])
+  useEffect(() => {
+    setSt(null); setDraft(null); setReview(false); setMessage(''); setHidden(false)
+    if (profile === TARGET) load()
+    return () => { generation.current++ }
+  }, [profile, load])
+  if (profile !== TARGET || hidden) return null
+  const wrap = (...kids) => e('section', { className: 'rc', role: 'region', 'aria-label': 'Ruby Conversations' },
+    e('section', { className: 'rc-card' }, e('h2', null, 'Conversations'), ...kids))
+  if (error) return wrap(e('p', { role: 'alert' }, 'Conversation settings could not be read. Their state is unknown; nothing can be changed here.'),
+    e('button', { onClick: load }, 'Retry conversations'))
+  if (!st) return wrap(e('p', null, 'Reading conversation settings…'))
+  if (!st.configured) return wrap(e('p', null, 'Conversation scanning is not configured. Set up scan.json locally first; this page does not start a scan.'))
+  const locked = busy || review
+  const change = (kind, name, on) => {
+    if (locked) return
+    setDraft(d => ({ ...d, [kind]: { ...d[kind], [name]: on } })); setMessage('')
+  }
+  const changed = JSON.stringify(draft) !== JSON.stringify(st.choice)
+  const save = async () => {
+    if (busy || !review || host.state.profile.get() !== TARGET) return
+    setBusy(true)
+    const n = generation.current
+    let text = 'Saved. Applies to the next scan.'
+    try {
+      const r = await ctx.rest('/conversations/save', { method: 'POST', body: { target_profile: TARGET, revision: st.revision, choice: draft } })
+      if (!r || !r.ok || !r.saved) text = 'Ruby could not confirm that the choices were saved. Read the current settings before trying again.'
+    } catch { text = 'Ruby could not confirm that the choices were saved. Read the current settings before trying again.' }
+    if (n !== generation.current || host.state.profile.get() !== TARGET) return
+    setReview(false); await load(); setBusy(false); setMessage(text)
+  }
+  const switchRow = (label, name, on, disabled, run) => e('label', { key: name, style: { display: 'block', margin: '8px 0' } },
+    e('input', { type: 'checkbox', checked: !!on, disabled: locked || disabled, 'aria-label': label, onChange: ev => run(ev.target.checked) }), ' ', name)
+  const apps = [...new Set([...st.apps.map(a => a.name), ...Object.keys(draft.apps)])].sort()
+  return wrap(
+    e('p', null, st.enabled ? 'Choose the assistant conversations Ruby reads. This never reads chats without a Hermes assistant.' : 'Scheduled conversation scanning is off in scan.json. These choices do not turn it on.'),
+    switchRow('Read direct chats from every app', 'Read direct chats from every app', draft.mode === 'direct', false,
+      on => { if (!locked) { setDraft(d => ({ ...d, mode: on ? 'direct' : 'legacy' })); setMessage('') } }),
+    e('p', { className: 'rc-muted' }, draft.mode === 'direct' ? 'New apps are included automatically when Hermes saves the chat as direct. In groups Ruby reads only the messages Hermes saved as sent by you (the person in your direct chat with the assistant in the same app) and the assistant’s replies to them. Older group messages saved without who wrote them are skipped.' : 'Your previous app and group settings are kept. Select the new choice above to include direct chats from every app and, in groups, only the messages Hermes saved as sent by you.'),
+    e('h3', null, 'Profiles'),
+    ...st.profiles.map(p => switchRow(`Read profile ${p.name}`, `${p.name} · ${p.lane.toUpperCase()}`, draft.profiles[p.name] ?? p.enabled, !p.available,
+      on => change('profiles', p.name, on))),
+    e('p', { className: 'rc-muted' }, 'WORK profiles stay protected. Profiles disabled in the older settings must be enabled there first. Extra profiles are declared in scan.json.'),
+    e('h3', null, 'Apps'),
+    ...apps.map(name => switchRow(`Read app ${name}`, name, draft.apps[name] ?? (draft.mode === 'direct' || st.apps.find(a => a.name === name)?.enabled),
+      draft.mode !== 'direct' && !st.apps.find(a => a.name === name)?.enabled, on => change('apps', name, on))),
+    e('label', null, 'Another app’s saved name ', e('input', { value: appName, disabled: locked, 'aria-label': 'Another app name',
+      onChange: ev => { if (!locked) setAppName(ev.target.value) } })),
+    e('button', { disabled: locked || !/^[a-z][a-z0-9_-]{0,63}$/.test(appName), onClick: () => { if (!locked) { change('apps', appName, false); setAppName('') } } }, 'Switch off this app'),
+    e('h3', null, 'Skipped in the last scan'),
+    e('p', { className: 'rc-muted' }, 'Counts cover only that scan’s bounded window, not all history. One conversation can be counted again in a later scan. No messages or other people’s names are shown.'),
+    !st.counts_available ? e('p', null, 'No count report yet. The next scan after choosing the new mode reports its reasons.')
+      : e('ul', null, ...Object.entries(st.skipped).flatMap(([p, counts]) => Object.entries(counts).map(([reason, count]) =>
+        e('li', { key: `${p}:${reason}` }, `${p}: ${count} — ${CONVERSATION_SKIP_TEXT[reason] || 'Skipped'}`)))),
+    review ? e('div', { role: 'group', 'aria-label': 'Review conversation choices' },
+      e('p', null, `Use ${draft.mode === 'direct' ? 'direct chats from every app' : 'the previous reading mode'} with the choices shown above? Changes apply to the next scan. In direct mode, group messages are read only when Hermes saved them as sent by you. Existing age and volume limits still apply; switching scope may reread recent chats, never months of history.`),
+      e('button', { disabled: busy, onClick: save }, 'Yes, save conversation choices'),
+      e('button', { disabled: busy, onClick: () => setReview(false) }, 'Cancel conversation changes'))
+      : e('button', { disabled: !changed || busy, onClick: () => setReview(true) }, 'Review conversation changes'),
+    message ? e('p', { role: 'status' }, message) : null)
+}
+
 export function ControlsRoot({ ctx }) {
   const profile = useValue(host.state.profile)
   const [tab, setTab] = useState('home')       // the place asked for; the place shown falls back to Home
@@ -3296,7 +3392,7 @@ export function ControlsRoot({ ctx }) {
     : shownSub === 'routines' && live5 ? e(NightIdeas, { key: 'night', night, stale: !!v5.stale }) : null,
     onPrep ? null : v5Panel(shownSub === 'routines' ? 'ideas' : 'goals'), settings]
     : shown === 'style' ? [settings, v5Panel('steering')]
-      : shown === 'setup' ? [live5 ? e(StartSetup, { key: 'start', start }) : null, v5Panel('activity'), livePv ? e(ProvidersPanel, { key: 'pv', ctx, p: pvs.p, stale: pvs.stale || null, reload: loadPv }) : null, settings]
+      : shown === 'setup' ? [e(CollectorsSetupSection, { key: 'collectors-setup', ctx }), live5 && v5.desc?.conversations_contract?.schema === 'ruby-controls/v5-conversations' ? e(ConversationsPanel, { key: 'conversations', ctx }) : null, live5 ? e(StartSetup, { key: 'start', start }) : null, v5Panel('activity'), livePv ? e(ProvidersPanel, { key: 'pv', ctx, p: pvs.p, stale: pvs.stale || null, reload: loadPv }) : null, settings]
         : [hosted && live5 ? e(StartHome, { key: 'start', start, go }) : null, settings]
   return e('div', hosted ? { className: 'rc-shell', 'data-view': shown, 'data-sub': shownSub || undefined } : {}, bar, head, subBar, off,
     e('div', { className: 'rc-place', 'data-place': shown }, kids.filter(Boolean)))
@@ -5873,22 +5969,53 @@ const cStamp = (x) => {
   return `${d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}, ${t12(`${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`)}`
 }
 
+// Issue #39: Ruby's own reader for Apple Calendar and Reminders (macOS's calendar framework, no extra app). Only a
+// Ruby that reports `reader` gets these rows; an older view keeps the Almanac card exactly as it was.
+const BUILTIN_PERMISSION = 'Access not checked. This page reads settings only. Before Ruby can read Calendar or Reminders, macOS must allow it: run `rubyctl.py apple setup` once in Terminal. macOS then asks whether osascript may access them; osascript is the Apple program Hermes runs its background checks under. If you said no, open System Settings > Privacy & Security > Calendars (and Reminders) and turn on osascript.'
+const BUILTIN_SOURCES = {
+  calendar: 'Ruby reads event titles, times and locations from Apple Calendar, plus calendar and account labels. Every date of a repeating event is included.',
+  reminders: 'Ruby reads open reminder titles, lists and due dates from Apple Reminders. Notes are not read.'
+}
+function readerRow(a, locked, review, slot) {
+  const builtin = a.reader === 'builtin'
+  const other = builtin ? 'almanac' : 'builtin'
+  const ready = other === 'builtin' ? a.builtin === 'available' : a.availability === 'detected'
+  const action = other === 'builtin' ? 'Use the built-in reader' : 'Use Almanac instead'
+  const desc = builtin
+    ? 'Built-in: Ruby reads Calendar and Reminders itself, with macOS\u2019s own calendar framework. No extra app is needed.'
+    : 'Almanac: Ruby asks the Almanac app. The built-in reader needs no extra app; Almanac is needed only for Apple Maps travel times.'
+  return e('div', { key: 'reader', className: 'rc-c-item', role: 'group', 'aria-label': 'Reader', 'data-rc': 'almanac-reader' },
+    cRowHead('Reader', desc,
+      cPill(builtin ? 'Built-in' : 'Almanac', 'ok', 'almanac-reader-state'),
+      ready && a.availability !== 'custom' ? e('button', { type: 'button', 'data-rc': 'almanac-reader-turn', 'aria-label': action, disabled: locked,
+        onClick: () => review('reader', { reader: other }, action, other === 'builtin' ? 'Ruby now uses the built-in reader.' : 'Ruby now uses Almanac.',
+          'almanac-reader', other === 'builtin' ? BUILTIN_PERMISSION : ALMANAC_PERMISSION) }, `${action}\u2026`) : null),
+    slot('almanac-reader'))
+}
+
 function almanacCard(a, locked, review, slot) {
   if (!a) return null
   const status = Object.hasOwn(ALMANAC_STATUS, a.availability) ? ALMANAC_STATUS[a.availability] : ALMANAC_STATUS.unavailable
-  return e('section', { className: 'rc-card rc-span', 'aria-label': 'Almanac', 'data-rc': 'provider-almanac' },
-    e('h2', null, 'Almanac'),
-    e('p', { 'data-rc': 'almanac-intro' }, status, ' Ruby only reads from it.'),
-    cFold('More about this', 'almanac-more', e('p', { className: 'rc-muted', 'data-rc': 'almanac-permission' }, ALMANAC_PERMISSION), e('p', { className: 'rc-muted' }, ALMANAC_MORE)),
-    e('div', { className: 'rc-c-rows' }, ...ALMANAC_SOURCES.map(([source, title, detail]) => {
+  const chosen = a.reader === 'builtin' || a.reader === 'almanac'
+  const builtin = a.reader === 'builtin'
+  return e('section', { className: 'rc-card rc-span', 'aria-label': chosen ? 'Apple Calendar and Reminders' : 'Almanac', 'data-rc': 'provider-almanac' },
+    e('h2', null, chosen ? 'Apple Calendar and Reminders' : 'Almanac'),
+    e('p', { 'data-rc': 'almanac-intro' }, builtin ? 'Ruby reads them itself, with macOS\u2019s own calendar framework.' : status, ' Ruby only reads from it.'),
+    cFold('More about this', 'almanac-more', e('p', { className: 'rc-muted', 'data-rc': 'almanac-permission' }, builtin ? BUILTIN_PERMISSION : ALMANAC_PERMISSION),
+      chosen && !builtin ? e('p', { className: 'rc-muted', 'data-rc': 'almanac-builtin-permission' }, BUILTIN_PERMISSION) : null,
+      e('p', { className: 'rc-muted' }, ALMANAC_MORE)),
+    e('div', { className: 'rc-c-rows' }, chosen ? readerRow(a, locked, review, slot) : null, ...ALMANAC_SOURCES.map(([source, title, almanacDetail]) => {
+      const own = builtin && source !== 'travel'
+      const detail = own ? BUILTIN_SOURCES[source] : almanacDetail
       const row = a.sources?.[source]
       const on = row?.enabled === true
       const cascade = on && source === 'calendar' && a.sources.travel?.enabled === true
       // Refusals apply to turning on only. A saved source can be removed even if Almanac is gone.
-      const blocked = !on && (row?.enabled !== false || row.block !== null || a.availability !== 'detected')
+      const ready = own ? a.builtin === 'available' : a.availability === 'detected'
+      const blocked = !on && (row?.enabled !== false || row.block !== null || !ready)
       const held = on && source === 'reminders' && row.block === 'tasks_conflict'
       const reason = Object.hasOwn(ALMANAC_BLOCK, row?.block) ? ALMANAC_BLOCK[row.block] : ALMANAC_BLOCK.unavailable
-      const action = `Turn ${on ? 'off' : 'on'} Almanac ${title}`
+      const action = own ? `Turn ${on ? 'off' : 'on'} ${title}` : `Turn ${on ? 'off' : 'on'} Almanac ${title}`
       const where = `almanac-${source}`
       const state = row?.block === 'settings_invalid' ? 'Unknown' : held ? 'Configured' : on ? 'On' : row?.enabled === false ? 'Off' : 'Unknown'
       // A button, not a switch: a press only asks. Ruby previews the change in the review that opens under it, and
@@ -5898,8 +6025,8 @@ function almanacCard(a, locked, review, slot) {
           cPill(state, state === 'On' ? 'ok' : state === 'Off' ? 'none' : 'warn', 'almanac-state'),
           e('button', { type: 'button', 'data-rc': 'almanac-turn', 'aria-label': action, disabled: locked || blocked,
             onClick: () => review('almanac', { source, enabled: !on },
-              cascade ? 'Turn off Almanac Calendar and Almanac Travel' : action,
-              cascade ? 'Almanac Calendar and Travel turned off.' : `Almanac ${title} turned ${on ? 'off' : 'on'}.`, where, on ? null : ALMANAC_PERMISSION) },
+              cascade ? `Turn off ${own ? '' : 'Almanac '}Calendar and Almanac Travel` : action,
+              cascade ? `${own ? '' : 'Almanac '}Calendar and Travel turned off.` : `${own ? '' : 'Almanac '}${title} turned ${on ? 'off' : 'on'}.`, where, on ? null : own ? BUILTIN_PERMISSION : ALMANAC_PERMISSION) },
           on ? 'Turn off\u2026' : 'Turn on\u2026')),
         cascade ? e('p', { className: 'rc-muted' }, 'Turning off Calendar also turns off Almanac Travel.') : null,
         held ? e('p', { className: 'rc-muted' }, 'A saved Hermes task choice may be holding Reminders. Ruby may not read them even though they are configured.') : null,
@@ -6487,6 +6614,215 @@ export function ProvidersPanel({ ctx, p, stale = null, reload }) {
         e(TickTickSection, { key: 'ticktick', ctx, refresh: p, locked }), ...PROVIDER_ROLES.slice(1).map(item),
         e(NoticesSection, { key: 'notices', ctx, refresh: p, stale, messages: p.roles.messages }))),
     almanacCard(p.almanac, locked, review, slot))
+}
+
+
+
+// Optional route: no city lookup until Search is pressed, no automatic save.
+export function CollectorsSetupSection({ ctx }) {
+  const [view, setView] = useState(null)
+  const [busy, setBusy] = useState(false)
+  const [message, setMessage] = useState('Checking collector settings…')
+  const [query, setQuery] = useState('')
+  const [places, setPlaces] = useState([])
+  const [place, setPlace] = useState(null)
+  const [unit, setUnit] = useState('fahrenheit')
+  const [weatherOn, setWeatherOn] = useState(false)
+  const [path, setPath] = useState('')
+  const [billsOn, setBillsOn] = useState(false)
+  const [offer, setOffer] = useState(null)     // a strict firewall's declaration Ruby offered: { op, declare }
+  const seq = useRef(0)
+  // The shared revision always moves on; only the saved source's draft is rebased (`only`), so an unsaved draft of
+  // the other source is kept. The first load fills both.
+  function accept(v, only) {
+    if (v?.contract !== 'ruby-collectors-setup/v1' || !v.weather || !v.bills || typeof v.revision !== 'string') return false
+    setView(v)
+    if (only !== 'bills') {
+      setUnit(v.weather.temperature_unit); setWeatherOn(v.weather.enabled)
+      setPlace(v.weather.lat == null || v.weather.lon == null ? null : { lat: v.weather.lat, lon: v.weather.lon, label: v.weather.city || 'Saved coordinates' })
+    }
+    if (only !== 'weather') { setPath(v.bills.path); setBillsOn(v.bills.enabled) }
+    return true
+  }
+  useEffect(() => {
+    const id = ++seq.current
+    ctx.rest('/collectors-setup').then(v => {
+      if (id !== seq.current) return
+      setMessage(accept(v) ? '' : 'Weather and bills setup is unavailable. Existing settings have not been changed.')
+    }).catch(() => { if (id === seq.current) setMessage('Weather and bills setup is unavailable. Existing settings have not been changed.') })
+    return () => { ++seq.current }
+  }, [ctx])
+  async function search() {
+    if (busy || !view) return
+    setBusy(true); setMessage(''); setPlaces([]); setPlace(null)
+    try {
+      const v = await ctx.rest('/collectors-setup', { method: 'POST', body: { target_profile: TARGET, op: 'search', query } })
+      if (v?.contract !== 'ruby-collectors-setup/v1' || !Array.isArray(v.places)) throw new Error()
+      setPlaces(v.places); setMessage(v.places.length ? 'Choose the right place below. Nothing is saved yet.' : 'No matching cities. Try a nearby city or a different spelling.')
+    } catch { setMessage('City search could not be completed. Nothing was saved.') }
+    finally { setBusy(false) }
+  }
+  // `declare`: only the declaration Ruby offered for this source, sent after the person pressed its own button.
+  async function save(op, declare) {
+    if (busy || !view || (op === 'weather' && !place)) return
+    setBusy(true); setMessage(''); setOffer(null)
+    const fields = op === 'weather' ? { lat: place.lat, lon: place.lon, city: place.label, temperature_unit: unit, enabled: weatherOn }
+      : { path, enabled: billsOn }
+    try {
+      const v = await ctx.rest('/collectors-setup', { method: 'POST', body: { target_profile: TARGET, op, revision: view.revision, ...fields, ...(declare ? { declare } : {}) } })
+      if (!accept(v, op)) {
+        if (v?.code === 'collectors_invalid') {
+          setMessage(v.message || 'Settings were refused. Check your selection.')
+          if (!declare && v.declare && typeof v.declare.source === 'string' && typeof v.declare.environment === 'string') setOffer({ op, declare: v.declare })
+          return
+        }
+        throw new Error()
+      }
+      setMessage('Saved. Scheduled reads use this choice. No bill contents were changed.')
+    } catch {
+      setView(null); setMessage('Could not confirm the save. Reopen Setup to read the latest settings before trying again.')
+    } finally { setBusy(false) }
+  }
+  const disabled = busy || !view
+  return e('section', { className: 'rc-card', 'aria-label': 'Weather and bills setup' },
+    e('h3', null, 'Weather and bills'),
+    e('p', { role: 'status' }, message),
+    offer ? e('div', { 'data-rc': 'collectors-declare' },
+      e('p', null, `Your settings have a strict firewall that does not name ${offer.declare.source}. Ruby can declare ${offer.declare.source} as ${offer.declare.environment} data and save your ${offer.op} choice with it, in one step. Nothing else in the firewall changes.`),
+      e('button', { type: 'button', disabled: busy, onClick: () => save(offer.op, offer.declare) }, `Declare ${offer.declare.source} as ${offer.declare.environment} data and save`)) : null,
+    e('fieldset', { disabled }, e('legend', null, 'Weather · Open-Meteo'),
+      e('p', null, 'Search sends only the city name to Open-Meteo. Saving permits scheduled forecast reads for the selected coordinates. No account is needed.'),
+      e('label', null, 'City name', e('input', { value: query, maxLength: 100, onChange: ev => { if (!disabled) { setQuery(ev.target.value); setPlaces([]); setPlace(null) } } })),
+      e('button', { type: 'button', disabled: disabled || query.trim().length < 2, onClick: search }, 'Search cities'),
+      ...places.map((p, i) => e('label', { key: i }, e('input', { type: 'radio', name: 'weather-city', checked: place === p, onChange: () => { if (!disabled) setPlace(p) } }), `${p.label} (${p.lat}, ${p.lon})`)),
+      place ? e('p', null, `Selected: ${place.label}`) : null,
+      e('label', null, 'Temperature unit', e('select', { value: unit, onChange: ev => { if (!disabled) setUnit(ev.target.value) } },
+        e('option', { value: 'fahrenheit' }, 'Fahrenheit (°F)'), e('option', { value: 'celsius' }, 'Celsius (°C)'))),
+      e('label', null, e('input', { type: 'checkbox', checked: weatherOn, onChange: ev => { if (!disabled) setWeatherOn(ev.target.checked) } }), 'Read weather on scheduled runs'),
+      e('button', { type: 'button', disabled: disabled || !place, onClick: () => save('weather') }, 'Save weather')),
+    e('fieldset', { disabled }, e('legend', null, 'Bills file'),
+      e('p', null, 'Choose a local bills-register/v1 Markdown file. Ruby checks it before saving and only reads it; no bank or biller connection.'),
+      e('label', null, 'Bills file path', e('input', { value: path, onChange: ev => { if (!disabled) setPath(ev.target.value) } })),
+      e('label', null, e('input', { type: 'checkbox', checked: billsOn, onChange: ev => { if (!disabled) setBillsOn(ev.target.checked) } }), 'Read bills on scheduled runs'),
+      e('button', { type: 'button', disabled: disabled || (billsOn && !path), onClick: () => save('bills') }, 'Save bills')))
+}
+
+// Issue #40: Setup › Notes. GET /notes-setup -> { contract: 'ruby-notes-setup/v1', revision, apps: [{ kind, label,
+// enabled, how, location_key, location, folders, unmapped_lane }], not_possible: [{ kind, label, why }] }. POST
+// /notes-setup { target_profile, op: 'preview', kind, folders, unmapped_lane, location } -> { rows: [{ folder, treated }],
+// other, no_folder, listed, more } (reads only the chosen folder on this computer), and { ..., op: 'save', enabled,
+// revision } -> the refreshed status. A save is offered only for the exact draft the preview showed. No field here is a
+// password, token or address: sign-ins stay in Hermes (hermes -p ruby mcp login <server>).
+export const NOTES_LANES = ['personal', 'business', 'work', 'ignore']
+const NOTES_LANE_TEXT = { personal: 'Personal', business: 'Business', work: 'Work', ignore: 'Not read' }
+const NOTES_WHERE = { vault: 'Notes folder on this computer', export_dir: 'Unzipped Google Takeout folder', server: 'Hermes MCP server name',
+  key_file: 'Key file from your administrator (its path on this computer; Ruby never shows or copies it)' }
+const notesStatus = (v) => v && v.contract === 'ruby-notes-setup/v1' && Array.isArray(v.apps) && /^[0-9a-f]{64}$/.test(v.revision || '') ? v : null
+
+export function NotesSetup({ ctx }) {
+  const [status, setStatus] = useState(undefined)
+  const [open, setOpen] = useState(null)
+  const [tick, setTick] = useState(0)
+  useEffect(() => {
+    let live = true
+    ctx.rest('/notes-setup').then((v) => { if (live) setStatus(notesStatus(v)) }, () => { if (live) setStatus(null) })
+    return () => { live = false }
+  }, [ctx, tick])
+  const [note, setNote] = useState(null)
+  const done = (view, said) => { setStatus(notesStatus(view)); setOpen(null); setNote(said || null) }
+  return e('section', { className: 'rc-card rc-span', 'aria-label': 'Notes', 'data-rc': 'notes' },
+    e('h2', null, 'Notes'),
+    e('p', { className: 'rc-muted' }, 'Ruby only reads notes; she never changes them. Notes without a folder count as work, and work notes are never sent to a Hermes model.'),
+    status === undefined ? e('p', { role: 'status' }, 'Checking…') : null,
+    status === null ? e('p', { role: 'status', 'data-rc': 'notes-unavailable' }, 'Notes settings are unavailable here. Check that Ruby and Controls are up to date.') : null,
+    status && status.all_off ? e('p', { role: 'status', 'data-rc': 'notes-all-off' }, status.all_off_why || 'Notes are switched off for every notes app.') : null,
+    note ? e('p', { role: 'status', 'data-rc': 'notes-saved' }, note) : null,
+    status ? e('div', { className: 'rc-c-rows' },
+      ...status.apps.map((app) => e(NotesApp, { key: app.kind, ctx, app, revision: status.revision, open: open === app.kind,
+        toggle: () => setOpen(open === app.kind ? null : app.kind), done, reload: () => setTick((n) => n + 1) })),
+      ...(status.not_possible || []).map((np) => e('div', { key: np.kind, className: 'rc-c-item', role: 'group', 'aria-label': np.label, 'data-rc': `notes-${np.kind}` },
+        cRowHead(np.label, np.why, cPill('Not possible', 'none', 'notes-state'))))) : null)
+}
+
+function NotesApp({ ctx, app, revision, open, toggle, done, reload }) {
+  const [draft, setDraft] = useState(() => ({ location: app.location || '', unmapped: app.unmapped_lane || 'work', mailbox: app.mailbox || '',
+    rows: Object.entries(app.folders || {}).map(([folder, lane]) => ({ folder, lane })) }))
+  const labels = app.labels !== false            // Google Keep for Workspace: Google's API gives no labels
+  const asksMailbox = 'mailbox' in app
+  const [shown, setShown] = useState(null)
+  const [error, setError] = useState(null)
+  const [busy, setBusy] = useState(false)
+  const [confirmed, setConfirmed] = useState(false)   // all notes off: the person confirmed which apps stay off
+  const [offer, setOffer] = useState(null)           // a strict firewall's declaration Ruby offered
+  const where = app.location_key
+  const folders = {}
+  for (const r of draft.rows) if (r.folder.trim()) folders[r.folder.trim()] = r.lane
+  const body = { kind: app.kind, folders, unmapped_lane: draft.unmapped, location: where ? draft.location.trim() : null,
+    ...(asksMailbox ? { mailbox: draft.mailbox.trim() } : {}) }
+  const key = JSON.stringify(body)
+  const edit = (f) => { setDraft((d) => f({ ...d, rows: d.rows.map((r) => ({ ...r })) })); setShown(null); setError(null); setConfirmed(false); setOffer(null) }
+  async function send(op, extra) {
+    setBusy(true); setError(null); setOffer(null)
+    try {
+      return await ctx.rest('/notes-setup', { method: 'POST', body: { target_profile: TARGET, op, ...body, ...extra } })
+    } catch (err) {
+      const why = parseRestError(err)
+      setError(why.code === 'notes_invalid' && why.message ? why.message : 'Could not reach Ruby. Nothing was changed.')
+      if (op === 'save' && !extra.declare && why.declare && typeof why.declare.source === 'string' && typeof why.declare.environment === 'string') setOffer({ enabled: extra.enabled, declare: why.declare })
+      if (op === 'save') reload()
+      return null
+    } finally { setBusy(false) }
+  }
+  async function preview() { const pv = await send('preview', {}); if (pv && Array.isArray(pv.rows)) { setShown({ key, pv }); setConfirmed(false) } }
+  // All notes off: the save names exactly the apps the preview listed (`confirm_off`); they stay off.
+  const wake = (ready) => ready && shown.pv.all_off && Array.isArray(shown.pv.wake) ? shown.pv.wake : null
+  async function save(enabled, declare) {
+    const list = enabled ? wake(shown && shown.key === key) : null
+    const v = await send('save', { enabled, revision, ...(list ? { confirm_off: list.map((w) => w.kind) } : {}), ...(declare ? { declare } : {}) })
+    if (v) done(v, enabled && list ? `${app.label} is on. Notes are on again for ${app.label} only` + (list.length ? `; ${list.map((w) => w.label).join(', ')} stay off.` : '.') : null)
+  }
+  const ready = shown && shown.key === key
+  const held = ready && shown.pv.all_off
+  const laneSelect = (value, onChange, label) => e('select', { value, 'aria-label': label, disabled: busy, onChange: (ev) => onChange(ev.target.value) },
+    ...NOTES_LANES.map((l) => e('option', { key: l, value: l }, NOTES_LANE_TEXT[l])))
+  return e('div', { className: 'rc-c-item', role: 'group', 'aria-label': app.label, 'data-rc': `notes-${app.kind}` },
+    cRowHead(app.label, app.how, cPill(app.enabled ? 'On' : app.held ? 'Off: notes are switched off for every app' : 'Off', app.enabled ? 'ok' : 'none', 'notes-state'),
+      cChangeButton(open, app.label, 'notes-change', toggle)),
+    open ? e('div', { className: 'rc-c-picker', 'data-rc': 'notes-setup' },
+      where ? e('label', { className: 'rc-row' }, NOTES_WHERE[where],
+        e('input', { type: 'text', value: draft.location, maxLength: 1000, disabled: busy, 'data-rc': 'notes-location',
+          onChange: (ev) => { const v = ev.target.value; edit((d) => ({ ...d, location: v })) } })) : null,
+      asksMailbox ? e('label', { className: 'rc-row' }, 'Google Workspace email address to read (one)',
+        e('input', { type: 'email', value: draft.mailbox, maxLength: 254, disabled: busy, 'data-rc': 'notes-mailbox',
+          onChange: (ev) => { const v = ev.target.value; edit((d) => ({ ...d, mailbox: v })) } })) : null,
+      labels ? e('fieldset', { className: 'rc-options' }, e('legend', null, 'Folders, notebooks or labels'),
+        ...draft.rows.map((r, i) => e('div', { key: String(i), className: 'rc-row' },
+          e('input', { type: 'text', value: r.folder, maxLength: 200, disabled: busy, 'aria-label': 'Folder name', 'data-rc': 'notes-folder',
+            onChange: (ev) => { const v = ev.target.value; edit((d) => { d.rows[i].folder = v; return d }) } }),
+          laneSelect(r.lane, (v) => edit((d) => { d.rows[i].lane = v; return d }), 'How it is treated'),
+          e('button', { type: 'button', disabled: busy, onClick: () => edit((d) => { d.rows.splice(i, 1); return d }) }, 'Remove'))),
+        e('button', { type: 'button', disabled: busy, 'data-rc': 'notes-add', onClick: () => edit((d) => { d.rows.push({ folder: '', lane: 'personal' }); return d }) }, 'Add a folder')) : null,
+      labels ? e('label', { className: 'rc-row' }, 'Every other folder', laneSelect(draft.unmapped, (v) => edit((d) => ({ ...d, unmapped: v })), 'Every other folder')) : null,
+      e('div', { className: 'rc-row' }, e('button', { type: 'button', disabled: busy, 'data-rc': 'notes-preview', onClick: preview }, 'Show what Ruby will read')),
+      error ? e('p', { role: 'alert', 'data-rc': 'notes-error' }, error) : null,
+      ready ? e('div', { 'data-rc': 'notes-shown' },
+        e('p', null, shown.pv.listed ? 'Ruby will read these folders like this:' : labels ? 'Ruby cannot list this app\u2019s folders before it is connected. These rules apply:' : 'This app gives Ruby no folders or labels. These rules apply:'),
+        typeof shown.pv.allowing === 'string' ? e('p', { 'data-rc': 'notes-allowing' }, shown.pv.allowing) : null,
+        e('ul', null, ...shown.pv.rows.map((r) => e('li', { key: r.folder }, `${r.folder}: ${r.treated}`)),
+          labels ? e('li', { key: '_other' }, `Every other folder: ${shown.pv.other}`) : null,
+          shown.pv.no_folder ? e('li', { key: '_none' }, labels ? `Notes without a folder: ${shown.pv.no_folder}` : `Every note: ${shown.pv.no_folder}`) : null),
+        shown.pv.more ? e('p', { className: 'rc-muted' }, 'More folders are treated the same way as “Every other folder” or their parent.') : null,
+        held ? e('div', { 'data-rc': 'notes-wake' },
+          e('p', null, `Notes are switched off for every app. Turning on ${app.label} turns notes back on for ${app.label} only.`),
+          (shown.pv.wake || []).length ? e('p', null, `These apps have saved settings and are saved as off in the same step: ${shown.pv.wake.map((w) => w.label).join(', ')}.`) : null,
+          e('label', { className: 'rc-row' }, e('input', { type: 'checkbox', checked: confirmed, disabled: busy, 'data-rc': 'notes-confirm-off', onChange: (ev) => setConfirmed(ev.target.checked) }),
+            `Turn on ${app.label} only`)) : null,
+        e('div', { className: 'rc-row' },
+          e('button', { type: 'button', 'data-kind': 'primary', disabled: busy || (held && !confirmed), 'data-rc': 'notes-save', onClick: () => save(true) }, app.enabled ? 'Save these settings' : `Turn on ${app.label}`))) : null,
+      offer ? e('div', { 'data-rc': 'notes-declare' },
+        e('p', null, `Your settings have a strict firewall that does not name ${offer.declare.source}. Ruby can declare ${offer.declare.source} as ${offer.declare.environment} data and save ${app.label} with it, in one step. Nothing else in the firewall changes.`),
+        e('button', { type: 'button', disabled: busy, 'data-rc': 'notes-declare-save', onClick: () => save(offer.enabled, offer.declare) }, `Declare ${offer.declare.source} as ${offer.declare.environment} data and save`)) : null,
+      app.enabled ? e('div', { className: 'rc-row' }, e('button', { type: 'button', disabled: busy, 'data-rc': 'notes-off', onClick: () => save(false) }, `Turn off ${app.label}`)) : null) : null)
 }
 
 // Independent of the editable task manager. This row changes only Ruby's read consent.

@@ -26,7 +26,7 @@ pytestmark = pytest.mark.skipif(not HAS_HERMES, reason="installed Hermes not pre
 def w(tmp_path, monkeypatch):
     world = InstalledWorld(tmp_path, monkeypatch)
     r = world.install_hands()
-    assert r.returncode == 0 and "VERIFY OK" in r.stdout, r.stdout + r.stderr
+    assert r.returncode == 0 and "SETUP INCOMPLETE" in r.stdout, r.stdout + r.stderr
     return world
 
 

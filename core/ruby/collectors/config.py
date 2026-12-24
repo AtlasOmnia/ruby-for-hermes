@@ -25,10 +25,23 @@ LABEL_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 &-]{0,23}$")  # = ruby.validate.L
 SCHEMA = "ruby-collectors/v1"
 FILE_NAME = "collectors.json"
 SOURCES = ("calendar", "travel", "todoist", "reminders", "weather", "bills", "mail")
+APPLE_READERS = ("builtin", "almanac")   # ``builtin`` = ruby.collectors.apple_events (macOS, no extra app)
 
 DEFAULT_TIMEOUTS = {"default": 20, "calendar": 35, "travel": 30, "todoist": 20, "reminders": 35, "weather": 20,
-                    "bills": 5, "mail": 10, "notes_obsidian": 10, "notes_apple": 30}
-NOTES_KINDS = {"obsidian": "notes_obsidian", "apple": "notes_apple"}  # ``notes.<kind>`` -> snapshot source
+                    "bills": 5, "mail": 10, "notes_obsidian": 10, "notes_apple": 30, "notes_notion": 45,
+                    "notes_evernote": 45, "notes_keep": 10, "notes_keepworkspace": 30}
+# ``notes.<kind>`` -> snapshot source. Issue #40: notion / evernote / keep follow the notes contract
+# (``collectors.notes_contract``); so does any other kind whose section says ``"contract": "ruby-notes/v1"``.
+NOTES_KINDS = {"obsidian": "notes_obsidian", "apple": "notes_apple", "notion": "notes_notion",
+               "evernote": "notes_evernote", "keep": "notes_keep", "keepworkspace": "notes_keepworkspace"}
+NOTES_CONTRACT = "ruby-notes/v1"            # = notes_contract.CONTRACT (kept literal: Controls runs this file alone)
+NOTES_KIND_RE = re.compile(r"[a-z][a-z0-9]{1,23}", re.ASCII)            # = notes_contract.KIND_RE
+NOTES_SOURCE_RE = re.compile(r"notes_[a-z][a-z0-9]{1,23}", re.ASCII)    # = notes_contract.SOURCE_RE
+NOTES_MCP = ("notes_notion", "notes_evernote")
+NOTES_NOT_POSSIBLE = {
+    "onenote": "notes.onenote: OneNote cannot be connected: Microsoft offers no OneNote connection Hermes can use "
+               "(see docs/NOTES.md). Export the notebooks to Markdown and read that folder instead.",
+}
 
 DEFAULTS = {
     "calendar": {"lanes": {}, "accounts": {}, "unmapped_lane": STRICT_LANE, "horizon_h": 24, "limit": 300},
@@ -52,10 +65,29 @@ DEFAULTS = {
     "notes_apple": {"folders": {}, "unmapped_lane": STRICT_LANE, "exclude_folders": ["Recently Deleted"],
                     "since_h": 24, "recent": 10, "limit": 50, "per_note_chars": 1500, "total_chars": 12000,
                     "scan_since_h": 720, "scan_limit": 200, "scan_total_chars": 120000, "scan_timeout_s": 150},
+    # Issue #40: every contract app (``notes_<kind>``) starts from these; the tick reads them, the learned-profile
+    # scan does not.
+    "notes_app": {"folders": {}, "unmapped_lane": STRICT_LANE, "since_h": 24, "recent": 10, "limit": 50,
+                  "per_note_chars": 1500, "total_chars": 12000},
 }
+DEFAULTS["notes_notion"] = {**DEFAULTS["notes_app"], "server": None, "limit": 20}
+DEFAULTS["notes_evernote"] = {**DEFAULTS["notes_app"], "server": None, "limit": 20}
+DEFAULTS["notes_keep"] = {**DEFAULTS["notes_app"], "export_dir": None, "max_file_bytes": 512000}
+# review revA1 F2: Google Keep for Workspace accounts, live (``collectors.notes_keep_workspace``). Only the path of the
+# administrator's service-account key and the one mailbox to read; never the key itself.
+DEFAULTS["notes_keepworkspace"] = {**DEFAULTS["notes_app"], "key_file": None, "mailbox": None}
+NOTES_APP_KEYS = {"notes_notion": ("server",), "notes_evernote": ("server",), "notes_keep": ("export_dir",
+                                                                                            "max_file_bytes"),
+                  "notes_keepworkspace": ("key_file", "mailbox")}
+NOTES_MAILBOX_RE = re.compile(r"[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9-]{1,63}(?:\.[A-Za-z0-9-]{1,63})+", re.ASCII)
+NOTES_MCP_LIMIT = 25        # each picked Notion page / Evernote note is one more read
 NOTES_INTS = ("recent", "limit", "per_note_chars", "total_chars", "max_file_bytes", "scan_limit", "scan_total_chars")
 MAPPING_KEYS = {"calendar": ("lanes", "accounts"), "todoist": ("projects",), "reminders": ("lists",),
                 "mail": ("accounts",), "notes_obsidian": ("folders",), "notes_apple": ("folders",)}
+
+
+def is_notes_source(source) -> bool:
+    return isinstance(source, str) and NOTES_SOURCE_RE.fullmatch(source) is not None
 
 
 class ConfigError(ValueError):
@@ -166,6 +198,10 @@ def parse(doc) -> dict:
     cfg["almanac"] = {"app": alm.get("app"), "bridge_dir": alm.get("bridge_dir")}
     if "json_dir" in alm:
         cfg["almanac"]["json_dir"] = _absolute_path("almanac.json_dir", alm["json_dir"])
+    if "apple_reader" in doc:   # issue #39: who reads Apple Calendar and Reminders; absent = Almanac, as before
+        if doc["apple_reader"] not in APPLE_READERS:
+            raise ConfigError(f"apple_reader must be one of {list(APPLE_READERS)}")
+        cfg["apple_reader"] = doc["apple_reader"]
     labels = doc.get("lane_labels", {})
     if not isinstance(labels, dict) or set(labels) - {"work"}:
         raise ConfigError("lane_labels must be an object with only pointer lanes (work)")
@@ -178,17 +214,23 @@ def parse(doc) -> dict:
         nd = doc["notes"]
         if not isinstance(nd, dict):
             raise ConfigError("notes must be an object")
-        unknown = {k for k in nd if not k.startswith("_")} - set(NOTES_KINDS) - {"enabled"}
+        for kind, message in NOTES_NOT_POSSIBLE.items():
+            if kind in nd:
+                raise ConfigError(message)
+        contract = {k for k, v in nd.items() if k not in NOTES_KINDS and isinstance(v, dict)
+                    and v.get("contract") == NOTES_CONTRACT and NOTES_KIND_RE.fullmatch(k)}
+        unknown = {k for k in nd if not k.startswith("_")} - set(NOTES_KINDS) - contract - {"enabled"}
         if unknown:
             raise ConfigError(f"notes: unknown kinds {sorted(unknown)} (expected {sorted(NOTES_KINDS)})")
-        for kind, source in NOTES_KINDS.items():
+        for kind in [*NOTES_KINDS, *sorted(contract)]:
             if kind in nd and nd.get("enabled", True) is not False:
-                sections[source] = nd[kind]
+                sections[NOTES_KINDS.get(kind, f"notes_{kind}")] = nd[kind]
     for source, given in sections.items():
         if not isinstance(given, dict):
             raise ConfigError(f"{source} must be an object")
         _check_connector(source, given, cfg)
-        sec = _merge(DEFAULTS[source], {k: v for k, v in given.items() if not k.startswith("_")})
+        sec = _merge(DEFAULTS.get(source) or DEFAULTS["notes_app"],
+                     {k: v for k, v in given.items() if not k.startswith("_")})
         if source == "todoist" and "base_url" in given:
             sec["base_url"] = _loopback_url("todoist.base_url", given["base_url"], trailing_slash=True)
         if source == "weather" and "base_url" in given:
@@ -199,7 +241,7 @@ def parse(doc) -> dict:
                     sec[key] = _absolute_path(f"mail.{key}", given[key])
             if "wider" in given:   # issue #28: opt-in; no key at all unless the owner wrote one
                 sec["wider"] = parse_wider(given["wider"])
-        for key in MAPPING_KEYS.get(source, ()):
+        for key in MAPPING_KEYS.get(source, ("folders",) if is_notes_source(source) else ()):
             mapping = sec.get(key)
             if not isinstance(mapping, dict):
                 raise ConfigError(f"{source}.{key} must be an object")
@@ -218,9 +260,11 @@ def parse(doc) -> dict:
             hc = osrm.get("home_coords")
             if hc is not None and not (isinstance(hc, dict) and _is_num(hc.get("lat")) and _is_num(hc.get("lon"))):
                 raise ConfigError("travel.osrm.home_coords must be {lat, lon} or null")
-        if source in NOTES_KINDS.values():
+        if is_notes_source(source):
             _check_notes(source, sec)
         if source == "weather":
+            if sec.get("temperature_unit", "fahrenheit") not in ("celsius", "fahrenheit"):
+                raise ConfigError("weather.temperature_unit must be celsius or fahrenheit")
             for k in ("lat", "lon"):
                 if sec[k] is not None and not _is_num(sec[k]):
                     raise ConfigError(f"weather.{k} must be a number or null")
@@ -238,7 +282,7 @@ def parse(doc) -> dict:
 
 def _check_notes(source: str, sec: dict) -> None:
     for k in ("since_h", "scan_since_h"):
-        if not _is_num(sec[k]) or sec[k] <= 0:
+        if k in sec and (not _is_num(sec[k]) or sec[k] <= 0):
             raise ConfigError(f"{source}.{k} must be a positive number")
     for k in NOTES_INTS:
         if k in sec and (isinstance(sec[k], bool) or not isinstance(sec[k], int) or sec[k] < 0):
@@ -252,6 +296,37 @@ def _check_notes(source: str, sec: dict) -> None:
     for k in ("timeout_s", "scan_timeout_s"):
         if k in sec and (not _is_num(sec[k]) or sec[k] <= 0):
             raise ConfigError(f"{source}.{k} must be positive seconds")
+    if source in ("notes_obsidian", "notes_apple"):
+        return
+    _check_notes_app(source, sec)
+
+
+def _check_notes_app(source: str, sec: dict) -> None:
+    """Issue #40: the contract apps' own keys. Nothing here is a password or a token: sign-ins stay in Hermes."""
+    name = "notes." + source.removeprefix("notes_")
+    if type(sec.get("enabled", True)) is not bool:
+        raise ConfigError(f"{name}.enabled must be true or false")
+    allowed = set(DEFAULTS["notes_app"]) | {"enabled", "timeout_s", *NOTES_APP_KEYS.get(source, ())}
+    if source not in NOTES_KINDS.values():
+        allowed |= {"contract", "options"}
+        if not isinstance(sec.get("options", {}), dict):
+            raise ConfigError(f"{name}.options must be an object")
+    extra = set(sec) - allowed
+    if extra:
+        raise ConfigError(f"{name}: unknown settings {sorted(extra)}")
+    if source in NOTES_MCP:
+        if sec.get("limit", 0) > NOTES_MCP_LIMIT:
+            raise ConfigError(f"{name}.limit must be at most {NOTES_MCP_LIMIT}")
+        server = sec.get("server")
+        if sec.get("enabled", True) and (not isinstance(server, str)
+                                         or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}", server)):
+            raise ConfigError(f"{name}.server must name the Hermes MCP server (letters, digits, - or _)")
+    if source == "notes_keep" and sec.get("enabled", True):
+        _absolute_path(f"{name}.export_dir", sec.get("export_dir"))
+    if source == "notes_keepworkspace" and sec.get("enabled", True):
+        _absolute_path(f"{name}.key_file", sec.get("key_file"))
+        if not isinstance(sec.get("mailbox"), str) or not NOTES_MAILBOX_RE.fullmatch(sec["mailbox"]):
+            raise ConfigError(f"{name}.mailbox must be one Google Workspace email address")
 
 
 def _is_num(v) -> bool:

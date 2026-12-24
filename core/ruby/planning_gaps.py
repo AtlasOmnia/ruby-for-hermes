@@ -206,7 +206,8 @@ def enabled_sources(ccfg: dict | None) -> tuple[str, ...]:
     from .collectors import config as collectors_config
     if not ccfg:
         return ()
-    return tuple(s for s in SOURCE_ORDER if collectors_config.enabled(ccfg, s))
+    apps = sorted(s for s in ccfg if s not in SOURCE_ORDER and collectors_config.is_notes_source(s))  # issue #40
+    return tuple(s for s in (*SOURCE_ORDER, *apps) if collectors_config.enabled(ccfg, s))
 
 
 def _coverage(rec: dict) -> list | None:

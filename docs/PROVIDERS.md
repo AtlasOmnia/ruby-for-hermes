@@ -42,7 +42,72 @@ For a parent assistant that already owns a trusted private conversation with the
   model also withdraws Ruby's model permission. Disconnecting a channel holds delivery until you
   [resume your usual messages](#inbox-notifications-through-hermes) or explicitly select another channel; it does not reactivate an older Telegram account. Disconnecting tasks holds older task settings off.
 
+## Apple Calendar and Reminders without Almanac (Mac)
+
+Ruby can read Apple Calendar and Apple Reminders on the Mac that runs it, with no extra app and no Xcode. It uses
+Apple's own calendar framework (EventKit) through `/usr/bin/osascript`, which every Mac has. It only reads: the
+script it runs contains no call that saves, removes or changes anything, and a test checks that.
+
+**Who gets it.** A setup that already uses Almanac stays on Almanac until you switch. For a new setup, the card in
+**Ruby Controls → Setup** (now titled **Apple Calendar and Reminders**) first offers **Use the built-in reader…**.
+After you confirm it, **Turn on…** works for Calendar and Reminders without Almanac. You can switch back with **Use
+Almanac instead…** when Almanac is installed. Without Controls, add `"apple_reader": "builtin"` to `collectors.json`
+(`"almanac"` or no line at all means Almanac, as before). A custom Almanac setup (app path, bridge folder or JSON
+fixtures) is never switched by the card.
+
+**Permission, once.** macOS must allow access before Ruby can read anything. In Terminal, run:
+
+```
+python rubyctl.py apple setup               # explains what will happen; asks nothing
+python rubyctl.py apple setup --ask         # asks macOS now (add calendar or reminders to ask for only one)
+```
+
+macOS shows its question for **osascript**. That is the Apple program Hermes runs its background service under on a
+Mac, and macOS keeps the permission for that program, so the answer also covers Ruby's scheduled checks. Ruby asks
+through a one-off background job started the same way (`launchctl`), waits for your answer and removes the job. If
+you already answered, macOS does not ask again: to change it, open **System Settings → Privacy & Security →
+Calendars** (or **Reminders**) and turn on full access for **osascript**. Scheduled checks never ask; they only check
+whether access is allowed.
+
+**After an update.** Updating Python doesn't change the permission, because macOS records it for osascript, not
+for Python. A Hermes update keeps it as long as Hermes keeps starting its background service under osascript, as
+Hermes 1.0 does. If your Hermes service was set up another way (for example started directly with Python), macOS
+records the permission for that program instead, and a Python update may make macOS ask again: run
+`apple setup --ask` once more. This comes from reading Hermes' service setup and one status check on a test Mac; a
+real permission question was not shown during testing.
+
+**If access is missing.** Ruby never treats that as an empty day. The check records `no_access` for Calendar or
+Reminders (a calendar Ruby can't read skips the check, as before), and `python rubyctl.py apple status` shows what the
+last scheduled check got and where to turn access on.
+
+**What Ruby reads.** The same fields as through Almanac:
+
+| Source | What Ruby reads |
+|---|---|
+| Calendar | Event IDs, titles, start and end, calendar and account names, whether it repeats, and locations, for the check's window. Every date of a repeating event is listed. A moved date appears at its new time; a date removed from a series is left out. An event whose status is cancelled is left out (Almanac lists it). All-day events keep their days, and times are given in this Mac's time zone, so an event set in another zone shows at its real time. One read covers at most four years. |
+| Reminders | Open reminders: IDs, titles, list names and due dates. Notes are not read. Check-ins use overdue and upcoming dated reminders, as before. |
+
+Each read has a time limit (`timeouts_s`, 35 seconds by default for each of Calendar and Reminders). Events and
+reminders keep the IDs Almanac gives them, so switching readers in either direction doesn't make anything look new.
+
+**Travel times.** The built-in reader has no Apple Maps. If Almanac is installed, Travel still asks Almanac for Apple
+Maps times. Without Almanac, travel uses the backup estimate from public OpenStreetMap services when `travel.osrm` is
+on in `collectors.json`: the event's location is looked up with Nominatim and a route is estimated with OSRM. Only
+personal and business locations are sent (never work), and a home starting point exists only if you set
+`osrm.home_coords`, rounded to about 1 km. These are estimates, marked as such.
+
+**For day plans.** `ruby.collectors.apple_events.read_open_reminders` returns every open reminder, with or without a
+due date, and says whether the list is complete, cut off at its limit, or failed. Check-ins don't use it.
+
+**What was tested.** Tests use invented events and a stand-in for osascript. The built-in reader was also run on one
+real Mac's calendar (one day, 30 days and a year of events) and its open reminders. Compared with Almanac over one day
+and 30 days, it returned the same events, and the same open reminders. That Mac's reminders had no due dates, so reminders with a due date were not tried on real data.
+The macOS permission question, another Mac, and a scheduled read by an installed Ruby were not tested.
+
 ## Almanac on macOS
+
+Almanac is still supported, and it is the only way to get Apple Maps travel times. If you don't need those, the
+[built-in reader](#apple-calendar-and-reminders-without-almanac-mac) needs no extra app.
 
 Open **Ruby Controls → Setup** in the Ruby profile and find the **Almanac** card, below **Connections**. This optional integration uses a separate
 `Almanac.app` on the Mac that runs Ruby, not the device displaying Controls. Ruby does not include or install it.

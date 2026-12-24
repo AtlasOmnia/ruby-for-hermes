@@ -169,8 +169,9 @@ def _path_declarations(data: Path, doc: dict) -> list[str]:
     from . import intake, scanner
     keys = [s for s in ("bills",) if isinstance(doc.get(s), dict)]
     notes = doc.get("notes")
-    if isinstance(notes, dict) and isinstance(notes.get("obsidian"), dict):
-        keys.append("notes_obsidian")
+    for kind in ("obsidian", "keep"):   # issue #40: a Google Takeout export folder is an operator path too
+        if isinstance(notes, dict) and isinstance(notes.get(kind), dict):
+            keys.append(f"notes_{kind}")
     try:
         icfg = intake.load_config(data)
     except intake.ConfigError:

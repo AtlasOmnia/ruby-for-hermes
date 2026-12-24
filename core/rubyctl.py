@@ -77,6 +77,7 @@ import hashlib
 import io
 import json
 import os
+import platform
 import re
 import shutil
 import stat
@@ -88,11 +89,14 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parent
 sys.path.insert(0, str(REPO))
 from ruby.paths import LEGACY_STATE_NAMES, STATE_NAMES  # noqa: E402  (single source of Ruby's state names)
+from ruby.imsgcore import config as imsg_config, outbound as imsg_outbound
+from ruby.imsgcore.rpc import RpcSession as ImsgRpcSession
 
 PROFILE = "ruby"
 PLUGIN = "ruby_feedback"
 MODEL_PLUGIN = "ruby_model"   # W9 pack9: installed with Ruby, enabled only by the user (never by rubyctl)
-PLUGINS = (PLUGIN, MODEL_PLUGIN)
+IMSG_PLUGIN = "ruby_imsg"
+PLUGINS = (PLUGIN, MODEL_PLUGIN, IMSG_PLUGIN)
 # Hermes' config schema 21 made plugins opt-in; its 20 -> 21 migration grandfathers every plugin found in the
 # profile's plugins/ dir into plugins.enabled when the config has an explicit older version and no such list.
 HERMES_OPT_IN_CONFIG = 21
@@ -304,7 +308,7 @@ def plugin_sources(names: tuple[str, ...] = PLUGINS) -> dict[str, Path]:
     out: dict[str, Path] = {}
     for name in names:
         root = REPO / "plugins" / name
-        out.update({f"{name}/{p.name}": p for p in sorted(root.iterdir())
+        out.update({f"{name}/{p.relative_to(root).as_posix()}": p for p in sorted(root.rglob("*"))
                     if p.is_file() and p.suffix in (".py", ".yaml")})
     return out
 
@@ -321,12 +325,13 @@ def paths(home: Path) -> dict:
             "jobs_json": profile / "cron" / "jobs.json", "backups": profile / "cron" / "backups",
             "archive": profile / "ruby-archive", "plugins": profile / "plugins", "plugin_dir": profile / "plugins" / PLUGIN,
             "model_plugin_dir": profile / "plugins" / MODEL_PLUGIN,
+            "imsg_plugin_dir": profile / "plugins" / IMSG_PLUGIN,
             "config_yaml": profile / "config.yaml", "root_plugin": home / "plugins" / PLUGIN,
             "root_model_plugin": home / "plugins" / MODEL_PLUGIN}
 
 
 def _plugin_dir(P: dict, name: str) -> Path:
-    return P["plugin_dir"] if name == PLUGIN else P["model_plugin_dir"]
+    return P["plugins"] / name
 
 
 def targets(P: dict) -> dict[str, Path]:
@@ -412,7 +417,7 @@ def plugin_listed_enabled(P: dict, name: str = PLUGIN) -> bool:
     return name in plugin_lists(P)[0]
 
 
-def model_plugin_hazards(P: dict) -> list[str]:
+def model_plugin_hazards(P: dict, name: str = MODEL_PLUGIN) -> list[str]:
     """Why placing (or keeping) the ``ruby_model`` files would let Hermes load it without the user's own enable, or
     load it outside the ruby profile; ``[]`` when safe. Read-only. Checked by install and upgrade before anything is
     written, and by verify.
@@ -423,13 +428,14 @@ def model_plugin_hazards(P: dict) -> list[str]:
     - a config with an explicit ``_config_version`` below Hermes' opt-in schema and no ``plugins.enabled`` list:
       Hermes' next config migration grandfathers every plugin in the profile's ``plugins/`` into ``plugins.enabled``.
     """
+    root = P["profile"].parents[1] / "plugins" / name
     out = []
-    if os.path.lexists(P["root_model_plugin"]):
-        out.append(f"{MODEL_PLUGIN} is in the root plugins dir ({P['root_model_plugin']}); the root profile would load "
+    if os.path.lexists(root):
+        out.append(f"{name} is in the root plugins dir ({root}); the root profile would load "
                    "it. Remove that copy (Ruby installs it for the ruby profile only)")
-    missing = [rel for rel in plugin_sources((MODEL_PLUGIN,)) if not (P["plugins"] / rel).exists()]
-    if missing and model_plugin_enabled(P):
-        out.append(f"{MODEL_PLUGIN} is on plugins.enabled in {P['config_yaml']} but its files are not installed: "
+    missing = [rel for rel in plugin_sources((name,)) if not (P["plugins"] / rel).exists()]
+    if missing and _effectively_enabled(P, name):
+        out.append(f"{name} is on plugins.enabled in {P['config_yaml']} but its files are not installed: "
                    "installing them would activate it without your step. Remove it from plugins.enabled "
                    "(or run `rubyctl uninstall`, which disables it through Hermes' CLI), then retry")
     doc = _profile_config(P)
@@ -440,7 +446,7 @@ def model_plugin_hazards(P: dict) -> list[str]:
         if not listed and isinstance(ver, int) and not isinstance(ver, bool) and ver < HERMES_OPT_IN_CONFIG:
             out.append(f"{P['config_yaml']} predates Hermes' opt-in plugins (_config_version {ver}) and has no "
                        f"plugins.enabled list: Hermes' config migration would enable every plugin in {P['plugins']}, "
-                       f"{MODEL_PLUGIN} included. Give it an explicit plugins.enabled list first, then retry")
+                       f"{name} included. Give it an explicit plugins.enabled list first, then retry")
     return out
 
 
@@ -582,7 +588,7 @@ def _manifest_entry_problem(P: dict, f) -> str | None:
     ``plugins/ruby_feedback/`` or ``plugins/ruby_model/``, no link below the profile), or ``None``."""
     p = Path(f) if isinstance(f, str) else None
     if (p is None or not p.is_absolute() or ".." in p.parts
-            or not any(root in p.parents for root in (P["scripts"], P["plugin_dir"], P["model_plugin_dir"]))):
+            or not any(root in p.parents for root in (P["scripts"], P["plugin_dir"], P["model_plugin_dir"], P["imsg_plugin_dir"]))):
         return f"manifest file entry outside the Ruby profile: {f}"
     if _linked_below_profile(P, p):
         return f"manifest file entry goes through a link: {f}"
@@ -917,7 +923,7 @@ def install(home: Path, dry: bool, shadow: bool = False, live: bool = False, act
             problems.append(f"file exists and differs: {dst}")
     if P["root_plugin"].exists():
         problems.append(f"{PLUGIN} is installed in the root plugins dir ({P['root_plugin']}); it must be ruby-only")
-    problems += model_plugin_hazards(P)
+    problems += model_plugin_hazards(P) + model_plugin_hazards(P, IMSG_PLUGIN)
     model_was_enabled = model_plugin_enabled(P)
     cj = cron_api(P["profile"])
     existing = list(ideas.snapshot(P["profile"]).values())
@@ -1007,6 +1013,8 @@ def install(home: Path, dry: bool, shadow: bool = False, live: bool = False, act
         if not ok:
             return 2
     if new_here:
+        from ruby import conversations
+        conversations.install_default(P["data"], home)
         print(_start_guidance(P["data"]))
     for dst_s, src in targets(P).items():
         dst = Path(dst_s)
@@ -1150,7 +1158,7 @@ def verify_installed(home: Path, cj=None) -> int:
     if P["root_plugin"].exists():
         bad.append(f"{PLUGIN} also present in the root plugins dir: {P['root_plugin']}")
     print(model_plugin_line(P))
-    bad += model_plugin_hazards(P)
+    bad += model_plugin_hazards(P) + model_plugin_hazards(P, IMSG_PLUGIN)
     if total != expected:
         bad.append(f"profile job count {total} != expected {expected}")
     if bad:
@@ -1435,7 +1443,7 @@ def upgrade(home: Path, dry: bool, force: bool) -> int:
     if unsafe:
         print("REFUSED (nothing was changed):\n  " + "\n  ".join(unsafe))
         return 2
-    hazards = model_plugin_hazards(P)
+    hazards = model_plugin_hazards(P) + model_plugin_hazards(P, IMSG_PLUGIN)
     if hazards:
         print("REFUSED (nothing was changed):\n  " + "\n  ".join(hazards))
         return 2
@@ -2844,7 +2852,8 @@ HOME_POLICY = {
     "verify": "refuse", "hands": "refuse", "missions": "refuse", "patterns": "refuse", "digest": "refuse",
     "bench-export": "refuse",
     "hold": "exempt", "unhold": "exempt",
-    "goals": "own", "notes": "own", "notices": "own", "monitor": "own", "relay": "own", "practice": "own", "context": "own", "providers": "own",
+    "goals": "own", "notes": "own", "notices": "own", "monitor": "own", "relay": "own", "practice": "own", "context": "own", "providers": "own", "imessage": "own",
+    "apple": "own",
     "facts": ("list", "show"), "mode": (None,), "level": (None,), "rhythm": (None, "status"),
     "dayplan": (None, "status", "show", "titles"), "firewall": ("status",), "dream": ("status", "run"),
     "questions": ("list",), "asks": ("list",), "intake": ("list", "status"), "deferrals": (None,), "bench": (None,),
@@ -3223,6 +3232,32 @@ def _notice_feedback(P: dict, tag: str, choice: str) -> int:
     return 0
 
 
+def apple_main(argv: list[str]) -> int:
+    """Issue #39, the built-in Apple Calendar and Reminders reader: ``apple status`` (settings and the last scheduled
+    check, read-only) and ``apple setup [calendar] [reminders] [--ask]`` (without ``--ask`` it only explains; with it,
+    macOS is asked once). Never reads an event or reminder; never writes Ruby's settings (:mod:`ruby.apple_events_setup`)."""
+    from ruby import apple_events_setup
+    ap = argparse.ArgumentParser(prog="rubyctl.py apple", allow_abbrev=False)
+    ap.add_argument("verb", choices=["status", "setup"])
+    ap.add_argument("sources", nargs="*", metavar="calendar|reminders")
+    ap.add_argument("--ask", action="store_true", help="setup: ask macOS for access now")
+    ap.add_argument("--hermes-home", default=str(default_hermes_home()))
+    a = ap.parse_args(argv)
+    if any(s not in apple_events_setup.SOURCES for s in a.sources) or (a.verb == "status" and (a.sources or a.ask)):
+        ap.error("usage: apple status | apple setup [calendar] [reminders] [--ask]")
+    home = Path(a.hermes_home).expanduser().absolute()
+    refusal = _redirected_home(home)
+    if refusal:
+        print(refusal)
+        return 2
+    if a.verb == "status":
+        doc = apple_events_setup.status(paths(home)["data"])
+    else:
+        doc = apple_events_setup.setup(a.sources, a.ask)
+    print(json.dumps(doc, indent=2, sort_keys=True, ensure_ascii=True))
+    return 0 if doc.get("result") != "unsupported" and doc.get("settings") != "invalid" else 1
+
+
 def notices_main(argv: list[str]) -> int:
     """Native notice management, local review and owner feedback for the ruby profile of ``--hermes-home``
     (never ``--data-dir``), through ``ruby.native_jobs``. Status writes nothing; no
@@ -3499,8 +3534,142 @@ def relay_main(argv: list[str]) -> int:
         return out({"error": _notice_error(exc)}, 1)
 
 
+IMSG_TEST_TEXT = "iMessage setup test. Reply to this message to check Ruby's connection."
+IMSG_PERMISSIONS = ("In System Settings > Privacy & Security, give Full Disk Access to the app that runs Ruby "
+               "(your terminal for setup; the gateway host for background use). For sending, allow that app "
+               "to control Messages under Automation. Sign in to Messages first. Restart that host after changing "
+               "permissions. Contacts permission is optional; the handle is always shown.")
+
+
+class ImsgSetupError(ValueError):
+    pass
+
+
+def imsg_binding_for(chat: dict, home: Path, binary: str) -> dict:
+    if not isinstance(chat, dict):
+        raise ImsgSetupError("Chat identity unavailable; update imsg and try again.")
+    handle = imsg_config.handle_of(chat.get("guid")) if isinstance(chat.get("guid"), str) else None
+    if (handle is None or chat.get("is_group") is not False or chat.get("participants") != [handle]
+            or chat.get("service") not in ("iMessage", "iMessageLite")):
+        raise ImsgSetupError("Only one-person iMessage chats are supported. Groups, SMS and unknown services are refused.")
+    doc = {"enabled": True, "owner": home.name, "chat_guid": chat["guid"], "chat_rowid": chat.get("id"),
+           "allowed_sender": handle, "imsg_bin": binary, "plain_owner": False}
+    imsg_config.parse(doc, profile_home=home)
+    return doc
+
+
+def _imsg_private_home(home: Path) -> None:
+    # Never write through a linked profile or parent; the CLI also fences redirected homes.
+    if not home.is_dir() or any(p.is_symlink() for p in (home, *home.parents)):
+        raise ImsgSetupError("Profile is missing or linked. Create a real Ruby profile first.")
+    from ruby.missions.permissions import check_dir, UnsafeStorage
+    try:
+        check_dir(home)
+    except UnsafeStorage:
+        raise ImsgSetupError("Profile is not private. Restrict it to your user before setup.") from None
+
+
+def _imsg_save_new(home: Path, doc: dict) -> None:
+    """Create, never replace, an owner-only binding. Existing hand-installed settings are never changed."""
+    _imsg_private_home(home)
+    data = (json.dumps(doc, indent=2) + "\n").encode()
+    fd = os.open(home / imsg_config.CONFIG_NAME, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    try:
+        with os.fdopen(fd, "wb") as stream:
+            stream.write(data)
+            stream.flush()
+            os.fsync(stream.fileno())
+    except BaseException:
+        # Leave a partial file for the operator rather than accidentally removing a raced replacement.
+        raise
+
+
+def imsg_guided(home: Path, *, ask=input, show=print, run=subprocess.run, which=shutil.which,
+           system=platform.system, rpc_factory=None, send=None) -> int:
+    try:
+        if system() != "Darwin":
+            raise ImsgSetupError("iMessage needs a Mac. Windows and Linux are not supported.")
+        _imsg_private_home(home)
+        if os.path.lexists(home / imsg_config.CONFIG_NAME):
+            raise ImsgSetupError("imsg.json already exists; setup leaves it unchanged. See docs/IMESSAGE.md to review it.")
+        binary = which("imsg")
+        if not binary:
+            raise ImsgSetupError("imsg is missing. Install it separately: brew install steipete/tap/imsg; then retry.")
+        result = run([binary, "--help"], capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=15)
+        if result.returncode or not re.search(r"\bimsg 0\.20\.0\b", result.stdout):
+            raise ImsgSetupError("Setup is qualified for imsg 0.20.0. Install that version or check compatibility first.")
+        show(IMSG_PERMISSIONS)
+        with (rpc_factory(binary) if rpc_factory else ImsgRpcSession(binary)) as rpc:
+            status = rpc.call("status", {}, timeout=15)
+            if not isinstance(status, dict) or (status.get("database") or {}).get("ready") is not True:
+                raise ImsgSetupError("Messages database unavailable: check Full Disk Access and sign-in. " + IMSG_PERMISSIONS)
+            rows = rpc.call("chats.list", {"limit": 30}, timeout=15)
+            chats = rows.get("chats", []) if isinstance(rows, dict) else []
+            choices = []
+            for chat in chats:
+                try:
+                    doc = imsg_binding_for(chat, home, binary)
+                except (ImsgSetupError, imsg_config.ConfigError):
+                    continue
+                choices.append(chat)
+                show(f"{len(choices)}. Person: {chat.get('contact_name') or chat.get('name') or doc['allowed_sender']!r}; "
+                     f"handle: {doc['allowed_sender']!r}; chat: {doc['chat_guid']!r}; id: {doc['chat_rowid']}")
+            if not choices:
+                raise ImsgSetupError("No eligible private iMessage chat. Start a one-person iMessage conversation in Messages first.")
+            selection = ask("Choose a chat number (blank cancels): ").strip()
+            if not selection:
+                return 0
+            if not selection.isdecimal() or not 1 <= int(selection) <= len(choices):
+                raise ImsgSetupError("Choose one of the displayed chat numbers; nothing was sent.")
+            chosen = choices[int(selection) - 1]
+            fresh = rpc.call("chats.get", {"chat_id": chosen["id"]}, timeout=15)
+            doc = imsg_binding_for(fresh, home, binary)
+            if any(fresh.get(k) != chosen.get(k) for k in ("id", "guid", "participants", "service", "is_group")):
+                raise ImsgSetupError("Chat identity changed; nothing was sent. Start setup again.")
+            show(f"Chosen person: {fresh.get('contact_name') or fresh.get('name') or doc['allowed_sender']!r}; "
+                 f"handle: {doc['allowed_sender']!r}; chat: {doc['chat_guid']!r}; id: {doc['chat_rowid']}")
+        if ask("Send ONE fixed test message to this person and select iMessage for Ruby sends if confirmed? Type yes: ") != "yes":
+            show("Cancelled. Nothing sent or saved.")
+            return 0
+        _imsg_private_home(home)
+        if os.path.lexists(home / imsg_config.CONFIG_NAME):
+            raise ImsgSetupError("imsg.json appeared during setup; nothing was sent or changed.")
+        cfg = imsg_config.parse(doc, profile_home=home)
+        out = (send or imsg_outbound.send)(cfg, IMSG_TEST_TEXT, now=datetime.now(timezone.utc), correlation="setup")
+        if not out.confirmed:
+            show("Test not confirmed (" + out.state + "). It may have arrived. Never retry an uncertain send. "
+                 "No binding saved; inspect the local ledger before another attempt. " + IMSG_PERMISSIONS)
+            return 1
+        _imsg_save_new(home, doc)
+        show("Test confirmed; private imsg.json saved. Sending is now selected for Ruby; existing holds and practice "
+             "mode still apply. Receiving stays off until you enable ruby_imsg and platforms.imsg in Hermes, "
+             "set IMSG_ALLOWED_USERS to the chosen handle, and restart your Ruby gateway. See docs/IMESSAGE.md.")
+        return 0
+    except (ImsgSetupError, imsg_config.ConfigError, OSError, ValueError, TimeoutError, subprocess.SubprocessError) as exc:
+        # Never print provider errors: they can contain private chat metadata.
+        show(str(exc) if isinstance(exc, ImsgSetupError) else "Setup refused (" + type(exc).__name__ + "). " + IMSG_PERMISSIONS)
+        return 2
+    except Exception as exc:
+        show("imsg unavailable (" + type(exc).__name__ + "). " + IMSG_PERMISSIONS)
+        return 2
+
+def imessage_cmd(argv: list[str]) -> int:
+    """Explicit, local terminal setup; never run by install or upgrade."""
+    ap = argparse.ArgumentParser(prog="rubyctl.py imessage", allow_abbrev=False)
+    ap.add_argument("verb", choices=["setup"])
+    ap.add_argument("--hermes-home", default=str(default_hermes_home()))
+    a = ap.parse_args(argv)
+    home = Path(a.hermes_home).expanduser().absolute()
+    if refusal := _redirected_home(home):
+        print(refusal)
+        return 2
+    return imsg_guided(paths(home)["profile"])
+
+
 def main() -> int:
     _safe_console()
+    if sys.argv[1:2] == ["imessage"]:
+        return imessage_cmd(sys.argv[2:])
     if sys.argv[1:2] == ["practice"]:
         return practice_main(sys.argv[2:])
     if sys.argv[1:2] == ["goals"]:   # its own option set (goal options would trip the shared parser below)
@@ -3509,6 +3678,8 @@ def main() -> int:
         return goals_cmd(sys.argv[2:], kind="notes")
     if sys.argv[1:2] == ["notices"]:   # W2 native notices: its own option set, the ruby profile only
         return notices_main(sys.argv[2:])
+    if sys.argv[1:2] == ["apple"]:     # issue #39: built-in Apple Calendar / Reminders reader (status, setup)
+        return apple_main(sys.argv[2:])
     if sys.argv[1:2] == ["monitor"]:   # opt-in check monitor (monitorctl): its own option set
         import monitorctl
         return monitorctl.main(sys.argv[2:])

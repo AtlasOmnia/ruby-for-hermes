@@ -1,5 +1,14 @@
 # Changelog
 
+## Beta 11.14 source preview (0.11.14)
+
+- **Setup → Notes** (issue [#40](https://github.com/AtlasOmnia/ruby-for-hermes/issues/40)): set up Obsidian or a Markdown folder, Apple Notes, Notion, Evernote, a Google Keep export or Google Keep for a Google Workspace address (the key file's path and one address; the key itself is never shown or copied), see which folders Ruby will read before turning one on, and turn it off again. Routes `GET`/`POST /notes-setup`. It never asks for a password; sign-ins stay in Hermes. When notes are switched off for every app, the block says so, and turning one app on lists the other apps that stay off and needs your confirmation (`confirm_off`).
+- **Setup → Weather and bills** (issue #40): search a city, pick a match and Celsius or Fahrenheit; choose a bills file, checked before saving. Saving one keeps the other's unsaved choice. Routes `GET`/`POST /collectors-setup` (addendum `ruby-collectors-setup/v1`). Opening either block changes nothing. With an older Ruby both say they are unavailable, never Off.
+- Both blocks: when a strict firewall in `collectors.json` refuses a save only because the source isn't declared, they show the source and environment and a separate **Declare … and save** button (`declare`); nothing is declared without it.
+- **Setup → Conversations** (issue [#41](https://github.com/AtlasOmnia/ruby-for-hermes/issues/41)): choose which apps and profiles Ruby reads, and see how many messages were skipped and why, including the group reasons (addendum `ruby-controls/v5-conversations`).
+- **Setup → Connections** (issue [#39](https://github.com/AtlasOmnia/ruby-for-hermes/issues/39)): the Apple card offers Ruby's built-in Calendar and Reminders reader first, and Almanac instead. An older Ruby shows the old Almanac card.
+- The backend's list of trusted Ruby files matches Ruby 0.21.14 and now includes the files the Notes and Weather and bills blocks run. Use with Ruby and feedback plugin 0.21.14.
+
 ## Beta 11.13 source preview (0.11.13)
 
 - TickTick can be turned on when the Hermes dashboard runs on a Python without Hermes' packages. No change to the page. The backend's list of trusted Ruby files matches Ruby 0.21.13. Use with Ruby and feedback plugin 0.21.13.

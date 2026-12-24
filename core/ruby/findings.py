@@ -33,6 +33,7 @@ from .schedule import to_local
 LABELS = {"calendar": "calendar", "travel": "travel times", "todoist": "tasks", "reminders": "reminders",
           "weather": "weather", "bills": "bills", "mail": "mail", "notes_obsidian": "notes", "notes_apple": "notes"}
 BODY_LABELS = {"mail": "mail", "notes_obsidian": "note", "notes_apple": "note"}
+NOTE_SOURCE = re.compile(r"notes_[a-z][a-z0-9]{1,23}", re.ASCII)   # issue #40: any notes app
 OTHER = "another source"
 CANDIDATES = "saved follow-ups"
 MISSING_BODY = ("error", "unavailable", "unparseable", "budget_exhausted")
@@ -59,7 +60,7 @@ ABSENCE = re.compile(
 
 
 def label(source) -> str:
-    return LABELS.get(str(source), OTHER)
+    return LABELS.get(str(source)) or ("notes" if NOTE_SOURCE.fullmatch(str(source)) else OTHER)
 
 
 def _labels(sources) -> list[str]:
@@ -86,7 +87,8 @@ def gaps(coverage, records=(), *, dropped=0, candidates_ok: bool = True, ccfg=No
     bodies: dict = {}
     for r in records or ():
         if isinstance(r, dict) and (r.get("body_truncated") or r.get("body_status") in MISSING_BODY):
-            word = BODY_LABELS.get(str(r.get("source")))
+            src = str(r.get("source"))
+            word = BODY_LABELS.get(src) or ("note" if NOTE_SOURCE.fullmatch(src) else None)
             if word:
                 bodies[word] = bodies.get(word, 0) + 1
     return {"checked": sorted({str(c["source"]) for c in cov if c.get("ok")}),

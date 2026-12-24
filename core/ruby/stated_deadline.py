@@ -22,6 +22,11 @@ import re
 from datetime import date, datetime, timedelta
 
 NOTES = ("notes_obsidian", "notes_apple")
+NOTE_SOURCE = re.compile(r"notes_[a-z][a-z0-9]{1,23}", re.ASCII)   # issue #40: any notes app
+
+
+def is_note(source) -> bool:
+    return source in NOTES or (isinstance(source, str) and NOTE_SOURCE.fullmatch(source) is not None)
 TASKS = ("todoist", "reminders")
 LANES = ("personal", "business")
 MAX_ITEM, MAX_CLAIM = 2000, 400
@@ -290,7 +295,7 @@ def supports(claim, item, today: date | None) -> bool:
             or item.get("due") or item.get("next_due") or item.get("body_truncated")):
         return False
     claim, title, body, near = _flat(claim), _flat(item.get("title")), "", today
-    if source in NOTES:
+    if is_note(source):
         try:
             near = datetime.fromisoformat(item["modified"]).date()
         except (KeyError, TypeError, ValueError):
@@ -303,7 +308,7 @@ def supports(claim, item, today: date | None) -> bool:
     got = _claimed(claim, today)
     if got is None or got[0] < today:
         return False
-    stated = _stated(title, body, near, source in NOTES)
+    stated = _stated(title, body, near, is_note(source))
     if stated is None:
         return False
     day, kind, words, times = got

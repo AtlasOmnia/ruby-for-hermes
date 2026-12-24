@@ -511,6 +511,8 @@ def norm_source(src) -> str:
     s = str(src or "")
     if s.startswith("ext:"):
         return "ext"
+    if s not in SOURCE_ALIASES and re.fullmatch(r"notes_[a-z][a-z0-9]{1,23}", s, re.ASCII):
+        return "notes"   # issue #40: any notes app
     return SOURCE_ALIASES.get(s, s)
 
 

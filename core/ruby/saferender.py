@@ -16,6 +16,7 @@ or capabilities: only times, the two placeholders and the fixed reply vocabulary
 """
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from typing import Callable, Iterable
 
@@ -173,7 +174,9 @@ def offer_ladder(item: dict, label: str, now) -> list[tuple[str, str]]:
     if isinstance(title, str) and " ".join(title.split()):
         t = " ".join(title.split())[:120]
         out.append(("title_due", f"{t} — {phrase}." if phrase else f"Reminder: {t}."))
-    where = _WHERE.get(str(item.get("source") or ""), "mail/calendar")
+    src = str(item.get("source") or "")
+    where = _WHERE.get(src) or ("notes" if re.fullmatch(r"notes_[a-z][a-z0-9]{1,23}", src, re.ASCII)
+                                else "mail/calendar")   # issue #40: any notes app
     seen = set()
     for i, (who, when) in enumerate(((w, p) for p in dict.fromkeys((pp, "soon")) for w in ("you", "attention"))):
         text = f"A {label} item needs {who} {when} — check {label} {where}."

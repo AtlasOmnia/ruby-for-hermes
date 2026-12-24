@@ -383,7 +383,8 @@ def default_calendar_fn(data: Path):
     from .collectors import calendar as ccal
     from .collectors.almanac import make_runner
     alm = ccfg.get("almanac") or {}
-    runner = make_runner(alm.get("app"), alm.get("bridge_dir"))
+    from .collectors import apple_events
+    runner = apple_events.choose(ccfg, make_runner(alm.get("app"), alm.get("bridge_dir")))
 
     def fn(now, days):
         res = ccal.collect({**ccfg["calendar"], "horizon_h": 24 * (days + 1)}, now, almanac=runner)

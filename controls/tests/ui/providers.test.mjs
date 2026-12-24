@@ -446,6 +446,65 @@ test('Almanac shows existing fallback and a possible task hold without blocking 
   await click(byText(reviewOf(el, 'almanac'), 'Cancel'))
 })
 
+// Issue #39: Ruby's built-in reader for Apple Calendar and Reminders (no Almanac).
+const chosen = (reader, sources = {}, availability = 'absent', builtin = 'available') => ({ ...almanac(sources, availability), reader, builtin })
+const readerRow = (el) => el.querySelector('[data-rc="almanac-reader"]')
+const readerButton = (el) => readerRow(el)?.querySelector('[data-rc="almanac-reader-turn"]') || null
+
+test('a new setup is offered the built-in reader first and needs no Almanac', async () => {
+  let reader = 'almanac'
+  const { ctx, el } = await openChoices({
+    '/providers/state': () => pstate(view({ almanac: chosen(reader, reader === 'almanac'
+      ? { calendar: sourceState(false, 'unavailable'), reminders: sourceState(false, 'unavailable') } : {}) })),
+    '/providers/intent': (b) => intentFor(b, ['Synthetic reader effect.']),
+    '/providers/commit': () => { reader = 'builtin'; return { ok: true, op: 'reader' } }
+  })
+  const box = card(el, 'almanac')
+  assert.equal(box.getAttribute('aria-label'), 'Apple Calendar and Reminders')
+  const rows = [...box.querySelectorAll('.rc-c-item')].map((r) => r.dataset.rc)
+  assert.deepEqual(rows, ['almanac-reader', 'almanac-calendar', 'almanac-reminders', 'almanac-travel'], 'the reader choice comes first')
+  assert.match(readerRow(el).textContent, /needs no extra app; Almanac is needed only for Apple Maps travel times/)
+  assert.equal(sourceButton(el, 'calendar').disabled, true, 'Almanac is not asked for: nothing turns on until the reader is chosen')
+  await click(readerButton(el))
+  const body = { target_profile: 'ruby', op: 'reader', payload: { reader: 'builtin' } }
+  assert.deepEqual(writes(ctx.calls), [{ path: '/providers/intent', method: 'POST', body }])
+  const review = reviewOf(el, 'reader')
+  assert.match(review.textContent, /Synthetic reader effect/)
+  assert.match(review.textContent, /rubyctl\.py apple setup.*osascript.*System Settings > Privacy & Security > Calendars/)
+  await click(byText(review, 'Confirm'))
+  assert.deepEqual(writes(ctx.calls).slice(1), [{ path: '/providers/commit', method: 'POST', body: { ...body, intent: 'p'.repeat(40) } }])
+  assert.match(readerRow(el).textContent, /Built-in/)
+  assert.equal(sourceButton(el, 'calendar').disabled, false)
+  assert.equal(sourceButton(el, 'calendar').getAttribute('aria-label'), 'Turn on Calendar')
+  assert.doesNotMatch(sourceRow(el, 'calendar').textContent + sourceRow(el, 'reminders').textContent, /Almanac/)
+  assert.match(sourceRow(el, 'calendar').textContent, /Every date of a repeating event/)
+  assert.equal(readerButton(el), null, 'Almanac is absent, so it is not offered')
+})
+
+test('the built-in reader turns a source on without Almanac; travel still says it needs Almanac', async () => {
+  const { ctx, el } = await openChoices({
+    '/providers/state': pstate(view({ almanac: chosen('builtin', { travel: sourceState(false, 'unavailable') }) })),
+    '/providers/intent': (b) => intentFor(b)
+  })
+  await click(sourceButton(el, 'reminders'))
+  assert.deepEqual(writes(ctx.calls)[0].body, { target_profile: 'ruby', op: 'almanac', payload: { source: 'reminders', enabled: true } })
+  assert.match(reviewOf(el, 'almanac').textContent, /rubyctl\.py apple setup/)
+  assert.equal(sourceButton(el, 'travel').disabled, true)
+  assert.match(sourceRow(el, 'travel').textContent, /Almanac uses Apple Maps/)
+})
+
+test('an existing Almanac setup stays on Almanac and may switch; a custom one is never offered a switch', async () => {
+  const p = view({ almanac: chosen('almanac', { calendar: sourceState(true) }, 'detected') })
+  const { el } = await openChoices({ '/providers/state': pstate(p) })
+  assert.match(readerRow(el).textContent, /Almanac/)
+  assert.match(sourceRow(el, 'calendar').textContent, /On/)
+  assert.equal(readerButton(el).getAttribute('aria-label'), 'Use the built-in reader')
+  const custom = await openChoices({ '/providers/state': pstate(view({ almanac: chosen('almanac', {}, 'custom') })) })
+  assert.equal(readerButton(custom.el), null)
+  const linux = await openChoices({ '/providers/state': pstate(view({ almanac: chosen('almanac', {}, 'unsupported', 'unsupported') })) })
+  assert.equal(readerButton(linux.el), null)
+})
+
 test('another profile never reads provider choices', async () => {
   sdk.host.state.profile.set('assistant')
   const ctx = makeCtx({ '/state': state4, '/v5/state': v5on, '/providers/state': pstate(view()) })

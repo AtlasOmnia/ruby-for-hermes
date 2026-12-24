@@ -792,11 +792,12 @@ def default_calendar_fn(data: Path):
         from .snapshot import hosted_calendar_fn
         return hosted_calendar_fn(ccfg)
     from .collectors import calendar as ccal
-    from .collectors import almanac
+    from .collectors import almanac, apple_events
 
     alm = ccfg.get("almanac") or {}
     # the same source the tick reads: a declared seam (json_dir) is never swapped for the live app
-    runner = almanac.make_runner(alm.get("app"), alm.get("bridge_dir"), json_dir=alm.get("json_dir"))
+    runner = apple_events.choose(ccfg, almanac.make_runner(alm.get("app"), alm.get("bridge_dir"),
+                                                           json_dir=alm.get("json_dir")))
 
     def fn(now, days):
         res = ccal.collect({**ccfg["calendar"], "horizon_h": 24 * (days + 1)}, now, almanac=runner)

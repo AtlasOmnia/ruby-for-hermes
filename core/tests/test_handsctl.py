@@ -67,7 +67,7 @@ def test_cli_unknown_verb_prints_usage_and_returns_two(tmp_path):
 def test_install_activate_is_the_explicit_opt_in_for_an_active_poll_job(tmp_path):
     require_sources()
     result = ctl(tmp_path, "install", "--activate")
-    assert result.returncode == 0 and "VERIFY OK" in result.stdout, result.stdout + result.stderr
+    assert result.returncode == 0 and "SETUP INCOMPLETE" in result.stdout, result.stdout + result.stderr
     poll = [job for job in jobs_at(profile_at(tmp_path)) if job["name"] == "[ruby-hands] Poll"]
     assert len(poll) == 1 and poll[0]["enabled"] is True and poll[0]["state"] == "scheduled"
     assert "created PAUSED" not in result.stdout
@@ -117,7 +117,7 @@ def test_install_creates_minimal_profile_and_only_hands_package(tmp_path):
 
     result = ctl(home, "install")
     assert result.returncode == 0, result.stdout + result.stderr
-    assert "VERIFY OK" in result.stdout
+    assert "SETUP INCOMPLETE" in result.stdout
     assert "CREDENTIAL STEP (the owner or their optional assistant; rubyctl never copies credentials): add TODOIST_API_TOKEN=<your Todoist API token> to " in result.stdout
     assert f"{profile_at(home)}/.env and run chmod 600 {profile_at(home)}/.env" in result.stdout
     assert "Ruby's actions stay at level practice until `rubyctl level set`" in result.stdout
@@ -168,7 +168,7 @@ def test_install_creates_minimal_profile_and_only_hands_package(tmp_path):
         if path.is_file():
             raw = path.read_bytes()
             assert b"TODOIST_API_KEY=x" not in raw and b"TELEGRAM_BOT_TOKEN=y" not in raw
-    assert "VERIFY OK" in ctl(home, "verify").stdout
+    assert "SETUP INCOMPLETE" in ctl(home, "verify").stdout
 
 
 def test_install_dry_run_and_refusals_do_not_copy_or_overwrite(tmp_path):
@@ -270,7 +270,7 @@ def test_upgrade_refuses_edits_then_forces_with_backup_and_preserves_credentials
     assert refused.returncode == 2 and "edited since install" in refused.stdout
     assert target.read_text() == "user edit to preserve\n"
     forced = ctl(tmp_path, "upgrade", "--force")
-    assert forced.returncode == 0 and "VERIFY OK" in forced.stdout
+    assert forced.returncode == 0 and "SETUP INCOMPLETE" in forced.stdout
     backups = list((profile / "workspace" / "upgrade-backups").rglob(target.name))
     assert backups and any(p.read_text() == "user edit to preserve\n" for p in backups)
     assert env.read_bytes() == env_before and config.read_bytes() == config_before

@@ -1,6 +1,9 @@
 """Read-only discovery and explicit changes to the existing collector settings.
 
-No host tools, bridge calls, permission probes or arbitrary app paths here.
+No host tools, bridge calls, permission probes or arbitrary app paths here. Issue #39: the view also names the Apple
+reader in use (``reader``: ``almanac`` unless ``collectors.json`` says ``"apple_reader": "builtin"``) and whether the
+built-in reader can run here (``builtin``); :func:`switch_reader` changes only that choice. Travel times always need
+Almanac (Apple Maps).
 """
 from __future__ import annotations
 
@@ -40,13 +43,19 @@ def _read(data):
     return doc, cfg, held, digest.hexdigest()
 
 
+def _custom(cfg):
+    return any(cfg["almanac"].get(k) is not None for k in ("app", "bridge_dir", "json_dir"))
+
+
 def _view(doc, cfg, held, revision, tasks):
-    custom = any(cfg["almanac"].get(k) is not None for k in ("app", "bridge_dir", "json_dir"))
-    status = "custom" if custom else availability()
+    status = "custom" if _custom(cfg) else availability()
+    reader = cfg.get("apple_reader", "almanac")
+    builtin = "available" if sys.platform == "darwin" else "unsupported"
     blocked = None if status == "detected" else "unavailable"
+    own = blocked if reader == "almanac" else None if builtin == "available" else "unavailable"
     if doc.get("firewall", {}).get("environment", "production") != "production":
-        blocked = "demo"
-    blocks = dict.fromkeys(SOURCES, blocked)
+        blocked = own = "demo"
+    blocks = {"calendar": own, "reminders": own, "travel": blocked}
     active = {s: config.enabled(cfg, s) for s in SOURCES}
     if cfg.get("calendar", {}).get("provider") == "hermes":
         active["calendar"] = False
@@ -62,7 +71,7 @@ def _view(doc, cfg, held, revision, tasks):
             blocks["calendar"] = blocks["calendar"] or "legacy_travel"
     if "travel" in cfg and cfg["travel"]["osrm"].get("enabled") is not False:
         blocks["travel"] = "legacy_travel"
-    return {"availability": status, "revision": revision,
+    return {"availability": status, "revision": revision, "reader": reader, "builtin": builtin,
             "sources": {s: {"enabled": active[s], "block": blocks[s]} for s in SOURCES}}
 
 
@@ -70,7 +79,7 @@ def inspect(data, tasks):
     try:
         return _view(*_read(Path(data)), tasks or ps.ticktick_present(data))
     except (OSError, ValueError, TypeError, AttributeError, OverflowError, RecursionError, permissions.UnsafeStorage):
-        return {"availability": "unavailable", "revision": None,
+        return {"availability": "unavailable", "revision": None, "reader": "almanac", "builtin": "unsupported",
                 "sources": {s: {"enabled": False, "block": "settings_invalid"} for s in SOURCES}}
 
 
@@ -121,6 +130,34 @@ def change(data, source, enabled, expected):
                 # Only this explicit opt-in releases the hold; Todoist was checked off above.
                 (data / HOLD).unlink()
                 ps.win_io.sync_dir(data, nofollow=True)
+        except ps.SetupError:
+            raise
+        except (OSError, ValueError, TypeError, AttributeError, OverflowError, RecursionError, permissions.UnsafeStorage):
+            raise ps.SetupError("invalid_settings") from None
+
+
+def switch_reader(data, reader, expected):
+    """Issue #39: choose who reads Apple Calendar and Reminders (``builtin`` or ``almanac``). Only the
+    ``apple_reader`` setting changes; which sources are on stays as it is. Identity carries over (same ids), so the
+    same events are not new. A custom Almanac setup is never replaced, and Almanac is chosen only when it is found."""
+    if reader not in config.APPLE_READERS:
+        raise ps.SetupError("invalid_settings")
+    data = Path(data)
+    with ps._Locked(data):
+        try:
+            doc, cfg, held, revision = _read(data)
+            view = _view(doc, cfg, held, revision, "tasks" in ps.load(data) or ps.ticktick_present(data))
+            if view != expected or view["reader"] == reader:
+                raise ps.SetupError("stale_intent")
+            ready = view["builtin"] == "available" if reader == "builtin" else view["availability"] == "detected"
+            if _custom(cfg) or not ready or doc.get("firewall", {}).get("environment", "production") != "production":
+                raise ps.SetupError("unavailable")
+            doc["apple_reader"] = reader
+            config.parse(doc)
+            body = (json.dumps(doc, indent=2, allow_nan=False) + "\n").encode()
+            if len(body) > LIMIT or _read(data)[3] != revision:
+                raise ps.SetupError("stale_intent")
+            ps._write_bytes(data, config.FILE_NAME, body)
         except ps.SetupError:
             raise
         except (OSError, ValueError, TypeError, AttributeError, OverflowError, RecursionError, permissions.UnsafeStorage):

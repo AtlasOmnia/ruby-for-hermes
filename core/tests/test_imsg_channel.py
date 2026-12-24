@@ -372,7 +372,7 @@ def test_vendored_imsgcore_matches_its_manifest_and_the_standalone_repo():
         assert hashlib.sha256((core / name).read_bytes()).hexdigest() == manifest[name]
     import os
     plugin = os.environ.get("RUBY_IMSG_PLUGIN_DIR")
-    sibling = (Path(plugin) if plugin else REPO.parent / "ruby-imsg" / "ruby_imsg") / "imsgcore"
+    sibling = (Path(plugin) if plugin else REPO / "plugins" / "ruby_imsg") / "imsgcore"
     if not sibling.is_dir():
         pytest.skip("no standalone ruby_imsg plugin to compare (set RUBY_IMSG_PLUGIN_DIR)")
     assert sorted(p.name for p in sibling.glob("*.py")) == files

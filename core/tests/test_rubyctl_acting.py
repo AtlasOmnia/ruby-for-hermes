@@ -75,7 +75,7 @@ def test_rubyctl_hands_install_verify_uninstall_round_trip(tmp_path):
     env = {"HERMES_AGENT_DIR": str(AGENT)}
     r = ctl(tmp_path, "hands", "install", env_extra=env)
     assert r.returncode == 0, r.stdout + r.stderr
-    assert "VERIFY OK" in r.stdout and "CREDENTIAL STEP" in r.stdout
+    assert "SETUP INCOMPLETE" in r.stdout and "CREDENTIAL STEP" in r.stdout
     prof = tmp_path / "home" / "profiles" / "ruby-hands"
     assert (prof / "scripts" / "ruby" / "hands" / "executor.py").exists() and not (prof / ".env").exists()
     assert not (prof / "scripts" / "ruby" / "store.py").exists()

@@ -212,7 +212,9 @@ def _places_step(data: Path, ccfg: dict | None, now: datetime, collectors) -> No
     else:
         from .collectors.almanac import make_runner
         alm = ccfg.get("almanac") or {}
-        runner = make_runner(alm.get("app"), alm.get("bridge_dir"), json_dir=alm.get("json_dir"))
+        from .collectors import apple_events
+        runner = apple_events.choose(ccfg, make_runner(alm.get("app"), alm.get("bridge_dir"),
+                                                       json_dir=alm.get("json_dir")))
 
         def fn(sec, at):
             return cal.collect_places(sec, at, almanac=runner)

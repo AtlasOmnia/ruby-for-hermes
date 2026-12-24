@@ -11,7 +11,7 @@ consent. Follow [the shutdown order](docs/MISSIONS.md#stopping-and-rolling-back)
 
 ## Supported versions
 
-Ruby for Hermes is a pre-release beta. Only the latest source preview (Beta 11.13: Ruby 0.21.13, Controls 0.11.13)
+Ruby for Hermes is a pre-release beta. Only the latest source preview (Beta 11.14: Ruby 0.21.14, Controls 0.11.14)
 receives fixes. The last tagged prerelease, `v0.1.0-beta.5`, no longer does.
 
 ## Reporting a vulnerability
@@ -178,7 +178,9 @@ Ruby opens a connection only to what you configure:
 | Your local model router (loopback or allow-listed private IP) | `router.json` exists |
 | Telegram Bot API | Telegram credentials are in the profile `.env`: sending in live mode, the evening digest, and a read-only group-admin check in `rubyctl.py status` / `verify` |
 | Todoist API | the Todoist collector is configured (read); the optional `ruby-hands` executor, once installed and allowed past practice level, writes there |
-| Open-Meteo (weather) | the weather collector is configured |
+| Open-Meteo (weather), `api.open-meteo.com` | the weather collector is configured |
+| Open-Meteo city search, `geocoding-api.open-meteo.com` | only when the user presses Search cities in Controls; sends the city query, not notes or bills |
+| Google sign-in, `oauth2.googleapis.com`, and Google Keep, `keep.googleapis.com` | Google Keep for Google Workspace is set up (`notes.keepworkspace`): one token request signed with the administrator's service-account key, then read-only list requests for the one configured address |
 | OpenStreetMap Nominatim and OSRM (travel time) | the travel collector is configured to use them |
 | The local Hermes gateway on 127.0.0.1 | look-up-only questions to other assistant profiles are configured (`asks.json`) |
 | The home channel you name, through `hermes send` | the check monitor is on (`rubyctl.py monitor enable`, off by default): one fixed text per outage, and `monitor test` |

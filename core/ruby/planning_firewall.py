@@ -93,7 +93,8 @@ def structure(source: str, sec: dict, cfg: dict) -> str:
     if source == "mail":
         n = sum(1 for k in ("mail_home", "accounts_db") if sec.get(k))
         return ("live", MIXED, "seam")[n]
-    if source == "notes_apple":
+    if source in ("notes_apple", "notes_notion", "notes_evernote",   # issue #40: the apps' own servers
+                  "notes_keepworkspace"):                              # (Keep for Workspace: Google's fixed hosts)
         return "live"
     return "path"
 

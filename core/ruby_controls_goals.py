@@ -157,6 +157,8 @@ IDEAS_CONTRACT_SHA256 = "2b0a17b817629da4662677cd6aa142775a16d0ae522c30746dffde2
 IDEAS_ENGINE = "v1"
 PREP_OFFERS_CONTRACT = "ruby-controls/v5-prep-offers"
 PREP_OFFERS_CONTRACT_SHA256 = "00017e7f26bb80ee605672241565846ada9d7d82fa8400c8ad4efc807d30f2fb"   # docs/design/controls-contract-v5-prep-offers.md
+CONVERSATIONS_CONTRACT = "ruby-controls/v5-conversations"
+CONVERSATIONS_CONTRACT_SHA256 = "de5c2fb72c681cb29922ec4d9320916ee299ee6497a9a1dd7ae68ed9f1b5da07"
 PREP_CONTRACT = "ruby-controls/v5-prep"
 PREP_CONTRACT_SHA256 = "3f1ad31e981f79e66b514e7ed8468c8a07e2c12a995db9f81ac70e711731030e"   # docs/design/controls-contract-v5-prep.md
 IDEAS_OPS = {   # action -> the exact fields (all required, nothing else accepted)
@@ -534,6 +536,7 @@ def describe() -> dict:
            "codes": ["goals_off", "goals_config", "no_store", "store_version", "invalid:op", "invalid:field",
                      "invalid:goal", "stale_revision", "digest_mismatch", "steering_secret", "work_content",
                      "invalid:steering", "not_found", "wrong_profile", "unsafe_path"]}
+    out["conversations_contract"] = {"schema": CONVERSATIONS_CONTRACT, "sha256": CONVERSATIONS_CONTRACT_SHA256}
     out["prep_contract"] = {"schema": PREP_CONTRACT, "sha256": PREP_CONTRACT_SHA256}
     out["prep_offers_contract"] = {"schema": PREP_OFFERS_CONTRACT, "sha256": PREP_OFFERS_CONTRACT_SHA256}
     if eng is not None:   # only a Ruby whose package carries the engine names the addendum
@@ -1384,6 +1387,25 @@ def _dispatch(cmd: str, home: Path, data: Path, payload: dict) -> dict:
         return {"ok": True, **steering_preview(data, payload, now)}
     if cmd == "steering_save":
         return {"ok": True, **steering_save(data, payload, now)}
+    if cmd in ("conversations_state", "conversations_save"):
+        from ruby import conversations
+        try:
+            if cmd == "conversations_save":
+                return {"ok": True, **conversations.save(data, payload)}
+            summaries = None
+            with _store(data) as conn:
+                if conn is not None and _has(conn, "scans"):
+                    row = conn.execute("SELECT stores FROM scans ORDER BY id DESC LIMIT 1").fetchone()
+                    if row and row[0]:
+                        try:
+                            summaries = json.loads(row[0])
+                        except (TypeError, ValueError):
+                            summaries = None
+            return {"ok": True, "conversations": conversations.view(data, summaries)}
+        except conversations.ChoiceError as exc:
+            return {"ok": False, "code": str(exc)}
+        except controls.ControlsError as exc:
+            return {"ok": False, "code": exc.code}
     if cmd == "prep_state":
         return {"ok": True, **prep_state(data, now)}
     if cmd == "prep_review":

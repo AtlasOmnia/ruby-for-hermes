@@ -1,6 +1,6 @@
 # Ruby
 
-A local-first, generic proactive assistant for Hermes (Beta 11.13 source preview, Ruby 0.21.13: beta on macOS and Linux, practice preview on Windows). On a schedule, deterministic
+A local-first, generic proactive assistant for Hermes (Beta 11.14 source preview, Ruby 0.21.14: beta on macOS and Linux, practice preview on Windows). On a schedule, deterministic
 code builds a situation snapshot (calendar, tasks, reminders, weather, travel time, bills, recent conversations with
 the user's other, optional assistants); a local model decides whether one short offer is worth sending now; Ruby
 sends it on its own Telegram bot (or iMessage, when bound) and learns from the user's emoji reactions.
@@ -242,6 +242,20 @@ Add a `notes` section to `collectors.json` (see `config/collectors.example.json`
   scripting interface (JXA), never the database file. macOS Automation permission is required; until allowed,
   coverage shows `notes_apple` with error `automation_denied`. Locked notes are skipped.
 - Bodies are capped, marked untrusted, used for one tick in memory and never stored.
+- **Notion / Evernote** (issue #40): `notes.notion` / `notes.evernote` with `server` = the Hermes MCP server for
+  `https://mcp.notion.com/mcp` / `https://mcp.evernote.com/mcp` (`auth: oauth`, signed in with `hermes -p ruby mcp
+  login <server>`). Only the read tools are allowed (Notion `notion-search`, `notion-fetch`; Evernote `search_notes`,
+  `get_note`); every other tool is refused before anything is sent. `limit` is at most 25.
+- **Google Keep** (issue #40): `notes.keep.export_dir` = an unzipped Google Takeout folder (or its `Keep` folder).
+  Labels are folders; every record carries `exported` (the copy's date).
+- **Google Keep for Google Workspace** (issue #40): `notes.keepworkspace.key_file` = the absolute path of the service-account
+  key file a Workspace super administrator gave you (domain-wide delegation for `keep.readonly` only; the file must be
+  private to you), `notes.keepworkspace.mailbox` = the one address to read. Read live and read-only in a separate
+  worker (`ruby/collectors/notes_keep_workspace.py`); every note counts as work (the API has no labels).
+- **Any other app** follows the notes contract (`ruby/collectors/notes_contract.py`): a reader registered with
+  `notes_contract.register(kind, factory)` and a section `notes.<kind>` with `"contract": "ruby-notes/v1"`. Its records
+  are `notes_<kind>` and get every notes rule above. A note without a folder counts as work. OneNote is refused with
+  the reason (docs/NOTES.md).
 
 ## Setup: Telegram (only for live mode)
 

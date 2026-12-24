@@ -1,4 +1,4 @@
-# Dependencies, third-party material and provenance (Ruby for Hermes Beta 11.13 source preview: beta on macOS and Linux, practice preview on Windows)
+# Dependencies, third-party material and provenance (Ruby for Hermes Beta 11.14 source preview: beta on macOS and Linux, practice preview on Windows)
 
 Status: prepared from an offline, read-only inspection of this tree. It is not legal advice. Licence values come from
 the locally installed package metadata of one host. Ruby does not pin those versions, and nothing here was checked
@@ -28,16 +28,17 @@ online. Values marked (*) come from general knowledge and still need confirmatio
 |---|---|---|---|---|
 | PyYAML | 6.0.3 | MIT | `core/ruby/asks.py`, `core/ruby/questions.py`, `core/rubyctl.py`, `core/ruby/ticktick_mcp.py` | No: `ruamel.yaml` is used when it is missing |
 | ruamel.yaml | 0.18.17 | MIT | `core/ruby/yamlcompat.py` | Yes, when PyYAML is missing |
-| mcp | 2.0.0 | MIT | `core/ruby/ticktick_mcp.py` | Only for the optional TickTick connection |
-| httpx2 | 2.7.0 | BSD-3-Clause | `core/ruby/ticktick_mcp.py` | Only for the optional TickTick connection |
+| mcp | 2.0.0 | MIT | `core/ruby/ticktick_mcp.py`, `core/ruby/collectors/notes_mcp.py` | Only for the optional TickTick, Notion and Evernote connections |
+| httpx2 | 2.7.0 | BSD-3-Clause | `core/ruby/ticktick_mcp.py`, `core/ruby/collectors/notes_mcp.py` | Only for the optional TickTick, Notion and Evernote connections |
+| cryptography | 50.0.0 | Apache-2.0 OR BSD-3-Clause | `core/ruby/collectors/notes_keep_workspace.py` (its worker process only) | Only for the optional Google Keep for Workspace reader, to sign its Google sign-in request; without it that read fails `signing_unavailable` |
 | psutil | 7.2.2 | BSD-3-Clause | `core/ruby/ideas.py` | Optional (ImportError fallback) |
 | FastAPI | 0.133.1 | MIT | `controls/dashboard/plugin_api.py` | Yes, for the controls backend |
 | Starlette | 1.3.1 | BSD-3-Clause | `controls/dashboard/plugin_api.py` | Yes, for the controls backend |
 | Uvicorn | 0.41.0 | BSD-3-Clause | `controls/scripts/harness/serve.py` | Development harness only |
 | pytest | 9.1.1 | MIT | tests | Tests only |
 
-The CLI, asks and the Telegram configuration fallback use PyYAML or `ruamel.yaml` from Hermes. The optional TickTick connection runs
-Hermes' own MCP client (`mcp`, `httpx2`) under Hermes' Python. See `core/README.md`.
+The CLI, asks and the Telegram configuration fallback use PyYAML or `ruamel.yaml` from Hermes. The optional TickTick, Notion and
+Evernote connections run Hermes' own MCP client (`mcp`, `httpx2`) under Hermes' Python. See `core/README.md`.
 
 The web-lookup worker (`ruby-prep` profile) uses no web package of its own. It calls Hermes' own `web_search_tool`
 and `web_extract_tool` (`tools/web_tools.py` in Hermes),
@@ -74,6 +75,7 @@ shipped. `controls/dashboard/manifest.json` names the host icon `SlidersHorizont
 | Telegram Bot API | `https://api.telegram.org` | `core/ruby/sender.py` | Telegram API terms |
 | Todoist API | `https://api.todoist.com/api/v1/`, `/rest/v2/` | `core/ruby/collectors/todoist.py`, `core/ruby/hands/todoist.py` | Todoist API terms |
 | Open-Meteo | `https://api.open-meteo.com/v1/forecast` | `core/ruby/collectors/weather.py` | Data licence, attribution, non-commercial limits (*) |
+| Google OAuth token service and Google Keep API | `https://oauth2.googleapis.com/token`, `https://keep.googleapis.com/v1/notes` | `core/ruby/collectors/notes_keep_workspace.py` (optional; signs with the `cryptography` package from Hermes' own environment, nothing installed) | Google APIs Terms of Service; the Workspace administrator's authorization |
 | Nominatim (OpenStreetMap) | `https://nominatim.openstreetmap.org/search` | `core/ruby/collectors/travel.py` | ODbL attribution and the usage policy (*). The User-Agent `Ruby-heartbeat/0.2 (local, read-only)` (`core/ruby/collectors/http.py:8`) has no contact detail. |
 | OSRM public demo server | `https://router.project-osrm.org/route/v1` | `core/ruby/collectors/travel.py` | Demo-server terms (*). `core/config/collectors.example.json:15` enables it by default. |
 | OpenAI-compatible model endpoints | user-configured | `core/ruby/router.py` | Each provider's terms |

@@ -21,7 +21,7 @@ from send_helpers import write_env
 REPO = Path(__file__).resolve().parents[1]
 AGENT = Path(os.environ.get("HERMES_AGENT_DIR", Path.home() / ".hermes" / "hermes-agent"))
 PY = AGENT / "venv" / "bin" / "python"
-PLUGIN = Path(os.environ.get("RUBY_IMSG_PLUGIN_DIR", REPO.parent / "ruby-imsg" / "ruby_imsg"))
+PLUGIN = Path(os.environ.get("RUBY_IMSG_PLUGIN_DIR", REPO / "plugins" / "ruby_imsg"))
 
 pytestmark = pytest.mark.skipif(not (PY.exists() and (AGENT / "hermes_cli" / "plugins.py").exists()
                                      and (PLUGIN / "plugin.yaml").exists()),
@@ -89,7 +89,7 @@ def test_real_loader_registered_route_reaches_rubys_hook_and_grants_once(tmp_pat
     assert sender.deliver_offer(conn, oid, data=data, now=now, transport=Boom(),
                                 revalidate=lambda x: Verdict(True)) == "confirmed"
     acting.create_proposal(conn, kind="judge", action_type="todoist.reschedule", level="ask",
-                           plan=[{"id": "101", "seen": "0123456789abcdef", "due_date": "2026-11-30"}],
+                           plan=[{"id": "101", "seen": "0123456789abcdef", "due_date": (now + timedelta(days=1)).date().isoformat()}],
                            origin_lane="personal", offer_id=oid, now=now, reason_ref="todoist:101",
                            evidence_sources=["todoist"])
     conn.close()

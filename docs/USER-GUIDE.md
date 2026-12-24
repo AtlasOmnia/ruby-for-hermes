@@ -9,7 +9,7 @@ helps decide whether to check in. Ruby then applies your quiet hours, privacy an
 A new install is in **practice mode** with every scheduled job paused: Ruby prepares messages and stores them instead of
 sending them. Choosing Max does not turn on live messages.
 
-This guide describes the current version, **Beta 11.13** (Ruby and its feedback plugin 0.21.13, Ruby Controls 0.11.13). Keep
+This guide describes the current version, **Beta 11.14** (Ruby and its feedback plugin 0.21.14, Ruby Controls 0.11.14). Keep
 those versions together.
 
 | I want to… | Go to |
@@ -95,6 +95,7 @@ channel and your sources are needed only when you go beyond practice; see
 <a name="levels-suggestions-and-web-lookups"></a>
 <a name="update"></a>
 <a name="after-updating"></a>
+<a name="beta-1114-changes"></a>
 <a name="beta-1113-changes"></a>
 <a name="beta-1112-changes"></a>
 <a name="beta-1111-changes"></a>
@@ -172,6 +173,13 @@ HERMES_PY=~/.hermes/hermes-agent/venv/bin/python
 
 Notes for some setups:
 
+- **Coming from Beta 11.13.** Nothing you set up changes. If you installed `ruby-hands` but haven't added the
+  Todoist token or the grant source yet, its `upgrade` and `verify` now end with `SETUP INCOMPLETE (installed
+  correctly)` and the missing steps instead of `VERIFY OK`; that is not a failure. New and optional: the
+  [built-in Apple Calendar and Reminders reader](PROVIDERS.md#apple-calendar-and-reminders-without-almanac-mac),
+  [notes apps](#connect-a-notes-app), [weather and bills](#weather-and-bills-setup) and
+  [conversation choices](#what-ruby-reads-from-your-chats) under **Setup** in Ruby Controls, and the
+  [guided iMessage setup](#imessage-mac-guided-setup). [What changed](../CHANGELOG.md).
 - **Hermes home through a symbolic link.** Commands that change Ruby's state answer `REFUSED: redirected Hermes home`. Pass
   the real path to `--hermes-home`, for example from `pwd -P`. `hold` and `unhold` always run.
 - **A newer Hermes.** `status` and `verify` warn about a Hermes version Ruby hasn't been tested with. If something Ruby needs is
@@ -270,35 +278,15 @@ Telegram even in practice mode. Keep that job paused unless you want the summary
 
 <a name="imessage-separate-mac-integration-required"></a>
 
-### iMessage (Mac): separate integration required
+### iMessage (Mac): guided setup
 
-**Ruby doesn't include the `ruby_imsg` Hermes platform plugin.** If you don't already have that integration,
-use Telegram or stay in practice mode. Installing Controls or signing into Messages alone won't connect Ruby.
+Ruby includes the optional `ruby_imsg` plugin. The separate, free `imsg` command reads and sends through Messages on your Mac; Ruby does not install or update it. Sending reminders needs Ruby and `imsg`, not the plugin. Receiving replies and reactions needs the plugin too. Both need a Mac signed in to Messages.
 
-If you have the compatible plugin, follow its installation and permissions instructions on the Mac running Ruby.
-Sign in to Messages, confirm the intended one-to-one conversation uses iMessage, and make sure the `imsg` command is
-available to the Ruby process. Run `imsg chats --limit 20 --json` locally to identify the conversation. Don't share
-the output. Verify the exact chat GUID, row ID and sender with the plugin before enabling anything; don't guess them.
+From the repository root, run `"$HERMES_PY" core/rubyctl.py imessage setup`. It checks the Mac and `imsg` version, checks access to the Messages database, lists eligible private chats, and shows the chosen person, handle and chat again. Only typing exactly `yes` allows one fixed test message. A confirmed test saves a private settings file and selects iMessage for Ruby's sends; it does not enable the receiving plugin or resume paused jobs. An uncertain test is never retried automatically. Existing `imsg.json` is never overwritten.
 
-Create `~/.hermes/profiles/ruby/imsg.json` (next to `.env`, not in `workspace`). This fictional example starts disabled:
+Follow [the complete Mac guide](IMESSAGE.md) for Full Disk Access, Automation permission, enabling replies through Hermes and checking the connection. Groups and SMS are refused. Reply directly to a Ruby message; a reaction is feedback, never permission for an action. Existing hand-installed plugins keep their enabled state and settings on upgrade. A disabled binding does not mute a separately configured Telegram connection. Work messages never fall back to Telegram.
 
-```json
-{
-  "enabled": false,
-  "owner": "ruby",
-  "prefix": "RUBY",
-  "chat_guid": "iMessage;-;+15550100123",
-  "chat_rowid": 42,
-  "allowed_sender": "+15550100123",
-  "plain_owner": false
-}
-```
-
-Replace the three conversation values together. The sender must exactly match the handle in the GUID.
-Only after verifying the recipient, set `enabled` to `true` and reload the Ruby gateway. Reply directly to a Ruby
-message rather than sending a standalone command. An enabled binding makes iMessage primary; this example requests
-no fallback. **Disabled does not mute Telegram** if Telegram is configured. Work messages never fall back to Telegram.
-See the [binding rules](../core/ruby/imsgcore/config.py). The maintainer uses iMessage with Ruby; Telegram delivery hasn't been tested with a real account.
+The included tests use invented chats and a fake `imsg` child through the real Hermes loader. Another Mac's permissions and a real message, reply and reaction exchange were not tested.
 
 <a name="morning-brief-and-day-plan-beta-7-preview"></a>
 
@@ -797,8 +785,15 @@ a model and alerts separately in **Ruby Controls → Setup → Connections**, or
 - **Private chats** on Discord, Matrix, Signal and others aren't available. Hermes doesn't yet let Ruby's scheduled check send
   through a gateway or confirm that a chat is one-to-one. [Why](CHANNEL-ADAPTERS.md)
 - **Calendar and mail.** [Google Calendar and Gmail](CONNECTORS.md) are read through Hermes and don't need a Mac.
-- **Apple Calendar, Reminders and travel times (Mac)** use the separate app Almanac. Choose each on the **Almanac** card in
-  **Setup**. [Almanac on macOS](PROVIDERS.md#almanac-on-macos)
+- **Apple Calendar and Reminders (Mac)** need no extra app. On the **Apple Calendar and Reminders** card in **Setup**,
+  choose **Use the built-in reader…**, turn on what you want, then run `python rubyctl.py apple setup --ask` once in
+  Terminal so macOS can allow access (it asks for **osascript**). If you said no, turn on **osascript** under **System
+  Settings → Privacy & Security → Calendars** or **Reminders**. `python rubyctl.py apple status` shows what the last
+  check could read. An existing Almanac setup keeps using Almanac until you switch.
+  [Built-in reader](PROVIDERS.md#apple-calendar-and-reminders-without-almanac-mac)
+- **Travel times (Mac)** come from Apple Maps through the separate app Almanac. Without Almanac, Ruby can use a backup
+  estimate from public OpenStreetMap services (`travel.osrm` in `collectors.json`; work locations are never sent).
+  [Almanac on macOS](PROVIDERS.md#almanac-on-macos)
 - **Local context (off by default).** Hand Ruby short items, or conversation summaries you exported yourself, with
   `rubyctl.py context`. They carry no permissions, and summaries don't feed prompts or messages. A separate setting, also off,
   lets check-ins read the other items with a model on this computer. Back up the **whole** `context/` folder, including
@@ -848,6 +843,34 @@ allowed the overnight run, it keeps its own permission and keeps running.
 
 Todoist, Reminders, a local model, Gmail and Google Calendar stop nothing. Day plans and task changes work only with Todoist.
 [Details](PROVIDER-RUNTIME.md#paths-that-are-fenced-not-wired)
+
+### Connect a notes app
+
+Ruby can read notes from Obsidian or any folder of Markdown files, Apple Notes (Mac), Notion, Evernote and Google Keep
+(a Takeout export, or live for a Google Workspace address). She only reads them. Set one up in Ruby Controls under
+**Setup › Notes**:
+
+1. Choose **Change** on the app.
+2. Enter what Ruby needs: the folder, the Google Takeout folder, for Notion and Evernote the name of the Hermes MCP
+   server you signed in to (`hermes -p ruby mcp login <name>`), or for Google Keep on Workspace the key file your
+   administrator gave you and your address. Controls never asks for a password.
+3. List the folders, notebooks or labels you want treated as personal, business, work or not read, and choose how every
+   other folder is treated.
+4. Choose **Show what Ruby will read**. Ruby lists the folders she found (Obsidian, Keep) or the rules you set (Apple
+   Notes, Notion, Evernote), and that notes without a folder count as work.
+5. Choose **Turn on**.
+
+Work notes are never sent to a Hermes model, and note text is never stored. Notion needs a Business or Enterprise plan;
+Evernote needs a paid plan or its trial. A Google Keep export is a copy from the day you exported; use it for a personal
+account. Google Keep for Workspace reads live, read-only, but only with a key file from your Workspace administrator,
+and that key can read the Keep notes of everyone the administrator allowed, so keep it private. Its notes all count as
+work, because Google's Keep API gives no labels. OneNote can't be connected yet.
+
+If your settings switch notes off for every app, **Setup › Notes** says so. Turning one app on then lists the other
+notes apps that would start being read; tick **Turn on … only** and they are saved as off in the same step. If a strict
+firewall in your settings doesn't declare the folder you are adding, Controls names it and offers **Declare … and
+save**; nothing is declared unless you press it. [Notes apps](NOTES.md) explains each one, what was not tested with
+real accounts, and why OneNote is not possible.
 
 ### Keep a bills file
 
@@ -923,7 +946,13 @@ A day suggestion offers a new due day for one Todoist task, for example:
    Those numbers are for Telegram. For iMessage, each value is `imsg:` followed by the first 32 characters of the SHA-256 of the
    chat GUID and of the sender, exactly as your iMessage plugin reports them. Ruby has no command that prints them yet.
 
-   **Don't skip this step.** `hands verify` says `VERIFY OK` without it, but every `go` then ends with "Not done".
+   `hands verify` checks both the token and a valid `grant_source`. If either is missing, its last line is
+   `SETUP INCOMPLETE (installed correctly): missing …`, naming each remaining setup step. Install, upgrade and
+   verify still exit 0 when the files and job are correct; unfinished setup is not a broken installation.
+   `VERIFY OK` means both setup prerequisites are present, not that a real Todoist request has been tested.
+   The job still starts paused and action levels stay at practice until you choose otherwise.
+   With `--json`, `ok` describes installed-file/job health; `ready` is true only when that check passes and
+   `setup_missing` is empty. Neither form prints the token. A damaged installation still exits 1.
 4. Let Ruby ask. A new install doesn't have the history for this step yet, so it needs `--override`, which is recorded as
    your decision:
 
@@ -1126,20 +1155,39 @@ permission, for 7 days at a time.
 
 ## What Ruby reads from your chats
 
-This scan is off until you copy `core/config/scan.example.json` to `~/.hermes/profiles/ruby/workspace/scan.json`. It reads the
-conversations and memory notes of your main Hermes profile and, if they exist, your `business`, `work` and `work-email`
-profiles, plus any you add under `extra_stores`, by default twice a day, and never changes them. To leave one out, add it
-under `stores` with `"enabled": false`.
+A genuinely new install creates `scan.json` with the all-app direct-chat choice. Installation still leaves jobs paused;
+the scan also needs its existing model and firewall setup. Upgrades do not change an existing file or enable a previously
+unconfigured scan. For an older unconfigured setup, copy `core/config/scan.example.json` to Ruby's workspace yourself.
+Ruby reads the conversations and memory notes of your main Hermes profile and, if they exist, your `business`, `work`
+and `work-email` profiles, plus profiles you declare under `extra_stores`, by default twice a day, without changing them.
+
+**Controls → Setup → Conversations** offers the new choice to existing users. It shows the configured profiles, known
+app names, and conversation counts by reason from the last bounded scan—not all history. You can turn off an app or
+profile, including an app not seen yet by entering its saved name. Review and confirm before saving. A profile switch
+also stops that profile's memory-note input; an app switch only affects chat turns. WORK roles remain WORK. Changes
+apply to the next scan; they do not delete already learned items or stop a scan already in progress. When the reading
+scope changes, Ruby may reread recent chats within the existing lookback (7 days by default), age and volume limits.
+It never sends months of old chats through the model at once. See [Conversation choices](CONVERSATIONS.md).
 
 - **Your words and your assistants' replies.** From your messages, Ruby leaves out quoted replies, automatic Hermes notices,
   the copies Hermes keeps when it shortens a long chat, and the text of skills. If you start a skill with a request, it reads
   just what you typed. It also reads the start of each assistant reply, because a reply can hold a promise or a date. What Ruby
   learns about you can come from your messages, from these replies and from memory notes. Only the overnight check for
   things you asked another assistant uses just your own messages.
-- **Direct messages only.** From Telegram, and from Discord if you add `discord` to `sources`, Ruby reads only direct messages.
-  Set `telegram_dm_only` or `discord_dm_only` to `false` to include group chats. There, it leaves out messages that start with
-  someone's name and messages that carry the channel's recent history. A message of yours with a paragraph that starts
-  with a bracketed tag, such as `[Urgent]`, is left out too.
+- **Direct chats from every app, when you choose the new mode.** This includes Discord, WhatsApp, Slack, Signal, Matrix,
+  iMessage and future app names when Hermes saves `chat_type: dm`. An unknown chat type is skipped and counted.
+  **In groups, Ruby reads only your own messages and the assistant's replies to them.** Hermes saves who sent each
+  message it accepts; Ruby reads a group message when that sender is you, meaning the person in your direct chat with
+  the assistant in the same app. Other people's messages, bots, and older messages saved without a sender are skipped
+  and counted. If you have no direct chat with the assistant in that app, send it one message there. If several people
+  chat with it directly in that app, Ruby reads no groups from it. Text you forward or paste counts as yours, as in a
+  direct chat. Ruby never decides who wrote something from a name label. [More](CONVERSATIONS.md#groups-only-the-messages-hermes-saved-as-yours)
+- **Older settings are kept.** Without the new choice, the old `sources`, `telegram_dm_only` and `discord_dm_only` rules
+  still apply, including an earlier explicit group opt-in. Those old group rules cannot reliably identify unlabelled
+  messages. Choosing the new mode closes that gap: it reads only group messages Hermes saved as sent by you.
+- **Automated sessions stay out.** Scheduled jobs, background work, assistant-to-assistant sessions and webhooks are
+  excluded. The existing explicit `extra_stores` allowance for `cron` remains: assistant briefing text only, never the
+  job prompt. The new Controls block does not add permission to read automation.
 - **Very long answers.** Ruby accepts up to 20 items per model answer. If an answer has more or is cut off, it asks again about
   fewer messages, and keeps the first 20 items when a single message gives more. If the answer about one message is still cut
   off, Ruby may skip that message, normally at most one per profile per scan. If this happens often, raise `max_tokens` in
@@ -1461,8 +1509,9 @@ the block, nothing changes. This fictional demo workspace reads only a declared 
 - Only `production` sends messages or writes outside Ruby. In `demo` or `synthetic`, every send is held
   (`firewall:non_production_environment`), day plans run as practice and external dream stages are skipped.
 - Sources that read live services or your computer's own data (Todoist, weather, Apple Mail, Apple Notes, and Calendar,
-  Reminders and travel through Almanac) always count as production, so a demo workspace refuses them. File sources
-  such as the bills file or an Obsidian vault need a declaration under `sources`.
+  Reminders and travel through Almanac, Notion and Evernote) always count as production, so a demo workspace refuses
+  them. File sources such as the bills file, an Obsidian vault or a Google Keep export need a declaration under
+  `sources` (`notes_obsidian`, `notes_keep`).
 - `strict` defaults to `true`. In strict mode, a refused or undeclared source invalidates the whole file, so every
   tick records `held|config_invalid`.
 - The first tick with a block binds `ruby.db` to that environment. After that, removing the block, changing the
@@ -1541,9 +1590,13 @@ and Windows, but not for every update. One maintainer runs Ruby on a Mac with iM
 - **Proactive Google brief (off by default).** An [opt-in brief](CONNECTORS.md#google-proactive-brief-beta-4-opt-in-off-by-default)
   of Gmail and primary-calendar counts in fixed sentences, shown only in your own private terminal. You create
   `google_brief.json` yourself. It never sends, drafts or changes anything. macOS and Linux only.
-- **Apple Calendar, Reminders and Apple Maps travel times** need the [Almanac Mac app](https://github.com/AtlasOmnia/almanac#build-and-try-it).
-  Without it, leave `reminders` and `travel` out of `collectors.json`, and `calendar` too unless you use the Google Calendar
-  connector. **If a configured calendar can't be read, Ruby skips the whole check.** The example settings file includes a calendar,
+- **Apple Calendar and Reminders** need a Mac and one permission from macOS. The built-in reader was tried on one real
+  Mac's calendar (up to a year of events) and its open reminders; it matched Almanac for the next 30 days of events and
+  for the reminders. The macOS permission question,
+  reminders with a due date and other Macs weren't tried.
+  **Apple Maps travel times** need the [Almanac Mac app](https://github.com/AtlasOmnia/almanac#build-and-try-it); without
+  it, travel times are an OpenStreetMap estimate. On Windows or Linux, leave `reminders` and `travel` out of
+  `collectors.json`, and `calendar` too unless you use the Google Calendar connector. **If a configured calendar can't be read, Ruby skips the whole check.** The example settings file includes a calendar,
   Todoist and Reminders together, so remove what you don't use after copying it.
 - **No model.** Ruby still runs in practice mode and records its checks, but writes no check-ins.
 
@@ -1569,3 +1622,38 @@ whose upstream license is still being confirmed; see [its README](../core/tests/
 
 Please report vulnerabilities privately; see [SECURITY.md](../SECURITY.md). For development setup, the offline test
 commands and the rules for test data, see [CONTRIBUTING.md](../CONTRIBUTING.md).
+
+## Weather and bills setup
+
+With matching Ruby and Controls installed, open **Setup → Weather and bills**.
+Nothing is enabled by opening the page. Search sends the city name to Open-Meteo
+only when you press **Search cities**. Pick the right place (region, country and
+coordinates distinguish same-named cities), choose Celsius or Fahrenheit, tick
+**Read weather on scheduled runs** if wanted, and press **Save weather**.
+Existing weather settings stay Fahrenheit unless you choose otherwise. Celsius
+also applies to the temperature values Ruby shows its model; alert thresholds do
+not change.
+
+For bills, enter the full path to your local bills-register/v1 Markdown file,
+choose whether scheduled reads are enabled, then press **Save bills**. Ruby checks
+that an enabled file exists, can be read as UTF-8 and has the register table and
+valid dates before saving. A refusal leaves the settings unchanged. Ruby does not
+edit the register, connect to a bank, or pay anything.
+
+Hand-written settings still work. Saving changes only the named weather or bills
+keys, retaining every other JSON value (formatting may change). A changed or
+unsafe settings file refuses a save; reopen Setup to review the latest state.
+An unavailable section is not an Off state: keep using the old setup and install
+matching, verified Ruby and Controls before using the new section.
+
+Saving weather keeps what you typed for bills but have not saved yet, and saving
+bills keeps an unsaved weather choice, so you can save the other one next.
+
+If `collectors.json` has a strict `firewall` block that does not declare your bills
+file yet, the save is refused and Controls shows the source (`bills`) and the
+environment the firewall already names. **Declare … and save** saves the
+declaration and the bills setting together; nothing is declared without it.
+
+City search and a forecast were tried against the real Open-Meteo service, in both
+units. The setup screens were tested with invented data, and no one's real bills
+file was used. Details: [Weather and bills](WEATHER-BILLS.md).

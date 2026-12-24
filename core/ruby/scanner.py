@@ -9,7 +9,17 @@ an unsupported platform or a denied sandbox is a refusal (``sqlite3.OperationalE
 rows. A rollback-journal store is opened in-process with ``mode=ro``, ``query_only`` and a short busy timeout.
 Nothing here calls a model or writes anywhere; :mod:`ruby.extract` owns the model call and the watermark commit.
 
-Selection (derived from the proactive-lab scanner, configurable in ``scan.json``):
+All-app mode (``conversations.mode = direct``; fresh installs, explicit choice on upgrades): any source with
+``chat_type=dm`` qualifies unless automated or switched off. Native local surfaces may omit the type. Unknown
+types are skipped. Per-app and per-profile switches narrow the reading scope; existing caps remain unchanged.
+A group, channel or thread row is read only when exactly one Hermes admission record (``session_admissions``,
+principal ``messaging:``) matches it -- same message id, the row's session its target or in its lineage, same app
+and chat, not a bot -- and names the user as its sender: the one id the same app's direct chats in this profile
+show (:func:`_group_senders`). Its text is the record's own ``text`` (what the sender sent, without the ``[Name]``
+label, channel history or reply quote Hermes adds to the row). An assistant row counts only when the user row it
+follows (the last one before it in its session) is confirmed. Every other group row is skipped and counted.
+
+Legacy selection (without that choice, kept exactly for existing settings):
 - user-facing sources only (default ``local, tui, gui, desktop, telegram, api_server``); Telegram and Discord
   direct messages only (``telegram_dm_only`` / ``discord_dm_only``, default true; groups are opt-in);
 - never cron / subagent / kanban / oneshot / tool sessions, synthetic ``created_source`` sessions, delegated
@@ -57,6 +67,7 @@ profile, because Hermes stamps sessions with it. Absent = the role names are the
 from __future__ import annotations
 
 import copy
+import hashlib
 import itertools
 import json
 import os
@@ -88,6 +99,20 @@ DEFAULT_SOURCES = ["local", "tui", "gui", "desktop", "telegram", "api_server"]
 # Sources an extra store (``extra_stores``) may allow. ``cron`` is only ever admitted per extra store, never for the
 # built-in stores (their global ``sources`` may not contain it); subagent/kanban/oneshot/tool are never sources.
 KNOWN_SOURCES = ("local", "tui", "gui", "desktop", "telegram", "api_server", "cron", "bot_room")
+# All-app mode is opt-in for existing files. Its default lives in the fresh-install example.
+CONVERSATIONS = "conversations"
+APP_RE = re.compile(r"^[a-z][a-z0-9_-]{0,63}\Z")
+AUTOMATED_SOURCES = frozenset((
+    "cron", "subagent", "kanban", "oneshot", "tool", "background", "a2a", "bot_room", "webhook", "msgraph_webhook",
+    "process_complete", "async_delegation_complete", "internal_notification", "model_switch"))
+LOCAL_SURFACES = frozenset({"local", "tui", "gui", "desktop", "cli", "api_server"})
+# ``group_identity_unavailable`` is no longer produced; it stays so an older scan record's counts still show.
+CONVERSATION_REASONS = ("automated", "app_off", "group_identity_unavailable", "chat_type_unknown", "ruby_ask",
+                        "group_not_confirmed", "group_no_direct_chat", "group_several_people",
+                        "group_records_unknown")
+GROUP_KINDS = ("group", "channel", "thread")
+MESSAGING_PRINCIPAL = "messaging:"
+ADMISSION_COLS = {"request_id", "principal_id", "target_session_id", "lineage_json", "payload_json"}
 EXTRA_LANES = ("personal", "business")  # never work for an added store
 PROFILE_NAME_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}\Z")   # F11 (G3-9): \Z, never $ (a final newline)
 EXTRA_STORE_KEYS = {"profile", "lane", "sources", "path", "memories_dir", "local_only", "enabled"}
@@ -263,15 +288,17 @@ def profile_role(profile, names=None) -> str | None:
 def _read_doc(path: Path):
     """``scan.json`` as JSON. A repeated ``profile_names`` key, or a role given twice inside it, is refused (plain
     ``json.loads`` would silently keep the last one)."""
-    class Repeated(dict):
-        pass
+    return decode_doc(path.read_text())
 
+
+def decode_doc(raw: str):
+    """Shared decoding for the runtime and Controls: repeated keys are not a saved choice."""
     def pairs(items):
         d = dict(items)
-        if [k for k, _ in items].count(PROFILE_NAMES_KEY) > 1 or isinstance(d.get(PROFILE_NAMES_KEY), Repeated):
-            raise ConfigError(f"{PROFILE_NAMES_KEY}: a key is given twice")
-        return Repeated(d) if len(d) != len(items) else d
-    return json.loads(path.read_text(), object_pairs_hook=pairs)
+        if len(d) != len(items):
+            raise ConfigError("scan config: a key is given twice")
+        return d
+    return json.loads(raw, object_pairs_hook=pairs)
 
 
 def load_profile_names(data_dir) -> dict[str, str]:
@@ -329,7 +356,7 @@ def _stores(root: Path, given, names=None) -> list[dict]:
     return out
 
 
-def _extra_stores(root: Path, given, names=None) -> list[dict]:
+def _extra_stores(root: Path, given, names=None, *, direct=False) -> list[dict]:
     """Additional read-only stores declared in ``extra_stores`` (S8). Each needs an existing, non-Ruby, non-built-in
     profile, a lane in :data:`EXTRA_LANES` (never work) and a non-empty ``sources`` allowlist from
     :data:`KNOWN_SOURCES` (the only place ``cron`` can be admitted). Raises ConfigError."""
@@ -358,10 +385,10 @@ def _extra_stores(root: Path, given, names=None) -> list[dict]:
         lane = e.get("lane")
         if lane not in EXTRA_LANES:
             raise ConfigError(f"extra store lane must be one of {EXTRA_LANES}: {lane!r}")
-        sources = e.get("sources")
-        if not isinstance(sources, list) or not sources or not all(isinstance(x, str) for x in sources):
+        sources = e.get("sources", [] if direct else None)
+        if not isinstance(sources, list) or (not sources and not direct) or not all(isinstance(x, str) for x in sources):
             raise ConfigError("extra store sources must be a non-empty list")
-        bad = [x for x in sources if x not in KNOWN_SOURCES]
+        bad = [x for x in sources if not APP_RE.fullmatch(x)] if direct else [x for x in sources if x not in KNOWN_SOURCES]
         if bad:
             raise ConfigError(f"unknown extra store sources {bad}; known: {KNOWN_SOURCES}")
         if not isinstance(e.get("enabled", True), bool) or not isinstance(e.get("local_only", False), bool):
@@ -420,15 +447,80 @@ def _check_store_paths(root: Path, stores: list[dict], mnemosyne: dict) -> None:
                 raise ConfigError(f"profile {p!r}: a scan path or its directory is also another store's ({q!r})")
 
 
+def conversation_choice(value) -> dict:
+    """Validate the optional all-app choice; absence, unlike an empty object, preserves old settings."""
+    if not isinstance(value, dict) or set(value) - {"mode", "apps", "profiles"}:
+        raise ConfigError("invalid conversations choice")
+    mode = value.get("mode", "legacy")
+    if mode not in ("legacy", "direct"):
+        raise ConfigError("conversations.mode must be legacy or direct")
+    out = {"mode": mode}
+    for key, pattern in (("apps", APP_RE), ("profiles", PROFILE_NAME_RE)):
+        given = value.get(key, {})
+        if not isinstance(given, dict) or len(given) > 128 or any(
+                not isinstance(k, str) or not pattern.fullmatch(k) or type(v) is not bool
+                or (key == "profiles" and k == RUBY_PROFILE) for k, v in given.items()):
+            raise ConfigError("invalid conversations " + key)
+        out[key] = dict(given)
+    return out
+
+
+def watermark_key(store: dict, cfg: dict) -> str:
+    """Each opted-in reading scope resumes independently. A new scope reuses the first-scan bounds.
+
+    Old settings keep their exact watermark key. No schema change; older Ruby ignores the additional keys.
+    """
+    choice = cfg.get(CONVERSATIONS)
+    if choice is None:
+        return store["profile"]
+    scope = {"mode": choice.get("mode", "legacy"), "apps": choice.get("apps", {}),
+             "sources": store_sources(store, cfg), "path": str(store["path"])}
+    digest = hashlib.sha256(json.dumps(scope, sort_keys=True).encode()).hexdigest()
+    return store["profile"] + ":conversations:" + digest
+
+
+def all_apps(cfg: dict) -> bool:
+    return cfg.get(CONVERSATIONS, {}).get("mode") == "direct"
+
+
+def conversation_skip(row, store: dict, cfg: dict) -> str | None:
+    """Session-level reasons. Unknown apps need an explicit dm chat type. A group passes here and is judged row by
+    row from its admission records (:func:`_group_senders`), never from names, a session owner or silence.
+    """
+    source = row["source"]
+    kind = str(row["chat_type"] or "").strip().lower()
+    try:
+        model = json.loads(row["model_config"] or "{}")
+    except (TypeError, ValueError):
+        model = {}
+    cron = source == "cron" and store.get("extra") and "cron" in (store.get("sources") or [])
+    if ((source in AUTOMATED_SOURCES and not cron) or kind == "webhook"
+            or (row["created_source"] in AUTOMATED_SOURCES | set(EXCLUDED_CREATED_SOURCES) | set(cfg["excluded_created_sources"])
+                and not (cron and row["created_source"] == "cron"))
+            or (isinstance(model, dict) and model.get("_delegate_from"))):
+        return "automated"
+    if cfg.get(CONVERSATIONS, {}).get("apps", {}).get(source) is False:
+        return "app_off"
+    if is_ruby_ask_title(row["title"]) or _ruby_origin(row["model_config"]) or str(row["session_id"]).startswith(RUBY_SESSION_PREFIX):
+        return "ruby_ask"
+    if cron or kind in GROUP_KINDS:
+        return None
+    if kind != "dm" and not (not kind and source in LOCAL_SURFACES):
+        return "chat_type_unknown"
+    return None
+
+
 def parse_config(doc) -> dict:
     if not isinstance(doc, dict):
         raise ConfigError("scan config must be an object")
     if doc.get("schema", SCHEMA) != SCHEMA:
         raise ConfigError(f"schema must be {SCHEMA}")
-    unknown = set(doc) - set(DEFAULTS) - {"schema", "_comment", PROFILE_NAMES_KEY}
+    unknown = set(doc) - set(DEFAULTS) - {"schema", "_comment", PROFILE_NAMES_KEY, CONVERSATIONS}
     if unknown:
         raise ConfigError(f"unknown scan config keys: {sorted(unknown)}")
     names = parse_profile_names(doc.get(PROFILE_NAMES_KEY))
+    if CONVERSATIONS in doc:
+        conversation_choice(doc[CONVERSATIONS])
     cfg = copy.deepcopy(DEFAULTS)
     for k, v in doc.items():
         if k in ("caps", "memory"):
@@ -470,7 +562,9 @@ def parse_config(doc) -> dict:
         _posint(m[k], f"memory.{k}")
     if not isinstance(m["mnemosyne"], dict):
         raise ConfigError("memory.mnemosyne must map profile -> db path")
-    extra = _extra_stores(root, cfg["extra_stores"], names)
+    if CONVERSATIONS in doc:
+        cfg[CONVERSATIONS] = conversation_choice(doc[CONVERSATIONS])
+    extra = _extra_stores(root, cfg["extra_stores"], names, direct=all_apps(cfg))
     scope = set(effective_profiles(names)) | {s["profile"] for s in extra}
     mn = {}
     for p, path in m["mnemosyne"].items():
@@ -486,6 +580,7 @@ def parse_config(doc) -> dict:
         raise ConfigError("memory.mnemosyne_min_importance must be in [0, 1]")
     cfg["stores"] = _stores(root, cfg["stores"], names) + extra
     _check_store_paths(root, cfg["stores"], mn)
+    cfg["stores"] = [s for s in cfg["stores"] if cfg.get(CONVERSATIONS, {}).get("profiles", {}).get(s["profile"]) is not False]
     cfg["extra_stores"] = [s["profile"] for s in extra]
     if names:  # only present when set: without the setting the parsed config is exactly what it always was
         cfg[PROFILE_NAMES_KEY] = names
@@ -735,23 +830,25 @@ def _rows(conn, store: dict, watermark: int | None, now: datetime, cfg: dict) ->
         where.append("m.id < ?")
         params.append(cutoff)
     sources = store_sources(store, cfg)
-    where.append(f"s.source IN ({','.join('?' * len(sources))})")
-    params += sources
-    if cfg["telegram_dm_only"]:
+    if not all_apps(cfg):
+        where.append(f"s.source IN ({','.join('?' * len(sources))})")
+        params += sources
+    if not all_apps(cfg) and cfg["telegram_dm_only"]:
         where.append("(s.source != 'telegram' OR lower(COALESCE(s.chat_type, '')) = 'dm')")
-    if cfg["discord_dm_only"]:
+    if not all_apps(cfg) and cfg["discord_dm_only"]:
         where.append("(s.source != 'discord' OR lower(COALESCE(s.chat_type, '')) = 'dm')")
     # cron sessions carry created_source=cron: lifted only where the store's own allowlist admits cron
     excluded = [x for x in cfg["excluded_created_sources"] if not (x == "cron" and "cron" in sources)]
-    if excluded:
+    if excluded and not all_apps(cfg):
         where.append(f"(s.created_source IS NULL OR s.created_source NOT IN ({','.join('?' * len(excluded))}))")
         params += excluded
     where.append("(s.profile_name IS NULL OR s.profile_name = ?)")
     params.append(store["profile"])
     where.append("COALESCE(s.profile_name, '') != ?")
     params.append(RUBY_PROFILE)
-    where.append("COALESCE(CASE WHEN json_valid(s.model_config) THEN "
-                 "json_extract(s.model_config, '$._delegate_from') END, '') = ''")
+    if not all_apps(cfg):
+        where.append("COALESCE(CASE WHEN json_valid(s.model_config) THEN "
+                     "json_extract(s.model_config, '$._delegate_from') END, '') = ''")
     where += ["(m.display_kind IS NULL OR m.display_kind = 'steer')",
               "(COALESCE(m.active, 0) = 1 OR COALESCE(m.compacted, 0) = 1)",
               "COALESCE(m._compressed_summary, 0) = 0",
@@ -766,8 +863,15 @@ def _rows(conn, store: dict, watermark: int | None, now: datetime, cfg: dict) ->
                 "AND (COALESCE(d.active, 0) = 1 OR COALESCE(d.compacted, 0) = 1) "
                 "AND COALESCE(d._compressed_summary, 0) = 0 "
                 f"AND trim(CAST(d.content AS TEXT), {space}) = trim(CAST(m.content AS TEXT), {space}))")
+    # Direct mode: the user row a group row answers to (itself for a user row; for an assistant row the last user row
+    # before it in its session, of any kind, so a reply to a notice or to someone else is never the user's).
+    anchor = ""
+    if all_apps(cfg):
+        kinds = ",".join(f"'{k}'" for k in GROUP_KINDS)
+        anchor = (f", CASE WHEN lower(trim(COALESCE(s.chat_type, ''))) IN ({kinds}) THEN (SELECT max(p.id) FROM "
+                  "messages p WHERE p.session_id = m.session_id AND p.id <= m.id AND p.role = 'user') END AS anchor")
     sql = ("SELECT m.id, m.session_id, m.role, CAST(m.content AS TEXT) AS content, m.timestamp, s.source, s.title, "
-           f"s.model_config, s.chat_type, {repeated} AS repeated FROM messages m JOIN sessions s ON s.id = m.session_id "
+           f"s.model_config, s.chat_type, s.created_source, {repeated} AS repeated{anchor} FROM messages m JOIN sessions s ON s.id = m.session_id "
            "WHERE " + " AND ".join(where) + " ORDER BY m.id ASC LIMIT ?")
     params.append(cfg["caps"]["max_messages_per_store"] + 1)
     return conn.execute(sql, params).fetchall()
@@ -831,9 +935,113 @@ def _read_error(exc: sqlite3.Error) -> str:
     return READ_TIMEOUT if exc.args == ("observer_timeout",) else "db_error"
 
 
+def _chunks(values: list, size: int = 500):
+    for i in range(0, len(values), size):
+        yield values[i:i + size]
+
+
+def _group_owner(conn, store: dict, cfg: dict, app: str) -> str:
+    """The user's id in ``app`` for this profile: the one ``user_id`` its readable direct chats show, else a reason.
+    Automated and delegated sessions never name the user. Several ids: no group of that app can be matched."""
+    automated = sorted(AUTOMATED_SOURCES | set(EXCLUDED_CREATED_SOURCES) | set(cfg["excluded_created_sources"]))
+    ids = conn.execute(
+        "SELECT DISTINCT user_id FROM sessions WHERE source = ? AND lower(trim(COALESCE(chat_type, ''))) = 'dm' "
+        "AND user_id IS NOT NULL AND trim(user_id) != '' AND (profile_name IS NULL OR profile_name = ?) "
+        f"AND (created_source IS NULL OR created_source NOT IN ({','.join('?' * len(automated))})) "
+        "AND COALESCE(CASE WHEN json_valid(model_config) THEN json_extract(model_config, '$._delegate_from') END, '') = '' "
+        "LIMIT 2", [app, store["profile"], *automated]).fetchall()
+    if not ids:
+        return "group_no_direct_chat"
+    return ("ok", str(ids[0][0])) if len(ids) == 1 else "group_several_people"
+
+
+def _group_senders(conn, store: dict, rows: list, cfg: dict) -> dict:
+    """Verdict per anchor row id (``anchor``, see :func:`_rows`): ``("ok", text)`` when exactly one ``messaging:``
+    admission record matches the row (its ``request_id`` is the row's ``platform_message_id``, the row's session is
+    its target or in its ``lineage_json``) and that record's sender is the same app and chat, not a bot, and the user
+    (:func:`_group_owner`); otherwise a reason. ``text`` is the record's own text (``gateway/session_envelope.py``
+    ``_snapshot_native``), which has none of what Hermes adds to the row. A store without the records, or records of
+    a shape Ruby does not know, give ``group_records_unknown``. Read only; nothing of a record is kept."""
+    anchors = sorted({int(r["anchor"]) for r in rows if r["anchor"] is not None
+                      and str(r["chat_type"] or "").strip().lower() in GROUP_KINDS})
+    if not anchors:
+        return {}
+    tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'").fetchall()}
+    if ("session_admissions" not in tables or not ADMISSION_COLS <= _columns(conn, "session_admissions")
+            or "platform_message_id" not in _columns(conn, "messages")
+            or not {"chat_id", "user_id"} <= _columns(conn, "sessions")):
+        return dict.fromkeys(anchors, "group_records_unknown")
+    try:
+        found = []
+        for part in _chunks(anchors):
+            found += conn.execute(
+                "SELECT m.id, m.session_id, CAST(m.platform_message_id AS TEXT) AS pmid, s.source, s.chat_id "
+                f"FROM messages m JOIN sessions s ON s.id = m.session_id WHERE m.id IN ({','.join('?' * len(part))})",
+                part).fetchall()
+        pmids = sorted({r["pmid"] for r in found if r["pmid"]})
+        records: dict[str, list] = {}
+        for part in _chunks(pmids):
+            for r in conn.execute(
+                    "SELECT request_id, principal_id, target_session_id, CASE WHEN json_valid(lineage_json) THEN "
+                    "lineage_json END AS lineage, CASE WHEN json_valid(payload_json) THEN json_type(payload_json, "
+                    "'$.text') END AS text_type, CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, "
+                    "'$.text') END AS text, CASE WHEN json_valid(payload_json) AND json_type(payload_json, "
+                    "'$.native_text_v1.source') = 'object' THEN json_extract(payload_json, '$.native_text_v1.source') "
+                    "END AS sender FROM session_admissions WHERE principal_id >= ? AND principal_id < ? "
+                    f"AND request_id IN ({','.join('?' * len(part))})",
+                    [MESSAGING_PRINCIPAL, MESSAGING_PRINCIPAL[:-1] + ";", *part]).fetchall():
+                records.setdefault(str(r["request_id"]), []).append(r)
+        owners = {app: _group_owner(conn, store, cfg, app) for app in sorted({str(r["source"]) for r in found})}
+    except (sqlite3.Error, ValueError):
+        return dict.fromkeys(anchors, "group_records_unknown")
+    out = dict.fromkeys(anchors, "group_not_confirmed")
+    for row in found:
+        owner = owners[str(row["source"])]
+        if not isinstance(owner, tuple):
+            out[row["id"]] = owner
+            continue
+        sid = str(row["session_id"])
+        matches = []
+        for r in records.get(row["pmid"], []) if row["pmid"] else []:
+            try:
+                lineage = json.loads(r["lineage"]) if r["lineage"] is not None else None
+            except ValueError:
+                lineage = None
+            if not isinstance(lineage, list):
+                out[row["id"]] = "group_records_unknown"
+                break
+            if sid == str(r["target_session_id"]) or sid in lineage:
+                matches.append(r)
+        else:
+            out[row["id"]] = _sender_verdict(matches, row, owner[1])
+    return out
+
+
+def _sender_verdict(matches: list, row, owner: str):
+    if len(matches) != 1:
+        return "group_not_confirmed"
+    r = matches[0]
+    try:
+        sender = json.loads(r["sender"]) if r["sender"] is not None else None
+        principal = json.loads(str(r["principal_id"])[len(MESSAGING_PRINCIPAL):])
+    except ValueError:
+        return "group_records_unknown"
+    if (r["text_type"] != "text" or not isinstance(sender, dict) or type(sender.get("is_bot")) is not bool
+            or not all(isinstance(sender.get(k), str) for k in ("platform", "chat_id", "user_id"))
+            or not isinstance(principal, list) or len(principal) != 5):
+        return "group_records_unknown"
+    if (row["chat_id"] is not None and sender["platform"] == principal[1] == str(row["source"])
+            and sender["chat_id"] == principal[2] == str(row["chat_id"]) and sender["is_bot"] is False
+            and sender["user_id"] == principal[4] == owner):
+        return ("ok", r["text"])
+    return "group_not_confirmed"
+
+
 def read_store(store: dict, watermark: int | None, now: datetime, cfg: dict, budget: Budget | None = None) -> dict:
     """Eligible excerpt of one store above ``watermark``. Never raises; errors are codes in ``error``. Without a
     watermark the read looks at every row once, so it gets the observer's first-read bounds."""
+    if cfg.get(CONVERSATIONS, {}).get("profiles", {}).get(store["profile"]) is False:
+        return _empty(store, "profile_off")
     path = Path(store["path"])
     if not path.is_file():
         return _empty(store, "missing")
@@ -848,14 +1056,15 @@ def read_store(store: dict, watermark: int | None, now: datetime, cfg: dict, bud
                 and REQUIRED_MESSAGE_COLS <= _columns(conn, "messages")):
             return _empty(store, "schema_mismatch")
         rows = _rows(conn, store, watermark, now, cfg)
+        senders = _group_senders(conn, store, rows, cfg) if all_apps(cfg) else {}
     except sqlite3.Error as exc:
         return _empty(store, _read_error(exc))
     finally:
         conn.close()
-    return _select(store, rows, cfg, budget)
+    return _select(store, rows, cfg, budget, senders)
 
 
-def _select(store: dict, rows: list, cfg: dict, budget: Budget | None) -> dict:
+def _select(store: dict, rows: list, cfg: dict, budget: Budget | None, senders: dict | None = None) -> dict:
     out = _empty(store)
     counts = out["counts"]
     counts.update(dict.fromkeys(SKIP_COUNTS, 0))
@@ -873,9 +1082,26 @@ def _select(store: dict, rows: list, cfg: dict, budget: Budget | None) -> dict:
     session_chars: dict[str, int] = {}
     store_chars = 0
     high_water = None
+    skipped_sessions: dict[str, set] = {}
+    apps: set[str] = set()
     for i, row in enumerate(rows):
         sid = str(row["session_id"])
-        text = row["content"] or ""
+        if isinstance(row["source"], str) and APP_RE.fullmatch(row["source"]):
+            apps.add(row["source"])
+        reason = conversation_skip(row, store, cfg) if all_apps(cfg) else (
+            "app_off" if cfg.get(CONVERSATIONS, {}).get("apps", {}).get(row["source"]) is False else None)
+        own = None  # a group row's confirmed sender verdict (direct mode only)
+        if not reason and all_apps(cfg) and str(row["chat_type"] or "").strip().lower() in GROUP_KINDS \
+                and not (row["source"] == "cron" and store.get("extra")):
+            own = (senders or {}).get(row["anchor"], "group_not_confirmed") if row["anchor"] is not None \
+                else "group_not_confirmed"
+            reason = None if isinstance(own, tuple) else own
+        if reason:
+            skipped_sessions.setdefault(reason, set()).add(sid)
+            high_water = row["id"]
+            continue
+        # A confirmed group user row: the sender's own text from the admission record, never the row's additions.
+        text = own[1] if own is not None and row["role"] == "user" else (row["content"] or "")
         if is_ruby_ask_title(row["title"]) or _ruby_origin(row["model_config"]) or sid.startswith(RUBY_SESSION_PREFIX):
             ask_sessions.add(sid)
             high_water = row["id"]
@@ -893,6 +1119,10 @@ def _select(store: dict, rows: list, cfg: dict, budget: Budget | None) -> dict:
             continue
         if row["repeated"]:  # a copy compression left behind: its older row stands for it
             counts["repeated"] += 1
+            high_water = row["id"]
+            continue
+        if own is not None and row["role"] == "user" and not text.strip():  # a voice note or file: no typed text
+            counts["empty_after_sanitize"] += 1
             high_water = row["id"]
             continue
         if row["role"] == "user":  # only the person's own words (issue #32)
@@ -915,7 +1145,7 @@ def _select(store: dict, rows: list, cfg: dict, budget: Budget | None) -> dict:
                     high_water = row["id"]
                     continue
                 text = request
-            if group and speaker_unclear(text):
+            if group and own is None and speaker_unclear(text):
                 counts["speaker_unclear"] += 1
                 high_water = row["id"]
                 continue
@@ -946,6 +1176,10 @@ def _select(store: dict, rows: list, cfg: dict, budget: Budget | None) -> dict:
     counts["chars"] = store_chars
     counts["ruby_ask_sessions"] = len(ask_sessions)
     out["high_water"] = int(high_water) if high_water is not None else None
+    if CONVERSATIONS in cfg:
+        out["conversation_skips"] = {k: len(v) for k, v in skipped_sessions.items()}
+        counts["conversation_skips"] = out["conversation_skips"]
+        counts["conversation_apps"] = sorted(apps)
     return out
 
 

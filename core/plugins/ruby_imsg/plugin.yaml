@@ -1,0 +1,9 @@
+name: ruby_imsg
+label: iMessage (imsg)
+kind: platform
+version: 0.2.0
+description: >
+  iMessage gateway platform for one Hermes profile through the local imsg CLI (JSON-RPC over the child's
+  stdin/stdout). One bound 1:1 iMessage chat and sender per profile, owner-bound reply GUIDs, durable send journal,
+  one attempt per message, no network listener, no dylib injection, SIP unchanged. No tools, no commands.
+author: local

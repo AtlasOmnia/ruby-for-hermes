@@ -1,6 +1,6 @@
 {
  "schema": "ruby-scan/v1",
- "_comment": "Generic example. Copy to <ruby data dir>/scan.json. Scans the default/business/work/work-email session stores read-only at the local times below (first tick at or after each time). Only the default profile's lane may be remapped; work/work-email are always lane work + local_only. Ruby's own profile can never be scanned. telegram_dm_only / discord_dm_only (default true) read only direct messages from Telegram / Discord (add discord to sources to read it); set one to false to also read that app's group chats, where a message opening with a [Name] speaker label is still left out because it may not be yours. From your messages only your own words are read (assistant replies are read too, up to caps.assistant_chars): a reply's quote, Hermes' automatic notices and repeated copies are left out. memory.notes=true also feeds the notes sources configured in collectors.json (notes section) into the learned-profile pass. extra_stores adds other existing profiles read-only (lane personal|business only, never work; never ruby or a built-in) with their own sources allowlist from local/tui/gui/desktop/telegram/api_server/cron/bot_room; only there can cron (scheduled briefings: assistant text only, capped by caps.cron_assistant_chars) be admitted. Empty by default; an entry looks like {profile: <briefing-profile>, lane: personal, sources: [cron, bot_room, telegram]}.",
+ "_comment": "New setup: direct assistant chats from every app, including unknown apps with chat_type dm. In groups only messages Hermes saved as sent by the user (the person in the user's direct chat with the assistant in the same app) and the assistant's replies to them are read; other people's, bots' and older group messages without a saved sender are skipped. Automated sessions stay excluded (explicit extra-store cron opt-in remains). Existing files without conversations retain their sources, telegram_dm_only and discord_dm_only choices. Conversations in Controls offers the new choice, per-app and per-profile switches, and last-scan skipped counts. Work roles stay work and local_only. All existing lookback, age and volume limits remain. Extra stores need an existing profile and lane personal or business; in direct mode sources may be omitted.",
  "enabled": true,
  "times": [
   "09:00",
@@ -51,5 +51,10 @@
   "mnemosyne_min_importance": 0.7,
   "mnemosyne_limit": 200,
   "notes": false
+ },
+ "conversations": {
+  "mode": "direct",
+  "apps": {},
+  "profiles": {}
  }
 }

@@ -292,6 +292,29 @@ def test_almanac_round_trip(host, checkout, hermes_host, tmp_path, monkeypatch):
     assert not any(s["enabled"] for s in _pv(client, auth)["almanac"]["sources"].values())
 
 
+@pytest.mark.skipif(sys.platform != "darwin" or Path("/Applications/Almanac.app").exists(),
+                    reason="the built-in reader is macOS only; this test needs a Mac without Almanac")
+def test_builtin_reader_round_trip_without_almanac(host, checkout, hermes_host, tmp_path, monkeypatch):
+    """Issue #39: no Almanac on this Mac. The reader is chosen after review, then Calendar turns on; nothing asks
+    macOS for access and no event is read here."""
+    client, auth = host
+    monkeypatch.setenv("HOME", str(tmp_path))
+    path = WS / "collectors.json"
+    state = _pv(client, auth)["almanac"]
+    assert (state["availability"], state["reader"], state["builtin"]) == ("absent", "almanac", "available")
+    assert _intent(client, auth, "almanac", {"source": "calendar", "enabled": True}).json()["code"] == "unavailable"
+    for bad in ({"reader": "eventkit"}, {"reader": "builtin", "extra": 1}, {}):
+        assert _intent(client, auth, "reader", bad).status_code == 400
+    it, _ = _do(client, auth, "reader", {"reader": "builtin"})
+    assert "rubyctl.py apple setup" in str(it["effects"]) and "osascript" in str(it["effects"])
+    assert json.loads(path.read_bytes())["apple_reader"] == "builtin"
+    assert _intent(client, auth, "reader", {"reader": "almanac"}).json()["code"] == "unavailable"   # not installed
+    it, _ = _do(client, auth, "almanac", {"source": "calendar", "enabled": True})
+    assert "Almanac" not in it["effects"][0] and "rubyctl.py apple setup" in str(it["effects"])
+    assert json.loads(path.read_bytes())["calendar"] == {"enabled": True}
+    assert _pv(client, auth)["almanac"]["sources"]["travel"]["block"] == "unavailable"
+
+
 def test_fresh_user_without_any_owner_service(host, checkout, hermes_host):
     """No Todoist, no Telegram, no local model server: every role is an actionable empty state, nothing is faked."""
     client, auth = host

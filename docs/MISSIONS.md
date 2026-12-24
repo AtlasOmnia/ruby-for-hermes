@@ -498,6 +498,10 @@ change or a closed gate can prevent undo. Check `undo_blocked` and verify the re
 
 `"$HERMES_PY" core/rubyctl.py status` reports the optional preparation job separately from mission actions.
 The latter require an existing production Hands installation with its own grant source, not a practice profile.
+For the two basic Hands setup prerequisites, run `"$HERMES_PY" core/handsctl.py verify`: `VERIFY OK` requires
+both a nonempty Todoist token and a valid grant source. `SETUP INCOMPLETE (installed correctly)` names missing
+setup without treating a fresh installation as broken (exit 0). This offline check does not contact Todoist,
+prove the token works, enable the poll job or enroll mission actions; those remain separate steps.
 `"$HERMES_PY" core/handsctl.py missions status` checks this separate switch. To preview the scope without enabling it,
 run `"$HERMES_PY" core/handsctl.py missions enable --profile ruby --lane personal --dry-run`. Omitting `--dry-run`
 opts in only that lane; it never creates a grant. Mission offers still need separate enrollment, delivery and

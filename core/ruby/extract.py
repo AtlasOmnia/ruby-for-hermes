@@ -305,7 +305,7 @@ def _settle(conn, cid: int, status: str, message_ref: str, now: datetime) -> int
 
 
 def _commit(conn, profile: str, items: list[dict], high_water: int | None, now: datetime, scan_id: str,
-            review_days: int, *, guard=None, settle=(), closed=None) -> tuple[int, int, int]:
+            review_days: int, *, guard=None, settle=(), closed=None, watermark_key=None) -> tuple[int, int, int]:
     """``settle``: (candidate id, status, message_ref) to close with this batch, counted per status in ``closed``."""
     added = facts = blocked = 0
     counts = dict.fromkeys(STATUSES, 0)
@@ -332,7 +332,7 @@ def _commit(conn, profile: str, items: list[dict], high_water: int | None, now: 
         for cid, status, message_ref in settle:
             counts[status] += _settle(conn, cid, status, message_ref, now)
         if high_water is not None:
-            store.set_watermark(conn, profile, high_water, now)
+            store.set_watermark(conn, watermark_key or profile, high_water, now)
         if guard is not None:
             guard()  # a revoked batch rolls back candidates, facts AND watermark
         conn.execute("COMMIT")
@@ -409,7 +409,8 @@ def run_store(conn, store_cfg: dict, cfg: dict, router, now: datetime, *, remain
     if guard is not None:
         guard()
     profile = store_cfg["profile"]
-    before = store.get_watermark(conn, profile)
+    watermark_key = scanner.watermark_key(store_cfg, cfg)
+    before = store.get_watermark(conn, watermark_key)
     excerpt = scanner.read_store(store_cfg, before, now, cfg, budget=budget)
     if guard is not None:
         guard()
@@ -424,7 +425,7 @@ def run_store(conn, store_cfg: dict, cfg: dict, router, now: datetime, *, remain
         return s, results
     parts = scanner.batches(excerpt, cfg["caps"]["batch_chars"])
     if not parts and excerpt["high_water"] is not None:  # everything above the watermark was skipped by rule
-        _commit(conn, profile, [], excerpt["high_water"], now, scan_id, cfg["memory"]["review_days"], guard=guard)
+        _commit(conn, profile, [], excerpt["high_water"], now, scan_id, cfg["memory"]["review_days"], guard=guard, watermark_key=watermark_key)
         s["watermark_after"] = excerpt["high_water"]
         return s, results
     review_days = cfg["memory"]["review_days"]
@@ -459,7 +460,7 @@ def run_store(conn, store_cfg: dict, cfg: dict, router, now: datetime, *, remain
                     s["error"] = "cut_off_skipped"                # the attempt ends partial, not ok
             if skip:
                 s["truncated_skipped"] += 1
-                _commit(conn, profile, [], batch["high_water"], now, scan_id, review_days, guard=guard)
+                _commit(conn, profile, [], batch["high_water"], now, scan_id, review_days, guard=guard, watermark_key=watermark_key)
                 s["watermark_after"] = batch["high_water"]
                 continue
             # otherwise (a second one, no answer text with evidence, or no evidence before the slot's last attempt)
@@ -499,7 +500,7 @@ def run_store(conn, store_cfg: dict, cfg: dict, router, now: datetime, *, remain
         settle, refused = _confirmed(res.data, shown)
         closed: dict = {}
         added, facts, blocked = _commit(conn, profile, items, batch["high_water"], now, scan_id, review_days, guard=guard,
-                                        settle=settle, closed=closed)
+                                        settle=settle, closed=closed, watermark_key=watermark_key)
         for status in STATUSES:
             s[f"settled_{status}"] += closed[status]
         s["settle_refused"] += refused + held_back

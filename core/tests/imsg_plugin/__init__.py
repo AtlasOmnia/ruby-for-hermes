@@ -1,0 +1,1 @@
+"""Published synthetic plugin tests."""

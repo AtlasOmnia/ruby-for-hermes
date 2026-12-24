@@ -43,6 +43,8 @@ ALLOWED = {   # (file, enclosing function, call): (how many, why it is not a ret
         1, "POSIX branch, relative to a pinned directory descriptor; the Windows branch uses win_io.replace"),
     ("core/ruby/validate.py", "_write_places", "os.replace"): (
         1, "the module's bytes are pinned; both callers ignore a failed write and a later tick writes it again"),
+    ("core/plugins/ruby_imsg/imsgcore/outbound.py", "trip_service_stop", "os.replace"): (
+        1, "byte-identical bundled iMessage core; this transport runs on macOS only"),
     ("core/ruby/imsgcore/outbound.py", "trip_service_stop", "os.replace"): (
         1, "shared byte for byte with the separate iMessage plugin (SHA256SUMS); iMessage runs on macOS only"),
     ("core/ruby/prep/heartbeat.py", "write", "os.replace"): (

@@ -60,7 +60,7 @@ def test_installed_payloads_are_complete_isolated_and_default_off(tmp_path):
     r = rubyctl(hh, tmp_path, "install", "--production")
     assert r.returncode == 0 and "VERIFY OK" in r.stdout, r.stdout + r.stderr
     r = handsctl(hh, "install")
-    assert r.returncode == 0 and "VERIFY OK" in r.stdout, r.stdout + r.stderr
+    assert r.returncode == 0 and "SETUP INCOMPLETE" in r.stdout, r.stdout + r.stderr
     ruby, hands = hh / "profiles" / "ruby", hh / "profiles" / "ruby-hands"
 
     # Ruby's manifest ships the whole trusted mission side (issuer, bridge, job entry, worker, Hands guard contract)

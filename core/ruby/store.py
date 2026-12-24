@@ -6,6 +6,7 @@ compare as text and never depend on the local offset.
 from __future__ import annotations
 
 import json
+import re
 import os
 import sqlite3
 import stat
@@ -1354,6 +1355,8 @@ SNAPSHOT_RETENTION_DAYS = 14  # spec §3
 SNAPSHOT_DROP_FIELDS = ("body", "find")  # spec §4: mail bodies are never persisted; nor (issue #28) a find's details
 # spec §4 notes rule: note text (title, folder, body) is never persisted; only the pointer ref + title hash stay.
 SNAPSHOT_DROP_BY_SOURCE = {"notes_obsidian": ("body", "title", "folder"), "notes_apple": ("body", "title", "folder")}
+# issue #40: every notes source (``notes_<kind>``, ``collectors.notes_contract``) keeps the same rule
+NOTE_SOURCE = re.compile(r"notes_[a-z][a-z0-9]{1,23}", re.ASCII)
 # Decisions that evaluated (consumed) a slot; failed / skipped / held / leased ticks never consume eligibility.
 CONSUMED_DECISIONS = ("ran_noop", "gated_silent", "model_silent", "offer", "question")
 SCHEMA_VERSION = len(MIGRATIONS)
@@ -1731,12 +1734,18 @@ def add_alert(conn: sqlite3.Connection, tag: str, reason: str, now: datetime) ->
                         (str(tag)[:40], str(reason)[:80], iso(now))).lastrowid
 
 
+def _source_drop(source) -> tuple:
+    if source in SNAPSHOT_DROP_BY_SOURCE:
+        return SNAPSHOT_DROP_BY_SOURCE[source]
+    return SNAPSHOT_DROP_BY_SOURCE["notes_obsidian"] if isinstance(source, str) and NOTE_SOURCE.fullmatch(source) else ()
+
+
 def save_snapshot(conn: sqlite3.Connection, tick_id: str, now: datetime, band: str | None, records: list,
                   facts: list) -> None:
     """Persist a judged/gated tick's records for the judgment bench (mail bodies and note text dropped) and prune
     past 14 days."""
     clean = [{k: v for k, v in r.items()
-              if k not in SNAPSHOT_DROP_FIELDS and k not in SNAPSHOT_DROP_BY_SOURCE.get(r.get("source"), ())}
+              if k not in SNAPSHOT_DROP_FIELDS and k not in _source_drop(r.get("source"))}
              for r in records]
     conn.execute("INSERT OR REPLACE INTO tick_snapshots(tick_id, captured_at, band, records, facts) VALUES (?,?,?,?,?)",
                  (tick_id, iso(now), band, json.dumps(clean, sort_keys=True, ensure_ascii=False),

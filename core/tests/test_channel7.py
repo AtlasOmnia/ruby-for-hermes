@@ -190,7 +190,7 @@ def load_plugin(w, monkeypatch, *, package=None, with_members=True, gateway_send
     spec.loader.exec_module(mod)
     manager = H.plugins.get_plugin_manager()
     manager._discovered = True                       # no on-disk plugins in the synthetic home
-    manifest = H.PluginManifest(name="ruby_feedback", version="0.21.13", source="user",
+    manifest = H.PluginManifest(name="ruby_feedback", version="0.21.14", source="user",
                                 path=str(REPO / "plugins" / "ruby_feedback"))
     mod.register(H.PluginContext(manifest, manager))
     gateway_sends = []

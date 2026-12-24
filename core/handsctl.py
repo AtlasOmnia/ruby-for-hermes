@@ -6,6 +6,7 @@ import argparse
 import json
 import os
 import shutil
+import shlex
 import sqlite3
 import stat
 import sys
@@ -118,8 +119,9 @@ def _credential_present(profile: Path) -> bool:
                 if key.startswith("export "):
                     key = key[7:].strip()
                 if key == CREDENTIAL_KEY:
-                    return True
-    except OSError:
+                    value = shlex.split(line.partition("=")[2], comments=True)
+                    return len(value) == 1 and bool(value[0])
+    except (OSError, ValueError):
         return False
     return False
 
@@ -128,6 +130,7 @@ def _verify_report(home: Path) -> dict:
     P = paths(home)
     report = {"installed": P["manifest"].is_file(), "ok": False, "reasons": [],
               "credential_present": _credential_present(P["profile"]),
+              "ready": False, "grant_source_present": False, "setup_missing": [],
               "files": 0, "profile_job_count": None, "expected_profile_job_count": None}
     if not report["installed"]:
         report["reasons"].append("not installed")
@@ -201,8 +204,21 @@ def _verify_report(home: Path) -> dict:
         if not directory.is_dir() or directory.is_symlink():
             bad.append(f"queue directory missing: {name}")
 
+    # Setup is separate from installed-file health; reuse the executor's config validator.
+    from ruby.hands import executor
+    missing = []
+    if not report["credential_present"]:
+        missing.append(CREDENTIAL_KEY)
+    try:
+        report["grant_source_present"] = executor.load_config(P["workspace"])["grant_source"] is not None
+        if not report["grant_source_present"]:
+            missing.append("grant_source")
+    except (OSError, ValueError):
+        missing.append("hands.json invalid")
+    report["setup_missing"] = missing
     report["reasons"] = bad
     report["ok"] = not bad
+    report["ready"] = report["ok"] and not missing
     return report
 
 
@@ -223,7 +239,10 @@ def _print_verify(report: dict) -> int:
         print(f"profile job count {report['profile_job_count']} (baseline {baseline} + 1 = {expected})")
     print(_credential_line(report))
     if report["ok"]:
-        print("VERIFY OK")
+        if report["ready"]:
+            print("VERIFY OK")
+        else:
+            print("SETUP INCOMPLETE (installed correctly): missing " + ", ".join(report["setup_missing"]))
         return 0
     print("VERIFY FAILED:\n  " + "\n  ".join(report["reasons"]))
     return 1
@@ -567,7 +586,7 @@ def status(home: Path, as_json: bool = False) -> int:
     queue = _queue_counts(P)
     report = {
         "installed": verification["installed"],
-        "verification": {"ok": verification["ok"], "reasons": verification["reasons"]},
+        "verification": {key: verification[key] for key in ("ok", "reasons", "ready", "setup_missing")},
         "credential_present": verification["credential_present"],
         "actions": actions,
         "queue": queue,

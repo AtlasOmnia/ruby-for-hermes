@@ -109,3 +109,30 @@ def collect(cfg: dict, now: datetime) -> base.Result:
         return base.Result(records, base.coverage(SOURCE, True, None, len(records)))
 
     return base.guarded(SOURCE, body)
+
+def validate_file(value):
+    """Check a user-selected file before saving; does not change the register."""
+    if not isinstance(value, str) or not Path(value).is_absolute():
+        raise ValueError('Choose an absolute bills file path.')
+    path = Path(value)
+    try:
+        if not path.is_file():
+            raise ValueError('Bills file does not exist or is not a regular file.')
+        with path.open('rb') as stream:
+            raw = stream.read(2_000_001)
+        if len(raw) > 2_000_000:
+            raise ValueError('Bills file is too large (maximum 2 MB).')
+        text = raw.decode('utf-8')
+    except (OSError, UnicodeError) as exc:
+        raise ValueError('Bills file could not be read as UTF-8 text.') from exc
+    rows = parse_table(text)
+    if SCHEMA not in text or rows is None:
+        raise ValueError('Choose a bills-register/v1 Markdown table with all nine columns.')
+    for row in rows:
+        due = row.get('next_due', '').strip()
+        if due:
+            try:
+                date.fromisoformat(due)
+            except ValueError as exc:
+                raise ValueError('Bills file has an invalid next_due date; use YYYY-MM-DD.') from exc
+    return str(path)

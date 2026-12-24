@@ -62,6 +62,7 @@ TABLE = [
     ("refuse", MAIN, None, ("missions", "remove")),
     ("refuse", MAIN, None, ("missions", "recover")),
     # --- own option sets
+    ("refuse", MAIN, 2, ("imessage", "setup")),
     ("refuse", MAIN, None, ("goals", "list")),
     ("refuse", MAIN, None, ("goals", "on")),
     ("refuse", MAIN, None, ("goals", "off")),
@@ -81,6 +82,8 @@ TABLE = [
     ("refuse", OWN, None, ("providers", "permit")),
     ("refuse", OWN, None, ("providers", "revoke")),
     ("refuse", OWN, None, ("providers", "rollback")),
+    ("refuse", MAIN, None, ("apple", "status")),
+    ("refuse", MAIN, None, ("apple", "setup")),   # without --ask it only explains (never asks macOS)
     ("refuse", MAIN, None, ("notices", "status")),
     ("refuse", MAIN, None, ("notices", "select", "telegram", "--confirm", "0000")),
     ("refuse", MAIN, None, ("notices", "disconnect", "--revision", "r0")),
@@ -345,12 +348,12 @@ def test_every_parser_choice_is_classified():
     found = parser_choices("rubyctl.py")
     # a new positional with choices anywhere in rubyctl must be added here and to TABLE
     assert set(found) == {"argv", "main:cmd", "notices_main:verb", "notices_main:label", "relay_main:verb",
-                          "practice_main:op", "providers_cmd:verb"}
+                          "practice_main:op", "providers_cmd:verb", "imessage_cmd:verb", "apple_main:verb"}
     top = found["main:cmd"] | found["argv"]
     rows = {r[3] for r in TABLE}
     assert top == {a[0] for a in rows}, "a rubyctl command has no row in TABLE (or a row names no command)"
     assert top == set(rubyctl.HOME_POLICY), "a rubyctl command has no redirected-home policy"
-    nested = {"notices": found["notices_main:verb"], "relay": found["relay_main:verb"],
+    nested = {"imessage": found["imessage_cmd:verb"], "notices": found["notices_main:verb"], "relay": found["relay_main:verb"], "apple": found["apple_main:verb"],
               "practice": found["practice_main:op"], "providers": found["providers_cmd:verb"] | {None}}
     for cmd, verbs in {**nested, **HAND_VERBS}.items():
         have = {a[1] if len(a) > 1 else None for a in rows if a[0] == cmd}

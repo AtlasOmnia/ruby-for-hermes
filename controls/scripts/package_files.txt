@@ -15,3 +15,5 @@ contract/controls-contract-v5.md
 contract/controls-contract-v5-ideas.md
 contract/controls-contract-v5-prep.md
 contract/controls-contract-v5-prep-offers.md
+contract/controls-contract-v5-conversations.md
+contract/controls-collectors-setup-v1.md

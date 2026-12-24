@@ -240,7 +240,7 @@ def _stated_by(record, day, now: datetime) -> bool:
     it came."""
     from .wake import parse_when
     today = now.date()
-    if record.get("source") in stated_deadline.NOTES + stated_deadline.TASKS:
+    if stated_deadline.is_note(record.get("source")) or record.get("source") in stated_deadline.TASKS:
         return stated_deadline.supports(day.sentence, record, today)
     at, _ = parse_when(record.get("received") or record.get("fetched_at"))
     then = at.astimezone(now.tzinfo).date() if at else today
