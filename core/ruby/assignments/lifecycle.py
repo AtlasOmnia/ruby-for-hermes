@@ -1,8 +1,9 @@
-"""Create, review, start, pause and cancel a quote comparison. Stdlib only: no model, network, job or goal write.
+"""Create, review, start, answer, pause and cancel a quote comparison. Stdlib only: no model, network, job or goal write.
 
-One lazily created side table in ``ruby.db`` (the store version is unchanged, so an older Ruby still opens the store
-and ignores it). Reading never creates it. ``start`` is the person's consent to exactly the reviewed revision; pause
-and cancel need no revision, so a late press is never refused because something else moved.
+Two side tables in ``ruby.db``, made by the first create (the store version is unchanged, so an older Ruby still opens
+the store and ignores them). Reading never creates them. ``start`` is the person's consent to exactly the reviewed
+revision; pause and cancel need no revision, so a late press is never refused because something else moved. The
+scheduled steps are in ``worker.py``.
 """
 from __future__ import annotations
 
@@ -16,16 +17,21 @@ import sqlite3
 OPEN_MAX = 20       # comparisons that are not over
 LIST_MAX = 50
 QUOTES = (2, 10)
-CHECKS = (1, 100)
+CHECKS = (2, 100)   # one scheduled step each; reading the terms and comparing are two
 BUSY_S = 5
 OVER = ("cancelled",)
 DDL = """CREATE TABLE IF NOT EXISTS assignments (
     id INTEGER PRIMARY KEY, revision INTEGER NOT NULL, state TEXT NOT NULL, title TEXT NOT NULL, goal_id INTEGER,
     currency TEXT NOT NULL, budget TEXT NOT NULL, deadline TEXT NOT NULL, stop_on TEXT NOT NULL,
-    max_checks INTEGER NOT NULL, quotes TEXT NOT NULL, next_wake TEXT, created_at TEXT NOT NULL,
-    updated_at TEXT NOT NULL)"""
+    max_checks INTEGER NOT NULL, quotes TEXT NOT NULL, step TEXT NOT NULL DEFAULT 'terms', consent_at TEXT,
+    next_wake TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)"""
+STEPS_DDL = """CREATE TABLE IF NOT EXISTS assignment_steps (
+    id INTEGER PRIMARY KEY, assignment_id INTEGER NOT NULL, revision INTEGER NOT NULL, step TEXT NOT NULL,
+    state TEXT NOT NULL, claimed_at TEXT NOT NULL, lease_until TEXT NOT NULL, finished_at TEXT, output TEXT)"""
+AMOUNTS = ("goods", "delivery_fee", "tax")
 QUOTE_KEYS = {"id", "vendor", "revision", "as_of", "currency", "goods", "delivery_fee", "tax", "delivers_by"}
 FIELDS = {"list": set(), "pause": {"id"}, "cancel": {"id"}, "start": {"id", "revision"},
+          "answer": {"id", "revision", "quotes"},
           "create": {"title", "goal_id", "currency", "budget", "deadline", "stop_on", "max_checks", "quotes"}}
 _MONEY = re.compile(r"(0|[1-9][0-9]{0,8})(?:\.([0-9]{1,2}))?")
 _DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
@@ -77,7 +83,7 @@ def quote(q):
     return {"id": q["id"], "vendor": _text(q["vendor"], "vendor", 80),
             "revision": _count(q["revision"], "revision", 1, 9999), "as_of": _date(q["as_of"], "as_of"),
             "currency": _currency(q["currency"]),
-            **{k: None if q[k] is None else _money(q[k], k) for k in ("goods", "delivery_fee", "tax")},
+            **{k: None if q[k] is None else _money(q[k], k) for k in AMOUNTS},
             "delivers_by": None if q["delivers_by"] is None else _date(q["delivers_by"], "delivers_by")}
 
 
@@ -92,6 +98,38 @@ def past_stop(row, now):
 
 def _iso(now):
     return now.astimezone(timezone.utc).isoformat(timespec="seconds")
+
+
+def connect(data):
+    """The existing store; never creates it."""
+    conn = sqlite3.connect((Path(data) / "ruby.db").as_uri() + "?mode=rw", uri=True, timeout=BUSY_S,
+                           isolation_level=None)
+    conn.row_factory = sqlite3.Row
+    return conn
+
+
+def is_busy(exc):
+    return exc.sqlite_errorcode & 0xFF in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED)
+
+
+def scheduled(data):
+    """Whether Ruby's registered mission job is on. Without it nothing works on a started comparison."""
+    try:
+        return json.loads((Path(data) / "mission_job" / "job.json").read_text(encoding="utf-8"))["state"] == "enabled"
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
+
+
+def needs(row, quotes):
+    """What the person must still find out before the quotes can be compared, in the order they were entered."""
+    return [{"quote": q["id"], "field": k} for q in quotes
+            for k in ([] if q["currency"] == row["currency"] else ["currency"])
+            + [k for k in (*AMOUNTS, "delivers_by") if q[k] is None]]
+
+
+def checks_used(conn, key):
+    """Counted from the record of steps: a total, so no date or clock change gives any back."""
+    return conn.execute("SELECT count(*) FROM assignment_steps WHERE assignment_id = ?", (key,)).fetchone()[0]
 
 
 def _present(conn, table):
@@ -118,12 +156,17 @@ def items(conn, now):
         return []
     over = ",".join("?" * len(OVER))
     rows = conn.execute(f"SELECT * FROM assignments ORDER BY state IN ({over}), id DESC LIMIT ?", (*OVER, LIST_MAX))
-    return [{**{k: r[k] for k in ("id", "revision", "state", "title", "currency", "budget", "deadline", "stop_on",
-                                  "max_checks", "created_at", "updated_at")},
-             "quotes": json.loads(r["quotes"]), "past_stop": past_stop(r, now),
-             "goal": None if r["goal_id"] is None else {
-                 "id": r["goal_id"], "state": "linked" if _goal_exists(conn, r["goal_id"]) else "missing"}}
-            for r in rows]
+    out = []
+    for r in rows:
+        quotes = json.loads(r["quotes"])
+        out.append({
+            **{k: r[k] for k in ("id", "revision", "state", "title", "currency", "budget", "deadline", "stop_on",
+                                 "max_checks", "created_at", "updated_at")},
+            "quotes": quotes, "past_stop": past_stop(r, now), "checks_used": checks_used(conn, r["id"]),
+            "needs": needs(r, quotes) if r["state"] == "waiting" else [],
+            "goal": None if r["goal_id"] is None else {
+                "id": r["goal_id"], "state": "linked" if _goal_exists(conn, r["goal_id"]) else "missing"}})
+    return out
 
 
 def _create(conn, now, f):
@@ -142,6 +185,7 @@ def _create(conn, now, f):
         if not _goal_exists(conn, f["goal_id"]):
             raise Refused("goal_not_found")
     conn.execute(DDL)
+    conn.execute(STEPS_DDL)
     over = ",".join("?" * len(OVER))
     if conn.execute(f"SELECT count(*) FROM assignments WHERE state NOT IN ({over})", OVER).fetchone()[0] >= OPEN_MAX:
         raise Refused("too_many")
@@ -151,41 +195,66 @@ def _create(conn, now, f):
                   _iso(now)))
 
 
+def _open_to_work(conn, row, now, f):
+    """What Start and an answer both need: the version the person saw, a stop date ahead and a check left."""
+    if row["revision"] != _count(f["revision"], "revision", 1, 2**63 - 1):
+        raise Refused("stale_revision")
+    if row["state"] not in (("waiting",) if f["op"] == "answer" else ("draft", "paused")):
+        raise Refused("bad_state")
+    if past_stop(row, now):
+        raise Refused("past_stop")
+    if checks_used(conn, row["id"]) >= row["max_checks"]:
+        raise Refused("limit_reached")
+
+
+def _answered(row, given):
+    """The stored quotes with newer versions of some of them. Only quotes of the reviewed vendors."""
+    quotes = {q["id"]: q for q in json.loads(row["quotes"])}
+    _need(isinstance(given, list) and given, "quotes")
+    given = [quote(q) for q in given]
+    _need(len({q["id"] for q in given}) == len(given) and all(q["id"] in quotes for q in given), "quotes")
+    for q in given:
+        _need(q["vendor"] == quotes[q["id"]]["vendor"], "vendor")
+        if q["revision"] <= quotes[q["id"]]["revision"]:
+            raise Refused("stale_quote")
+        quotes[q["id"]] = q
+    return json.dumps(list(quotes.values()))
+
+
 def _move(conn, now, op, f):
     row = get(conn, _count(f["id"], "id", 1, 2**63 - 1))
-    target = {"start": "active", "pause": "paused", "cancel": "cancelled"}[op]
-    if op == "start":
-        if row["revision"] != _count(f["revision"], "revision", 1, 2**63 - 1):
-            raise Refused("stale_revision")
-        if row["state"] not in ("draft", "paused"):
-            raise Refused("bad_state")
-        if past_stop(row, now):
-            raise Refused("past_stop")
-    elif row["state"] == target:
+    if op in ("start", "answer"):
+        _open_to_work(conn, row, now, f)
+        quotes, step = (_answered(row, f["quotes"]), "terms") if op == "answer" else (row["quotes"], row["step"])
+        conn.execute("UPDATE assignments SET state = 'active', revision = revision + 1, quotes = ?, step = ?, "
+                     "consent_at = ?, next_wake = ?, updated_at = ? WHERE id = ?",
+                     (quotes, step, _iso(now), _iso(now), _iso(now), row["id"]))
         return
-    elif row["state"] in OVER or (op == "pause" and row["state"] != "active"):
+    target = {"pause": "paused", "cancel": "cancelled"}[op]
+    if row["state"] == target:
+        return
+    if row["state"] in OVER or (op == "pause" and row["state"] != "active"):
         raise Refused("bad_state")
-    conn.execute("UPDATE assignments SET state = ?, revision = revision + 1, next_wake = ?, updated_at = ? "
-                 "WHERE id = ?", (target, _iso(now) if op == "start" else None, _iso(now), row["id"]))
+    conn.execute("UPDATE assignments SET state = ?, revision = revision + 1, next_wake = NULL, updated_at = ? "
+                 "WHERE id = ?", (target, _iso(now), row["id"]))
 
 
 def command(data, req, now=None):
-    """The one entry Controls uses. ``{"ok": True, "items": [...]}`` or ``{"ok": False, "code": fixed code}``."""
+    """The one entry Controls uses. ``{"ok": True, "items": [...], "scheduled": bool}`` or a fixed code:
+    ``{"ok": False, "code": ...}``."""
     now = now or datetime.now(timezone.utc)
     try:
         op = req.get("op")
         _need(isinstance(op, str) and op in FIELDS, "op")
         _need(set(req) == FIELDS[op] | {"op"}, "payload")
-        db = Path(data) / "ruby.db"
-        if not db.exists():
+        if not (Path(data) / "ruby.db").exists():
             if op == "list":
-                return {"ok": True, "items": []}
+                return {"ok": True, "items": [], "scheduled": scheduled(data)}
             raise Refused("no_store")
-        with closing(sqlite3.connect(db.as_uri() + "?mode=rw", uri=True, timeout=BUSY_S, isolation_level=None)) as conn:
-            conn.row_factory = sqlite3.Row
+        with closing(connect(data)) as conn:
             if op == "list":
                 conn.execute("PRAGMA query_only = ON")
-                return {"ok": True, "items": items(conn, now)}
+                return {"ok": True, "items": items(conn, now), "scheduled": scheduled(data)}
             conn.execute("BEGIN IMMEDIATE")      # closing without COMMIT rolls back
             if op == "create":
                 _create(conn, now, req)
@@ -193,10 +262,10 @@ def command(data, req, now=None):
                 _move(conn, now, op, req)
             reply = items(conn, now)
             conn.execute("COMMIT")
-            return {"ok": True, "items": reply}
+            return {"ok": True, "items": reply, "scheduled": scheduled(data)}
     except Refused as exc:
         return {"ok": False, "code": exc.args[0]}
     except sqlite3.OperationalError as exc:
-        if exc.sqlite_errorcode & 0xFF in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED):
+        if is_busy(exc):
             return {"ok": False, "code": "store_busy"}
         raise

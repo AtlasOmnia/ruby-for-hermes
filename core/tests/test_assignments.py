@@ -1,15 +1,19 @@
 """Quote comparisons a person creates in Controls (docs/design/assignments-v1.md). Every vendor and price is invented."""
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import json
+import os
+from pathlib import Path
 import sqlite3
+import subprocess
+import sys
 from zoneinfo import ZoneInfo
 
 import pytest
 
-from ruby import goals, store
-from ruby.assignments import lifecycle
+from ruby import goals, phone, store
+from ruby.assignments import lifecycle, worker
 
 NOW = datetime(2027, 1, 7, 15, 0, tzinfo=timezone.utc)
 LATER = datetime(2027, 3, 1, 15, 0, tzinfo=timezone.utc)
@@ -216,3 +220,353 @@ def test_lifecycle_busy_store_is_reported_and_unchanged(ws, monkeypatch):
     finally:
         held.close()
     assert listed(ws)[0]["state"] == "draft"
+
+
+# ---------------------------------------------------------------- scheduled steps (ruby/assignments/worker.py)
+
+CORE = Path(__file__).resolve().parents[1]
+TEN = timedelta(minutes=10)
+FEE = {"id": "birch", "vendor": "Birch Works", "revision": 2, "as_of": "2027-01-06", "delivery_fee": "95.50"}
+STATED = [quote(), quote(id="birch", vendor="Birch Works", delivery_fee="95.50")]
+
+
+def started(data, now=NOW, **over):
+    row = create(data, **over)
+    return items(run(data, op="start", id=row["id"], revision=1, now=now))[0]
+
+
+def wake(data, now):
+    return worker.step(data, lambda: now)
+
+
+def steps(data):
+    """(comparison, step, state) of every check on record, in order."""
+    conn = sqlite3.connect(data / "ruby.db")
+    try:
+        return conn.execute("SELECT assignment_id, step, state FROM assignment_steps ORDER BY id").fetchall()
+    finally:
+        conn.close()
+
+
+def output(data):
+    conn = sqlite3.connect(data / "ruby.db")
+    try:
+        return json.loads(conn.execute("SELECT output FROM assignment_steps ORDER BY id DESC").fetchone()[0])
+    finally:
+        conn.close()
+
+
+def item(data, key, now=NOW):
+    return next(x for x in listed(data, now) if x["id"] == key)
+
+
+def test_worker_waits_for_a_missing_fee_and_resumes_with_the_answer(ws):
+    key = started(ws)["id"]
+    assert wake(ws, NOW) == "done"
+    row = item(ws, key)
+    assert row["state"] == "waiting" and row["needs"] == [{"quote": "birch", "field": "delivery_fee"}]
+    for n in range(1, 4):                                       # waiting costs nothing: no work, no check, no change
+        before = dump(ws)
+        assert wake(ws, NOW + n * TEN) == "idle" and dump(ws) == before
+    assert item(ws, key)["checks_used"] == 1
+
+    answer = {"op": "answer", "id": key, "revision": row["revision"], "quotes": [quote(**FEE)]}
+    row, = items(run(ws, **answer))
+    assert (row["state"], row["needs"], row["revision"]) == ("active", [], 3)
+    assert row["quotes"][1]["delivery_fee"] == "95.50" and row["quotes"][0] == quote(delivery_fee="60.00", tax="75.60")
+    assert run(ws, **answer) == {"ok": False, "code": "stale_revision"}
+    assert [wake(ws, NOW + n * TEN) for n in (5, 6, 7)] == ["done", "done", "idle"]     # one step per wake
+    assert steps(ws) == [(key, "terms", "done"), (key, "terms", "done"), (key, "compare", "done")]
+    row = item(ws, key)
+    assert row["state"] == "compared" and row["checks_used"] == 3
+    out = output(ws)
+    assert out["totals"] == {"alder": "1335.60", "birch": "1371.10"} and out["ranking"] == ["alder", "birch"]
+    assert out["sources"]["birch"] == {"revision": 2, "as_of": "2027-01-06"}
+
+
+@pytest.mark.parametrize("change, code", [
+    ({"quotes": [quote(**{**FEE, "revision": 1})]}, "stale_quote"), ({"quotes": [quote(**{**FEE, "id": "elm"})]}, "invalid:quotes"),
+    ({"quotes": [quote(**{**FEE, "vendor": "Elm"})]}, "invalid:vendor"), ({"quotes": []}, "invalid:quotes"),
+    ({"quotes": [quote(**FEE)] * 2}, "invalid:quotes"), ({"quotes": [quote(**{**FEE, "delivery_fee": "free"})]}, "invalid:delivery_fee"),
+    ({"revision": 1}, "stale_revision"), ({"extra": 1}, "invalid:payload")])
+def test_worker_answer_is_refused_without_a_change(ws, change, code):
+    key = started(ws)["id"]
+    wake(ws, NOW)
+    before = dump(ws)
+    req = {"op": "answer", "id": key, "revision": 2, "quotes": [quote(**FEE)], **change}
+    assert run(ws, **req) == {"ok": False, "code": code} and dump(ws) == before
+
+
+def test_worker_answer_is_only_for_a_waiting_comparison(ws):
+    key = started(ws)["id"]
+    before = dump(ws)
+    assert run(ws, op="answer", id=key, revision=2, quotes=[quote(**FEE)]) == {"ok": False, "code": "bad_state"}
+    assert dump(ws) == before
+
+
+def test_worker_partial_answer_and_foreign_currency_keep_waiting(ws):
+    key = started(ws, quotes=[quote(tax=None, delivers_by=None), quote(id="birch", vendor="Birch Works", currency="EUR")])["id"]
+    wake(ws, NOW)
+    row = item(ws, key)
+    assert row["needs"] == [{"quote": "alder", "field": "tax"}, {"quote": "alder", "field": "delivers_by"},
+                            {"quote": "birch", "field": "currency"}]
+    run(ws, op="answer", id=key, revision=2, quotes=[quote(revision=2)])
+    assert wake(ws, NOW + TEN) == "done"
+    row = item(ws, key)
+    assert row["state"] == "waiting" and row["needs"] == [{"quote": "birch", "field": "currency"}]
+
+
+def test_worker_ranks_by_total_then_arrival_then_id_and_says_why_others_are_out(ws):
+    started(ws, quotes=[
+        quote(id="d", goods="1300", delivery_fee="0", tax="0", delivers_by="2027-01-20"),
+        quote(id="c", goods="1300", delivery_fee="0", tax="0", delivers_by="2027-01-20"),
+        quote(id="b", goods="1300", delivery_fee="0", tax="0", delivers_by="2027-01-19"),
+        quote(id="edge", goods="1500", delivery_fee="0", tax="0", delivers_by="2027-01-22"),
+        quote(id="over", goods="1500", delivery_fee="0", tax="0.01", delivers_by="2027-01-23")])
+    assert [wake(ws, NOW), wake(ws, NOW + TEN)] == ["done", "done"]
+    out = output(ws)
+    assert out["ranking"] == ["b", "c", "d", "edge"] and out["excluded"] == {"over": ["over_budget", "late"]}
+
+
+def press(data, key, what):
+    if what in ("pause", "cancel"):
+        items(run(data, op=what, id=key))
+    elif what == "restart":
+        items(run(data, op="pause", id=key))
+        items(run(data, op="start", id=key, revision=3))
+    elif what == "hold":
+        (data / "HOLD").write_text("operator hold")
+    else:
+        phone.write_stop(data, command="stop", now=NOW + timedelta(minutes=1), source={})
+
+
+@pytest.mark.parametrize("what", ["pause", "cancel", "restart", "hold", "stop"])
+def test_worker_drops_what_it_read_when_the_person_steps_in(ws, monkeypatch, what):
+    key = started(ws)["id"]
+    monkeypatch.setattr(worker, "_checkpoint", lambda name: press(ws, key, what))
+    assert wake(ws, NOW + 2 * timedelta(minutes=1)) == "dropped"
+    monkeypatch.undo()
+    row = item(ws, key)
+    assert row["state"] == {"pause": "paused", "cancel": "cancelled"}.get(what, "active") and row["needs"] == []
+    assert steps(ws) == [(key, "terms", "dropped")] and row["checks_used"] == 1      # the attempt still counts
+
+
+def test_worker_stops_for_hold_stop_and_closed_hours(ws):
+    key = started(ws)["id"]
+    before = dump(ws)
+    (ws / "HOLD").write_text("operator hold")
+    assert wake(ws, NOW) == "held" and dump(ws) == before
+    (ws / "HOLD").unlink()
+    assert wake(ws, NOW.replace(hour=9)) == "outside_hours" and dump(ws) == before               # 04:00 in New York
+    phone.write_stop(ws, command="stop", now=NOW + TEN, source={})
+    assert wake(ws, NOW + 2 * TEN) == "idle" and steps(ws) == []
+    row = item(ws, key)
+    assert row["state"] == "paused"                             # a STOP needs a new Start, and Controls shows it
+    items(run(ws, op="start", id=key, revision=row["revision"], now=NOW + 3 * TEN))
+    assert wake(ws, NOW + 3 * TEN) == "done"
+
+
+def test_worker_overlapping_fire_does_not_repeat_a_step(ws, monkeypatch):
+    started(ws)
+    seen = []
+
+    def overlap(name):
+        monkeypatch.setattr(worker, "_checkpoint", lambda name: None)
+        seen.append(wake(ws, NOW + timedelta(minutes=1)))
+    monkeypatch.setattr(worker, "_checkpoint", overlap)
+    assert wake(ws, NOW) == "done" and seen == ["idle"]
+    assert len(steps(ws)) == 1
+
+
+PROCESS = """
+import sys, time
+from datetime import datetime
+from pathlib import Path
+from ruby.assignments import worker
+data = Path(sys.argv[1])
+Path(sys.argv[3]).touch()
+while not (data / "go").exists():
+    time.sleep(0.002)
+print(worker.step(data, lambda: datetime.fromisoformat(sys.argv[2])))
+"""
+
+
+def test_worker_processes_started_together_do_one_step(ws, tmp_path):
+    started(ws)
+    ready = [tmp_path / f"ready{n}" for n in range(6)]
+    kids = [subprocess.Popen([sys.executable, "-B", "-c", PROCESS, str(ws), NOW.isoformat(), str(r)], cwd=CORE,
+                             stdout=subprocess.PIPE, text=True) for r in ready]
+    while not all(r.exists() for r in ready):
+        assert all(k.poll() is None for k in kids)
+    (ws / "go").touch()
+    said = sorted(k.communicate(timeout=60)[0].strip() for k in kids)
+    assert said == ["done"] + ["idle"] * 5 and len(steps(ws)) == 1
+
+
+def test_worker_killed_step_is_taken_again_once_and_its_late_result_is_ignored(ws, monkeypatch):
+    key = started(ws, quotes=STATED)["id"]
+
+    def late(name):                                             # the first run is stuck for a whole period
+        monkeypatch.setattr(worker, "_checkpoint", lambda name: None)
+        assert wake(ws, NOW + timedelta(minutes=5)) == "idle"    # its claim is still good
+        assert wake(ws, NOW + TEN) == "done"
+    monkeypatch.setattr(worker, "_checkpoint", late)
+    assert wake(ws, NOW) == "dropped"
+    assert steps(ws) == [(key, "terms", "lost"), (key, "terms", "done")] and item(ws, key)["checks_used"] == 2
+
+
+def test_worker_limit_is_a_total_that_no_clock_change_refills(ws):
+    key = started(ws, max_checks=2, stop_on="2099-01-01", deadline="2099-01-01")["id"]
+    wake(ws, NOW)
+    items(run(ws, op="answer", id=key, revision=2, quotes=[quote(**FEE)]))
+    assert wake(ws, NOW + TEN) == "done"                         # the second and last check: terms are complete now
+    for now in (NOW + 2 * TEN, NOW + timedelta(days=1), NOW + timedelta(days=400), NOW - timedelta(days=400)):
+        assert wake(ws, now.replace(hour=16)) == "idle"
+    row = item(ws, key)
+    assert row["checks_used"] == 2 == len(steps(ws)) and row["state"] == "active"
+    items(run(ws, op="pause", id=key))
+    assert run(ws, op="start", id=key, revision=4) == {"ok": False, "code": "limit_reached"}
+    other = started(ws, max_checks=2)["id"]                       # another comparison has its own limit
+    assert wake(ws, NOW + 3 * TEN) == "done" and steps(ws)[-1] == (other, "terms", "done")
+
+
+def test_worker_answer_after_the_limit_or_the_stop_date_is_refused(ws):
+    key = started(ws, max_checks=2)["id"]
+    wake(ws, NOW)
+    req = {"op": "answer", "id": key, "revision": 2, "quotes": [quote(**{**FEE, "delivery_fee": None})]}
+    assert run(ws, **req, now=LATER) == {"ok": False, "code": "past_stop"}
+    items(run(ws, **req))
+    wake(ws, NOW + TEN)
+    assert run(ws, **{**req, "revision": 3, "quotes": [quote(**{**FEE, "revision": 3})]}) == {"ok": False, "code": "limit_reached"}
+
+
+def test_worker_stop_date_ends_the_work_and_a_clock_set_back_does_not_strand_it(ws):
+    key = started(ws)["id"]
+    before = dump(ws)
+    assert wake(ws, LATER) == "idle" and dump(ws) == before
+    times = iter([NOW, NOW, LATER])                              # the date passes while the step runs
+    assert worker.step(ws, lambda: next(times)) == "dropped"
+    conn = sqlite3.connect(ws / "ruby.db")
+    with conn:
+        conn.execute("UPDATE assignment_steps SET state = 'claimed'")    # killed, and then the clock was set back
+    conn.close()
+    assert wake(ws, NOW - timedelta(days=2)) == "done"
+    assert steps(ws) == [(key, "terms", "lost"), (key, "terms", "done")] and item(ws, key)["checks_used"] == 2
+
+
+def test_worker_takes_turns_between_comparisons(ws):
+    a, b, c = (started(ws, now=NOW + timedelta(seconds=n), quotes=STATED)["id"] for n in range(3))
+    for n in range(1, 7):
+        assert wake(ws, NOW + n * TEN) == "done"
+    assert [s[:2] for s in steps(ws)] == [(k, step) for step in ("terms", "compare") for k in (a, b, c)]
+
+
+def test_worker_without_a_started_comparison_touches_nothing(ws):
+    before = dump(ws)
+    assert wake(ws, NOW) == "idle" and dump(ws) == before          # an upgrade, or an enabled prep job: no authority
+    create(ws)
+    before = dump(ws)
+    assert wake(ws, NOW) == "idle" and dump(ws) == before          # a draft is not consent
+    (ws / "ruby.db").unlink()
+    assert wake(ws, NOW) == "idle" and not (ws / "ruby.db").exists()
+
+
+def test_worker_reply_says_whether_the_scheduled_job_is_on(ws):
+    assert run(ws, op="list")["scheduled"] is False
+    (ws / "mission_job").mkdir()
+    for text, on in (('{"state": "enabled"}', True), ('{"state": "disabled"}', False), ("{", False), ("[]", False)):
+        (ws / "mission_job" / "job.json").write_text(text)
+        assert run(ws, op="list")["scheduled"] is on
+
+
+@pytest.fixture
+def missions_path(monkeypatch):
+    monkeypatch.syspath_prepend(str(Path(__file__).parent / "missions"))
+
+
+def test_worker_leaves_prep_output_unchanged(tmp_path, missions_path, monkeypatch, capsys):
+    """The scheduled entry point on the same enrolled prep, without and with a comparison, and with one that fails."""
+    from ruby.missions import engine, worker as missions
+    import test_runtime_support as support
+    got = {}
+    for name in ("without", "with", "broken"):
+        data = support.make_ws(tmp_path, name=name)
+        support.enroll(data)
+        store.open_store(data).close()
+        if name != "without":
+            started(data, now=support.NOW, deadline="2027-03-22", stop_on="2027-03-15")
+        monkeypatch.setattr(missions, "_home", lambda: data.parent)
+        monkeypatch.setattr(missions, "_now", lambda: support.NOW)
+        if name == "broken":
+            conn = sqlite3.connect(data / "ruby.db")
+            with conn:
+                conn.execute("UPDATE assignments SET quotes = '{Zebra'")
+            conn.close()
+        rc = missions.main()
+        said = capsys.readouterr().out.splitlines()
+        mission, = engine.status(data)["missions"]
+        files = {a["name"]: engine.read_artifact(data, support.C.engine_settings(support.C.load(data)), a["artifact_id"],
+                                                 now=support.NOW)["text"]
+                 for a in engine.inspect(data, mission["mission_id"])["artifacts"]}
+        got[name] = rc, said, mission["status"], files
+        if name == "with":
+            assert listed(data, support.NOW)[0]["state"] == "waiting"
+    assert got["with"] == got["without"] and got["without"][0] == 0 and len(got["without"][3]) == 4
+    rc, said, *rest = got["broken"]
+    assert rc == 1 and rest == list(got["without"][2:])
+    assert said == [*got["without"][1], "ruby missions: comparison check failed (internal:JSONDecodeError)"]
+
+    data = support.make_ws(tmp_path, name="prep-refused")
+    store.open_store(data).close()
+    started(data, now=support.NOW, deadline="2027-03-22", stop_on="2027-03-15")
+    support.enroll(data)
+    (data / "missions" / "runtime" / "config.json").write_text("{")
+    assert missions.main() == 1 and "ruby missions: not run (" in capsys.readouterr().out
+    assert listed(data, support.NOW)[0]["state"] == "waiting"      # each side keeps its own trouble
+
+
+def test_worker_through_the_real_scheduler(tmp_path, missions_path):
+    """Hermes' own cron store and runner start the fixed entry in a disposable profile; each fire is a new process."""
+    import test_runtime_scheduler as real
+    if not (real.AGENT / "cron" / "jobs.py").exists():
+        pytest.skip("installed Hermes not present")
+    home = real.make_home(tmp_path)
+    ws, sched = home / "workspace", real.Sched(home, tmp_path)
+    store.open_store(ws).close()
+    jid = sched("enable")["job_id"]
+    first = real.daytime_slot()
+    sched("set_next", id=jid, at=first.isoformat())
+    due = 0                                                       # fires that had a step to do
+
+    def fire(expect):
+        nonlocal due
+        out = sched.fire(jid)
+        due += expect is not None
+        assert out["ok"] is (expect != "killed") and "Alder" not in json.dumps(out), out
+        assert len(steps(ws)) == due and (expect is None or steps(ws)[-1][1:] == expect_row[expect])
+        return listed(ws, datetime.fromisoformat(out["slot"]))
+    expect_row = {"terms": ("terms", "done"), "compare": ("compare", "done"), "killed": ("terms", "claimed")}
+
+    key = create(ws, stop_on="2099-01-15", deadline="2099-01-22")["id"]
+    fire(None)                                                    # a draft
+    assert run(ws, op="list")["scheduled"] is True
+    items(run(ws, op="start", id=key, revision=1, now=first))
+    row, = fire("terms")
+    assert row["state"] == "waiting" and row["needs"] == [{"quote": "birch", "field": "delivery_fee"}]
+    fire(None)                                                    # waiting
+    items(run(ws, op="answer", id=key, revision=2, quotes=[quote(**FEE)], now=first))
+
+    installed = home / "scripts" / "ruby" / "assignments" / "worker.py"
+    code = installed.read_text()
+    installed.write_text(code + "\n\ndef _checkpoint(name):\n    import os\n    os._exit(9)\n")
+    row, = fire("killed")                                         # the process dies after it took the step
+    installed.write_text(code)
+    assert row["state"] == "active"
+    again = subprocess.run([sys.executable, "-B", str(home / "scripts" / "ruby_missions.py")], env=sched.env, cwd=home,
+                           capture_output=True, text=True, timeout=120)
+    assert again.returncode == 1 and "already_started" in again.stdout and len(steps(ws)) == due    # the same slot again
+    fire("terms")                                                 # the next slot takes it up
+    row, = fire("compare")
+    assert row["state"] == "compared" and row["checks_used"] == due == 4
+    fire(None)
+    assert not (ws / "missions").exists()                         # prep was never set up, and still is not

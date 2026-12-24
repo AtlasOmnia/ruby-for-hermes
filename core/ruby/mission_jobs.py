@@ -56,7 +56,8 @@ FILE_MAX = 1 << 16
 FIXED = dict(prompt="", script=ENTRY, no_agent=True, enabled_toolsets=[], deliver="local", failure_deliver="local",
              attach_to_session=False, catch_up=False, grace_minutes=GRACE_MINUTES)
 NOTE = ("Registration does not authorize execution: each fire only starts Ruby's mission worker, which decides from "
-        "its own mission settings (off by default) whether anything runs.")
+        "its own mission settings (off by default) whether any prep runs, and works on a quote comparison only after "
+        "you start it in Controls.")
 
 
 class MissionJobError(Exception):

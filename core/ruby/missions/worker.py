@@ -23,6 +23,9 @@ One fire = one :func:`run`:
    a transient error (bounded engine retry on a later fire); anything else fails the attempt.
 4. stdout: nothing, or one content-free line when packets became ready. Exit 0 for ran / disabled / gated / busy,
    1 for a refusal or ledger problem.
+
+After that, whatever came of it, the same fire does at most one step of a quote comparison the person started in
+Controls (:mod:`ruby.assignments.worker`). The two share only the fire: neither needs or grants the other's consent.
 """
 from __future__ import annotations
 
@@ -182,6 +185,21 @@ def main() -> int:
     if home is None:
         print("ruby missions: not run (layout)")
         return 1
+    rc = _prep(home)
+    return _comparison(home) or rc
+
+
+def _comparison(home: Path) -> int:
+    try:
+        from ruby.assignments import worker as comparisons
+        comparisons.step(home / "workspace", _now)
+        return 0
+    except Exception as exc:  # noqa: BLE001 — never print data; prep has already run
+        print(f"ruby missions: comparison check failed (internal:{type(exc).__name__})")
+        return 1
+
+
+def _prep(home: Path) -> int:
     try:
         summary = run(home / "workspace", now=_now())
     except Exception as exc:  # noqa: BLE001 — never print data

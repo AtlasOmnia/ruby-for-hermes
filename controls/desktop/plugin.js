@@ -3236,6 +3236,7 @@ export function ControlsRoot({ ctx }) {
   const [sub, setSub] = useState('goals')      // the Goals & routines sub-section asked for
   const [caps, setCaps] = useState(null)       // { v4 } from the settings read; null until it has answered
   const page = useRef(null)                    // ControlsPage's { load }: the settings read, polled from here
+  const quotes = useRef(null)                  // AssignmentsPanel's { poll } while it is on screen
   const onCaps = useCallback((v) => setCaps((c) => { const v4 = v === null ? !!(c && c.v4) : v; return c && c.v4 === v4 ? c : { v4 } }), [])
   const [v5, setV5] = useState(null)
   const [ms, setMs] = useState(null)   // Missions: null = this backend has no missions route (older Controls)
@@ -3360,6 +3361,7 @@ export function ControlsRoot({ ctx }) {
       needsState && page.current ? page.current.load(false) : null,
       needs5 || retry5 ? load5() : null,
       onPrep ? loadMs(true) : null,
+      quotes.current ? quotes.current.poll() : null,
       needsNight ? loadNight(true) : null,
       needsPv ? loadPv(true) : null]), POLL_MS)
     return () => { if (typeof stop === 'function') stop() }
@@ -3396,7 +3398,7 @@ export function ControlsRoot({ ctx }) {
     : shownSub === 'routines' && live5 ? e(NightIdeas, { key: 'night', night, stale: !!v5.stale }) : null,
     shownSub === 'routines' && live5 && !onPrep ? e(DayPicks, { key: 'picks', ctx }) : null,
     onPrep ? null : v5Panel(shownSub === 'routines' ? 'ideas' : 'goals'),
-    shownSub === 'goals' && live5 ? e(AssignmentsPanel, { key: 'assignments', ctx, goals: v5.st.goals && v5.st.goals.ok ? v5.st.goals.goals : null }) : null, settings]
+    shownSub === 'goals' && live5 ? e(AssignmentsPanel, { key: 'assignments', ctx, api: quotes, goals: v5.st.goals && v5.st.goals.ok ? v5.st.goals.goals : null }) : null, settings]
     : shown === 'style' ? [settings, v5Panel('steering')]
       : shown === 'setup' ? [e(CollectorsSetupSection, { key: 'collectors-setup', ctx }), live5 && v5.desc?.conversations_contract?.schema === 'ruby-controls/v5-conversations' ? e(ConversationsPanel, { key: 'conversations', ctx }) : null, live5 ? e(StartSetup, { key: 'start', start }) : null, live5 ? e(CalendarSetup, { key: 'calendar', ctx }) : null, v5Panel('activity'), livePv ? e(ProvidersPanel, { key: 'pv', ctx, p: pvs.p, stale: pvs.stale || null, reload: loadPv }) : null, settings]
         : [hosted && live5 ? e(StartHome, { key: 'start', start, go }) : null, settings]
@@ -3714,14 +3716,16 @@ function GoalDetail({ desc, d, ro, busy, run, slot, titles }) {
 }
 
 // ---- Quote comparisons (Ruby's docs/design/assignments-v1.md): the person types in the quotes, reads what Ruby may use
-// and when she stops, then starts it. GET /assignments lists them; every press is one POST that answers with the new list.
+// and when she stops, then starts it. Ruby's scheduled job does one step at a time and may ask for what a quote leaves
+// out. GET /assignments lists them, again at each poll; every press is one POST that answers with the new list.
 // An older Ruby or backend has no such route: nothing is drawn and it is not asked again.
-const CQ_STATE = { draft: ['Not started', 'none'], active: ['Started', 'ok'], paused: ['Paused', 'warn'], cancelled: ['Cancelled', 'none'] }
+const CQ_STATE = { draft: ['Not started', 'none'], active: ['Started', 'ok'], waiting: ['Needs your answer', 'warn'], paused: ['Paused', 'warn'],
+  compared: ['Compared', 'ok'], cancelled: ['Cancelled', 'none'] }
 const CQ_FIELD = { title: 'what you are comparing', budget: 'the most you want to pay', currency: 'the currency', deadline: 'the date you need it by',
   stop_on: 'the date to stop', max_checks: 'the number of checks', quotes: 'the quotes', vendor: 'a vendor', as_of: 'the date of a quote', goods: 'a goods amount',
   delivery_fee: 'a delivery fee', tax: 'a tax amount', delivers_by: 'an arrival date' }
 const CQ_CODE = { stale_revision: 'It changed in Ruby since you opened it.', bad_state: 'It has already moved on.', not_found: 'Ruby no longer has it.',
-  goal_not_found: 'That goal no longer exists.', past_stop: 'Its stop date has passed.', too_many: 'You have 20 open comparisons. Cancel one first.',
+  goal_not_found: 'That goal no longer exists.', past_stop: 'Its stop date has passed.', limit_reached: 'Ruby has used all its checks.', stale_quote: 'Ruby already has a newer version of that quote.', too_many: 'You have 20 open comparisons. Cancel one first.',
   no_store: 'Ruby has not run in this profile yet.', store_busy: 'Ruby was busy. Try again in a moment.' }
 const cqUnknown = (x) => x.status === 0 || x.code === 'error' || x.code === 'assignments_unavailable'
 const cqWhy = (code) => {
@@ -3731,13 +3735,14 @@ const cqWhy = (code) => {
 const CQ_QUOTE = { vendor: '', as_of: '', goods: '', delivery_fee: '', tax: '', delivers_by: '' }
 const CQ_COLS = [['vendor', 'vendor', 'Vendor', 'text'], ['as_of', 'date of the quote', 'Quote date', 'date'], ['goods', 'goods', 'Goods', 'text'],
   ['delivery_fee', 'delivery fee', 'Delivery fee', 'text'], ['tax', 'tax', 'Tax', 'text'], ['delivers_by', 'arrives by', 'Arrives by', 'date']]
+const CQ_AMOUNTS = ['goods', 'delivery_fee', 'tax']
 const CQ_NEW = () => ({ title: '', goal: '', currency: 'USD', budget: '', deadline: '', stop_on: '', max_checks: '10', quotes: [1, 2, 3].map(() => ({ ...CQ_QUOTE })) })
 const CQ_NOTE = 'Ruby buys nothing, contacts no one and never marks a goal as done.'
 // What Start allows, from what Ruby saved (never from the form).
 export const assignmentReview = (x) => [
   `Ruby may use only the ${x.quotes.length} quotes you entered: ${x.quotes.map((q) => q.vendor).join(', ')}. No web search, no other files and no AI model.`,
   `You get a dated shortlist here: which quotes stay within ${x.budget} ${x.currency} in total and arrive by ${bDate(x.deadline)}, or what is missing.`,
-  `Ruby stops after ${bDate(x.stop_on)}, or sooner after ${bCount(x.max_checks, 'check')}.`,
+  `Ruby works in her scheduled checks, one step each time, and asks you here for anything a quote leaves out. She stops after ${bDate(x.stop_on)}, or sooner after ${bCount(x.max_checks, 'check')}.`,
   CQ_NOTE]
 
 function AssignmentForm({ goals, busy, onSave, onClose }) {
@@ -3757,7 +3762,7 @@ function AssignmentForm({ goals, busy, onSave, onClose }) {
       ...field('currency', 'Currency', { maxLength: 3 }),
       ...field('deadline', 'Needed by', { type: 'date' }),
       ...field('stop_on', 'Stop working on this after', { type: 'date' }),
-      ...field('max_checks', 'Most checks Ruby may make', { type: 'number', min: 1, max: 100 })),
+      ...field('max_checks', 'Most checks Ruby may make', { type: 'number', min: 2, max: 100 })),
     ...f.quotes.map((q, i) => e('fieldset', { key: i, className: 'rc-cq-quote' }, e('legend', null, `Quote ${i + 1}`),
       ...CQ_COLS.map(([k, name, label, type]) => e('div', { key: k }, e('span', { 'aria-hidden': 'true', className: 'rc-muted' }, label),
         e('input', { type, 'aria-label': `Quote ${i + 1}: ${name}`, maxLength: type === 'text' ? 80 : undefined, value: q[k], onChange: (ev) => setQ(i, k, ev.target.value) }))),
@@ -3769,9 +3774,37 @@ function AssignmentForm({ goals, busy, onSave, onClose }) {
       e('button', { type: 'button', disabled: busy, onClick: onClose }, 'Close')))
 }
 
-export function AssignmentsPanel({ ctx, goals = null }) {
+// What a waiting comparison still lacks, one group per quote. A quote in another currency needs all its amounts again.
+const cqGroups = (x) => x.quotes.map((q) => {
+  const asked = x.needs.filter((n) => n.quote === q.id).map((n) => n.field)
+  const foreign = asked.includes('currency')
+  return { q, foreign, fields: CQ_COLS.filter(([k]) => asked.includes(k) || (foreign && CQ_AMOUNTS.includes(k))) }
+}).filter((g) => g.fields.length)
+const cqToday = () => { const d = new Date(); return [d.getFullYear(), d.getMonth() + 1, d.getDate()].map((n) => String(n).padStart(2, '0')).join('-') }
+
+function AssignmentAnswer({ x, busy, blocked, boxRef, onSave, onClose }) {
+  const [f, , fb] = useForm(() => ({}))
+  const [day, setDay] = useState(cqToday)
+  const groups = cqGroups(x)
+  const value = (g, k) => (f[`${g.q.id}.${k}`] || '').trim()
+  const given = groups.filter((g) => g.fields.some(([k]) => value(g, k)))
+  const save = () => onSave(given.map((g) => ({ ...g.q, revision: g.q.revision + 1, as_of: day, currency: x.currency,
+    ...Object.fromEntries(g.fields.map(([k]) => [k, value(g, k) || null])) })))
+  return e('div', { className: 'rc-confirm', role: 'group', 'aria-label': 'Answer', 'data-rc': 'assignment-answer', 'data-tone': 'info', tabIndex: -1, ref: boxRef },
+    ...groups.map((g) => e('fieldset', { key: g.q.id, className: 'rc-cq-quote' }, e('legend', null, g.foreign ? `${g.q.vendor}: the amounts in ${x.currency}, from the vendor` : g.q.vendor),
+      ...g.fields.map(([k, name, label, type]) => e('div', { key: k }, e('span', { 'aria-hidden': 'true', className: 'rc-muted' }, label),
+        e('input', { type, 'aria-label': `${g.q.vendor}: ${name}`, maxLength: type === 'text' ? 80 : undefined, ...fb(`${g.q.id}.${k}`) }))))),
+    e('div', { className: 'rc-form' }, e('label', { htmlFor: `rc-cq-day-${x.id}` }, 'When the vendor told you'),
+      e('input', { id: `rc-cq-day-${x.id}`, type: 'date', value: day, onChange: (ev) => setDay(ev.target.value) })),
+    e('p', { className: 'rc-muted' }, 'Enter 0 only when it is free. Leave empty what you still do not know, and Ruby will ask again.'),
+    e('div', { className: 'rc-row' },
+      e('button', { type: 'button', 'data-kind': 'primary', disabled: busy || blocked || !given.length || !day, onClick: save }, 'Save and continue'),
+      e('button', { type: 'button', disabled: busy, onClick: onClose }, 'Not now')))
+}
+
+export function AssignmentsPanel({ ctx, goals = null, api = null }) {
   const profile = useValue(host.state.profile)
-  const [st, setSt] = useState(null)         // { items } | { error } | { hidden }; null until Ruby answers
+  const [st, setSt] = useState(null)         // { items, scheduled, stale } | { error } | { hidden }; null until Ruby answers
   const [adding, setAdding] = useState(false)
   const [ask, setAsk] = useState(null)       // { id, op, revision }: the open review
   const [busy, setBusy] = useState(false)
@@ -3780,16 +3813,32 @@ export function AssignmentsPanel({ ctx, goals = null }) {
   const flight = useRef(false)
   const boxRef = useFocusOnOpen(ask ? `${ask.op}${ask.id}` : null)
   const current = (n) => n === gen.current && host.state.profile.get() === TARGET
-  const load = useCallback(async () => {
+  // A poll that fails keeps the list on screen, and what is being typed, and says that it may be out of date.
+  const load = useCallback(async (poll = false) => {
     const n = ++gen.current
+    const failed = (next) => setSt((cur) => (poll === true && cur && cur.items ? { ...cur, stale: true } : next))
     try {
       const r = await ctx.rest('/assignments')
-      if (current(n)) setSt(r && r.ok === true && Array.isArray(r.items) ? { items: r.items } : { error: 'error' })
+      if (!current(n)) return
+      if (r && r.ok === true && Array.isArray(r.items)) setSt({ items: r.items, scheduled: r.scheduled })
+      else failed({ error: 'error' })
     } catch (err) {
       const x = parseRestError(err)
-      if (current(n)) setSt(x.status === 404 || x.code === 'needs_assignments' ? { hidden: true } : { error: x.code })
+      if (current(n)) failed(x.status === 404 || x.code === 'needs_assignments' ? { hidden: true } : { error: x.code })
     }
   }, [ctx])
+  // The shell's one interval calls this. It never runs beside a press or another poll, and not where there is no card.
+  const polling = useRef(false)
+  const shown = !!(st && !st.hidden)
+  useEffect(() => {
+    if (!api || !shown) return undefined
+    api.current = { poll: async () => {
+      if (flight.current || polling.current) return
+      polling.current = true
+      try { await load(true) } finally { polling.current = false }
+    } }
+    return () => { api.current = null }
+  }, [api, shown, load])
   useEffect(() => {
     setSt(null); setAdding(false); setAsk(null); setMsg(null); setBusy(false); flight.current = false
     if (profile === TARGET) load()
@@ -3799,17 +3848,17 @@ export function AssignmentsPanel({ ctx, goals = null }) {
   const wrap = (...kids) => e('div', { className: 'rc', role: 'region', 'aria-label': 'Compare quotes' },
     e('section', { className: 'rc-card', 'data-rc': 'assignments' }, ...kids))
   if (st.error) return wrap(e('h2', null, 'Compare quotes'), e('p', { role: 'alert' }, 'Your comparisons could not be read, so their state is not known. Nothing can be changed here.'),
-    b2Code(st.error), e('button', { type: 'button', onClick: load }, 'Try again'))
+    b2Code(st.error), e('button', { type: 'button', onClick: () => load() }, 'Try again'))
   const send = async (op, fields) => {
     if (flight.current) return
     flight.current = true
-    const n = gen.current
+    const n = ++gen.current     // a read that started before this press must not overwrite its answer
     setBusy(true); setMsg(null)
     try {
       const r = await ctx.rest('/assignments', { method: 'POST', body: { target_profile: TARGET, op, ...fields } })
       if (!current(n)) return
       if (!r || r.ok !== true || !Array.isArray(r.items)) throw new Error('unusable answer')
-      setSt({ items: r.items }); setAsk(null)
+      setSt({ items: r.items, scheduled: r.scheduled }); setAsk(null)
       if (op === 'create') setAdding(false)
     } catch (err) {
       if (!current(n)) return
@@ -3830,11 +3879,14 @@ export function AssignmentsPanel({ ctx, goals = null }) {
     const [text, tone] = Object.hasOwn(CQ_STATE, x.state) ? CQ_STATE[x.state] : ['Unknown state', 'warn']
     const idle = x.state === 'draft' || x.state === 'paused'
     const mine = ask && ask.id === x.id ? ask : null
+    const over = !['draft', 'active', 'waiting', 'paused'].includes(x.state) ? null : x.past_stop ? 'The stop date has passed'
+      : x.checks_used >= x.max_checks ? `Ruby has used all ${x.max_checks} checks` : null
     return e('li', { key: x.id, className: 'rc-b2-item', 'data-assignment': x.id, 'data-state': x.state },
-      e('div', { className: 'rc-b2-line' }, e('div', { className: 'rc-b2-text' }, e('strong', null, x.title)), uiPill(text, { tone })),
-      e('p', { className: 'rc-muted' }, `Up to ${x.budget} ${x.currency}, needed by ${bDate(x.deadline)}. Ruby stops after ${bDate(x.stop_on)} or ${bCount(x.max_checks, 'check')}.`),
+      e('div', { className: 'rc-b2-line' }, e('div', { className: 'rc-b2-text' }, e('strong', null, x.title)), over && !idle ? uiPill('Stopped', { tone: 'warn' }) : uiPill(text, { tone })),
+      e('p', { className: 'rc-muted' }, `Up to ${x.budget} ${x.currency}, needed by ${bDate(x.deadline)}. Ruby stops after ${bDate(x.stop_on)} or ${bCount(x.max_checks, 'check')}${x.checks_used ? ` (${x.checks_used} used)` : ''}.`),
+      x.state === 'waiting' ? e('p', null, `Ruby cannot compare these yet. Still missing: ${cqGroups(x).map((g) => `${g.q.vendor} (${g.foreign ? `amounts in ${x.currency}` : g.fields.map(([, name]) => name).join(', ')})`).join('; ')}.`) : null,
       x.goal ? e('p', { className: 'rc-muted' }, goalText(x.goal)) : null,
-      idle && x.past_stop ? e('p', null, 'The stop date has passed, so this can no longer be started.') : null,
+      over ? e('p', null, `${over}, so ${idle ? 'this can no longer be started' : 'Ruby no longer works on this'}.`) : null,
       e('details', { className: 'rc-b2-more' }, e('summary', null, `The ${x.quotes.length} quotes you entered`),
         e('div', { className: 'rc-cq-scroll' }, e('table', { className: 'rc-table' },
           e('thead', null, e('tr', null, ...CQ_COLS.map(([k, , label]) => e('th', { key: k, scope: 'col' }, label)))),
@@ -3842,13 +3894,16 @@ export function AssignmentsPanel({ ctx, goals = null }) {
             ...['goods', 'delivery_fee', 'tax'].map((k) => e('td', { key: k }, q[k] === null ? 'not stated' : `${q[k]} ${q.currency}`)),
             e('td', null, q.delivers_by === null ? 'not stated' : bDate(q.delivers_by)))))))),
       mine ? null : e('div', { className: 'rc-row rc-actions' },
-        idle ? e('button', { type: 'button', 'data-kind': 'primary', disabled: locked || x.past_stop, onClick: () => { setMsg(null); setAsk({ id: x.id, op: 'start', revision: x.revision }) } },
+        idle ? e('button', { type: 'button', 'data-kind': 'primary', disabled: locked || !!over, onClick: () => { setMsg(null); setAsk({ id: x.id, op: 'start', revision: x.revision }) } },
           x.state === 'draft' ? 'Review and start\u2026' : 'Review and continue\u2026') : null,
+        x.state === 'waiting' && !over ? e('button', { type: 'button', 'data-kind': 'primary', disabled: locked, onClick: () => { setMsg(null); setAsk({ id: x.id, op: 'answer', revision: x.revision }) } }, 'Answer\u2026') : null,
         x.state === 'active' ? e('button', { type: 'button', disabled: locked, onClick: () => send('pause', { id: x.id }) }, 'Pause') : null,
         x.state !== 'cancelled' ? e('button', { type: 'button', disabled: locked, onClick: () => { setMsg(null); setAsk({ id: x.id, op: 'cancel' }) } }, 'Cancel comparison\u2026') : null),
       mine && mine.op === 'start' ? uiConfirm({ label: 'Review this comparison', name: 'assignment-start', title: x.state === 'draft' ? 'Start this comparison?' : 'Continue this comparison?',
         lines: assignmentReview(x), confirmLabel: x.state === 'draft' ? 'Start' : 'Continue', cancelLabel: 'Not now', busy, boxRef, blocked: mine.revision !== x.revision,
         onConfirm: () => send('start', { id: x.id, revision: mine.revision }), onCancel: () => setAsk(null) }) : null,
+      mine && mine.op === 'answer' ? e(AssignmentAnswer, { x, busy, boxRef, blocked: mine.revision !== x.revision,
+        onSave: (quotes) => send('answer', { id: x.id, revision: mine.revision, quotes }), onClose: () => setAsk(null) }) : null,
       mine && mine.op === 'cancel' ? uiConfirm({ label: 'Cancel this comparison', name: 'assignment-cancel', title: 'Cancel this comparison?', tone: 'bad', danger: true,
         lines: ['Ruby stops working on it. It stays in this list and cannot be started again.'], confirmLabel: 'Yes, cancel it', cancelLabel: 'Keep it', busy, boxRef,
         onConfirm: () => send('cancel', { id: x.id }), onCancel: () => setAsk(null) }) : null)
@@ -3858,6 +3913,9 @@ export function AssignmentsPanel({ ctx, goals = null }) {
       adding ? null : e('button', { type: 'button', 'data-kind': 'primary', disabled: locked, onClick: () => { setMsg(null); setAdding(true) } }, 'New comparison')),
     e('p', { className: 'rc-muted' }, `Enter quotes you already have and what matters to you. Nothing starts until you review it. ${CQ_NOTE}`),
     msg ? e('div', { className: 'rc-msg', 'data-tone': 'bad', role: 'alert' }, e('span', null, msg.text), b2Code(msg.code)) : null,
+    st.stale ? e('p', { role: 'status' }, 'Ruby did not answer just now, so this list may be out of date.') : null,
+    st.scheduled === false && st.items.some((x) => ['draft', 'active', 'waiting', 'paused'].includes(x.state)) ? e('div', { 'data-rc': 'assignments-off' }, e('p', null, 'Ruby\u2019s scheduled checks are off, so nothing here moves on. To turn them on, run this in a terminal, in the folder of Ruby\u2019s checkout: ',
+      e('code', null, `${START_CLI} missions enable`), ' (on Windows or in Docker, see the user guide). They also run Prep work, if you turned that on.')) : null,
     adding ? e(AssignmentForm, { goals: active, busy, onSave: (f) => send('create', f), onClose: () => setAdding(false) }) : null,
     st.items.length ? e('ul', { className: 'rc-b2-list' }, ...st.items.map(row)) : adding ? null : e('p', { className: 'rc-muted' }, 'No comparisons yet.'))
 }

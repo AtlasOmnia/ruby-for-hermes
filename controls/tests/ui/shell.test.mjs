@@ -792,6 +792,15 @@ test('Feedback drops a displayed row on gateway change before a rating can be se
   assert.ok(!el.textContent.includes(output.text)); assert.equal(posts(ctx, feedbackPath).length, 1)
 })
 
+test('Quote comparisons are read again by the one interval, only while Goals shows them', async () => {
+  const { ctx, el } = await mount({ ...ALL(), '/assignments': { ok: true, items: [], scheduled: true } })
+  const asked = () => ctx.calls.filter((c) => c.path === '/assignments').length
+  await poll(ctx); assert.equal(asked(), 0)
+  await nav.openPlace(el, 'helps', 'goals'); assert.equal(asked(), 1)
+  await poll(ctx); assert.equal(asked(), 2); assert.equal(ctx.running, 1)
+  await nav.openPlace(el, 'home'); await poll(ctx); assert.equal(asked(), 2)
+})
+
 test('the shell asks nothing new of the backend: only reads until something is pressed', async () => {
   const { ctx, el } = await mount(ALL())
   for (const [place, sub] of EVERYWHERE) await nav.openPlace(el, place, sub)

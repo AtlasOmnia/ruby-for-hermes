@@ -61,7 +61,7 @@ def test_upgrade_starts_nothing_and_a_cancel_persists(host, ws):
     client, auth = host
     assert client.get(URL).status_code == client.post(URL, json=CREATE).status_code == 401
     before = snapshot(ws)
-    assert client.get(URL, headers=auth).json() == {"ok": True, "items": []}      # the first read after an upgrade
+    assert client.get(URL, headers=auth).json() == {"ok": True, "items": [], "scheduled": False}      # the first read after an upgrade
     assert snapshot(ws) == before
 
     def post(**body):
@@ -81,6 +81,35 @@ def test_upgrade_starts_nothing_and_a_cancel_persists(host, ws):
     refused = post(op="start", id=draft["id"], revision=gone["revision"])
     assert refused.status_code == 409 and refused.json()["code"] == "bad_state"
     assert snapshot(ws)[1] == before[1]
+
+
+def test_a_waiting_comparison_goes_on_with_the_answer(host, ws):
+    client, auth = host
+
+    def post(**body):
+        return client.post(URL, headers=auth, json={"target_profile": "ruby", **body})
+
+    row, = post(**CREATE).json()["items"]
+    post(op="start", id=row["id"], revision=1)
+    wake = """
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
+from ruby.assignments import worker
+worker._closed = lambda data, now: None            # whatever hour the suite runs at
+print(worker.step(Path(sys.argv[1]), lambda: datetime.now(timezone.utc)))
+"""
+    assert core(wake).strip() == "done"
+    row, = client.get(URL, headers=auth).json()["items"]
+    assert row["state"] == "waiting" and row["needs"] == [{"quote": "q2", "field": "delivery_fee"}]
+    answer = {**row["quotes"][1], "revision": 2, "delivery_fee": "95.50"}
+    refused = post(op="answer", id=row["id"], revision=1, quotes=[answer])
+    assert (refused.status_code, refused.json()["code"]) == (409, "stale_revision")
+    row, = post(op="answer", id=row["id"], revision=2, quotes=[answer]).json()["items"]
+    assert row["state"] == "active" and row["quotes"][1] == answer
+    assert [core(wake).strip() for _ in range(3)] == ["done", "done", "idle"]
+    row, = client.get(URL, headers=auth).json()["items"]
+    assert row["state"] == "compared" and row["checks_used"] == 3
 
 
 def test_a_deleted_goal_leaves_the_comparison_and_reveals_nothing(host, ws):

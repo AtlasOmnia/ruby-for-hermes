@@ -15,15 +15,16 @@ const tick = async () => act(async () => { await new Promise((r) => setTimeout(r
 const GOALS = [{ id: 4, slug: 'studio', title: 'Furnish the studio', status: 'active' }, { id: 5, slug: 'old', title: 'Old goal', status: 'completed' }]
 const Q = (id, vendor, over = {}) => ({ id, vendor, revision: 1, as_of: '2027-01-04', currency: 'USD', goods: '1200.00', delivery_fee: '60.00', tax: '75.60', delivers_by: '2027-01-19', ...over })
 const row = (over = {}) => ({ id: 1, revision: 1, state: 'draft', title: 'Twelve task chairs', goal: null, currency: 'USD', budget: '1500.00', deadline: '2027-01-22',
-  stop_on: '2027-01-15', max_checks: 10, past_stop: false, quotes: [Q('q1', 'Alder Supply'), Q('q2', 'Birch Works', { delivery_fee: null })], created_at: '2027-01-07T15:00:00+00:00', updated_at: '2027-01-07T15:00:00+00:00', ...over })
+  stop_on: '2027-01-15', max_checks: 10, past_stop: false, checks_used: 0, needs: [], quotes: [Q('q1', 'Alder Supply'), Q('q2', 'Birch Works', { delivery_fee: null })], created_at: '2027-01-07T15:00:00+00:00', updated_at: '2027-01-07T15:00:00+00:00', ...over })
 let open = null
 async function mount(over = {}) {
   sdk.host.state.profile.set('ruby')
   const m = { items: over.items || [], posts: [], reads: 0, fail: null }
-  const NEXT = { start: 'active', pause: 'paused', cancel: 'cancelled' }
+  const NEXT = { start: 'active', answer: 'active', pause: 'paused', cancel: 'cancelled' }
+  const api = m.api = { current: null }
   const ctx = { rest: async (path, opts = {}) => {
     assert.equal(path, '/assignments')
-    if (opts.method !== 'POST') { m.reads++; if (over.error) throw new Error(over.error); return { ok: true, items: m.items } }
+    if (opts.method !== 'POST') { m.reads++; await m.gate; if (over.error) throw new Error(over.error); return { ok: true, items: m.items, scheduled: over.scheduled } }
     m.posts.push(opts.body)
     if (m.fail) throw new Error(m.fail)
     const { op, target_profile: _, ...f } = opts.body
@@ -32,7 +33,7 @@ async function mount(over = {}) {
     return { ok: true, items: m.items }
   } }
   m.el = document.createElement('div'); document.body.append(m.el); const root = createRoot(m.el)
-  m.render = async (goals = GOALS) => { await act(async () => root.render(React.createElement(mod.AssignmentsPanel, { ctx, goals }))); await tick() }
+  m.render = async (goals = GOALS) => { await act(async () => root.render(React.createElement(mod.AssignmentsPanel, { ctx, goals, api }))); await tick() }
   open = async () => { await act(async () => root.unmount()); m.el.remove() }
   await m.render()
   return m
@@ -128,6 +129,79 @@ test('Past the stop date it cannot be started, only cancelled', async () => {
   const m = await mount({ items: [row({ past_stop: true })] })
   assert.ok(button(m.el, 'Review and start…').disabled); assert.match(m.el.textContent, /stop date has passed/)
   assert.ok(!button(m.el, 'Cancel comparison…').disabled)
+})
+
+const waiting = (over = {}) => row({ state: 'waiting', revision: 2, checks_used: 1, needs: [{ quote: 'q2', field: 'delivery_fee' }], ...over })
+const poll = async (m) => { await act(async () => m.api.current.poll()); await tick() }
+
+test('A waiting comparison says what is missing and goes on with the answer', async () => {
+  const m = await mount({ items: [waiting()] }); const { el, posts } = m
+  assert.match(el.textContent, /Needs your answer/); assert.match(el.textContent, /Still missing: Birch Works \(delivery fee\)/); assert.match(el.textContent, /10 checks \(1 used\)/)
+  assert.ok(!button(el, 'Pause'))
+  await click(button(el, 'Answer…'))
+  assert.equal(el.querySelectorAll('[data-rc=assignment-answer] fieldset input').length, 1, 'only what is missing is asked')
+  assert.ok(button(el, 'Save and continue').disabled)
+  await type(el, 'Birch Works: delivery fee', '95.50'); await type(el, 'When the vendor told you', '2027-01-06')
+  await click(button(el, 'Save and continue'))
+  assert.deepEqual(posts, [{ target_profile: 'ruby', op: 'answer', id: 1, revision: 2, quotes: [Q('q2', 'Birch Works', { revision: 2, as_of: '2027-01-06', delivery_fee: '95.50' })] }])
+  assert.equal(state(el), 'active'); assert.ok(!el.querySelector('[data-rc=assignment-answer]'))
+})
+
+test('A quote in another currency needs all its amounts again; what is left empty stays not stated', async () => {
+  const m = await mount({ items: [waiting({ quotes: [Q('q1', 'Alder Supply'), Q('q2', 'Birch Works', { currency: 'EUR' })], needs: [{ quote: 'q2', field: 'currency' }] })] })
+  assert.match(m.el.textContent, /Birch Works \(amounts in USD\)/)
+  await click(button(m.el, 'Answer…')); await type(m.el, 'Birch Works: goods', '1300'); await type(m.el, 'Birch Works: tax', '80'); await type(m.el, 'When the vendor told you', '2027-01-06')
+  await click(button(m.el, 'Save and continue'))
+  assert.deepEqual(m.posts[0].quotes, [Q('q2', 'Birch Works', { revision: 2, as_of: '2027-01-06', goods: '1300', delivery_fee: null, tax: '80' })])
+})
+
+test('Stopped by its limit or its date: said, and only Cancel is left', async () => {
+  for (const [over, why] of [[{ checks_used: 10 }, /used all 10 checks, so Ruby no longer works on this/], [{ past_stop: true }, /stop date has passed, so Ruby no longer works on this/]]) {
+    for (const x of [waiting(over), row({ state: 'active', ...over })]) {
+      const m = await mount({ items: [x] })
+      assert.match(m.el.textContent, why); assert.match(m.el.textContent, /Stopped/)
+      assert.ok(!button(m.el, 'Answer…')); assert.ok(button(m.el, 'Cancel comparison…')); await open(); open = null
+    }
+  }
+  const m = await mount({ items: [row({ state: 'paused', checks_used: 10 })] })
+  assert.ok(button(m.el, 'Review and continue…').disabled)
+})
+
+test('The scheduled checks being off is said, with the command; on or unknown says nothing', async () => {
+  for (const scheduled of [false, true, undefined]) {
+    const m = await mount({ items: [row({ state: 'active' })], scheduled })
+    const note = m.el.querySelector('[data-rc=assignments-off]')
+    assert.ok(!!note === (scheduled === false)); if (note) assert.match(note.textContent, /rubyctl\.py missions enable/)
+    await open(); open = null
+  }
+  const m = await mount({ items: [row({ state: 'compared' }), row({ id: 2, state: 'cancelled' })], scheduled: false })
+  assert.ok(!m.el.querySelector('[data-rc=assignments-off]'), 'nothing is left to move on')
+})
+
+test('A poll shows what Ruby did, keeps what is being typed, and says when it could not read', async () => {
+  const over = { items: [row({ state: 'active' })] }; const m = await mount(over)
+  await click(button(m.el, 'New comparison')); await type(m.el, 'What are you comparing?', 'Desks')
+  m.items = [waiting()]; await poll(m)
+  assert.equal(state(m.el), 'waiting'); assert.equal(m.el.querySelector('#rc-cq-title').value, 'Desks')
+  over.error = '503: {"code":"assignments_unavailable"}'; await poll(m)
+  assert.equal(state(m.el), 'waiting'); assert.match(m.el.querySelector('[role=status]').textContent, /may be out of date/)
+  assert.equal(m.el.querySelector('#rc-cq-title').value, 'Desks')
+  over.error = null; await poll(m); assert.ok(!m.el.querySelector('[role=status]'))
+})
+
+test('A poll that started before a press does not undo it, and polls do not stack', async () => {
+  const m = await mount({ items: [row({ state: 'active' })] })
+  let go; m.gate = new Promise((r) => { go = r })
+  const old = m.items; const read = m.api.current.poll(); m.api.current.poll()
+  assert.equal(m.reads, 2)
+  await click(button(m.el, 'Pause')); assert.equal(state(m.el), 'paused')
+  m.items = old; await act(async () => { go(); await read }); await tick()
+  assert.equal(state(m.el), 'paused')
+})
+
+test('No card, no polling', async () => {
+  const m = await mount({ error: '404: {"detail":"Not Found"}' })
+  assert.equal(m.api.current, null)
 })
 
 test('Another profile sees nothing', async () => {
