@@ -4557,8 +4557,9 @@ function StartSetup({ start }) {
 }
 
 // ---- Overnight ideas (issue #27): the review of what Ruby's nightly pass came up with. Ruby builds each sentence (the
-// item's title and time plus fixed words) and keeps only the answer. This card sends nothing, and reaching the bar turns
-// nothing on: it only counts. Drawn when Ruby reports the pass as on (GET /prep/state, contract v5-prep).
+// item's title and time plus fixed words) and keeps only the answer. Reaching the bar turns nothing on: it only counts.
+// Drawn when Ruby reports the pass as on (GET /prep/state, contract v5-prep). The switch (contract v5-prep-offers) keeps the
+// user's choice to be sent one a day; Ruby refuses it below the bar and does the sending. An older Ruby has no switch.
 const NIGHT_MS = 300000   // the ideas change once a night and the read goes through two weeks of records: not every poll
 const NIGHT_SAVE_MS = 45000   // longer than the backend's own limits, so a save that never answers cannot block the card
 const nightInt = (v) => Number.isInteger(v) && v >= 0
@@ -4577,7 +4578,7 @@ export function nightGap(p) {
   if (p.met || p.reviewed < p.bar.reviews) return null
   const out = []
   if (p.useful * 100 < p.reviewed * p.bar.share) out.push(`Fewer than ${p.bar.share}% are marked useful so far.`)
-  if (p.span < p.bar.days) out.push(`The reviewed ideas cover ${p.span} of ${p.bar.days} days so far.`)
+  if (p.span < p.bar.days) out.push(`The ideas you reviewed span ${p.span} of ${p.bar.days} nights so far.`)
   return out.join(' ') || null
 }
 // 'Wednesday, December 23' from '2026-12-23' (a plain date, read as written).
@@ -4596,7 +4597,7 @@ export function nightEmpty(p) {
 // The review's own read and write, kept by the root so Home can count. A read that started before a save ended is
 // dropped (it may not know the answer yet); a failed read keeps the last good one, marked stale.
 function useNight({ ctx, on, profile }) {
-  const [st, setSt] = useState(null)         // { p, stale }
+  const [st, setSt] = useState(null)         // { p, offers, stale }
   const [saving, setSaving] = useState(false)   // kept here, so leaving and coming back during a save still locks the card
   const seq = useRef(0)
   const run = useRef({ at: 0, reading: 0, saving: false, stale: false, has: false })
@@ -4610,7 +4611,7 @@ function useNight({ ctx, on, profile }) {
       if (n !== seq.current) return
       const p = r && r.ok === true ? nightIdeas(r.prep) : null
       r0.stale = false; r0.has = !!p
-      setSt(p ? { p } : null)
+      setSt(p ? { p, offers: r.offers && typeof r.offers.on === 'boolean' ? { on: r.offers.on, practice: r.offers.practice === true, held: r.offers.held } : null } : null)
     } catch (_e) {
       if (n !== seq.current) return
       const x = parseRestError(_e)   // asked again at the next poll, except when waiting does not help (an older Ruby)
@@ -4622,7 +4623,8 @@ function useNight({ ctx, on, profile }) {
     seq.current += 1; run.current = { at: 0, reading: 0, saving: false, stale: false, has: false }; setSt(null); setSaving(false)
     if (on) load()
   }, [on, profile, load])
-  const save = useCallback(async (id, answer) => {
+  // One write at a time. good(r): Ruby's reply says exactly what was asked. done(cur, r): the view after it.
+  const send = useCallback(async (post, good, done) => {
     const r0 = run.current
     if (r0.saving) return { busy: true }
     r0.saving = true; seq.current += 1; setSaving(true)
@@ -4630,9 +4632,9 @@ function useNight({ ctx, on, profile }) {
     let stop = null
     try {
       const late = new Promise((_, no) => { stop = ctx.setTimeout(() => no(new Error('timeout')), NIGHT_SAVE_MS) })
-      const r = await Promise.race([ctx.rest('/prep/review', { method: 'POST', body: { target_profile: TARGET, id, answer } }), late])
-      if (!r || r.ok !== true || r.saved !== true || r.id !== id || r.answer !== answer || !nightCounts(r)) code = 'unconfirmed'
-      else if (run.current === r0) setSt((cur) => (cur ? { ...cur, p: { ...cur.p, reviewed: r.reviewed, useful: r.useful, span: r.span, met: r.met, bar: r.bar, ideas: cur.p.ideas.filter((i) => i.id !== id) } } : cur))
+      const r = await Promise.race([post(), late])
+      if (!r || r.ok !== true || r.saved !== true || !good(r) || !nightCounts(r)) code = 'unconfirmed'
+      else if (run.current === r0) setSt((cur) => (cur ? done({ ...cur, p: { ...cur.p, reviewed: r.reviewed, useful: r.useful, span: r.span, met: r.met, bar: r.bar } }) : cur))
     } catch (err) { code = parseRestError(err).code || 'unconfirmed' }
     if (typeof stop === 'function') stop()
     r0.saving = false
@@ -4640,11 +4642,28 @@ function useNight({ ctx, on, profile }) {
     if (code || run.current !== r0) load()   // another profile meanwhile: what was read there may not know this answer
     return { code }
   }, [ctx, load])
-  return { p: st && st.p, stale: !!(st && st.stale), saving, load, save }
+  const save = useCallback((id, answer) => send(() => ctx.rest('/prep/review', { method: 'POST', body: { target_profile: TARGET, id, answer } }), (r) => r.id === id && r.answer === answer,
+    (cur) => ({ ...cur, p: { ...cur.p, ideas: cur.p.ideas.filter((i) => i.id !== id) } })), [ctx, send])
+  const choose = useCallback((on) => send(() => ctx.rest('/prep/offers', { method: 'POST', body: { target_profile: TARGET, on } }), (r) => r.on === on, (cur) => ({ ...cur, offers: { ...cur.offers, on, held: null } })), [ctx, send])
+  return { p: st && st.p, offers: st && st.offers, stale: !!(st && st.stale), saving, load, save, choose }
 }
 const NIGHT_FAILED = { not_found: 'Ruby can no longer show this idea, so your answer was not saved.', prep_off: 'Ruby\u2019s overnight pass was turned off, so your answer was not saved.' }
 const goneFor = (k) => !!k.failed && (k.failed.code === 'not_found' || k.failed.code === 'prep_off')
+// What the switch says under its name. The bar is Ruby's: below it the switch cannot go on, and one that is on sends nothing.
+const nightNeeds = (p) => `It needs at least ${p.bar.reviews} reviewed ideas from a span of at least ${p.bar.days} nights, with ${p.bar.share}% marked useful.`
+export function nightOffersHint(p, on, practice = false) {
+  if (!p.met && !on) return `Not available yet. ${nightNeeds(p)} Even then, it stays off until you turn it on.`
+  if (!p.met) return 'Paused: your reviews no longer meet the bar, so Ruby sends none. She starts again if they meet it, unless you turn this off.'
+  const does = practice ? 'Ruby writes down at most one a day and sends none while practice mode is on. After that, she sends at most one a day' : 'Ruby sends at most one a day'
+  return on ? `${does}, worded like the ideas here, within your usual hours and message limits. She leaves out ideas that touch a \u201cNever tell me about\u201d topic, and still doesn\u2019t prepare anything.`
+    : `Off. If you turn it on, ${does}, worded like the ideas here, within your usual hours and message limits. She leaves out ideas that touch a \u201cNever tell me about\u201d topic.`
+}
+// Why none arrives although the switch is on, as Ruby reported it at one of her checks in the past day.
+const NIGHT_HELD = {
+  work: 'Ruby held back an idea at a recent check. She also looked at work items that night, so its ideas go by iMessage only, and your messages don\u2019t go by iMessage.',
+  source: 'Ruby held back an idea at a recent check, because she couldn\u2019t read one of your connected sources. She tries again at her next check.' }
 function NightIdeas({ night, stale = false }) {
+  const [flipped, setFlipped] = useState({})   // the last press of the switch: { wrong } when it did not work
   const [kept, setKept] = useState({})       // rows pressed on this visit stay, with their answer or what went wrong
   const [change, setChange] = useState(null)
   const [busy, setBusy] = useState(null)
@@ -4657,9 +4676,10 @@ function NightIdeas({ night, stale = false }) {
   useEffect(() => {
     if (!focus.current || busy !== null) return
     const { id, to } = focus.current; focus.current = null
-    const n = box.current && box.current.querySelector(`[data-idea-id="${id}"] ${to}`)
+    const n = box.current && box.current.querySelector(id === undefined ? to : `[data-idea-id="${id}"] ${to}`)
     const at = document.activeElement
-    if (n && (!at || at === document.body || box.current.contains(at))) n.focus()   // not if moved elsewhere meanwhile
+    const sw = n && id === undefined ? n.querySelector('button:not([disabled])') : null   // the switch, or its row when it is locked now
+    if (n && (!at || at === document.body || box.current.contains(at))) (sw || n).focus()   // not if moved elsewhere meanwhile
   })
   if (night.p) last.current = night.p
   const off = !night.p
@@ -4697,7 +4717,19 @@ function NightIdeas({ night, stale = false }) {
         : [e('span', { role: 'status', key: 'said' }, i.answer === 'useful' ? 'You said: useful' : 'You said: not useful'),
           e('button', { type: 'button', key: 'change', 'data-rc': 'night-change', 'aria-describedby': say, disabled: locked || busy !== null || night.saving, onClick: () => { focus.current = { id: i.id, to: `[data-answer="${i.answer}"]` }; setChange(i.id) } }, 'Change')])))
   }
-  const intro = rows.length ? 'At night, Ruby looks at the next two days for things you may want ready. She doesn\u2019t send these ideas or prepare anything. Tell her which ones would have been useful.'
+  const offers = night.offers || null
+  const sending = !!offers && offers.on && p.met
+  const flip = async (on) => {
+    if (flight.current || locked || night.saving) return
+    flight.current = true; setFlipped({})
+    const r = await night.choose(on)
+    flight.current = false
+    if (!live.current) return
+    focus.current = { to: '[data-rc="night-offers"]' }   // a button that is locked during the save loses the focus
+    if (!r.busy && !r.code) setFlipped({})
+    else setFlipped({ wrong: r.code === 'prep_bar' ? 'Ruby didn\u2019t turn this on, because your reviews don\u2019t meet the bar.' : 'Ruby didn\u2019t confirm the change. The switch shows what she last reported.' })
+  }
+  const intro = rows.length ? `At night, Ruby looks at the next two days for things you may want ready. ${sending ? (offers.practice ? 'In practice mode, she writes down at most one of these ideas a day. She sends none and prepares nothing.' : 'She sends you at most one of these ideas a day and prepares nothing.') : 'She doesn\u2019t send these ideas or prepare anything.'} Tell her which ones would have been useful.`
     : p.met ? null : nightEmpty(p)
   const gap = nightGap(p)
   return e('div', { className: 'rc', role: 'region', 'aria-label': 'Overnight ideas' }, e('section', { className: 'rc-card', 'data-rc': 'night', ref: box },
@@ -4706,12 +4738,15 @@ function NightIdeas({ night, stale = false }) {
     intro ? e('p', { 'data-rc': 'night-intro' }, intro) : null,
     locked && !off ? e('div', { className: 'rc-msg rc-b-msg', 'data-tone': 'warn', role: 'alert', 'data-rc': 'night-stale' }, 'Ruby Controls could not refresh from Ruby, so answers can\u2019t be saved until Ruby answers again.') : null,
     ...rows.map(row),
-    p.met ? e('p', null, 'Nothing changes by itself. Ruby still sends none of these. Sending will be a separate choice in a later version.') : p.reviewed || rows.length ? e(React.Fragment, null,
+    p.met ? (offers ? null : e('p', null, 'Nothing changes by itself. Ruby still sends none of these. Sending needs a newer version of Ruby.')) : p.reviewed || rows.length ? e(React.Fragment, null,
       e('h3', null, 'Your reviews so far'),
       e('div', { className: 'rc-night-bar', 'aria-hidden': true }, e('i', { style: { width: `${Math.min(100, (100 * p.reviewed) / p.bar.reviews)}%` } })),
       e('p', { role: 'status', 'data-rc': 'night-count' }, nightCount(p)),
       gap ? e('p', { 'data-rc': 'night-gap' }, gap) : null,
-      e('p', { className: 'rc-muted' }, `Sending isn\u2019t available yet. It needs at least ${p.bar.reviews} reviews over two weeks, with ${p.bar.share}% marked useful. Even then, it would stay off until you turn it on.`)) : null,
+      offers ? null : e('p', { className: 'rc-muted' }, `Sending isn\u2019t available yet. ${nightNeeds(p)} Even then, it would stay off until you turn it on.`)) : null,
+    offers ? e('div', { 'data-rc': 'night-offers', tabIndex: -1 }, uiSwitchRow({ name: 'night-offers', label: 'Send me one idea a day', checked: offers.on, hint: nightOffersHint(p, offers.on, offers.practice), disabled: locked || night.saving || (!p.met && !offers.on), onChange: flip })) : null,
+    sending && Object.hasOwn(NIGHT_HELD, offers.held) ? e('p', { 'data-rc': 'night-held' }, NIGHT_HELD[offers.held]) : null,
+    flipped.wrong ? e('div', { className: 'rc-msg rc-b-msg', 'data-tone': 'warn', role: 'alert', 'data-rc': 'night-offers-failed' }, flipped.wrong) : null,
     e('p', { className: 'rc-muted' }, 'Work items are left out. Your answers stay on this computer.')))
 }
 
@@ -4800,7 +4835,7 @@ function ActivityTab({ a }) {
 }
 
 // ---------------------------------------------------------------- Missions (Beta 5)
-// Served by GET /missions/state (Ruby's mission adapter, summary only: ids, states, kinds, modes, revision). Every
+// Served by GET /missions/state (Ruby's mission adapter, summary only: ids, states, kinds, failure codes, modes, revision). Every
 // change goes POST /missions/intent (Ruby's current revision, plain effects, a single-use intent) -> explicit Confirm
 // -> POST /missions/commit with exactly the reviewed op and payload. This page never shows mission text, titles or
 // paths, and never approves prepared work: that happens only in Ruby's local tool with an interactive check.
@@ -4825,6 +4860,13 @@ const MISSION_STATE_TEXT = {
   cancelled: ['Cancelled', 'neutral'], expired: ['Expired', 'neutral'], failed: ['Failed', 'bad'],
   superseded: ['Replaced by a newer version', 'neutral'], undone: ['Undone', 'neutral']
 }
+// Why it ended as `failed`, when Ruby says so: [short label, tone, plain sentence]. Finding too little is an answer, not a fault.
+const MISSION_REASON_TEXT = {
+  insufficient_evidence: ['Not enough found', 'warn', 'Ruby did not find enough in the material for this, so there is no packet. It will not try again by itself. Add material or make the goals clearer in Ruby\u2019s local setup, and a later run prepares a new version.'],
+  transient_error: ['Failed', 'bad', 'Something Ruby needed could not be read, even after several tries. It will not try this version again.'],
+  prepare_error: ['Failed', 'bad', 'Ruby could not prepare this. It will not try this version again.']
+}
+const missionReason = (x) => (x.state === 'failed' && isStr(x.reason) && Object.hasOwn(MISSION_REASON_TEXT, x.reason) ? MISSION_REASON_TEXT[x.reason] : null)
 const MISSION_PROPOSAL_TEXT = { raise_priority: 'Prepare things like this one earlier',
   lower_priority: 'Prepare things like this one later' }
 const MISSION_ACTIVE = ['proposed', 'ready', 'running', 'verifying', 'waiting_approval', 'blocked', 'retry_at', 'needs_review']
@@ -4875,9 +4917,9 @@ export function missionsUsable(m) {
 // One plain line for the activity count: what Ruby is doing, by state, never by content.
 export function missionCountsText(list) {
   if (!list.length) return 'Nothing prepared yet.'
-  const n = {}
-  for (const x of list) n[x.state] = (n[x.state] || 0) + 1
-  const parts = Object.entries(n).map(([s, k]) => `${k} ${missionStateText(s).toLowerCase()}`)
+  const n = new Map()
+  for (const x of list) { const t = (missionReason(x) || [missionStateText(x.state)])[0]; n.set(t, (n.get(t) || 0) + 1) }
+  const parts = [...n].map(([t, k]) => `${k} ${t.toLowerCase()}`)
   return `${list.length} ${list.length === 1 ? 'piece' : 'pieces'} of prep work: ${parts.join(', ')}.`
 }
 
@@ -5527,7 +5569,8 @@ export function MissionsPanel({ ctx, m, stale = null, reload }) {
 
   const shortIds = missionShortIds(m.missions)
   const row = (x) => {
-    const [stText, tone] = Object.hasOwn(MISSION_STATE_TEXT, x.state) ? MISSION_STATE_TEXT[x.state] : ['Unknown state', 'neutral']
+    const reason = missionReason(x)
+    const [stText, tone] = reason || (Object.hasOwn(MISSION_STATE_TEXT, x.state) ? MISSION_STATE_TEXT[x.state] : ['Unknown state', 'neutral'])
     // The short label tells prep work of the same kind apart; Ruby's full code stays in its title.
     const name = `${missionKindText(x.kind)} #${shortIds.get(String(x.id))}`
     const where = `mission:${x.id}`
@@ -5538,6 +5581,7 @@ export function MissionsPanel({ ctx, m, stale = null, reload }) {
           e('strong', null, missionKindText(x.kind)), ' ',
           e('span', { className: 'rc-muted', 'data-rc': 'mission-short', title: `Ruby\u2019s code for it: ${x.id}` }, `#${shortIds.get(String(x.id))}`)),
         uiPill(stText, { tone: tone === 'neutral' ? 'none' : tone })),
+      reason ? e('p', { className: 'rc-muted', 'data-rc': 'mission-reason' }, reason[2]) : null,
       x.state === 'waiting_approval' ? e('p', { className: 'rc-muted' }, 'Approve or decline it in Ruby\u2019s local tool. This page cannot approve.') : null,
       x.state === 'complete' && SAFE_ID.test(String(x.id)) ? e('details', { className: 'rc-b2-more', 'data-rc': 'mission-viewer' },
         e('summary', null, 'How to read it'),

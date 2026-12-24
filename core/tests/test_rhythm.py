@@ -178,8 +178,8 @@ def test_brief_live_sends_items_from_the_prepare_queue(data_dir):
     rec = run(et(*MON, 8, 0), {"todoist": [TASK]}, r, tg)
     assert tg.texts() == ["[R1] Morning brief\n• Call the plumber back about the quote today.\n"
                           "• Library card renewal is due today."]
-    # R6 r3 recorded pin edit: rhythm-v2 (WORK records without place fields; shown facts saved for the digest's taint)
-    assert "rhythm-v2" in r.rhythm_system() and "morning brief" in r.rhythm_user().lower()
+    # issue #3 recorded pin edit: rhythm-v3 (every line states its point; was rhythm-v2)
+    assert "rhythm-v3" in r.rhythm_system() and "morning brief" in r.rhythm_user().lower()
     assert '"prepared_rank": 1' in r.rhythm_user()
     row = runs(data_dir)[0]
     assert (row["slot"], row["outcome"], row["state"], row["items_shown"], row["day_type"]) == (
@@ -517,4 +517,4 @@ def test_rubyctl_rhythm_status_and_set_mode(tmp_path):
 
 def test_interrupt_prompt_unchanged_and_rhythm_prompt_has_its_own_id():
     assert prompt.PROMPT_VERSION == "judge-v7"
-    assert rh().PROMPT_VERSION == "rhythm-v2"     # R6 r3 recorded pin edit (was rhythm-v1)
+    assert rh().PROMPT_VERSION == "rhythm-v3"     # issue #3 recorded pin edit (was rhythm-v2)

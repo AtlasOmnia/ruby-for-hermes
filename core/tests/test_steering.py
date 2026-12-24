@@ -389,8 +389,9 @@ def test_bridge_on_a_ruby_package_without_the_follow_up_keeps_the_v5_answers(ws,
     assert call("steering_preview", {"text": PAGE})["effects"][1] == old + "."
 
 
-def test_only_the_two_prompt_builders_read_the_page():
-    """The page reaches nothing but the interrupt and rhythm prompts: no sender, caps, acting, hands or validator."""
+def test_only_the_two_prompt_builders_and_the_overnight_ideas_read_the_page():
+    """The page reaches the interrupt and rhythm prompts, and one check in code that can only leave an overnight idea
+    out (``prep_offers._unwanted``): no sender, caps, acting, hands or validator."""
     users = set()
     for path in sorted((REPO / "ruby").rglob("*.py")):
         tree = ast.parse(path.read_text(encoding="utf-8"))
@@ -399,7 +400,27 @@ def test_only_the_two_prompt_builders_read_the_page():
                 users.add(path.relative_to(REPO).as_posix())
             elif isinstance(n, ast.ImportFrom) and (n.module or "").endswith("steering"):
                 users.add(path.relative_to(REPO).as_posix())
-    assert users == {"ruby/judge_tick.py", "ruby/rhythm.py"}
+    assert users == {"ruby/judge_tick.py", "ruby/rhythm.py", "ruby/prep_offers.py"}
+
+
+def test_the_overnight_ideas_only_ask_the_page_whether_to_leave_one_out():
+    """One function reads it, once, and gives back a fixed code; every caller of it only refuses."""
+    src = (REPO / "ruby" / "prep_offers.py").read_text(encoding="utf-8")
+    tree = ast.parse(src)
+    readers = [f for f in tree.body if isinstance(f, ast.FunctionDef)
+               and any(isinstance(n, ast.ImportFrom) and any(a.name == "steering" for a in n.names) for n in ast.walk(f))]
+    assert [f.name for f in readers] == ["_unwanted"] and src.count("steering._") == src.count("import steering") == 1
+    f = readers[0]
+    assert [ast.unparse(n) for n in ast.walk(f) if isinstance(n, ast.Attribute) and ast.unparse(n.value) == "steering"] \
+        == ["steering._page"]
+    given = [n.value for n in ast.walk(f) if isinstance(n, ast.Return)]
+    codes = {c.value for v in given for c in ast.walk(v) if isinstance(c, ast.Constant) and c.value is not None}
+    assert codes == {"topics_unreadable", "topic"}
+    assert not {n.id for v in given for n in ast.walk(v) if isinstance(n, ast.Name)} - {"_about", "text", "rec", "kind", "said"}
+    calls = [line.strip() for line in src.splitlines() if "_unwanted(" in line and not line.startswith("def ")]
+    assert calls == ['return _unwanted(data, max(seen, key=lambda r: r[0])[1], kind, text) is not None',
+                     'why = _unwanted(data, fresh, row["commitment_type"], text)',
+                     'oid, why = None, _refusal(conn, now) or _unwanted(data, item, row["commitment_type"], text)']
 
 
 # ---------------------------------------------------------------- unit: load / render / budget

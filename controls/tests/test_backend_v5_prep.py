@@ -106,3 +106,74 @@ def test_only_a_ruby_naming_the_pinned_addendum(host, idea, swap):   # noqa: F81
         swap(BRIDGE, new)
         for r in (client.get(f"{BASE}/prep/state", headers=auth, params={"profile": "ruby"}), review(client, auth, id=idea[0], answer="useful")):
             assert not r.json()["ok"] and r.json()["code"] == code
+
+
+def offers(client, auth, **over):
+    return client.post(f"{BASE}/prep/offers", headers=auth, json={"target_profile": "ruby", **over})
+
+
+def choice(on):
+    """The synthetic Ruby is in practice mode, as installed."""
+    return {"on": on, "practice": True, "held": None}
+
+
+def _state_doc(client, auth):
+    return client.get(f"{BASE}/prep/state", headers=auth, params={"profile": "ruby"}).json()
+
+
+@pytest.fixture
+def over_the_bar(idea):
+    """Twenty answered nights, a fortnight back; ``idea`` drops the tables they are in."""
+    from ruby import prepreview, prepstore, store
+    now = datetime.now(timezone.utc)
+    conn = store.open_store(WS)
+    for i in range(20):
+        night = (now.date() - timedelta(days=3 + i)).isoformat()
+        base = {"night": night, "created_at": f"{night}T05:00:00+00:00"}
+        prepstore.write_night(conn, night, [{**base, "row_kind": "need", "status": "accepted", "lane": "personal", "capability": "checklist",
+                                             "commitment_type": "meeting", "commitment_key": f"cal:old{i}"}], {**base, "row_kind": "night", "status": "done"})
+        assert prepreview.save(conn, conn.execute("SELECT max(id) FROM prep_needs WHERE row_kind = 'need'").fetchone()[0], "useful", now)
+    conn.close()
+    yield idea
+    conn = store.open_store(WS)
+    conn.execute("DROP TABLE IF EXISTS prep_offer_choice")
+    conn.close()
+
+
+def test_the_choice_is_refused_below_the_bar(host, idea):
+    client, auth = host
+    assert _state_doc(client, auth)["offers"] == choice(False)
+    r = offers(client, auth, on=True)
+    assert (r.status_code, r.json()["code"]) == (409, "prep_bar")
+    assert _state_doc(client, auth)["offers"] == choice(False)
+
+
+def test_the_choice_over_the_bar(host, over_the_bar):
+    client, auth = host
+    s = _state_doc(client, auth)
+    assert s["prep"]["met"] is True and s["offers"] == choice(False)
+    for on in (True, False):
+        r = offers(client, auth, on=on)
+        assert r.status_code == 200 and r.json()["saved"] is True and r.json()["on"] is on
+        assert _state_doc(client, auth)["offers"] == choice(on)
+    assert client.post(f"{BASE}/prep/offers", json={"target_profile": "ruby", "on": True}).status_code == 401
+    for body, status, code in (({"on": True, "target_profile": "default"}, 403, "wrong_profile"), ({}, 400, "invalid:field"),
+                               ({"on": 1}, 400, "invalid:field"), ({"on": True, "now": True}, 400, "invalid:field")):
+        r = offers(client, auth, **body)
+        assert (r.status_code, r.json()["code"]) == (status, code)
+    assert _state_doc(client, auth)["offers"] == choice(False)
+
+
+def test_a_ruby_without_the_choice_keeps_its_review(host, idea, swap):   # noqa: F811
+    client, auth = host
+    doc = RUBY_HOME / "plugins" / "ruby-controls" / "contract" / "controls-contract-v5-prep-offers.md"
+    pin, text = _plugin().PREP_OFFERS_CONTRACT_SHA256, BRIDGE.read_text()
+    assert hashlib.sha256(doc.read_bytes()).hexdigest() == pin and pin in text
+    for new, code in ((text.replace(pin, "0" * 64), "contract_mismatch"),
+                      (text.replace('out["prep_offers_contract"] =', 'out["later"] ='), "needs_prep_offers")):
+        assert new != text
+        swap(BRIDGE, new)
+        s = _state_doc(client, auth)
+        assert s["ok"] and s["prep"]["on"] is True and "offers" not in s
+        assert offers(client, auth, on=True).json()["code"] == code
+        assert review(client, auth, id=idea[0], answer="useful").json()["saved"] is True

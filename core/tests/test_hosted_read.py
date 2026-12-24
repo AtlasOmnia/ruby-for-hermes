@@ -456,9 +456,15 @@ class Gateway:
 
 
 GUARD = r"""
-import sys
+import os, sys
 PORT = int(sys.argv[1])
 blocked = []
+# A Hermes git checkout runs git once per process to learn its own version. It does that here, before the guard is up;
+# every later spawn is still refused.
+sys.path.insert(0, os.environ["HERMES_AGENT_DIR"])
+from hermes_cli.version_info import get_version_info
+get_version_info()
+del sys.path[0]
 def _guard(event, args):
     if event in ("socket.getaddrinfo", "socket.gethostbyname", "socket.gethostbyname_ex", "socket.gethostbyaddr"):
         if args and args[0] in ("127.0.0.1", b"127.0.0.1") and (len(args) < 2 or args[1] in (PORT, str(PORT))):
@@ -548,7 +554,7 @@ def files_containing(root: Path, needle: str) -> list:
         if path.is_file() and not path.is_symlink():
             try:
                 if needle.encode() in path.read_bytes():
-                    hits.append(str(path.relative_to(root)))
+                    hits.append(path.relative_to(root).as_posix())
             except OSError:
                 pass
     return hits

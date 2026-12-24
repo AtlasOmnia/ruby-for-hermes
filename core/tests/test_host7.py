@@ -18,6 +18,7 @@ from pathlib import Path
 
 import pytest
 
+from child_env import child_env, script_exe
 from conftest import REPO
 
 AGENT = Path(os.environ.get("HERMES_AGENT_DIR", Path.home() / ".hermes" / "hermes-agent"))
@@ -47,7 +48,7 @@ def _env(tmp_path: Path, profile: Path, **extra) -> dict:
            "HERMES_HOME": str(profile), "PYTHONDONTWRITEBYTECODE": "1", "RUBY_NO_NETWORK": "1",
            "HERMES_DISABLE_LAZY_INSTALLS": "1"}
     env.update(extra)
-    return env
+    return child_env(env)
 
 
 def _py(tmp_path: Path, profile: Path, code: str, *, path: list, **extra) -> subprocess.CompletedProcess:
@@ -203,13 +204,11 @@ def test_nothing_saved_is_standalone_and_never_imports_hermes(tmp_path):
 
 # ---------------------------------------------------------------- the scheduled entry, end to end
 
-FAKE_HERMES = "#!/bin/sh\nexit 0\n"   # rubyctl's plugin enable/disable step only; never the real CLI
+FAKE_HERMES = f"#!{sys.executable}\nraise SystemExit(0)\n"   # rubyctl's plugin enable/disable step only; never the real CLI
 
 
 def _install(tmp_path: Path, root: Path) -> str:
-    exe = tmp_path / "fake-hermes"
-    exe.write_text(FAKE_HERMES)
-    exe.chmod(0o755)
+    exe = script_exe(tmp_path / "fake-hermes", FAKE_HERMES)
     env = _env(tmp_path, root / "profiles" / "ruby", RUBY_HERMES_BIN=str(exe), HERMES_AGENT_DIR=str(AGENT))
     env.pop("HERMES_HOME")
     r = subprocess.run([sys.executable, str(REPO / "rubyctl.py"), "install", "--hermes-home", str(root)],

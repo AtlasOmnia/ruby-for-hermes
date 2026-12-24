@@ -12,13 +12,13 @@ inbound events are real ``MessageEvent`` / ``SessionSource`` objects, and the po
 from __future__ import annotations
 
 import os
-import stat
 import sys
 from datetime import timedelta
 from types import SimpleNamespace
 
 import pytest
 
+from child_env import privacy_gaps
 from conftest import et
 from ruby import caps, paths, sender, store
 from ruby import channel_adapter as ca
@@ -617,8 +617,8 @@ def test_control_words_have_no_authority(world, sent, monkeypatch, text):
 # ---------- hygiene ----------
 
 def test_ledger_stays_private_and_modules_offline(world, sent):
-    assert stat.S_IMODE(os.stat(world.ledger_path).st_mode) == 0o600
-    assert stat.S_IMODE(os.stat(world.ledger_path.parent).st_mode) == 0o700
+    assert privacy_gaps(world.ledger_path, 0o600) == []
+    assert privacy_gaps(world.ledger_path.parent, 0o700) == []
     for mod in (ca, cf):
         src = open(mod.__file__, encoding="utf-8").read()
         for needle in ("urllib", "socket", "http.client", "requests", "outbound_http", "read_env", ".env",

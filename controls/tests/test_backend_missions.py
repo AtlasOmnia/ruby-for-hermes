@@ -162,6 +162,23 @@ def test_summary_is_rebuilt_from_the_allowlist_only(host, core):
     assert ms["proposals"] == [{"id": "p-1", "kind": "raise_priority"}]
 
 
+def test_a_failed_mission_carries_only_a_known_reason_code(host, core):
+    """Issue #3: the reason a mission ended as ``failed`` passes through as one of three fixed codes, never anything
+    else, never for another state; an older Ruby that sends none keeps the old shape."""
+    client, auth = host
+    reasons = ["insufficient_evidence", "transient_error", "prepare_error", "invalid_output_empty",
+               "No agenda in /Users/someone/Acme notes.md", "x" * 5000, 7, None, ["insufficient_evidence"], {"a": 1}]
+    ms = [{"id": f"m-{i}", "state": "failed", "kind": "meeting", "reason": r} for i, r in enumerate(reasons)]
+    ms += [{"id": "m-old", "state": "failed", "kind": "meeting"},
+           {"id": "m-run", "state": "retry_at", "kind": "meeting", "reason": "transient_error"},
+           {"id": "m-ok", "state": "complete", "kind": "meeting", "reason": "insufficient_evidence"}]
+    _seed(missions=ms)
+    got = _state(client, auth)["missions"]["missions"]
+    assert [(m["id"], m["reason"]) for m in got if "reason" in m] == [
+        ("m-0", "insufficient_evidence"), ("m-1", "transient_error"), ("m-2", "prepare_error")]
+    assert len(got) == len(ms) and all(set(m) <= {"id", "state", "kind", "reason"} for m in got)
+
+
 @pytest.mark.parametrize("mode,code", [
     ("bad_caps", "mission_bad_reply"), ("bad_mode", "mission_bad_reply"), ("bad_id", "mission_bad_reply"),
     ("dup_id", "mission_bad_reply"), ("bool_revision", "mission_bad_reply"), ("bad_json", "mission_bad_reply"),

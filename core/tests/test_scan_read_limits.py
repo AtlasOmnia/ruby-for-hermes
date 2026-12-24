@@ -254,15 +254,15 @@ def test_statement_over_the_instruction_bound_is_observer_timeout(tmp_path):
 
 
 @OBSERVER
-@pytest.mark.parametrize("sig,code", [(signal.SIGXCPU, "observer_timeout"), (signal.SIGALRM, "observer_timeout"),
-                                      (signal.SIGTERM, "observer_unavailable")])
+@pytest.mark.parametrize("sig,code", [("SIGXCPU", "observer_timeout"), ("SIGALRM", "observer_timeout"),
+                                      ("SIGTERM", "observer_unavailable")])     # names: Windows has neither of the first two
 def test_worker_stopped_by_its_cpu_or_wall_bound_is_observer_timeout(tmp_path, sig, code):
     """The worker's own bounds (RLIMIT_CPU sends SIGXCPU, signal.alarm sends SIGALRM) end it by signal; any other
     end stays unavailable."""
     db = live_wal(make_root(tmp_path))
     try:
         c = observer.ReadOnlyConnection(db.path)
-        os.kill(c._process.pid, sig)
+        os.kill(c._process.pid, getattr(signal, sig))
         c._process.wait(timeout=5)
         with pytest.raises(sqlite3.OperationalError, match=f"^{code}$"):
             c.execute("SELECT count(*) FROM messages")

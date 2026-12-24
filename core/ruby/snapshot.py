@@ -47,7 +47,7 @@ FAMILY = {"almanac_travel": "travel", "osrm_estimate": "travel"}
 # as todoist (provider alias, account digest, item id and contract tag are bookkeeping, not decisions)
 TASK_SOURCE = re.compile(r"task_[0-9a-f]{16}", re.ASCII)
 TASK_DECISION_FIELDS = ("lane", "title", "due", "overdue", "priority")
-NON_DECISION = {"fetched_at"}
+NON_DECISION = {"fetched_at", "said_at"}
 # Todoist reader -> the ref prefix its records carry. The snapshot's todoist coverage names the active one
 # (``ref_prefix``), so an OK list, even an empty one, vouches only for that reader's refs: a reader switch leaves the
 # other reader's task-linked state alone instead of reading it as completed.

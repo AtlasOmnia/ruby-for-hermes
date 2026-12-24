@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import os
 import stat
+import sys
 from pathlib import Path
 
 WINDOWS = os.name == "nt"
@@ -38,6 +39,33 @@ def child_env(env: dict, *, home=None) -> dict:
     if os.environ.get("SYSTEMROOT"):
         out.setdefault("SYSTEMROOT", os.environ["SYSTEMROOT"])
     return out
+
+
+def script_exe(path: Path, text: str) -> Path:
+    """A stand-in for a command-line tool: *text* is a Python script with a ``#!`` line. POSIX: *path* itself.
+    Windows cannot start a ``#!`` script: *path*``.py`` plus a *path*``.cmd`` that runs it, which is returned."""
+    if not WINDOWS:
+        path.write_text(text)
+        path.chmod(0o755)
+        return path
+    script, shim = path.with_name(path.name + ".py"), path.with_name(path.name + ".cmd")
+    script.write_text(text.split("\n", 1)[1], encoding="utf-8")
+    shim.write_text(f'@"{sys.executable}" "{script}" %*\r\n', encoding="utf-8", newline="")
+    return shim
+
+
+def link_dir(link: Path, target: Path) -> None:
+    """A directory link: a symlink, or a junction on Windows, where a symlink needs an extra privilege."""
+    if not WINDOWS:
+        link.symlink_to(target)
+        return
+    import _winapi
+    _winapi.CreateJunction(str(target), str(link))
+
+
+def venv_exe(agent: Path, name: str) -> Path:
+    """``name`` in the Hermes checkout's ``venv``: ``bin/<name>``, or ``Scripts\\<name>.exe`` on Windows."""
+    return agent / "venv" / "Scripts" / f"{name}.exe" if WINDOWS else agent / "venv" / "bin" / name
 
 
 def bridge_env(env: dict) -> dict:

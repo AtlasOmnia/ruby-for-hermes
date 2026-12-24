@@ -49,7 +49,7 @@ from collections import Counter
 from datetime import date, datetime, time as dtime, timedelta
 from pathlib import Path
 
-from . import controls, gate, handling, learned, paths, prepstore, store, validate
+from . import controls, gate, handling, learned, open_items, paths, prepstore, store, validate
 from . import hours as _h
 from . import router as router_mod
 from .collectors import notes as cnotes
@@ -469,7 +469,8 @@ def gather(conn, data: Path, now: datetime, cfg: dict, calendar_fn) -> dict:
                       "start": None, "day": None, "minutes": None, "priority": False, "deadline": False, "rec": r})
     for row in conn.execute("SELECT id, item_ref, lane, kind, text, due, local_only FROM candidates WHERE status = "
                             "'open' AND source = 'session_scan' AND kind IN ('commitment','deadline') AND "
-                            "(expires_at IS NULL OR expires_at > ?) ORDER BY id", (store.iso(now),)):
+                            "(expires_at IS NULL OR expires_at > ?) AND " + open_items.open_sql() + " ORDER BY id",
+                            (store.iso(now), store.iso(now))):
         other["seen"] += 1
         d = _day(row["due"])
         if d is None or d < today or d > last_day:
@@ -516,7 +517,8 @@ def _pool(conn, snap: list[dict], now: datetime) -> list[dict]:
                                               "title_matches_commitment": True}})
     for row in conn.execute("SELECT item_ref, lane, kind, text, due, local_only FROM candidates WHERE status = 'open' "
                             "AND source = 'session_scan' AND kind IN ('want','commitment','deadline') AND "
-                            "(expires_at IS NULL OR expires_at > ?) ORDER BY id", (store.iso(now),)):
+                            "(expires_at IS NULL OR expires_at > ?) AND " + open_items.open_sql() + " ORDER BY id",
+                            (store.iso(now), store.iso(now))):
         if row["local_only"]:
             continue
         lane = _restricted_lane(row["lane"])

@@ -802,7 +802,7 @@ test('the shell asks nothing new of the backend: only reads until something is p
   assert.match(SRC, /'\/state'/)
   const paths = [...new Set([...SRC.matchAll(/ctx\.rest\((?:'([^']+)'|`([^`]+)`)/g)].map((m) => m[1] || m[2]))].sort()
   assert.deepEqual(paths, ['/${kind}/commit', '/${kind}/preview', '/commit', '/control', '/control/intent', '/goals/show', '/missions/commit', '/missions/intent',
-    '/missions/state', '/notices', '/output-feedback', '/practice', '/prep/review', '/prep/state', '/preview', '/proactive/commit', '/proactive/intent', '/proactive/state', '/providers/commit', '/providers/intent', '/providers/state', '/state', '/ticktick', '/v5/state'])
+    '/missions/state', '/notices', '/output-feedback', '/practice', '/prep/offers', '/prep/review', '/prep/state', '/preview', '/proactive/commit', '/proactive/intent', '/proactive/state', '/providers/commit', '/providers/intent', '/providers/state', '/state', '/ticktick', '/v5/state'])
 })
 
 // ---- merge wiring (parent): Home's "For you" list and its links come from what the other places already read ----

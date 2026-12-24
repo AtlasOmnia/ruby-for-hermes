@@ -160,7 +160,7 @@ from pathlib import Path
 
 from . import am_reconcile, schedule_evidence
 from . import (acting, actions, caps, changes, commitments, controls, cooldown, findings, handling, judge, learn,
-               learned, local_chat, planning_policy, patterns, prompt, questions, saferender, secrets, sender,
+               learned, local_chat, open_items, planning_policy, patterns, prompt, questions, saferender, secrets, sender,
                snapshot, steering, store, suggestions, task_sources, threads, validate, wake)
 from .collectors import base, mail_wider
 from .router import HOSTED_ID_KEYS, Router, holds_secret as _request_holds_secret, opaque_ids as _opaque_ids
@@ -168,6 +168,7 @@ from .schedule import WEEKDAY_LANES, current_zone, band_at, to_local, to_utc, we
 
 QUESTION_REPEAT_DAYS = questions.REPEAT_DAYS
 CANDIDATE_LIMIT = 50
+NEW_PLACES = 10  # issue #35: of these, kept for items newer than the overnight queue (``_choose``)
 DEFERRED_LIMIT = 500  # S14.1: not_before times handed to the wake gate (newest first)
 ROUTER_SKIPS = {"busy_timeout": "skipped_busy", "offline": "skipped_offline"}
 
@@ -303,6 +304,14 @@ def _spaced_out(conn, at: datetime) -> bool:
     return any(now - _check_time(datetime.fromisoformat(r["checked"])) < JUDGE_SPACING for r in rows)
 
 
+def _after_idea(conn) -> bool:
+    """Issue #27: was the last live message an overnight idea? Such a message has no ``prompt_hash``, so ``_spaced_out``
+    does not see it."""
+    from .prep_offers import TRIGGER
+    row = conn.execute("SELECT trigger FROM offers WHERE shadow = 0 AND state != 'expired' ORDER BY id DESC LIMIT 1").fetchone()
+    return row is not None and row[0] == TRIGGER
+
+
 def _finish(rec: dict, decision: str, reason: str, outcome: str, now: datetime) -> None:
     rec.update(decision=decision, reason=reason, outcome=outcome, finished_at=store.iso(now))
 
@@ -342,10 +351,35 @@ def _level_now(conn, data, at: datetime) -> str | None:
     return level_of(eff)
 
 
+def _choose(rows: list, today) -> list[int]:
+    """Issue #35: the ids of at most ``CANDIDATE_LIMIT`` of ``rows`` (queue order, then newest first), in that order.
+
+    A full overnight queue would hide everything added since, so places are given out in turns: 1. items due today, then
+    overdue ones, the latest due day first; 2. but up to ``NEW_PLACES`` stay free for the newest other items added after
+    every queued one (without a queue: the newest items); 3. the rest goes by the order of ``rows``. Only a date that the
+    check-in shows counts as due (``schedule_evidence.candidate_due``), not one the model guessed."""
+    if len(rows) <= CANDIDATE_LIMIT:
+        return [r["id"] for r in rows]
+    due = {}
+    for r in rows:
+        at, day = wake.parse_when(schedule_evidence.candidate_due(r))
+        day = to_local(at).date() if at else day
+        if day is not None and day <= today:
+            due[r["id"]] = day
+    last = max((r["id"] for r in rows if r["queue_rank"] is not None), default=0)
+    new = [r["id"] for r in rows if r["queue_rank"] is None and r["id"] > last and r["id"] not in due][:NEW_PLACES]
+    first = sorted(due, key=due.get, reverse=True)[:CANDIDATE_LIMIT - len(new)]     # stable: today's keep their order
+    picked = dict.fromkeys(first + new + [r["id"] for r in rows])
+    kept = set(list(picked)[:CANDIDATE_LIMIT])
+    return [r["id"] for r in rows if r["id"] in kept]
+
+
 def candidate_records(conn, now: datetime, intake_cfg: dict | None = None, *,
                       band: str | None = None) -> tuple[list, list]:
     """Open, unexpired session-scan, dream-connect (S12) and configured sidecar candidates as snapshot records.
-    Candidates in today's dream ``prepare`` queue come first, in queue rank order; the rest follow newest first.
+    Candidates in today's dream ``prepare`` queue come first, in queue rank order; the rest follow newest first. When
+    there are more than ``CANDIDATE_LIMIT``, :func:`_choose` picks them (issue #35). Background facts and undated items
+    said too long ago are no open items (``open_items``, issues #34 and #36). A scanned item carries ``said_at``.
     S14.1: expiry and ``not_before`` are filtered in SQL before the ``LIMIT`` (stale rows can no longer fill it); the
     ``not_before`` times of every eligible deferred candidate are still returned for ``wake.evaluate``. With ``band``
     given and work-lane items not offerable in it (``schedule.weekday_lane_ok``), business / work candidates take no slot."""
@@ -359,21 +393,25 @@ def candidate_records(conn, now: datetime, intake_cfg: dict | None = None, *,
     base_where = (
         "FROM candidates c WHERE status = 'open' AND (" + source_filter + ") "
         "AND (c.expires_at IS NULL OR julianday(c.expires_at) > julianday(?))" + lane_filter + " "
+        "AND " + open_items.open_sql("c.") + " "
         "AND NOT EXISTS (SELECT 1 FROM mutes m WHERE m.namespace = c.mute_namespace "
         "AND m.item_ref = c.intake_item_ref) "
     )
-    query = (
-        "SELECT id, item_ref, lane, kind, text, due, local_only, not_before, expires_at, created_at, source, "
-        "intake_source, intake_item_ref, intake_deadline, intake_live, counts_toward_precision, mute_namespace, payload, "
+    today = to_local(now).date()
+    ids = _choose(conn.execute(
+        "SELECT id, due, source, payload, "
         "(SELECT q.rank FROM dream_queue q WHERE q.candidate_id = c.id AND q.for_date = ?) AS queue_rank "
         + base_where +
         "AND (c.not_before IS NULL OR julianday(c.not_before) <= julianday(?)) "
-        "ORDER BY queue_rank IS NULL, queue_rank, id DESC LIMIT ?"
-    )
-    rows = conn.execute(query, (to_local(now).date().isoformat(), *sources, at, at, CANDIDATE_LIMIT)).fetchall()
+        "ORDER BY queue_rank IS NULL, queue_rank, id DESC", (today.isoformat(), *sources, at, at, at)).fetchall(), today)
+    by_id = {r["id"]: r for r in conn.execute(
+        "SELECT id, item_ref, lane, kind, text, due, local_only, not_before, expires_at, created_at, source, "
+        "intake_source, intake_item_ref, intake_deadline, intake_live, counts_toward_precision, mute_namespace, payload "
+        "FROM candidates WHERE id IN (" + ",".join("?" * len(ids)) + ")", ids)}
+    rows = [by_id[i] for i in ids if i in by_id]
     deferred = [datetime.fromisoformat(r[0]) for r in conn.execute(
         "SELECT c.not_before " + base_where + "AND c.not_before IS NOT NULL "
-        "ORDER BY julianday(c.not_before) DESC LIMIT ?", (*sources, at, DEFERRED_LIMIT))]
+        "ORDER BY julianday(c.not_before) DESC LIMIT ?", (*sources, at, at, DEFERRED_LIMIT))]
     recs = []
     for r in rows:
         if r["expires_at"] and to_utc(datetime.fromisoformat(r["expires_at"])) <= to_utc(now):
@@ -414,6 +452,8 @@ def candidate_records(conn, now: datetime, intake_cfg: dict | None = None, *,
                           intake_deadline=bool(r["intake_deadline"]), intake_live=r["intake_live"],
                           counts_toward_precision=bool(r["counts_toward_precision"]),
                           mute_namespace=r["mute_namespace"])
+        if source == "session_scan":   # issue #36: shown to the model as ``said_on``; never a decision field
+            fields["said_at"] = open_items.said_at(r)
         due = schedule_evidence.candidate_due(r)
         kind = "want" if source == "session_scan" and r["kind"] == "deadline" and not due else r["kind"]
         recs.append(base.record(r["lane"], source, ref, r["created_at"], kind=kind, text=r["text"], due=due,
@@ -1473,7 +1513,9 @@ def _run(conn, rec: dict, snapper: "_Snap", *, cfg: dict, jcfg: dict, router, no
     if not reason and context_used and not ctx.current():   # read again right before the message is stored and sent
         reason = "context_changed"
         store.restore_wake_state(conn, snapper.prev, at)
-    if reason in RETRY_AT_MAX and snapper.level == "max":     # issue #24: too soon after another text, not refused
+    # issue #24: too soon after another text, not refused; and at every level when that text was an overnight idea, which
+    # must not use up the wake of the message it holds back
+    if reason in RETRY_AT_MAX and (snapper.level == "max" or _after_idea(conn)):
         store.restore_wake_state(conn, snapper.prev, at)
     if reason:
         _finish(rec, j.decision, reason, "dropped", at)
@@ -1962,7 +2004,8 @@ def _delivery_block(conn, j, item: dict, p, band_name: str, at: datetime, cfg: d
     cap = lim["cap"] if lim["source"] == "controls" else caps.cap_for(band, cfg["mode"], cfg["ramp"])
     if item.get("intake_source") and cap and sent == cap - 1:
         other = conn.execute("SELECT 1 FROM candidates WHERE status = 'open' AND source NOT LIKE 'ext:%' "
-                             "AND (expires_at IS NULL OR expires_at > ?) LIMIT 1", (store.iso(at),)).fetchone()
+                             "AND (expires_at IS NULL OR expires_at > ?) AND " + open_items.open_sql() + " LIMIT 1",
+                             (store.iso(at), store.iso(at))).fetchone()
         if other is not None:
             return "leftover_cap"
     ok, why = caps.send_decision(at, band, sent, last, cfg["mode"], cfg["ramp"],

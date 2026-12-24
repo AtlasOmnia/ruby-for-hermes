@@ -4,7 +4,6 @@ from __future__ import annotations
 import json
 import os
 import sqlite3
-import stat
 import subprocess
 import sys
 from datetime import datetime, timedelta, timezone
@@ -13,6 +12,7 @@ from pathlib import Path
 import pytest
 import yaml
 
+from child_env import privacy_gaps
 from conftest import REPO
 
 AGENT = Path(os.environ.get("HERMES_AGENT_DIR", Path.home() / ".hermes" / "hermes-agent"))
@@ -130,7 +130,7 @@ def test_install_creates_minimal_profile_and_only_hands_package(tmp_path):
                  "grants/voided"):          # S17: held / voided requests and the grant store
         path = queue / name
         assert path.is_dir()
-        assert stat.S_IMODE(path.stat().st_mode) == 0o700
+        assert privacy_gaps(path, 0o700) == []
 
     config_path = profile / "config.yaml"
     config_text = config_path.read_text()

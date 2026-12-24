@@ -129,6 +129,7 @@ def test_the_gmt_family_is_named_utc_as_ruby_controls_fills_it_in(tmp_path, tz):
     assert tz not in line
 
 
+@pytest.mark.skipif(os.name == "nt", reason="POSIX zone files: Windows has no /etc/localtime")
 def test_a_zone_file_that_is_a_link_to_another_zone_keeps_its_own_name(tmp_path):
     """tz links installed as symlinks (Europe/Oslo -> Berlin): the path names the zone; it is not followed."""
     zi = tmp_path / "share" / "zoneinfo" / "Europe"
@@ -139,6 +140,7 @@ def test_a_zone_file_that_is_a_link_to_another_zone_keeps_its_own_name(tmp_path)
     assert "This computer is on Europe/Oslo." in line and "Berlin" not in line
 
 
+@pytest.mark.skipif(os.name == "nt", reason="POSIX zone files: Windows has no /etc/localtime")
 def test_a_localtime_link_is_read_one_level_only(tmp_path):
     """/etc/localtime -> .../zoneinfo/Europe/Oslo, itself a link to Berlin: one readlink names Oslo."""
     zi = tmp_path / "usr" / "share" / "zoneinfo" / "Europe"

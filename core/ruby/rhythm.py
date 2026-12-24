@@ -44,6 +44,10 @@ fixes only *when* and *in what shape*. Generic: no source, need or behaviour is 
 - Due days: a line or suggestion that gives a due day its item's own record contradicts (``am_dates.due_conflict``, on
   the final text) is replaced by the code-built wording with the record's day (:func:`_due_day_safe`), or dropped when
   there is none (``due_day``).
+- Lines without a point (issue #3): a brief / midday line that only sends the reader away to look again
+  (:func:`no_point`) is replaced by the code-built title / bill with its due day or time (:func:`_dated_safe`), or left
+  out when there is none (``no_point``). Only what the sent line names is entered in the topic cooldown: not the related
+  items, and nothing for a line left out, so a later check-in may still raise them.
 - Outlook (``ruby.planning_outlook``, brief only): persistent commitments (``ruby.planning_dates``: told, goals, follow-ups,
   sources), a dedicated 7-day lookahead over the same collectors (never in the model input or today's lines) and the
   gaps line (``ruby.planning_gaps``) ride as grounded, validated code-built lines inside the same message; they never
@@ -71,7 +75,7 @@ from .schedule import WEEKDAY_LANES, current_zone, band_at, to_local, weekday_la
 from . import hours as _h
 
 CONTRACT = "ruby-rhythm/v1"
-PROMPT_VERSION = "rhythm-v2"  # R6 r3: WORK records without place fields; shown facts saved with the run (taint)
+PROMPT_VERSION = "rhythm-v3"  # v2: shown facts saved with the run (taint); v3 (issue #3): every line states its point
 SCHEMA_NAME = "ruby_rhythm"
 SLOTS = ("brief", "midday", "wrap")
 MODES = ("off", "shadow", "live")
@@ -382,7 +386,10 @@ Slots:
 Rules:
 - slot must be exactly the slot named in the request. Every ref must be exactly the ref of one record shown; one item
   per record; most important first.
-- why: one plain sentence (at most 200 characters) saying what it is and why it matters now.
+- why: one plain sentence (at most 200 characters) saying what it is and why it matters now. Name the thing itself, never
+  just "this task" or "an email". State the point itself: if records shown together mean something, such as two payments
+  due and not enough money for both, or two things at the same time, say exactly that. Never write a line that only tells
+  the user to check back, look again or wait.
 - related_refs: the refs of other records shown that are about the same matter, or null.
 - Time facts are already computed for you in each record ("buckets", "minutes_until"). Do not do time arithmetic.
 - You never act yourself. Never claim you did, booked, sent, paid, scheduled, prepared or researched anything.
@@ -569,6 +576,101 @@ def drop_unknown_lines(data: dict, refs: dict) -> tuple[dict, int] | None:
         if any(isinstance(r, str) and _ref_key(r) in bad_refs for r in (rel if isinstance(rel, list) else [])):
             return None
     return {**data, "items": kept}, len(items) - len(kept)
+
+
+# Issue #3: a line that only sends the reader away to look again ("Check back after 10 about the two payments.") says
+# nothing. Deliberately narrow, English only: the line must hold one of these phrases AND every other word must be a known
+# filler, a time, a general word for the item, or a word of the item's (or a related item's) own title. One unknown word,
+# an amount, two clock times or a word about its state ("short", "due", "failed") and the line is kept as written.
+# What stands inside a phrase ("check THE OVEN again") is a group, and is judged like the rest of the line.
+_WITH = r"(?! with (?!me\b|us\b|ruby\b))"      # "check back with the garage" is a call to make
+_OBJ = r"((?: [\w'-]+){1,6}?)"
+_DEFER = re.compile(
+    rf"\bcheck(?:ing)? (?:back|again)\b(?! in (?:at|to|for)\b){_WITH}|\bcircl(?:e|ing) back\b{_WITH}|"
+    rf"\bcheck(?:ing)? in again\b(?! (?:to|for)\b){_WITH}|"
+    r"\blook(?:ing)? (?:again|at (?:it|this|that|these|them) again)\b|\brevisit(?:ing)?\b|"
+    rf"\bgiv(?:e|ing){_OBJ} (?:another|a second) look\b|"
+    r"\b(?:could use )?(?:another|(?:a |one )?(?:second|closer|fresh|quick|more)) look\b|\blook(?:ing)? back (?:at|on)\b|"
+    r"\b(?:come|coming) back to(?= (?:it|this|that|these|those|them|the|your|both)\b)|\bkeep(?:ing)? an eye on\b|"
+    rf"\bkeep(?:ing)? tabs on\b|\b(?:stay|keep)(?:ing)? on top of\b|\bkeep(?:ing)?{_OBJ} (?:in mind|on your (?:mind|radar|list))\b|"
+    r"\bkeep(?:ing)? on your (?:mind|radar|list)\b|\b(?:keep )?watching(?= (?:the|your|both|these|those|this|it)\b)|"
+    r"\b(?:let's|we can|we'll|we should|i'll) pick (?:it|this|that|these|them) (?:back )?up again\b|"
+    r"\b(?:know )?more (?:to look at )?(?:on|about)\b|\bthe latest (?:on|about)\b")
+# The same, unless the item is itself something to check ("Check the oven").
+_RECHECK = re.compile(rf"\b(?:check|look)(?:ing)?(?: (?:on|at|into|over))?{_OBJ} (?:again|once more)\b(?! (?:that|if|whether|for)\b)|"
+                      r"(?:^|(?<=[.;:,] ))(?:please )?monitor(?= (?:the|your|both|these|those|this|it)\b)")
+_TO_CHECK = re.compile(r"^(?:check|look|monitor|watch)\b|\bcheck[- ]?in\b")
+# Turns of phrase that add nothing. Their words are not fillers: "is", "good" or "nothing" alone may be the point.
+_ASIDE = re.compile(
+    r"\b(?:when|whenever|once|if) you (?:have|get|find) (?:a |some |more |the |a bit more )?(?:chance|moment|minute|time)\b|"
+    r"\b(?:when|once|until) (?:things|it|that|this) (?:is|are|get|gets|becomes?) (?:a bit )?(?:clearer|quieter|calmer)\b|"
+    r"\bnothing (?:to do|needed) (?:yet|for now|right now)\b|"
+    r"\bit (?:would|might|may|could) be (?:good|best|wise|worth|useful|a good idea)\b|"
+    r"\b(?:remember|don't forget|be sure|make sure) to(?= (?:check|look|keep|revisit|circle|come|take|have|give|stay)\b)|"
+    r"\b(?:suggest|recommend)(?= (?:(?:check|look|keep|revisit|circl|com|tak|hav|giv|stay)ing|another|a) ?)|"
+    r"\bthere(?: is| are|'s)(?= (?:(?:a|still|also|your|these|those) )*(?:couple|few|two|three|four|five|something|more|payments?|"
+    r"bills?|things?|items?|tasks?)\b)|"
+    r"\b(?:is|are) (?=(?:(?:also|still) )?(?:something|one|ones|things?|items?|worth)\b)|"
+    r"\btime (?:for|to)(?= (?:a|another|check|look|revisit|circle)\b)|"
+    r"\b(?:upcoming|scheduled)(?= (?:payments?|bills?|items?|tasks?|events?)\b)")
+_DEFER_FILLER = frozenset("""
+a an the this that these those it them they let one ones both all your you we us me i ruby there here have has
+i'll i'd we'll let's you'll will would should can could may might want need needs to do please just also still again
+then once more worth take taking something anything about on for of at in with regarding re and or so after before around by until till from
+later soon now today tonight tomorrow this next morning noon midday midnight afternoon evening night lunch lunchtime
+breakfast dinner hour hours minute minutes half quarter past o'clock am pm a.m p.m day days week weekend couple few bit
+while little early end monday tuesday wednesday thursday friday saturday sunday january february march april june july
+august september october november december two three four five six seven eight nine ten
+payment payments bill bills item items thing things task tasks matter matters reminder reminders event events message
+messages email emails mail note notes update updates news status detail details
+""".split())
+_STATE_WORDS = frozenset("""due overdue deadline expire expires expired ends ending late missed failed declined cancelled
+canceled moved short low empty missing urgent not no never""".split())
+_WORD = re.compile(r"[^\s,;:!?()\"\u2013\u2014/-]+")
+_MONTH = r"(?:january|february|march|april|may|june|july|august|september|october|november|december)"
+_DATE = re.compile(rf"\b{_MONTH} \d{{1,2}}(?:st|nd|rd|th)?\b(?!:)|\b\d{{1,2}}(?:st|nd|rd|th)?(?: of)? {_MONTH}\b|"
+                   r"\b\d{1,2}(?:st|nd|rd|th)\b|\b(?:on|by|before|after|until) \d{1,2}/\d{1,2}\b(?![/%])|"
+                   r"\b(?:in|after|within) \d{1,3} (?:minutes?|mins?|hours?|days?|weeks?)\b")
+# A bare number is a clock time only from 0 to 24 and after a word such as "at": "20 still to pay" is an amount.
+_HOUR = r"(?:[01]?\d|2[0-4])"
+_AMPM = r" ?(?:[ap]m\b|[ap]\.m\b\.?)"
+_FIXED = rf"(?:{_HOUR}:[0-5]\d(?:{_AMPM})?|{_HOUR}(?:\.[0-5]\d)?(?:{_AMPM}| o'clock\b)|(?:noon|midday|midnight)\b)"
+_LOOSE = (rf"(?:{_FIXED}|{_HOUR}(?:\.[0-5]\d)?|(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)"
+          r"(?=[.,;:!?]|$| (?:and|or|to|today|tonight|tomorrow|this)\b))")
+_CLOCK = re.compile(
+    rf"(?<![\w$\u00a3\u20ac.,:])(?:(?:at|after|before|by|around|until|till|from|past|between) (?:about |around )?{_LOOSE}|{_FIXED})"
+    rf"(?:(?: ?[-\u2013] ?|,? (?:and |but )?before | (?:and|or|to|until|till) ){_LOOSE})?(?![\w%]|[.,:]\d)")
+
+
+def _title_words(rec: dict) -> set:
+    text = " ".join(str(rec.get(k) or "") for k in ("title", "subject", "payee"))
+    return {w.strip(".'").removesuffix("'s") for w in _WORD.findall(_plain(text))} - _STATE_WORDS
+
+
+def _plain(text: str) -> str:
+    return unicodedata.normalize("NFKC", text).replace("\u2019", "'").casefold()
+
+
+def _known(word: str, known: set) -> bool:
+    return not word or word in known or (len(word) > 3 and word.endswith("s") and word[:-1] in known)
+
+
+def no_point(why: str, item: dict, related=()) -> bool:
+    """``why`` only tells the reader to look again (see ``_DEFER``). An item that is itself such a reminder ("Check back
+    with the garage") and an item that may only be pointed at (``validate.template_only``) are never judged."""
+    line = _plain(why)
+    own = [_plain(str(item.get(k) or "")) for k in ("title", "subject", "text")]
+    phrases = [_DEFER] if any(_TO_CHECK.search(t) for t in own) else [_DEFER, _RECHECK]
+    if not any(p.search(line) for p in phrases) or validate.template_only(item) or any(_DEFER.search(t) for t in own):
+        return False
+    line = _DATE.sub(" ", line)
+    if len(_CLOCK.findall(line)) > 1:       # "Dentist at 3 and team call at 3: take another look." says they clash
+        return False
+    line = " ".join(_ASIDE.sub(" ", _CLOCK.sub(" ", line)).split())
+    for p in phrases:
+        line = p.sub(lambda m: " ".join(["", *(g for g in m.groups() if g), ""]), line)
+    known = _DEFER_FILLER.union(*(_title_words(r) for r in (item, *related)))
+    return all(_known(w.strip(".'").removesuffix("'s"), known) for w in _WORD.findall(line))
 
 
 # ---------- inputs ----------
@@ -878,6 +980,14 @@ def _due_day_safe(item: dict, now: datetime, label: str, ok, *, done: bool = Fal
                  and ok(s)), None)
 
 
+def _dated_safe(item: dict, now: datetime, label: str, ok) -> str | None:
+    """Issue #3: :func:`_due_day_safe` for an item whose record gives a due day, start or time. None for any other: a bare
+    title, or the fixed line for an email, would have no more of a point than the line it replaces."""
+    from . import offer_text
+    dated = saferender._when(item, now)[0] or offer_text._due_text(item, to_local(now)) or item.get("depart_by")
+    return _due_day_safe(item, now, label, ok) if dated and item.get("source") != "mail" else None
+
+
 def _run(conn, pk: int, run_id: str, slot: str, *, data, rcfg, ccfg, jcfg, router, now, mode, collectors,
          intake_cfg, transport, held, local_date, pending_offer=False, route=None) -> dict:
     if is_muted(conn, slot):
@@ -1054,6 +1164,7 @@ def _run(conn, pk: int, run_id: str, slot: str, *, data, rcfg, ccfg, jcfg, route
     for it in kept:
         item = refs[it["ref"]]
         rendered = found = mail_wider.is_find(item)
+        pointless = False
         if not found and mail_wider.cites_find(it["related_refs"], refs):   # issue #28: the text here is the model's
             it["related_refs"] = [ref for ref in it["related_refs"] if not mail_wider.is_find(refs.get(ref))]
             from . import offer_text
@@ -1082,6 +1193,13 @@ def _run(conn, pk: int, run_id: str, slot: str, *, data, rcfg, ccfg, jcfg, route
             if safe is None:
                 continue
             it["why"], rendered = safe, True   # REVIEW B1: drop the claim, keep the finding (validated below)
+        elif not rendered and slot != "wrap" and no_point(it["why"], item, [refs[r] for r in it["related_refs"]]):
+            dropped["no_point"] = dropped.get("no_point", 0) + 1   # issue #3: say what the item is, or say nothing
+            safe = _dated_safe(item, now, label, lambda s, item=item: valid(s, item))
+            if safe is None:
+                continue
+            it["why"], it["related_refs"] = safe, []   # the related items are no longer mentioned
+            rendered = pointless = True
         original = it["why"]
         if not rendered:
             it["why"] = am_dates.correct(original, local)
@@ -1107,7 +1225,7 @@ def _run(conn, pk: int, run_id: str, slot: str, *, data, rcfg, ccfg, jcfg, route
         if slot != "wrap" and _cooled(conn, item, it["related_refs"], records, now, shadow, jcfg):
             dropped["cooldown"] += 1
             continue
-        dropped["absence_rendered"] += rendered and not found
+        dropped["absence_rendered"] += rendered and not found and not pointless
         shown.append(it)
         if it["status"] == "slid":
             slid_prose.append(original)

@@ -17,6 +17,7 @@ import sys
 from datetime import datetime, timedelta
 from pathlib import Path
 
+from child_env import script_exe
 from conftest import REPO
 from send_helpers import CHAT
 from test_reply_support import T0, USER, ReplyWorld
@@ -83,11 +84,7 @@ def clean_env(**extra) -> dict:
 
 def fake_hermes(where: Path) -> Path:
     from test_rubyctl import FAKE_HERMES
-    exe = where / "fake-hermes"
-    if not exe.exists():
-        exe.write_text(FAKE_HERMES.format(python=sys.executable))   # never a shebang with spaces
-        exe.chmod(0o755)
-    return exe
+    return script_exe(where / "fake-hermes", FAKE_HERMES.format(python=sys.executable))   # never a shebang with spaces
 
 
 def rubyctl(home: Path, tmp: Path, *args: str, script: str | None = None) -> subprocess.CompletedProcess:

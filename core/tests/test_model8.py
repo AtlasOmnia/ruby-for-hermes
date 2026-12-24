@@ -107,7 +107,8 @@ def _config(port: int, *, enabled=True, trust=True, provider="custom", isolation
 def _env(tmp_path: Path, profile: Path, **extra) -> dict:
     # privacy10 (review9 F5): no HERMES_DISABLE_LAZY_INSTALLS here; hermes_host.main() must pin it itself.
     env = {"PATH": "/opt/homebrew/bin:/usr/bin:/bin", "HOME": str(tmp_path / "h"), "TMPDIR": str(tmp_path),
-           "HERMES_HOME": str(profile), "PYTHONDONTWRITEBYTECODE": "1"}
+           "HERMES_HOME": str(profile), "PYTHONDONTWRITEBYTECODE": "1",
+           "RUBY_NO_NETWORK": "0"}   # Ruby's own route calls the endpoint this test opened
     env.update(extra)
     return {k: v for k, v in env.items() if v is not None}
 

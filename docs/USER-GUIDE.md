@@ -9,7 +9,7 @@ helps decide whether to check in. Ruby then applies your quiet hours, privacy an
 A new install is in **practice mode** with every scheduled job paused: Ruby prepares messages and stores them instead of
 sending them. Choosing Max does not turn on live messages.
 
-This guide describes the current version, **Beta 11.11** (Ruby and its feedback plugin 0.21.11, Ruby Controls 0.11.11). Keep
+This guide describes the current version, **Beta 11.12** (Ruby and its feedback plugin 0.21.12, Ruby Controls 0.11.12). Keep
 those versions together.
 
 | I want to… | Go to |
@@ -95,6 +95,7 @@ channel and your sources are needed only when you go beyond practice; see
 <a name="levels-suggestions-and-web-lookups"></a>
 <a name="update"></a>
 <a name="after-updating"></a>
+<a name="beta-1112-changes"></a>
 <a name="beta-1111-changes"></a>
 <a name="beta-1110-changes"></a>
 <a name="beta-112-changes"></a>
@@ -329,9 +330,16 @@ set as in the [quickstart](QUICKSTART.md).
 - A model writes the sentences. Ruby compares a day in a line with the item's own due date or event day. If they disagree, it
   sends a fixed reminder built from the item instead, or leaves the line out if it can't. It can miss unusual wording, and it
   doesn't check amounts or times of day, so check those against the original before you act.
+- A line should say its point, for example that two payments are due and the account won't cover both. If the model only writes
+  something like "Check back after 10 about the two payments", the morning brief and midday check send the item's own title and
+  due day instead, or leave the line out if the item has none. Then only the item named in the message counts as mentioned, so a
+  later check-in can still bring up the others. A line that gives an amount or two times of day is sent as written. The check
+  knows common English phrasings only, so some empty lines still get through, and it can't add a point the model left out.
 - If the model names an item Ruby didn't show it, the morning brief leaves out that line and sends the rest, after the same
   checks. If no valid line is left, or the line can't be cleanly separated from the others, Ruby sends nothing and tries again
-  later in the brief's window. The midday check and the wrap-up refuse the whole message instead.
+  at the next check in the brief's window. The midday check and the wrap-up refuse the whole message instead.
+- The window is 30 minutes from the message's time, and Ruby checks every 30 minutes, so by default there is no second try. For
+  one more, set `"window_min": 60` (30 to 60) in the `rhythm` block of `config.json` in Ruby's data folder.
 - With a Hermes model, these messages run only through the [host relay](HOST-RELAY.md), and
   [work and local-only items are left out](#what-a-hermes-model-never-sees). The brief then never calls the day clear and says that
   some items weren't reviewed. If only such items are left, that message stays quiet for the day.
@@ -625,8 +633,8 @@ Use `off` to turn either one off again. Your goals and notes are kept. While goa
 
 ### Review Ruby's overnight ideas
 
-With overnight ideas on, Ruby looks at the next two days each night for things you may want ready. She only
-keeps a log: she doesn't send these ideas or prepare anything.
+With overnight ideas on, Ruby looks at the next two days each night for things you may want ready. She keeps
+a log for you to review. She prepares nothing, and sends none of these ideas unless you [turn that on](#get-one-overnight-idea-a-day).
 
 1. Open **Goals & routines** and select **Routines**. Home also shows a line when ideas are waiting.
 2. Under **Overnight ideas**, read the sentence Ruby could offer and select **Useful** or **Not useful**. One press saves
@@ -638,8 +646,42 @@ review an idea. An idea about an event more than a day away can show up a little
 
 The review leaves out work items, local-only items and things Ruby picked up from conversations.
 
-Sending isn't available yet. It needs at least 20 reviews over at least two weeks, with at least 70% marked useful, and
-even then it will be a separate choice that is off by default.
+#### Get one overnight idea a day
+
+Under **Overnight ideas**, **Send me one idea a day** is off until you turn it on. You can't turn it on until you've
+reviewed at least 20 ideas from a span of at least 14 nights and marked at least 70% of them useful. The nights the ideas
+come from count, not the days you review them. Reaching that turns nothing on.
+
+When it's on, Ruby sends at most one idea a day, for example:
+
+> "Dentist" is tomorrow at 9:00 AM. A short checklist might help. I haven't prepared anything.
+
+- The words are the ones you see in the review: the item's own title and time with fixed words. Ruby never says she
+  prepared something.
+- It goes out like any other message from Ruby. Your hours, pauses, message limits and replies such as 👎 all apply. In
+  practice mode she only writes it down.
+- Other messages go first. An idea waits for a check where Ruby has nothing else to say, at least 30 minutes after her last
+  message, and it never takes the last message your limits leave for the day. After an idea, her next message waits for the
+  usual gap between messages.
+- If another app delivers Ruby's messages for her, it can collect an idea up to an hour later. Ruby then checks your switch,
+  your reviews and your **Never tell me about** topics again, and holds the idea back if one of them now rules it out.
+- Just before sending, Ruby reads the item again. She sends nothing if it's done, over, moved or renamed, if you marked the
+  idea **Not useful**, or if one of your connected sources can't be read at that moment.
+- Ruby leaves out an idea that touches one of your [**Never tell me about** topics](#tell-ruby-what-to-bring-up). One main
+  word in common is enough, in the item's title, place, list or calendar name, or in Ruby's sentence. Capitals, accents and
+  simple plurals don't matter. So "Sports scores" also holds back "Sports day", and "Emails" holds back every reply idea.
+- She compares words, not meaning: "Health" doesn't cover "Dentist". List the words you use, or mark the idea **Not
+  useful** in the review.
+- Your topics count here even when Ruby isn't using your notes elsewhere. If you wrote them as plain text without the usual
+  lists, any line can hold an idea back. If Ruby can't read your notes at all, she sends no ideas.
+- Only last night's ideas are sent. If a message can't go out, Ruby doesn't try another idea that day.
+- Work items, local-only items and things from conversations are never sent. If the overnight pass also looked at work items
+  that night, that night's ideas go by iMessage only. If you use another channel, set `"work_lane": false` in `prep.json`.
+- If the switch is on and Ruby held an idea back in the past day because of work items or a source she couldn't read, a line
+  under the switch says so. It doesn't mention your topics.
+
+Answers keep counting. If fewer than 70% are useful, sending pauses and the page says so. It starts again when enough are
+useful, unless you turn it off. A 👎 on the message itself quiets that item but doesn't change this count.
 
 **To turn overnight ideas on,** you need Ruby's overnight run and a local model already working:
 
@@ -1074,8 +1116,8 @@ sends and books nothing. In Ruby Controls it's under **Goals & routines**. The c
 It's off until you set it up in a terminal. [Follow the worked example](MISSIONS.md#worked-example-a-meeting-brief-fully-offline)
 to make a first packet offline, then [run it on a schedule](MISSIONS.md#running-on-a-schedule). Ruby Controls can turn Prep work on or
 off, cancel, undo and rate, but it can't add material or show the finished text; you open that in the terminal.
-`rubyctl.py status` reports the optional job. If Ruby finds too little, Controls shows that piece of prep work as Failed and `inspect` gives the
-reason, `insufficient_evidence`. Add material or sharper goals; it isn't retried as it is. Read the [rollback steps](MISSIONS.md#stopping-and-rolling-back) before changing
+`rubyctl.py status` reports the optional job. If Ruby finds too little, Controls shows **Not enough found** (`inspect` in the
+terminal calls it `insufficient_evidence`). Add material or sharper goals; it isn't retried as it is. Read the [rollback steps](MISSIONS.md#stopping-and-rolling-back) before changing
 versions.
 
 For recurring help, [personal meeting briefs](BETA8.md) prepare private previews of upcoming personal meetings, with your
@@ -1101,6 +1143,17 @@ under `stores` with `"enabled": false`.
   fewer messages, and keeps the first 20 items when a single message gives more. If the answer about one message is still cut
   off, Ruby may skip that message, normally at most one per profile per scan. If this happens often, raise `max_tokens` in
   `router.json` or turn the model's thinking off.
+- **When something is settled.** If you later write in the same profile that it's done ("The plumber is booked") or no longer
+  wanted ("Never mind the plumber"), Ruby closes the item she had saved. Name the thing, in English, and best write nothing else
+  in that message. The item stays open if you add something she isn't sure about ("I paid the rent. The card was declined"), if
+  you mention the thing again in another way before the next scan, or if you only did a part ("I paid some invoices"). It also
+  stays open after a plan or a question, right after you asked for a text to be translated or written, and when an assistant
+  says it's done. Things that go on, like getting more sleep, are never closed this way. If you let Ruby read group chats on
+  Telegram or Discord, messages from that app close nothing.
+- **How long items last.** Something you mentioned without a date stops coming up 30 days after you said it; mention it again if
+  you still want it. A date that Ruby can't confirm from your message counts as no date once that day has passed. At a
+  check-in Ruby looks at up to 50 open items: things due today come first, then overdue ones, and up to 10 places are kept
+  for things added since the overnight run. Preferences and routines are kept separately and don't use these places.
 - **If a store can't be read,** the [Linux guide](LINUX.md) explains each code, such as `wal_idle` (that profile's Hermes isn't
   running) and `read_timeout`. The first scan of a large store takes the longest.
 
@@ -1468,8 +1521,9 @@ and Windows, but not for every update. One maintainer runs Ruby on a Mac with iM
 - **Sources:** real Todoist, TickTick or Kanban accounts, the real Almanac app, Apple Mail and Apple Notes in the test suite, and
   other real Hermes profiles listed in `scan.json` or `asks.json`. The Google readers were checked read-only with demo accounts.
 - **Changes:** real Todoist changes through `ruby-hands`, and a real calendar executor.
-- **Models:** a live provider through Hermes, and LM Studio. The Ollama setup was run once against a real server, without
-  check-ins or the overnight run.
+- **Models:** a live provider through Hermes. The Ollama, LM Studio and vLLM setups were run by hand against real servers with
+  invented data ([what was run](LOCAL-INFERENCE.md#what-was-run-against-real-servers)), which shows that Ruby can read the
+  replies, not how good they are.
 - **Web lookups:** any real search or page provider, or a live install of `ruby-prep`. On Windows, its heartbeat needs Python 3.13
   or newer.
 - **Ruby Controls** inside a running Hermes Desktop on Windows or Linux. **Explore fictional practice** in Setup works only in a

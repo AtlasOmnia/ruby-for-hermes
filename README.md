@@ -14,7 +14,7 @@ Ruby hasn’t paid the bill. It’s telling you what needs attention. A new inst
 
 **Tried Ruby?** [Leave quick feedback](https://github.com/AtlasOmnia/ruby-for-hermes/issues/new?template=1-quick-feedback.yml). It takes about a minute, every field is optional, and good or bad both help.
 
-**Current version: Beta 11.11 source preview.** Use Ruby and feedback plugin 0.21.11 with Controls 0.11.11, all from [`main`](https://github.com/AtlasOmnia/ruby-for-hermes/archive/refs/heads/main.zip). The files under Releases are older and no longer get fixes. [What changed in each version](CHANGELOG.md)
+**Current version: Beta 11.12 source preview.** Use Ruby and feedback plugin 0.21.12 with Controls 0.11.12, all from [`main`](https://github.com/AtlasOmnia/ruby-for-hermes/archive/refs/heads/main.zip). The files under Releases are older and no longer get fixes. [What changed in each version](CHANGELOG.md)
 
 <a name="new-in-beta-3"></a>
 
@@ -168,7 +168,7 @@ You don’t need a Mac or any Apple app for personal and business reminders. Mes
 | Check email | [Gmail](docs/INTEGRATIONS.md#gmail-and-todoist) or Apple Mail (Mac) | The Gmail reader sees unread inbox subjects, not bodies. Its privacy category covers the whole account, so choose `work` for a mixed one. The Apple Mail reader covers the accounts set up in that app (Google accounts there haven’t been tested), and also reads message text unless you turn that off. |
 | Read notes, bills or weather | Obsidian, a local bills file, Open-Meteo or Apple Notes (Mac) | Set these in a [local file](core/config/collectors.example.json). Notes in folders you don’t map count as work. [How to write the bills file](docs/USER-GUIDE.md#keep-a-bills-file) |
 | Know what I’ve told my other assistants | Your other Hermes profiles: the main, `business`, `work` and `work-email` ones are read if they exist, and more can be added in a [local file](core/config/scan.example.json) | Works on a Mac or Linux. Ruby reads their conversations and memory notes, read-only. From Telegram and Discord it reads only direct messages unless you change that, and Discord is off until you add it. [What it reads](docs/USER-GUIDE.md#what-ruby-reads-from-your-chats). [Name the profile that holds your work](docs/USER-GUIDE.md#use-your-own-hermes-profile-names) so Ruby treats it as work. |
-| Decide what’s worth mentioning | A [local model](docs/LOCAL-INFERENCE.md) (llama.cpp, Ollama, LM Studio) or your [Hermes model](docs/HERMES-MODEL.md) | Ruby never switches models by itself. A Hermes model needs your sharing approval and spending limits, and check-ins never send it work or local-only items. |
+| Decide what’s worth mentioning | A [local model](docs/LOCAL-INFERENCE.md) (llama.cpp, Ollama, LM Studio, vLLM) or your [Hermes model](docs/HERMES-MODEL.md) | Ruby never switches models by itself. A Hermes model needs your sharing approval and spending limits, and check-ins never send it work or local-only items. |
 | Send me personal reminders | [Telegram, or iMessage (Mac)](docs/USER-GUIDE.md#connect-your-phone) | You can read Telegram on any phone or computer. iMessage needs a separate plugin that isn’t included. Anything involving work goes by iMessage only. Without it, one work item can hold back the personal reminders from the same check. |
 | Alert me without the details | A [Hermes home channel](docs/PROVIDERS.md#inbox-notifications-through-hermes), such as Discord, Matrix or WhatsApp | One fixed alert for personal suggestions, which you read on Ruby’s computer. Everyone in a group channel can see it. |
 | Speak through another assistant | The [host relay](docs/HOST-RELAY.md) | For a trusted assistant that already has a private chat with you. Off by default. While it’s set up, it is Ruby’s only way to send messages, and day planning stops. |
@@ -227,7 +227,7 @@ Apple Calendar, Reminders, Notes and Mail, travel times and iMessage need Ruby t
 
 Ruby is a beta. Its tests run offline with invented data and a scripted model, mostly on macOS. They have also run on Linux and Windows, but not for every update. One maintainer runs Ruby on a Mac, with messages over iMessage.
 
-The tests don’t cover real services: Telegram delivery, Todoist changes, home-channel alerts, Hermes Kanban, Almanac, web lookups, a signed-in TickTick account, a Hermes model from a live provider, LM Studio, the check monitor’s alert or the host relay. In a trial with a real local model and invented cases, Max often sent a message when silence was expected. That trial predates the current, calmer Max and hasn’t been repeated. [Testing limits](docs/USER-GUIDE.md#not-covered-by-this-betas-tests)
+The tests don’t cover real services: Telegram delivery, Todoist changes, home-channel alerts, Hermes Kanban, Almanac, web lookups, a signed-in TickTick account, a Hermes model from a live provider, the check monitor’s alert or the host relay. In a trial with a real local model and invented cases, Max often sent a message when silence was expected. That trial predates the current, calmer Max and hasn’t been repeated. [Testing limits](docs/USER-GUIDE.md#not-covered-by-this-betas-tests)
 
 ## More help
 

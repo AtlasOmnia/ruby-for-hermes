@@ -171,7 +171,7 @@ def test_http_error_is_a_failure(setup):
     (200, b"<html>not json</html>"),                                         # the reply is not JSON
     said({**OFFER, "send_now": True}),                                       # a field the schema does not have
     said(OFFER, tool_calls=[{"id": "x", "function": {"name": "send"}}]),     # a tool call beside the answer
-    (200, raw({"choices": [{"index": 0, "finish_reason": "stop", "stop_reason": None,
+    (200, raw({"choices": [{"index": 0, "finish_reason": "stop", "vendor_note": None,   # an unknown field
                             "message": {"role": "assistant", "content": json.dumps(OFFER)}}]})),
     (200, raw({"choices": [{"index": 0, "finish_reason": "length",
                             "message": {"role": "assistant", "content": "", "reasoning": "still thinking"}}]})),

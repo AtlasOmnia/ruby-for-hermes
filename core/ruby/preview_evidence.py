@@ -85,10 +85,11 @@ def _context(s, now):
 
 
 def _candidate(row):
-    return (type(row) is dict and row.keys() == {"candidate_id", "ref", "lane", "source", "fetched_at",
+    return (type(row) is dict and row.keys() - {"said_at"} == {"candidate_id", "ref", "lane", "source", "fetched_at",
                                                 "kind", "text", "due", "local_only"}
             and type(row["candidate_id"]) is int and row["candidate_id"] > 0
             and all(type(row[k]) is str for k in ("ref", "lane", "source", "fetched_at", "kind", "text"))
+            and type(row.get("said_at", "")) is str
             and type(row["local_only"]) is bool and type(row["due"]) in (str, type(None))
             and row["source"] == "session_scan" and row["kind"] == "commitment"
             and row["lane"] in ("personal", "work", "business")

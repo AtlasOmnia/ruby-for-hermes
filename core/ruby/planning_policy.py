@@ -1,7 +1,7 @@
 """Snapshot policy: the fresh-snapshot hooks of a judged tick, and their status.
 
 Learned rules are applied in code by ``ruby.judge_tick`` through ``ruby.steering`` (the single importer of
-``ruby.planning_learn``, and one of the two allowed readers of the steering module): ``steering.learned_hold`` (read-only
+``ruby.planning_learn``, and one of the allowed readers of the steering module): ``steering.learned_hold`` (read-only
 ``{ref: "learned:quiet_source" | "learned:quiet_before"}``) joins the pre-judge held-back set (records stay in the
 prompt under NOT NOW; all held -> no model call) and is checked again for a pick at refocus and at the delivery gate
 (``learned:<kind>`` drop reason); ``steering.learned_flag`` gives the fixed flag_incomplete note for a statement made

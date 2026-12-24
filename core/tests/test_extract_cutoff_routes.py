@@ -357,8 +357,8 @@ def test_hermes_route_carries_no_finish_reason_so_a_cut_off_stays_unparseable():
 
 # ---------- P3: the prompt changed, so its version did too ----------
 
-def test_extract_prompt_version_is_v4_and_is_sent():
-    assert extract.PROMPT_VERSION == "extract-v4"
+def test_extract_prompt_version_is_v5_and_is_sent():
+    assert extract.PROMPT_VERSION == "extract-v5"
     assert f"at most {extract.MAX_ITEMS} items" in extract.SYSTEM
     payload = json.loads(extract.build_messages(ONE, NOW)[-1]["content"])
-    assert payload["prompt_version"] == "extract-v4"
+    assert payload["prompt_version"] == "extract-v5"

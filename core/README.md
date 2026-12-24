@@ -1,6 +1,6 @@
 # Ruby
 
-A local-first, generic proactive assistant for Hermes (Beta 11.11 source preview, Ruby 0.21.11: beta on macOS and Linux, practice preview on Windows). On a schedule, deterministic
+A local-first, generic proactive assistant for Hermes (Beta 11.12 source preview, Ruby 0.21.12: beta on macOS and Linux, practice preview on Windows). On a schedule, deterministic
 code builds a situation snapshot (calendar, tasks, reminders, weather, travel time, bills, recent conversations with
 the user's other, optional assistants); a local model decides whether one short offer is worth sending now; Ruby
 sends it on its own Telegram bot (or iMessage, when bound) and learns from the user's emoji reactions.
@@ -131,8 +131,8 @@ neither can be switched off.
 
 **Ollama, LM Studio and other OpenAI-compatible servers on the same machine work only through the opt-in
 `openai-local` client (`"client": "openai-local"` in `router.json`; see
-[LOCAL-INFERENCE.md](../docs/LOCAL-INFERENCE.md)). One run with invented data used a real Ollama
-server, without check-ins or the dream; LM Studio was not tested with a real server.** The rest of this section is about the default `llama.cpp` client. Its
+[LOCAL-INFERENCE.md](../docs/LOCAL-INFERENCE.md)). It was run by hand against real Ollama, LM Studio and vLLM servers with
+invented data; [what was run](../docs/LOCAL-INFERENCE.md#what-was-run-against-real-servers) lists the limits.** The rest of this section is about the default `llama.cpp` client. Its
 defaults expect a llama.cpp router (`/models` and `/slots`); an OpenAI-compatible server usually lists its models at
 `/v1/models` instead, so with the defaults Ruby records `offline`. A synthetic probe of the client alone (no real
 server) showed that with `"models_path": "/v1/models"` and no `/slots` endpoint the client reports `ready` and sends

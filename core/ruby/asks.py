@@ -52,7 +52,7 @@ import uuid
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from . import learned, outbound_http, scanner, secrets, store, verbatim
+from . import learned, open_items, outbound_http, scanner, secrets, store, verbatim
 from .schedule import band_at, to_local, to_utc
 
 log = logging.getLogger("ruby.asks")
@@ -583,10 +583,11 @@ def maybe_ask(conn: sqlite3.Connection, cfg: dict | None, router, now: datetime,
     since = store.iso(to_utc(now) - timedelta(hours=float(cfg["candidate_max_age_h"])))
     rows = conn.execute(
         "SELECT * FROM candidates c WHERE c.source = 'session_scan' AND c.status = 'open' AND c.confidence >= ? "
-        "AND c.confidence < ? AND c.created_at >= ? AND (c.expires_at IS NULL OR c.expires_at > ?) AND NOT EXISTS "
+        "AND c.confidence < ? AND c.created_at >= ? AND (c.expires_at IS NULL OR c.expires_at > ?) AND "
+        + open_items.open_sql("c.") + " AND NOT EXISTS "
         "(SELECT 1 FROM asks a WHERE a.candidate_ref = c.item_ref AND a.status != 'refused') "
         "ORDER BY c.created_at DESC, c.id DESC LIMIT 20",
-        (cfg["ambiguous_min"], cfg["ambiguous_max"], since, store.iso(now))).fetchall()
+        (cfg["ambiguous_min"], cfg["ambiguous_max"], since, store.iso(now), store.iso(now))).fetchall()
     for r in rows:
         it = _item(r)
         target = r["source_profile"]

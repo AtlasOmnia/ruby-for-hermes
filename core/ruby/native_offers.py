@@ -151,6 +151,17 @@ def _stopped_since(data: Path, at: str) -> bool:
         return True
 
 
+def _idea_stopped(conn, data: Path, row, now: datetime) -> bool:
+    """Issue #27: an overnight idea the user stopped while it waited (``prep_offers.stopped``)."""
+    from . import prep_offers
+    if row["trigger"] != prep_offers.TRIGGER:
+        return False
+    try:
+        return prep_offers.stopped(conn, data, ref=row["item_ref"], source=row["item_source"], text=row["text"], now=now)
+    except Exception:  # noqa: BLE001 — unreadable: treat the handoff as voided
+        return True
+
+
 def _lapse(conn, row, now: datetime, reason: str) -> None:
     """Known not handed off: delivery ``not_sent``, offer ``expired``, budget slot back. Runs inside the caller's
     write transaction; only a still-pending handoff changes."""
@@ -207,7 +218,7 @@ def take_rows(conn, data: Path, now: datetime, route: NativeRoute, *, limit: int
     taken rows (``did``, ``oid``, ``tag`` ...)."""
     rows = conn.execute(
         "SELECT d.id did, d.transport, d.chat_id, d.attempted_at, o.id oid, o.tag, o.lane, o.kind, o.shadow, "
-        "o.state, o.expires_at, o.text FROM deliveries d JOIN offers o ON o.id = d.offer_id WHERE d.status = 'unconfirmed' "
+        "o.trigger, o.item_ref, o.item_source, o.state, o.expires_at, o.text FROM deliveries d JOIN offers o ON o.id = d.offer_id WHERE d.status = 'unconfirmed' "
         "AND d.error = ? AND d.transport LIKE 'native:%' ORDER BY d.id", (PENDING,)).fetchall()
     if not rows:
         return []
@@ -222,6 +233,8 @@ def take_rows(conn, data: Path, now: datetime, route: NativeRoute, *, limit: int
             _lapse(conn, r, now, "native:ineligible")
         elif _stopped_since(data, r["attempted_at"]):
             _lapse(conn, r, now, "native:stopped")
+        elif _idea_stopped(conn, data, r, now):
+            _lapse(conn, r, now, "native:idea_stopped")
         elif current and not pinned:
             _lapse(conn, r, now, "native:target_changed")     # the selected target is another one now
         elif pinned and not current:

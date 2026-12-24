@@ -1,7 +1,8 @@
 """Issue #27: the local review of the overnight pass's ideas (``ruby.anticipate``, table ``prep_needs``).
 
 For each accepted idea this builds the one sentence Ruby could offer, and keeps the user's answer, ``useful`` or
-``not_useful``. **Nothing here sends, offers, prepares or schedules anything**, and nothing reads the result to do so.
+``not_useful``. **Nothing here sends, offers, prepares or schedules anything.** The opt-in sending step is
+``ruby.prep_offers``, which uses this module's sentence, rules and count.
 
 The sentence (owner decision 2026-12-22) is the item's own title and time plus fixed words, never the model's. No title
 or sentence is stored: the title is read again from Ruby's recent records (``tick_snapshots``, kept 14 days). The pass
@@ -14,8 +15,8 @@ whatever the caller withholds (``withhold`` gets the full title: secrets, protec
 ``prep_reviews`` holds the need's row id and creation time, the answer and when it was given. It is created by the first
 answer, inside that answer's transaction; the store's ``user_version`` is unchanged and older code ignores the table.
 
-The bar for a later, separate, opt-in sending step: at least ``REVIEWS`` reviews, over nights spanning at least
-``SPAN_DAYS`` days, at least ``SHARE`` percent marked useful. ``met`` is only reported.
+The bar for that step: at least ``REVIEWS`` reviews, over nights spanning at least
+``SPAN_DAYS`` days, at least ``SHARE`` percent marked useful. Meeting it turns nothing on.
 """
 from __future__ import annotations
 
@@ -138,6 +139,26 @@ def _text(row: dict, seen: list, now: datetime, withhold) -> tuple[str | None, s
         return None, "left_out"
     text = sentence(kind, row["capability"], _cut(title), start, timed, said)
     return text, None if text else "left_out"
+
+
+def withholder(conn, data, now: datetime):
+    """The callers' ``withhold``: secrets and protected work phrases, checked on the full title. One context: its phrases
+    are read once, from every stored snapshot, because an idea can be reviewed for as long as those are kept."""
+    from zoneinfo import ZoneInfo
+
+    from . import goals, secrets
+    ctx = None if conn is None else goals.Ctx(conn=conn, data=data, now=now, actor="controls", writable=False,
+                                              tz=ZoneInfo("UTC"), scan=-1)
+
+    def withhold(title: str) -> bool:
+        if secrets.contains(title):
+            return True
+        try:
+            goals.check_work_text(ctx, title)
+        except goals.GoalError:
+            return True
+        return False
+    return withhold
 
 
 def _has(conn, table: str) -> bool:

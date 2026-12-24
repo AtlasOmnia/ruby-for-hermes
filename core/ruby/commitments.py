@@ -22,7 +22,8 @@ Generic: no item, source or behaviour is special-cased.
   successfully (completed or removed) the commitment closes without a message — ``kept`` when that happened by
   ``due_at``, else ``done`` — and its candidate closes. An ``asked`` / ``unparsed`` row with no usable answer
   expires after :data:`ANSWER_WINDOW` (72 h). ``thread_items`` records when a cited item left / came back
-  (a reopen lifts an acknowledgement, ``cooldown``).
+  (a reopen lifts an acknowledgement, ``cooldown``). An item of the conversation scan is in no source: the scan that marks
+  it done or given up closes its commitments (:func:`close_for`).
 """
 from __future__ import annotations
 
@@ -272,6 +273,18 @@ def on_reached(conn, *, offer_id, keys, now: datetime, shadow: bool) -> int:
                           "WHERE id = ? AND state = 'open'", (offer_id, at, r["id"])).rowcount
         _close_candidate(conn, r["candidate_id"], now, "done")
     return n
+
+
+def close_for(conn, item_ref: str, now: datetime) -> int:
+    """The item is settled: no check-in about it is owed any more, live or practice, asked or agreed. Runs inside the
+    caller's transaction; touches this item's rows only."""
+    at = store.iso(now)
+    rows = conn.execute(f"SELECT id, candidate_id FROM commitments WHERE item_ref = ? AND state IN "
+                        f"({','.join('?' * len(LIVE_STATES))})", (item_ref, *LIVE_STATES)).fetchall()
+    for r in rows:
+        conn.execute("UPDATE commitments SET state = 'done', closed_at = ?, updated_at = ? WHERE id = ?", (at, at, r["id"]))
+        _close_candidate(conn, r["candidate_id"], now)
+    return len(rows)
 
 
 def _prefix(ref: str) -> str:

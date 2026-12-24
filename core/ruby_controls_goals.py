@@ -28,7 +28,8 @@ What it does and does not do:
   text, bounds what the engine returns and never schedules anything itself. A missing or broken engine leaves every
   other command and the old read-only Ideas view unchanged.
 * The overnight ideas (addendum ``docs/design/controls-contract-v5-prep.md``) can be read and marked useful or not
-  useful (``ruby.prepreview``); the only write is that answer.
+  useful (``ruby.prepreview``). The addendum ``docs/design/controls-contract-v5-prep-offers.md`` adds the user's on/off
+  choice for sending one a day (``ruby.prep_offers``), refused while the usefulness bar is not met.
 * Activity reads Hermes' own cron records for this profile, Ruby's tick log, outage record and source coverage
   (fixed codes and counts only, never raw errors or record content).
 * Every status / preview read of Ruby's store (Goals list / show / revision, the WORK tripwire, Steering use and mutes,
@@ -154,6 +155,8 @@ EMAIL_RULE = ("Never send an email autonomously. Every send requires explicit, p
 IDEAS_CONTRACT = "ruby-controls/v5-ideas"
 IDEAS_CONTRACT_SHA256 = "2b0a17b817629da4662677cd6aa142775a16d0ae522c30746dffde2686fa50ba"   # docs/design/controls-contract-v5-ideas.md
 IDEAS_ENGINE = "v1"
+PREP_OFFERS_CONTRACT = "ruby-controls/v5-prep-offers"
+PREP_OFFERS_CONTRACT_SHA256 = "00017e7f26bb80ee605672241565846ada9d7d82fa8400c8ad4efc807d30f2fb"   # docs/design/controls-contract-v5-prep-offers.md
 PREP_CONTRACT = "ruby-controls/v5-prep"
 PREP_CONTRACT_SHA256 = "3f1ad31e981f79e66b514e7ed8468c8a07e2c12a995db9f81ac70e711731030e"   # docs/design/controls-contract-v5-prep.md
 IDEAS_OPS = {   # action -> the exact fields (all required, nothing else accepted)
@@ -532,6 +535,7 @@ def describe() -> dict:
                      "invalid:goal", "stale_revision", "digest_mismatch", "steering_secret", "work_content",
                      "invalid:steering", "not_found", "wrong_profile", "unsafe_path"]}
     out["prep_contract"] = {"schema": PREP_CONTRACT, "sha256": PREP_CONTRACT_SHA256}
+    out["prep_offers_contract"] = {"schema": PREP_OFFERS_CONTRACT, "sha256": PREP_OFFERS_CONTRACT_SHA256}
     if eng is not None:   # only a Ruby whose package carries the engine names the addendum
         out["ideas_contract"] = {"schema": IDEAS_CONTRACT, "sha256": IDEAS_CONTRACT_SHA256}
         out["ideas"] = {"engine": IDEAS_ENGINE, "actions": {a: list(f) for a, f in IDEAS_OPS.items()},
@@ -1056,7 +1060,7 @@ def ideas_view(cron: dict, extra: dict | None = None) -> dict:
     return out
 
 
-# ---------------------------------------------------------------- the overnight ideas (review only)
+# ---------------------------------------------------------------- the overnight ideas
 
 def _prep_on(data: Path) -> dict | None:
     """``None`` when the overnight pass is on, else the view that says it is not."""
@@ -1066,23 +1070,6 @@ def _prep_on(data: Path) -> dict | None:
     except anticipate.ConfigError:
         return {"on": False, "code": "prep_config"}
     return None if cfg is not None and cfg["mode"] != "off" else {"on": False}
-
-
-def _prep_withhold(conn, data: Path, now: datetime):
-    """Secrets and protected work phrases, checked on the full title. One context: its phrases are read once, from every
-    stored snapshot, because an idea can be reviewed for as long as those are kept."""
-    ctx = None if conn is None else goals.Ctx(conn=conn, data=data, now=now, actor="controls", writable=False,
-                                              tz=ZoneInfo("UTC"), scan=-1)
-
-    def withhold(title: str) -> bool:
-        if secrets.contains(title):
-            return True
-        try:
-            goals.check_work_text(ctx, title)
-        except goals.GoalError:
-            return True
-        return False
-    return withhold
 
 
 @contextlib.contextmanager
@@ -1098,12 +1085,20 @@ def _prep_store(data: Path, now: datetime):
 
 def prep_state(data: Path, now: datetime) -> dict:
     """The review's own read: apart from ``status``, because it goes through two weeks of snapshots."""
-    from ruby import prepreview
+    from ruby import paths, prep_offers, prepreview
     off = _prep_on(data)
     if off:
         return {"prep": off}
+    try:
+        practice = paths.load_config(data)["mode"] == "shadow"
+    except paths.ConfigError:
+        practice = False        # not known: nothing is claimed about it
     with _prep_store(data, now) as conn:
-        return {"prep": prepreview.view(conn, now, _prep_withhold(conn, data, now))}
+        prep, on, why = prepreview.view(conn, now, prepreview.withholder(conn, data, now)), prep_offers.chosen(conn), None
+        if on and prep["met"]:
+            why = prep_offers.held(conn, now)
+    # practice mode sends nothing, so there is no channel for a WORK-derived idea to wait for
+    return {"prep": prep, "offers": {"on": on, "practice": practice, "held": None if practice and why == "work" else why}}
 
 
 def prep_review(data: Path, payload: dict, now: datetime) -> dict:
@@ -1119,7 +1114,7 @@ def prep_review(data: Path, payload: dict, now: datetime) -> dict:
     if payload["answer"] not in prepreview.ANSWERS:
         raise Refusal("invalid:field", field="answer")
     with _prep_store(data, now) as conn:
-        if not prepreview.can_answer(conn, payload["id"], now, _prep_withhold(conn, data, now)):
+        if not prepreview.can_answer(conn, payload["id"], now, prepreview.withholder(conn, data, now)):
             raise Refusal("not_found")
     try:
         conn = store.open_existing(data)
@@ -1131,6 +1126,28 @@ def prep_review(data: Path, payload: dict, now: datetime) -> dict:
                 raise Refusal("not_found")
             return {"kind": "prep", "saved": True, "id": payload["id"], "answer": payload["answer"],
                     **prepreview.count(conn)}
+        finally:
+            conn.close()
+    except sqlite3.OperationalError:
+        raise Refusal("store_busy") from None
+
+
+def prep_offers_set(data: Path, payload: dict, now: datetime) -> dict:
+    """The user's on/off choice for sending one idea a day. "On" is refused while the bar is not met."""
+    from ruby import prep_offers, prepreview
+    if set(payload) != {"on"} or type(payload["on"]) is not bool:
+        raise Refusal("invalid:field", field="on")
+    with _prep_store(data, now):     # refuses while the pass is off or the store is at another version
+        pass
+    try:
+        conn = store.open_existing(data)
+        if conn is None:
+            raise Refusal("no_store")
+        try:
+            conn.execute("PRAGMA busy_timeout = 5000")
+            if not prep_offers.choose(conn, payload["on"], now):
+                raise Refusal("prep_bar")
+            return {"kind": "prep_offers", "saved": True, "on": payload["on"], **prepreview.count(conn)}
         finally:
             conn.close()
     except sqlite3.OperationalError:
@@ -1371,6 +1388,8 @@ def _dispatch(cmd: str, home: Path, data: Path, payload: dict) -> dict:
         return {"ok": True, **prep_state(data, now)}
     if cmd == "prep_review":
         return {"ok": True, **prep_review(data, payload, now)}
+    if cmd == "prep_offers":
+        return {"ok": True, **prep_offers_set(data, payload, now)}
     if cmd == "ideas_preview":
         return {"ok": True, **ideas_preview(home, data, payload, now)}
     if cmd == "ideas_save":

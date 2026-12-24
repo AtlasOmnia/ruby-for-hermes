@@ -75,7 +75,8 @@ def test_real_research_with_no_matching_session_records_insufficient_evidence(tm
     assert out["status"] == "ran" and len(out["failed"]) == 1 and out["completed"] == [], out
     m = engine.status(data)["missions"][0]
     assert m["status"] == "failed" and m["reason"] == "insufficient_evidence" and m["attempts"] == 1
-    assert service.summary(data)["missions"] == [{"id": m["mission_id"], "state": "failed", "kind": "conference"}]
+    assert service.summary(data)["missions"] == [{"id": m["mission_id"], "state": "failed", "kind": "conference",
+                                                  "reason": "insufficient_evidence"}]      # what Ruby Controls reads
     nxt = worker.run(data, now=RS.NOW + timedelta(minutes=30))
     assert nxt["failed"] == [] and engine.status(data)["missions"][0]["attempts"] == 1      # not retried
 
@@ -87,3 +88,4 @@ def test_real_research_with_no_matching_session_records_insufficient_evidence(tm
     ms = engine.status(data)["missions"]
     assert [(x["generation"], x["status"], x["reason"]) for x in ms] == [
         (1, "failed", "insufficient_evidence"), (2, "complete", "verified")]
+    assert [x.get("reason") for x in service.summary(data)["missions"]] == ["insufficient_evidence", None]

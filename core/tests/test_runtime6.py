@@ -20,6 +20,7 @@ from types import SimpleNamespace
 import pytest
 
 import test_tasks4 as t4
+from child_env import child_env
 from conftest import et
 from judge_helpers import MODEL, collectors, decision, make_router, ready_script
 from test_gateway5 import H, Host as GatewayHost, binding as channel_binding, catalog as channel_catalog
@@ -497,7 +498,7 @@ def test_no_agent_cron_entry_refuses_saved_choices_in_a_fresh_process(w, data_di
     w.choose()
     env = {"PATH": "/usr/bin:/bin", "HOME": str(tmp_path), "TMPDIR": str(tmp_path), "RUBY_DATA": str(data_dir),
            "RUBY_NOW": T0.isoformat(), "RUBY_NO_NETWORK": "1", "PYTHONDONTWRITEBYTECODE": "1"}
-    p = subprocess.run([sys.executable, "-m", "ruby.tick"], cwd=CORE, env=env, capture_output=True, text=True,
+    p = subprocess.run([sys.executable, "-m", "ruby.tick"], cwd=CORE, env=child_env(env), capture_output=True, text=True,
                        timeout=120)
     assert p.returncode == 0 and p.stdout == ""
     assert last_tick(w) == {"decision": "held", "reason": "provider:model:no_host", "outcome": "held"}

@@ -103,8 +103,8 @@ import uuid
 from datetime import date, datetime, time as dtime, timedelta, timezone
 from pathlib import Path
 
-from . import (__version__, actions, changes, gpulease, judge, learn, learned, paths, patterns, rollup, secrets, store,
-               validate)
+from . import (__version__, actions, changes, gpulease, judge, learn, learned, open_items, paths, patterns, rollup,
+               secrets, store, validate)
 from . import router as router_mod, schedule_evidence
 from .collectors import config as collectors_config
 from .schedule import current_zone, to_local, to_utc
@@ -820,8 +820,13 @@ def _connect_inputs(conn, night: str, cfg: dict, now: datetime, calendar_fn) -> 
             continue
         inp["facts"].append({**rec, "ref": f"F{r['id']}", "key": f"fact:{r['id']}", "id": r["id"],
                              "category": r["category"]})
+    # issues #34 / #36: open items first. Background facts only fill what is left: a fact learned on an earlier day
+    # reaches this stage from here alone (``facts`` holds the day's new ones).
+    background = open_items.background_sql()
     rows = conn.execute("SELECT * FROM candidates WHERE status = 'open' AND source != ? AND (expires_at IS NULL OR "
-                        "expires_at > ?) ORDER BY id DESC LIMIT ?", (SOURCE, store.iso(now), int(k["max_inputs"])))
+                        f"expires_at > ?) AND ({background} OR {open_items.open_sql()}) "
+                        f"ORDER BY {background}, id DESC LIMIT ?",
+                        (SOURCE, store.iso(now), store.iso(now), int(k["max_inputs"])))
     for r in rows:
         rec = {"lane": r["lane"], "local_only": bool(r["local_only"]), "text": r["text"] or ""}
         if _restricted(r["lane"], r["local_only"]):
@@ -1189,12 +1194,13 @@ def stage_prepare(conn, night: str, cfg: dict, now: datetime) -> dict:
     t_lo, _ = _day(tomorrow.isoformat())
     _, hi = _day(night)
     kinds = usefulness(conn, store.iso(datetime.fromisoformat(hi) - timedelta(days=int(p["usefulness_days"]))), hi)
-    rows = conn.execute("SELECT id, lane, kind, item_ref, due, confidence, source FROM candidates WHERE status = 'open' "
+    rows = conn.execute("SELECT id, lane, kind, item_ref, due, confidence, source, payload FROM candidates WHERE status = 'open' "
                         "AND (source IN ('session_scan', ?) OR intake_source IS NOT NULL) "
-                        "AND (expires_at IS NULL OR expires_at > ?)", (SOURCE, t_lo)).fetchall()
+                        "AND (expires_at IS NULL OR expires_at > ?) AND " + open_items.open_sql(),
+                        (SOURCE, t_lo, t_lo)).fetchall()
     scored = []
     for r in rows:
-        d = _due_date(r["due"])
+        d = _due_date(schedule_evidence.candidate_due(r))
         if d is None:
             s = 1.0
         else:

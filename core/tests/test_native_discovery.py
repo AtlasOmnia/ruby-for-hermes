@@ -18,6 +18,7 @@ from pathlib import Path
 
 import pytest
 
+from child_env import child_env
 from conftest import REPO
 
 AGENT = Path(os.environ.get("HERMES_AGENT_DIR", Path.home() / ".hermes" / "hermes-agent"))
@@ -62,7 +63,7 @@ def _py(tmp_path: Path, profile: Path, code: str, *, path=None, no_site: bool = 
         argv = [str(SANDBOX), "-p", NO_REMOTE] + argv
     env = {"PATH": "/usr/bin:/bin", "HOME": str(tmp_path / "h"), "TMPDIR": str(tmp_path), "HERMES_HOME": str(profile),
            "PYTHONDONTWRITEBYTECODE": "1", "RUBY_NO_NETWORK": "1", "HERMES_DISABLE_LAZY_INSTALLS": "1", **extra}
-    r = subprocess.run(argv, capture_output=True, text=True, timeout=240, cwd=str(tmp_path), env=env)
+    r = subprocess.run(argv, capture_output=True, text=True, timeout=240, cwd=str(tmp_path), env=child_env(env))
     assert r.returncode == 0, r.stdout[-4000:] + r.stderr[-4000:]
     return json.loads(r.stdout.strip().splitlines()[-1])
 

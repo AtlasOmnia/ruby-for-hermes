@@ -649,8 +649,9 @@ def test_the_command_line_round_trip_and_uninstall(tmp_path, monkeypatch):
     # A LaunchAgent this profile registered earlier goes too (the label is not loaded, so launchctl changes nothing).
     monkeypatch.setattr(monitorctl, "user_home", lambda: tmp_path / "user")
     (plist,) = monitorctl._files(rubyctl.paths(home))["launchd"]
-    plist.parent.mkdir(parents=True)
-    plist.write_text("x")
+    if os.name != "nt":                         # Windows never registers one
+        plist.parent.mkdir(parents=True)
+        plist.write_text("x")
     r = ctl(home, "uninstall", extra_env=env)
     assert r.returncode == 0 and "UNINSTALL OK" in r.stdout, r.stdout + r.stderr
     assert "remove that entry yourself" in r.stdout and not plist.exists() and not (data / M.STATE_FILE).exists() and not (data / M.LOCK_FILE).exists()

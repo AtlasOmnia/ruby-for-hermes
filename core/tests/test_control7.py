@@ -19,6 +19,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from child_env import child_env
 from conftest import REPO
 from missions.test_winjoin_support import assert_owner_only
 from ruby import hermes_model as hm, model_binding as mb, provider_setup as ps, router as router_mod
@@ -326,6 +327,7 @@ def fresh(tmp_path):
     (prof / "synthetic-host.json").write_text(json.dumps(spec))
     env = {"PATH": "/usr/bin:/bin", "HOME": str(tmp_path), "TMPDIR": str(tmp_path), "RUBY_NO_NETWORK": "1",
            "PYTHONDONTWRITEBYTECODE": "1", "HERMES_AGENT_DIR": agent}
+    env = child_env(env)
 
     def run(*args, checkout=core):
         p = subprocess.run([sys.executable, str(checkout / "rubyctl.py"), "providers", *args, "--hermes-home",

@@ -1,6 +1,6 @@
 {
   "schema": "ruby-prep/v1",
-  "_comment": "P1 (log only). Lives at <profile>/workspace/controls/prep.json and is created ONLY by the P1 installer. Absent or mode off = the nightly anticipation pass does nothing. mode: off | log (log = write what Ruby would have prepared to prep_needs; nothing is ever sent). work_lane: consider work-lane (WORK) commitments with the local model (owner decision 1). capabilities: per menu entry off | log (default log). time_s: model deadline, 30-600.",
+  "_comment": "P1 (log only). Lives at <profile>/workspace/controls/prep.json and is created ONLY by the P1 installer. Absent or mode off = the nightly anticipation pass does nothing. mode: off | log (log = write what Ruby would have prepared to prep_needs; the pass itself sends nothing). work_lane: consider work-lane (WORK) commitments with the local model (owner decision 1). capabilities: per menu entry off | log (default log). time_s: model deadline, 30-600.",
   "mode": "log",
   "work_lane": true,
   "capabilities": {"materials_index": "log", "checklist": "log", "one_page_brief": "log", "deck_outline": "log",

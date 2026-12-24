@@ -548,6 +548,15 @@ def _run_loaded(now, data, rec, cfg, ccfg, dcfg, icfg, rcfg, dpcfg, jcfg, judge_
             if secondary and slot is not None and not dnd and ccfg is not None:
                 _support_step(conn, rec, data=data, cfg=cfg, ccfg=ccfg, dpcfg=dpcfg, collectors=collectors,
                               now=now + _elapsed(clock, t_start), transport=transport)
+            if slot is not None and not dnd and jcfg is not None:
+                try:  # issue #27: at most one overnight idea a day, opt-in; last, so everything else goes first
+                    from . import prep_offers
+                    rec["prep_offer"] = prep_offers.step(
+                        conn, rec, data=data, cfg=cfg, ccfg=ccfg, jcfg=jcfg, collectors=collectors, transport=transport,
+                        cur=lambda: now + _elapsed(clock, t_start), channel_binding=rt.channel_route,
+                        task_binding=rt.task_binding)
+                except Exception as exc:  # noqa: BLE001 — an idea never fails a tick
+                    rec["prep_offer"] = f"error:{type(exc).__name__}"
             if slot is not None and ccfg is not None:
                 try:  # R6 r4: the place denylist (WORK calendar places beyond the snapshot window); never fails a tick
                     _places_step(data, ccfg, now + _elapsed(clock, t_start), collectors)

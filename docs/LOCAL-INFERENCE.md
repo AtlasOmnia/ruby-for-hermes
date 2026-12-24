@@ -30,23 +30,23 @@ To go back, remove `client` or set it to `"llama.cpp"`.
 
 ## Recipes for Ollama and LM Studio
 
-Both servers offer the OpenAI-compatible `/v1` API this client uses. Run the server on the same machine as Ruby,
-listening on `127.0.0.1`. Then ask it which model ids it lists, and copy one id exactly into `model`:
+There is one for [vLLM](#vllm) too. These servers offer the OpenAI-compatible `/v1` API this client uses. Run the server on
+the same machine as Ruby, listening on `127.0.0.1`. Then ask it which model ids it lists, and copy one id exactly into
+`model`:
 
 ```sh
 curl -s http://127.0.0.1:11434/v1/models    # Ollama
 curl -s http://127.0.0.1:1234/v1/models     # LM Studio
+curl -s http://127.0.0.1:8000/v1/models     # vLLM
 ```
 
 Put the file in the Ruby data directory as `router.json`, then run Ruby in practice mode while you check it. These
-recipes pass Ruby's own config loader (`core/tests/test_local_inference_recipes.py`). The Ollama recipe was run
-against Ollama 0.30.5 on Windows, CPU only, with a small 4B model and invented data. Ruby accepted 24 of 25 replies
-across extraction, memory, look-up questions, mail triage and anticipation. The other request, a mail triage with 50
-messages, got HTTP 400 from Ollama. Regular check-ins and the dream were not part of that run, and it says nothing
-about how good the answers are. The LM Studio recipe has not been run against a real server.
+recipes pass Ruby's own config loader (`core/tests/test_local_inference_recipes.py`), and each was run against a real
+server: see [what was run](#what-was-run-against-real-servers).
 
-Choose a model that answers **without a thinking step**. Ruby sends no thinking switch to these servers, and a thinking
-model can spend all of `max_tokens` on its reasoning. Ruby then reads nothing from the cut-off reply: a check-in counts it as `truncated`, and the conversation scan asks again about fewer messages and, if one message alone is still cut off, skips it as described in [What Ruby reads from your chats](USER-GUIDE.md#what-ruby-reads-from-your-chats).
+Choose a model that answers **without a thinking step**, or switch thinking off in the server. Many newer models think unless
+told not to: Gemma 4 12B did in LM Studio, and Qwen3.5 9B did in Ollama. Ruby sends no thinking switch to these servers, and a
+thinking model can spend all of `max_tokens` on its reasoning. Ruby then reads nothing from the cut-off reply: a check-in counts it as `truncated`, and the conversation scan asks again about fewer messages and, if one message alone is still cut off, skips it as described in [What Ruby reads from your chats](USER-GUIDE.md#what-ruby-reads-from-your-chats).
 
 ### Ollama
 
@@ -93,7 +93,72 @@ id that `/v1/models` lists:
 }
 ```
 
-### What you get with either recipe
+With several versions of one model on disk, LM Studio lists ids such as `your-model@q4_k_m`. Ruby refuses an id with an `@`
+(`config_invalid`). Give the model a name of its own when you load it, and use that name as `model`:
+
+```sh
+lms load your-model@q4_k_m --identifier ruby-model --context-length 16384
+```
+
+LM Studio can also list models that are on disk but not loaded. Ruby counts a listed model as available, so load the model
+yourself first.
+
+If the model thinks before it answers, make LM Studio switch that off. A
+[`model.yaml`](https://lmstudio.ai/docs/app/modelyaml#customfields) that sets `enableThinking` to `false` worked with Gemma 4
+12B. Raising `max_tokens` to 4096 instead helped only partly: 2 of 13 replies were still cut off, and many took over a minute.
+
+### vLLM
+
+vLLM listens on port 8000 and, unless you say otherwise, on every network address. Start it on `127.0.0.1` only, with a
+context of 16,384 tokens if your memory allows it:
+
+```sh
+vllm serve Qwen/Qwen3-4B-Instruct-2507 --host 127.0.0.1 --port 8000 --max-model-len 16384
+```
+
+In Docker, leave out `--host 127.0.0.1` and publish the port as `-p 127.0.0.1:8000:8000`. With `--host 127.0.0.1` the server
+listens only inside the container, and Ruby can't reach it. The `-p` address keeps it off your network.
+The id is the model name, or the one you set with `--served-model-name`:
+
+```json
+{
+  "schema": "ruby-router/v1",
+  "client": "openai-local",
+  "base_url": "http://127.0.0.1:8000",
+  "model": "Qwen/Qwen3-4B-Instruct-2507",
+  "temperature": 0.2,
+  "top_p": 0.9,
+  "max_tokens": 1024,
+  "connect_timeout_s": 5,
+  "total_timeout_s": 300
+}
+```
+
+### What was run against real servers
+
+By hand in December 2026, with invented data, in practice mode, and with the recipes' settings (other ports for LM Studio and
+vLLM):
+
+| Server | Model | Where | Replies Ruby could read |
+| --- | --- | --- | --- |
+| LM Studio (headless server 0.1.6) | Qwen3 4B instruct, 4-bit | Windows 11, processor only | 35 of 35 |
+| LM Studio (headless server 0.1.6) | Gemma 4 12B, 6-bit, thinking off | Apple silicon Mac, graphics chip | 31 of 31 |
+| vLLM 0.35.0 (processor build, in Docker) | Qwen3 4B instruct, 16-bit | Apple silicon Mac | 23 of 24; the last got HTTP 500 as the server went away. None before Ruby's fix for its extra fields |
+| Ollama 0.30.5, context 16,384 | Qwen3 4B instruct, 4-bit | Windows 11, processor only | 19 of 19 |
+
+- Each run covered regular check-ins with the morning brief, a night's dream with both model stages, extraction, memory,
+  look-up questions, mail triage and anticipation. The dream had `"idle_policy": "available"`; without it, it sent nothing.
+- The LM Studio and Ollama runs also covered a check-in with 61 tasks and mail triage with 50 messages. On the Windows
+  processor LM Studio took up to 150 seconds for one of these, and 14 to 24 seconds per request for ordinary check-ins. The
+  vLLM run stopped before those two.
+- Ruby's version: Beta 11.11 (commit `75ce38a`) for LM Studio with Qwen3 4B, and the same plus the fix for vLLM's extra fields
+  for the other three. They used the prompts of Beta 11.11, not the changed ones of Beta 11.12 (such as `extract-v5` for the
+  conversation scan and `rhythm-v3` for the daily messages).
+- The LM Studio desktop app was not run. Its headless server comes from the same maker.
+- A reply Ruby could read can still be a poor one, and Ruby's own checks held some of them back. These runs say nothing about
+  how good the answers are.
+
+### What you get with these recipes
 
 Ruby's regular check-ins, extraction, memory, asks (look-up questions), mail triage, anticipation and scan recovery
 send their requests to this server. They need the model to be available, not idle: if the server is busy with another
@@ -193,15 +258,17 @@ Ruby never records that it was. There are two gates:
   llama.cpp. A server or model that ignores it can still answer in another shape. Ruby checks every reply after it
   arrives and refuses a wrong one as `invalid_output`. A server that does not accept `response_format` answers with an
   error, which Ruby records as `http_error`.
-- **Strict reply allowlist.** Extra keys in a choice or message are rejected as `invalid_output`. One example is
-  vLLM's `stop_reason`. Replies longer than 16,384 characters, and replies cut off before a whole answer
-  (`finish_reason: "length"`), are also rejected. Ollama 0.30.5 replies pass these rules (a `reasoning` field is dropped). No real LM Studio or vLLM
-  output has been captured yet.
+- **Strict reply allowlist.** Extra keys in a choice or message are rejected as `invalid_output`. The four that vLLM adds to
+  every choice (`stop_reason`, `token_ids`, `routed_experts`, `weight_versions`) are accepted only when empty, except that
+  `stop_reason` may be a token number. Replies longer than 16,384 characters, and replies cut off before a whole answer
+  (`finish_reason: "length"`), are also rejected. Another server, or a later version of these, may add a field Ruby doesn't
+  know. Please [report it](https://github.com/AtlasOmnia/ruby-for-hermes/issues) with the server's name and version.
 - **Deadline overrun.** The total deadline is checked between body reads. A single blocked read can therefore run
   past it by up to one socket timeout. That timeout is never longer than the time that was left when the request was
   sent.
 - **llama.cpp client unchanged.** The default client keeps its own rules, including its accepted hosts. Its
   `http_transport` does not check `RUBY_NO_NETWORK`. Isolation for that client comes from the test and smoke
   harnesses.
-- **Tested environment.** The test suite runs offline with an injected fake transport and a fake `http.client`
-  connection. One manual run used a real Ollama 0.30.5 server on Windows with invented data.
+- **Tested environment.** The test suite runs offline with an injected fake transport, a fake `http.client` connection and
+  replies recorded from vLLM and LM Studio. The runs against real servers were done by hand, with invented data:
+  [what was run](#what-was-run-against-real-servers).

@@ -23,7 +23,7 @@ from pathlib import Path
 
 import pytest
 
-from child_env import privacy_gaps
+from child_env import child_env, privacy_gaps
 from conftest import REPO, et
 from judge_helpers import MODEL, collectors, decision, make_router, ready_script, task
 from send_helpers import Boom
@@ -498,7 +498,7 @@ def run(tree: Path, home: Path, *args: str, stdin: bytes | None = None, mode: st
            "FIXTURE_NATIVE_MODE": mode}
     python = str(PY) if PY.exists() else sys.executable
     return subprocess.run([python, "-B", str(tree / "rubyctl.py"), *args, "--hermes-home", str(home)],
-                          input=stdin, capture_output=True, timeout=120, cwd=str(home), env=env)
+                          input=stdin, capture_output=True, timeout=120, cwd=str(home), env=child_env(env))
 
 
 def api(tree, home, req, **kw) -> tuple[int, dict, subprocess.CompletedProcess]:
@@ -637,8 +637,8 @@ def test_install_verify_and_uninstall_carry_the_notice_job(tree, home):
                             "import sys; sys.path.insert(0, sys.argv[1]); from cron import jobs as cj; "
                             "cj.create_job(prompt='', schedule='*/30 * * * *', name='stray', deliver='local', "
                             "script='ruby_notice.py', no_agent=True, paused=True)", str(AGENT)],
-                           env={"PATH": "/usr/bin:/bin", "HOME": str(home), "HERMES_HOME": str(profile),
-                                "HERMES_DISABLE_LAZY_INSTALLS": "1", "PYTHONDONTWRITEBYTECODE": "1"},
+                           env=child_env({"PATH": "/usr/bin:/bin", "HOME": str(home), "HERMES_HOME": str(profile),
+                                          "HERMES_DISABLE_LAZY_INSTALLS": "1", "PYTHONDONTWRITEBYTECODE": "1"}),
                            capture_output=True, timeout=60)
     assert stray.returncode == 0, stray.stderr
     p = run(tree, home, "verify")
@@ -670,8 +670,8 @@ def test_verify_refuses_a_notice_job_without_a_native_choice(tree, home):
                     "import sys; sys.path.insert(0, sys.argv[1]); from cron import jobs as cj; "
                     "cj.create_job(prompt='', schedule='*/30 * * * *', name='stray', deliver='local', "
                     "script='ruby_notice.py', no_agent=True, paused=True)", str(AGENT)],
-                   env={"PATH": "/usr/bin:/bin", "HOME": str(home), "HERMES_HOME": str(profile),
-                        "HERMES_DISABLE_LAZY_INSTALLS": "1", "PYTHONDONTWRITEBYTECODE": "1"},
+                   env=child_env({"PATH": "/usr/bin:/bin", "HOME": str(home), "HERMES_HOME": str(profile),
+                                  "HERMES_DISABLE_LAZY_INSTALLS": "1", "PYTHONDONTWRITEBYTECODE": "1"}),
                    capture_output=True, timeout=60, check=True)
     p = run(tree, home, "verify")
     assert p.returncode == 1 and b"without a native notice choice" in p.stdout

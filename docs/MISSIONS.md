@@ -358,7 +358,8 @@ missions: 1 packet(s) ready; open them with the local mission CLI`); its text is
 
 - **Open**: `inspect` and `read`, as in the example. The Controls app shows each mission's state and kind, and lets
   you cancel, undo and give feedback, but never shows packet text, titles or paths. It shows a mission that did not
-  find enough as Failed; `inspect` shows the reason (see the table under Refusal codes).
+  find enough as **Not enough found**, with what to do about it. For the other reasons in the table under Refusal codes it
+  shows Failed and one sentence. For anything else it shows only Failed; `inspect` gives the code.
 - **Cancel** a mission that has not finished: `cancel m-<id> --revision N`.
 - **Undo** a finished packet while it is still readable: `undo m-<id> --revision N` hides that exact, unedited
   version (a packet is undone once). Files you edited are never removed.

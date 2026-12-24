@@ -671,3 +671,24 @@ test('timing: a slow Missions read is never stacked by the poll; an explicit rel
   assert.equal(n, 4, 'the next poll runs once the read is back')
   assert.match(panel(el).querySelector('[data-rc=missions-status]').textContent, /Prep work is off\./)
 })
+
+test('a mission that did not find enough says so in plain words, not just Failed (issue #3)', async () => {
+  const failed = (id, reason) => ({ id, state: 'failed', kind: 'meeting', ...(reason === undefined ? {} : { reason }) })
+  const m = summary({ revision: 3, enabled: true, capabilities: { ...ON }, missions: [failed('m-a1', 'insufficient_evidence'),
+    failed('m-b2', 'transient_error'), failed('m-c3', 'prepare_error'), failed('m-d4'), failed('m-e5', '__proto__')] })
+  const { el } = await openMissions({ '/missions/state': mstate(m) })
+  const row = (id) => el.querySelector(`[data-mission="${id}"]`)
+  const why = (id) => { const p = row(id).querySelector('[data-rc=mission-reason]'); return p && p.textContent }
+  assert.match(row('m-a1').textContent, /Not enough found/)
+  assert.doesNotMatch(row('m-a1').textContent, /Failed/)
+  assert.match(why('m-a1'), /did not find enough in the material/)
+  assert.match(why('m-a1'), /will not try again by itself/)
+  assert.match(why('m-a1'), /[Aa]dd material or make the goals clearer/)
+  assert.match(row('m-b2').textContent, /Failed/)
+  assert.match(why('m-b2'), /could not be read/)
+  assert.match(why('m-c3'), /could not prepare this/)
+  // an older Ruby sends no reason, and an unknown one is not shown
+  for (const id of ['m-d4', 'm-e5']) { assert.match(row(id).textContent, /Failed/); assert.equal(why(id), null) }
+  assert.equal(el.querySelector('[data-rc=mission-counts]').textContent, '5 pieces of prep work: 1 not enough found, 4 failed.')
+  assert.equal(row('m-a1').querySelectorAll('button').length, 0)
+})

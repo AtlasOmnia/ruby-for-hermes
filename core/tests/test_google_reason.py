@@ -19,6 +19,7 @@ from pathlib import Path
 
 import pytest
 
+from child_env import child_env
 from ruby import google_reason as gr
 from ruby.collectors.base import CollectorError
 
@@ -563,7 +564,7 @@ def test_installed_hermes_nous_profile_matches_the_request_policy(tmp_path):
     home.mkdir()
     env = {"PATH": "/usr/bin:/bin", "HOME": str(tmp_path), "HERMES_HOME": str(home), "PYTHONPATH": agent,
            "PYTHONDONTWRITEBYTECODE": "1", "TMPDIR": str(tmp_path)}
-    run = subprocess.run([sys.executable, "-B", "-c", probe], env=env, capture_output=True, text=True, timeout=120)
+    run = subprocess.run([sys.executable, "-B", "-c", probe], env=child_env(env), capture_output=True, text=True, timeout=120)
     assert run.returncode == 0, run.stderr[-400:]
     got = json.loads(run.stdout.strip().splitlines()[-1])
     assert got["base"].rstrip("/") + "/chat/completions" == gr.PORTAL_URL

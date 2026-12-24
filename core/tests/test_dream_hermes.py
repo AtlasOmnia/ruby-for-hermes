@@ -19,6 +19,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from child_env import child_env
 from conftest import REPO, et
 from judge_helpers import MODEL, cal, make_router, posted_user_text, ready_script, task
 from ruby import (controls, dream, hermes_host, hermes_model as hm, model_binding as mb, paths, patterns, provider_choices,
@@ -771,10 +772,11 @@ def test_the_installed_hermes_serves_the_night_only_with_the_permission(tmp_path
     conn = conn_(ws)
     _connect_fixture(conn)
     env = {"PATH": "/usr/bin:/bin", "HOME": str(tmp_path / "h"), "TMPDIR": str(tmp_path), "HERMES_HOME": str(home),
-           "RUBY_DATA": str(ws), "RUBY_NOW": FIRE.isoformat(), "PYTHONDONTWRITEBYTECODE": "1"}
+           "RUBY_DATA": str(ws), "RUBY_NOW": FIRE.isoformat(), "PYTHONDONTWRITEBYTECODE": "1",
+           "RUBY_NO_NETWORK": "0"}   # the request must leave Ruby; the endpoint is a closed port on this computer
     src = f"import sys\nsys.path[0:0] = {[str(home / 'scripts'), str(AGENT)]!r}\n" + REAL_NIGHT
     r = subprocess.run([sys.executable, "-c", src, "dream" if allowed else "judge"], capture_output=True, text=True,
-                       timeout=300, cwd=str(tmp_path), env=env)
+                       timeout=300, cwd=str(tmp_path), env=child_env(env))
     assert r.returncode == 0 and r.stdout == "", r.stdout + r.stderr
     row = run_row(conn)
     if reason is None:

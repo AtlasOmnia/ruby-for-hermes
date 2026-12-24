@@ -5,7 +5,8 @@
   ``<``, ``>`` and ``&`` escaped, so no field (mail subject/body included) can close the delimiter or forge
   another record. Records are explicitly marked untrusted data.
 - Code-computed time facts (``buckets``, ``minutes_until`` from ``wake.annotate``) are added to each record: the
-  model never does time arithmetic. ``fetched_at`` is dropped.
+  model never does time arithmetic. ``fetched_at`` is dropped; a scanned item's ``said_at`` is shown as ``said_on``,
+  the local day it was said (issue #36).
 - Mail bodies are included exactly as S2 bounded them (cleaned, capped per message and per snapshot); the prompt
   adds a total budget (``max_chars``). S14.1: the budget is shared fairly between the sources present (one record
   per source first, then an equal water-filled share, then overflow by ``SOURCE_PRIORITY``); inside a source the
@@ -411,8 +412,8 @@ _STOP = frozenset(("that", "this", "with", "from", "have", "they", "them", "thei
                    "would", "about", "into", "than", "then", "your", "user", "most", "some", "only", "just", "also",
                    "very", "more", "been", "were", "does", "like", "likes", "usually", "often", "true", "false",
                    "none", "null", "personal"))
-_SKIP_KEYS = frozenset(("ref", "source", "lane", "fetched_at", "fp", "subject_hash", "title_hash", "body_status",
-                        "untrusted_content", "pointer_only", "local_only"))
+_SKIP_KEYS = frozenset(("ref", "source", "lane", "fetched_at", "said_at", "fp", "subject_hash", "title_hash",
+                        "body_status", "untrusted_content", "pointer_only", "local_only"))
 
 
 def _tokens(text) -> set:
@@ -642,7 +643,11 @@ def render_record(rec: dict, annotation: dict | None, changed: bool) -> str:
     # find: issue #28, the unverified subject, sender and folder of a wider-search find -- for code's own wording only
     # R6 r3 (review R2 finding 1): a WORK-lane record is serialized without any place field
     # (``validate.model_view``): the model never sees a WORK calendar event's location (nor a WORK leave-by record's)
-    payload = {k: v for k, v in validate.model_view(rec).items() if k not in ("fetched_at", "fp", "evidence_sources", "find")}
+    payload = {k: v for k, v in validate.model_view(rec).items() if k not in (
+        "fetched_at", "said_at", "fp", "evidence_sources", "find")}
+    said = _parse_dt(rec.get("said_at"))
+    if said is not None:
+        payload["said_on"] = to_local(said).date().isoformat()
     if rec.get("source") == "dream_connect":
         payload["schedule_status"] = "suggestion only; not booked, accepted or due"
     payload.update(annotation or {"buckets": [], "minutes_until": None})

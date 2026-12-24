@@ -12,6 +12,7 @@ from pathlib import Path
 
 import pytest
 
+from child_env import script_exe
 from conftest import REPO
 from test_joinlife_support import HAS_HERMES, clean_env
 
@@ -58,9 +59,7 @@ def test_real_install_and_uninstall_children_get_the_flag_with_the_parent_unset(
     hh = Path(os.path.realpath(tmp_path)) / "hh"
     (hh / "profiles" / "ruby" / "workspace").mkdir(parents=True)
     (tmp_path / "userhome").mkdir()
-    exe = tmp_path / "recording-hermes"
-    exe.write_text(RECORDING_HERMES.format(python=sys.executable))
-    exe.chmod(0o755)
+    exe = script_exe(tmp_path / "recording-hermes", RECORDING_HERMES.format(python=sys.executable))
     log = tmp_path / "calls.jsonl"
     env = clean_env(HOME=str(tmp_path / "userhome"), RUBY_HERMES_BIN=str(exe), RECORD_LOG=str(log))
     env.pop("HERMES_DISABLE_LAZY_INSTALLS", None)

@@ -1,4 +1,4 @@
-# Ruby Controls (plugin 0.11.11, Ruby for Hermes Beta 11.11 source preview)
+# Ruby Controls (plugin 0.11.12, Ruby for Hermes Beta 11.12 source preview)
 
 **TickTick:** [Connect the official server](../docs/TICKTICK.md) through Hermes, then use **Setup → Connections** to opt in to today’s unfinished tasks. Ruby does not edit them.
 
@@ -23,7 +23,7 @@ Apple Calendar, Reminders and Apple Maps travel times. Detection does not start 
 * `plugin.yaml` / `__init__.py` — agent half; registers **no** tool, hook or command (no model mutation path).
 * `dashboard/plugin_api.py` — routes under `/api/plugins/ruby-controls/`: `GET /state`, `POST /preview`,
   `POST /commit`, `POST /control/intent`, `POST /control`, and for v5 `GET /v5/state`, `POST /goals/show`,
-  `POST /goals/preview|commit`, `POST /steering/preview|commit`, `POST /ideas/preview|commit`, `GET /prep/state` and `POST /prep/review` (one press, no intent: whether an overnight idea was useful), and for Missions
+  `POST /goals/preview|commit`, `POST /steering/preview|commit`, `POST /ideas/preview|commit`, `GET /prep/state` and `POST /prep/review` (one press, no intent: whether an overnight idea was useful), `POST /prep/offers` (one press, no intent: the on/off choice for sending one idea a day, refused by Ruby below the usefulness bar), and for Missions
   (Beta 5) `GET /missions/state`, `POST /missions/intent`, `POST /missions/commit`. Auth: the host's
   documented mandatory plugin-route gate (401 before the route runs); no private Hermes import. Scope: the host's
   per-request profile home must be `profiles/ruby`; writes go through Ruby's installed entry scripts.
@@ -178,7 +178,7 @@ routes and codes below use its older name, missions. Ruby prepares a finite piec
 (a conference or meeting packet, a deadline checklist, an options comparison) before a deadline. The page shows and
 changes only what Ruby's mission adapter reports in its summary: on/off, the mode of each capability (`local_brief`,
 `local_drafts`, `deadline_check`, `public_research`: Off / Ask me first / Automatic), mission ids with their state
-and kind, and learning suggestions. Mission text, titles and paths are never read or shown. Nothing here approves
+and kind, one of three fixed codes for why a mission failed (optional; an older Ruby sends none), and learning suggestions. Mission text, titles and paths are never read or shown. Nothing here approves
 prepared work; approval is Ruby's local tool with an interactive check.
 
 * Adapter: `python <core>/scripts/ruby_mission_control.py --data-dir <profile>/workspace`, one JSON

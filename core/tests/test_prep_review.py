@@ -382,7 +382,7 @@ def test_the_bar_needs_all_three(tmp_path):
     assert bar(tmp_path, [u] * 20, 0.7) == (True, 20, 20, 14)
 
 
-def test_nothing_that_can_send_is_loaded_and_nothing_else_reads_the_reviews():
+def test_nothing_that_can_send_is_loaded_and_only_the_opt_in_step_reads_the_reviews():
     code = ("import sys, json; sys.path.insert(0, sys.argv[1]); import ruby.prepreview; "
             "print(json.dumps(sorted(m for m in sys.modules if m.startswith('ruby'))))")
     p = subprocess.run([sys.executable, "-I", "-B", "-c", code, str(REPO)], capture_output=True, text=True, timeout=60)
@@ -391,7 +391,7 @@ def test_nothing_that_can_send_is_loaded_and_nothing_else_reads_the_reviews():
     assert not [m for m in json.loads(p.stdout) if any(m == f or m.startswith(f + ".") for f in FORBIDDEN)]
     users = [f.relative_to(REPO).as_posix() for f in [*REPO.glob("*.py"), *(REPO / "ruby").rglob("*.py")]
              if "prepreview" in f.read_text(encoding="utf-8") or "prep_reviews" in f.read_text(encoding="utf-8")]
-    assert sorted(users) == ["ruby/prepreview.py", "ruby_controls_goals.py"]
+    assert sorted(users) == ["ruby/prep_offers.py", "ruby/prepreview.py", "ruby_controls_goals.py"]
 
 
 def test_the_addendum_is_pinned_and_shipped(home):

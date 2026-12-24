@@ -81,9 +81,9 @@ def _safe_text(ctx, row, source, pk):
                 return None
     else:
         if source == 'r':
-            # Only v2 records the facts actually shown to the model. Never infer
+            # Only v2 and v3 record the facts actually shown to the model. Never infer
             # provenance from a clean tick or assume an unknown version is safe.
-            if row['prompt_version'] != 'rhythm-v2':
+            if row['prompt_version'] not in ('rhythm-v2', 'rhythm-v3'):
                 return None
             try:
                 items = json.loads(row['items'])

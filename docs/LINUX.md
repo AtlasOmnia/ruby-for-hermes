@@ -75,9 +75,8 @@ RUBY_NO_NETWORK=1 PYTHONPATH=/opt/data/home/.local/lib/python3.14/site-packages 
 - Keep `umask 022` (or stricter): Mission storage refuses group-writable folders, so a umask such as `002` makes
   many `tests/missions` tests fail.
 - `tests/test_hosted_read.py` checks that a hosted read starts no process, including while Hermes is imported. A
-  Hermes **git checkout** runs `git` when it is imported (to work out its own version), so with a git checkout those
-  tests fail with `blocked: ['subprocess.Popen']`. A contributor running Hermes 1.0.3 found that a copy of the
-  checkout without its `.git` folder passes; this is a limit of the test, not a Ruby failure.
+  Hermes **git checkout** runs `git` once to work out its own version. The tests let it do that first, so they pass
+  with a git checkout and with a copy without its `.git` folder.
 - The tests of the confined reader (`tests/test_sqlite_observer_linux.py` and others) skip where the requirements under
   [Conversation scan and live stores](#conversation-scan-and-live-stores) are not met.
 

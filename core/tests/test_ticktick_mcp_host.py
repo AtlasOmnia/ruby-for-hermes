@@ -23,7 +23,14 @@ mode = sys.argv.pop(1)
 sys.argv.pop(0)
 home = pathlib.Path(os.environ['HERMES_HOME'])
 assert pathlib.Path.home() == home.parents[2]
+# A Hermes git checkout runs git once per process to learn its own version: let it, before the audit starts.
+sys.path.insert(0, os.environ['HERMES_AGENT_DIR'])
+from hermes_cli.version_info import get_version_info
+get_version_info()
+del sys.path[0]
 def audit(event, args):
+    if os.name == 'nt' and event in ('socket.bind', 'socket.connect') and sys._getframe(1).f_code.co_name == '_fallback_socketpair':
+        return    # Windows only: the event loop wakes itself through a loopback pair that Python builds here
     if event in ('socket.getaddrinfo', 'socket.connect', 'socket.bind', 'subprocess.Popen', 'webbrowser.open'):
         (home/'blocked').write_text(event)
         raise RuntimeError('forbidden')

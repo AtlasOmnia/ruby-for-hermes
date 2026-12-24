@@ -32,6 +32,7 @@ from pathlib import Path
 
 import pytest
 
+from child_env import child_env
 from conftest import REPO, et
 from ruby import channel_adapter as ca
 from ruby.provider_choices import Adapter, discover
@@ -93,7 +94,7 @@ def _dict_keys(node) -> list[str]:
 def _control_verbs() -> set[str]:
     """Every verb the installed gateway registers on its control socket, read from its source."""
     verbs = {"identify", "status", "resolve-profile", "session-ticket"}
-    boot = ast.parse((AGENT / "gateway" / "run_bootstrap.py").read_text())
+    boot = ast.parse((AGENT / "gateway" / "run_bootstrap.py").read_text(encoding="utf-8"))
     for node in ast.walk(boot):
         if isinstance(node, ast.Call) and getattr(node.func, "id", None) == "GatewayControlServer":
             for kw in node.keywords:
@@ -103,7 +104,7 @@ def _control_verbs() -> set[str]:
                 and ast.unparse(node.targets[0].value) == "pool_verbs":
             verbs.add(node.targets[0].slice.value)
     for rel in ("gateway/webapp_listener.py", "gateway/session_hosted_transport.py"):
-        for node in ast.walk(ast.parse((AGENT / rel).read_text())):
+        for node in ast.walk(ast.parse((AGENT / rel).read_text(encoding="utf-8"))):
             if isinstance(node, ast.Call) and ast.unparse(node.func).endswith("private_handlers.update"):
                 verbs.update(_dict_keys(node.args[0]))
     from gateway import cron_fire
@@ -123,7 +124,7 @@ def test_control_socket_has_no_delivery_or_membership_verb(H, tmp_path):
 
 
 def test_public_plugin_api_excludes_the_runner_and_outbound_senders(H):
-    doc = json.loads((AGENT / "hermes_cli" / "data" / "plugin_api.json").read_text())
+    doc = json.loads((AGENT / "hermes_cli" / "data" / "plugin_api.json").read_text(encoding="utf-8"))
     mods = {e.split(":", 1)[0] for g in doc["groups"] for e in g["entries"]}
     assert {"gateway.config", "gateway.platform_registry", "gateway.platforms.base", "hermes_cli.platform_actions"} <= mods
     assert not mods & {"gateway.run", "gateway.outbound.send", "gateway.outbound.senders", "gateway.delivery",
@@ -272,6 +273,7 @@ def test_production_host_supplies_no_channel_and_a_saved_choice_is_refused(tmp_p
     env = {"PATH": "/opt/homebrew/bin:/usr/bin:/bin", "HOME": str(tmp_path / "h"), "TMPDIR": str(tmp_path),
            "HERMES_HOME": str(profile), "PYTHONDONTWRITEBYTECODE": "1", "RUBY_NO_NETWORK": "1",
            "HERMES_DISABLE_LAZY_INSTALLS": "1"}
+    env = child_env(env)
     r = subprocess.run([sys.executable, "-c", src], capture_output=True, text=True, timeout=240, cwd=str(tmp_path),
                        env=env)
     assert r.returncode == 0, r.stdout + r.stderr

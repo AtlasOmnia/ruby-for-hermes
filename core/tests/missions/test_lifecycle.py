@@ -14,6 +14,7 @@ from pathlib import Path
 
 import pytest
 
+from child_env import child_env
 from conftest import REPO
 from ruby import mission_jobs as mj
 
@@ -144,9 +145,9 @@ def env_for(tmp_path: Path, home: Path, **extra) -> dict:
     h, t = tmp_path / "userhome", tmp_path / "tmp"
     h.mkdir(exist_ok=True)
     t.mkdir(exist_ok=True)
-    return {"HERMES_HOME": str(home), "HOME": str(h), "TMPDIR": str(t), "PATH": "/usr/bin:/bin", "LANG": "C.UTF-8",
+    return child_env({"HERMES_HOME": str(home), "HOME": str(h), "TMPDIR": str(t), "PATH": "/usr/bin:/bin", "LANG": "C.UTF-8",
             "RUBY_NO_NETWORK": "1", "HERMES_AGENT_DIR": str(AGENT), "HERMES_MACHINE_ID": "test",
-            "HERMES_DISABLE_LAZY_INSTALLS": "1", "PYTHONDONTWRITEBYTECODE": "1", **extra}
+            "HERMES_DISABLE_LAZY_INSTALLS": "1", "PYTHONDONTWRITEBYTECODE": "1", **extra})
 
 
 class Sched:

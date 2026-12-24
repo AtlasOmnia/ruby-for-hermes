@@ -11,6 +11,7 @@ from pathlib import Path
 
 import pytest
 
+from child_env import script_exe
 from conftest import REPO
 from ruby import mission_jobs as mj
 from test_lifecycle import AGENT, Sched, needs_hermes, put_worker
@@ -23,10 +24,7 @@ def ctl(hh: Path, tmp_path: Path, *args: str):
     from test_rubyctl import ctl as _ctl
     # Our own fake `hermes` on this interpreter: a shebang cannot name a path with spaces (the Hermes source may be
     # checked out under one), so never point it at <HERMES_AGENT_DIR>/venv.
-    exe = tmp_path / "fake-hermes"
-    if not exe.exists():
-        exe.write_text(FAKE_HERMES.format(python=sys.executable))
-        exe.chmod(0o755)
+    exe = script_exe(tmp_path / "fake-hermes", FAKE_HERMES.format(python=sys.executable))
     return _ctl(hh, *args, extra_env={"HERMES_AGENT_DIR": str(AGENT), "HOME": str(tmp_path / "userhome"),
                                       "TMPDIR": str(tmp_path / "tmp"), "PYTHONDONTWRITEBYTECODE": "1",
                                       "RUBY_HERMES_BIN": str(exe), "FAKE_HERMES_LOG": str(tmp_path / "fake.log")})

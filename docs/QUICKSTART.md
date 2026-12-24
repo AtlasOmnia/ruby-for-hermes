@@ -202,9 +202,9 @@ To see what a prepared morning brief looks like without connecting anything, run
    examples, check these limits in [core/README.md](../core/README.md):
 
    - **Model:** the default client expects a llama.cpp router (`GET /models`, `GET /slots`, `POST /v1/chat/completions`).
-     For Ollama or LM Studio on the same machine, use the [opt-in `openai-local` recipes](LOCAL-INFERENCE.md#recipes-for-ollama-and-lm-studio);
-     the Ollama recipe was run once against a real server, without check-ins or the dream, and the LM Studio one was
-     not. The overnight run uses the model in that mode only if you
+     For Ollama, LM Studio or vLLM on the same machine, use the [opt-in `openai-local` recipes](LOCAL-INFERENCE.md#recipes-for-ollama-and-lm-studio);
+     each was run by hand against a real server with invented data
+     ([what was run](LOCAL-INFERENCE.md#what-was-run-against-real-servers)). The overnight dream uses the model in that mode only if you
      [allow it](LOCAL-INFERENCE.md#let-the-overnight-dream-use-this-server).
      Without `router.json` Ruby stays model-free and still runs in practice.
    - **Apple Calendar, Reminders and travel** need the separate [Almanac Mac app](https://github.com/AtlasOmnia/almanac#build-and-try-it). Review each under

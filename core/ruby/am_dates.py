@@ -298,7 +298,7 @@ def _days_said(text: str, items: list, others: list, now: datetime, plan: bool) 
         last, following = said[i - 1] if i else None, said[i + 1] if i + 1 < len(said) else None
         start = max((x.end() for x in _SENTENCE.finditer(text, 0, m.start())), default=0)
         end = next((x.start() for x in _SENTENCE.finditer(text, m.end())), len(text))
-        day = SimpleNamespace(m=m, before=text[start:m.start()], after=text[m.end():end], sentence=text[start:end])
+        day = SimpleNamespace(m=m, at=start, before=text[start:m.start()], after=text[m.end():end], sentence=text[start:end])
         day.denied = bool(_NOT.search(day.before))
         day.due = bool(m["late"] or m["past"] or m["n4"] or _DUE.search(day.before) or _DUE_AFTER.match(day.after))
         day.firm, day.by = day.due or bool(_IS.search(day.before)), bool(_BY_WORD.search(day.before))
@@ -320,6 +320,180 @@ def _days_said(text: str, items: list, others: list, now: datetime, plan: bool) 
     return out
 
 
+# ---------- the day an item was said (issue #36) ----------
+# "You mentioned it two weeks ago" is no due day. Code lists what it understands and leaves the rest a conflict: who
+# ("you"), a word for saying, only the item's own words up to the day, and nothing left in the message that could make
+# the day a deadline after all. A day that can also be when to do it ("you wanted to return it today", "on Friday") is
+# never read as a day of saying.
+
+_YOU_SAID = r"\byou (?:(?:first|originally|also|already) )?(?P<verb>mentioned|brought|talked|asked|told me|said|wanted)\b"
+# "_" is the day: "you asked about it _"; "_ you asked about it"; "you said _ that you want it"
+_SAID_BEFORE = re.compile(_YOU_SAID + r"(?P<what>(?: [\w'-]+)*?)(?P<on>(?: back)? on)?\s*$", re.I)
+_SAID_AFTER = re.compile(rf",?\s*{_YOU_SAID}(?P<what>(?: (?!and\b|but\b|so\b)[\w'-]+)*)", re.I)
+_SAID_WHAT = re.compile(r"\s*(?P<what>(?:that|you'd|you|about|to)\b(?: (?!and\b|but\b|so\b)[\w'-]+)*)", re.I)
+# a few words straight after the day explain it ("two weeks ago, its return day"), so after a comma only these may follow
+_CLAUSE_END = re.compile(r"\s*(?:$|[;.!?)]|¦|[,:(–—-]\s*(?:$|(?:on )?¦|(?:and|but|so|still|want|would|shall|do|is|it|it's|"
+                         r"they|they're|there's)\b)|(?:and|but|so)\b)", re.I)
+# "the plumber you mentioned _ is still open"
+_OPEN_STILL = re.compile(r"\s*(?:is|isn't|are|aren't|still|hasn't|haven't|could|needs?)\b", re.I)
+_SAID_LEAD = re.compile(r"(?:^|[:;–—])\s*(?:(?:and|but|so) )?(?:back )?(?:on )?$", re.I)
+_SAID_IT = frozenset("it this that them these those".split())
+_SAID_WISH = frozenset("want wanted like need needed".split())
+_SAID_SMALL = _SAID_IT | _SAID_WISH | frozenset("a an the my your our some any about for of to up with you you'd i'd me would".split())
+_SAID_OPEN = frozenset("a an the my your our some any about for of to with you you'd i'd me would".split())      # never last
+_SAID_DO = stated_deadline._DO | frozenset("do sort look see use want need".split())
+_BESIDE_DUE = frozenset("that it it's they they're is are was on by".split())      # "that it's" + "due Friday"
+# what is left of the message may not point back at the day: "and that was the deadline", "when it had to be done"
+_POINTS_BACK = re.compile(
+    _DUE_WORD + r"\b|\b(?:deadline|due|overdue|late|later|latest|last|final|limit|target|expir\w+|laps\w+|behind|then|when|which|"
+    r"whichever|since|until|till|by|before|was|were|had|been|should|supposed|meant|miss(?:ed|ing)|slip\w*|past|passed|gone|over|"
+    r"day|date|(?:the|that|its|in|on|more) time|time's up|ran|went|came|fell|shut|ended|(?!booked)(?P<ed>\w+ed))\b", re.I)
+
+
+def _word_forms(word: str) -> set:
+    """A word and what it may be a form of: "papers", "Priya's", "booking", "getting", "renewed"."""
+    forms = {word, word.removesuffix("s"), word.removesuffix("'s"), re.sub(r"(\w)\1ing$", r"\1", word)}
+    return forms | {word.removesuffix(x) + e for x in ("ing", "ed") if word.endswith(x) for e in ("", "e")}
+
+
+def _about_item(verb: str, what: str, own: set):
+    """Is ``what`` (the words after "you ``verb``") only about the item? -> None, or whether it holds an action ("to
+    book the plumber"), which a day beside it could be the day of."""
+    tokens = what.casefold().split()
+    if verb == "brought":
+        if "up" not in (tokens[:1] + tokens[-1:]):
+            return None
+        tokens.remove("up")
+    if not tokens or tokens[-1] in _SAID_OPEN or (verb == "talked" and tokens[0] != "about") or (
+            verb == "asked" and tokens[0] not in ("about", "for", "to", "me")) or (
+            verb in ("said", "told me") and tokens[0] not in ("that", "you", "you'd", "about")) or (
+            verb == "wanted" and tokens[0] in _SAID_IT):
+        return None
+    if tokens[-1].endswith("ed") and verb != "wanted" and not {"get", "getting"} & set(tokens):
+        return None      # "you mentioned the window cracked"
+    named, action = False, verb in ("said", "told me", "wanted")
+    for i, word in enumerate(tokens):
+        last, forms = tokens[i - 1] if i else "", _word_forms(word)
+        # somebody else's wish is no saying: "you wanted Priya to have it", "you mentioned Leo wanted it"
+        if (word == "to" and last and last not in _SAID_WISH | {"me", "wanting", "needing"} and (
+                tokens[i + 1] not in ("the", "a", "an", "my", "your", "our"))) or (
+                word in _SAID_WISH and last not in ("you", "you'd", "would")):
+            return None
+        if forms & own:
+            named = True
+        elif word not in _SAID_SMALL and not ((last == "to" or word.endswith("ing")) and forms & _SAID_DO):
+            return None
+        action = action or word in ("to", "for") or word.endswith(("ing", "ed"))
+        named = named or word in _SAID_IT
+    return action if named else None
+
+
+def _on_day_said(text: str, day, days: list, record, today: date, zone) -> bool | None:
+    """Does the line say that the person brought ``record`` up on ``day``, and is it the day of its ``said_at``? None: the
+    line does not say that, or not in words code is sure of."""
+    from .wake import parse_when
+    at, _ = parse_when(record.get("said_at"))
+    m = day.m
+    past = (m["past"] or "").lower() == "ago"
+    if at is None or not (past or m["date"] or (m["which"] or "").lower() == "last"
+                          or (m["word"] or "").lower() in ("yesterday", "last night", "day before yesterday")):
+        return None
+    flat = text.replace("’", "'")
+    for x in days:      # every other day goes, with the words that make it a due day: it is judged for itself
+        if x is not day:
+            due, after = _WAS_DUE.search(x.before) or _DUE.search(x.before) or _BY_WORD.search(x.before), _DUE_AFTER.match(x.after)
+            a = x.at + due.start() if due else x.m.start()
+            b = x.m.end() + (after.end() if after and "then" not in after[0].casefold() else 0)
+            flat = flat[:a] + "¦" * (b - a) + flat[b:]
+    before, after = flat[day.at:m.start()], flat[m.end():day.at + len(day.sentence)]
+    before = re.sub(r"¦+\s*[,(]\s*(on )?$", r"\1", before, flags=re.I)      # "on 10 November, two weeks ago"
+    own = set().union(*map(_word_forms, _name_words(record)))
+
+    def said(verb, what, tail):
+        if tail.lstrip().startswith("¦"):      # "you said _ that it's due Friday"
+            tokens, other = what.split(), next((x for x in days if x.m.start() >= m.end()), None)
+            if other is None or other.aside:      # "_ you mentioned today"
+                return None
+            while tokens and tokens[-1].casefold() in _BESIDE_DUE:
+                tokens.pop()
+            what = " ".join(tokens)
+            if not tokens:
+                return False if other.due or other.by else None
+        return _about_item(verb, what, own)
+
+    lead, front, behind = _SAID_LEAD.search(before), _SAID_AFTER.match(after), _SAID_BEFORE.search(before)
+    if lead and front and _CLAUSE_END.match(after[front.end():]):
+        rest = before[:lead.start()], after[front.end():]
+        if said(front["verb"].casefold(), front["what"], rest[1]) is None:
+            return None
+    elif behind:
+        verb, tail = behind["verb"].casefold(), after
+        if behind["what"].strip():
+            action = _about_item(verb, behind["what"], own)
+            if action is None or (action and not past):
+                return None
+        else:
+            if not (past or behind["on"] or m["word"] or m["which"]):      # "you said Friday" names the day
+                return None
+            what = _SAID_WHAT.match(after)
+            if what:
+                if said(verb, what["what"], after[what.end():]) is None:
+                    return None
+                tail = after[what.end():]
+            elif verb != "mentioned":
+                return None
+        if not _CLAUSE_END.match(tail) and not (not behind["what"].strip() and _OPEN_STILL.match(tail)):
+            return None
+        rest = before[:behind.start()], tail
+    else:
+        return None
+    if any(not (x["ed"] and x["ed"].casefold() in own) for part in (*rest, flat[:day.at], flat[day.at + len(day.sentence):])
+           for x in _POINTS_BACK.finditer(part)):
+        return None
+    said_on = at.astimezone(zone).date()
+    return _match(m, (said_on, said_on, False, None), today, "")
+
+
+# ---------- the bills a mail's money does not cover (issue #3) ----------
+# "$210 left, which is $75 short of the $285 total due today" under the bank's mail: the day is the bills'. Only these
+# closing words, so the day cannot be the mail's own, and only when the shown bills due that day are the ones it counts.
+
+_SUM = r"\$(?P<{}>[0-9][0-9,]*(?:\.[0-9]{{1,2}})?)"
+_NOT_COVERED = re.compile(
+    rf"(?<!\w)(?:(?:{_SUM.format('gap')} )?short of|less than|lower than|(?:not enough|insufficient) (?:for|to cover|to pay)"
+    r"|(?:won't|will not|doesn't|does not|can't|cannot) cover) "
+    rf"(?:(?:the|your) {_SUM.format('total')} (?:total |in total |in bills )?"
+    rf"|(?:the |your )?(?P<count>both|all|(?:all )?(?:the )?(?:{'|'.join(_NUMBERS[2:])}|[2-9]))(?: of)?(?: the| your)? bills )"
+    r"(?:that are )?due (?:on )?$", re.I)
+_OWN_DEADLINE = re.compile(_DUE_WORD + r"\b|\b(?:deadline|due|overdue|late|same (?:day|date|time))\b", re.I)
+
+
+def _is_bills_day(text: str, day, others: list, now: datetime) -> bool:
+    """Does the line end by saying that a balance does not cover the bills due on ``day``, and do the bills shown beside
+    it bear that out: due that day, as many as it says, and adding up?"""
+    before = text[:day.m.start()].replace("’", "'")
+    m = _NOT_COVERED.search(before)
+    if not m or day.m["late"] or text[day.m.end():].strip() not in ("", ".", "!") or _OWN_DEADLINE.search(before[:m.start()]):
+        return False
+    bills = [r for r in others if r.get("source") == "bills" and r.get("eligible") and
+             (own := _own_days(r, now)) and _match(day.m, own, now.date(), before)]
+    if not bills or any(not isinstance(r.get("amount"), (int, float)) for r in bills):
+        return False
+
+    def cents(value) -> int:
+        return round(float(str(value).replace(",", "")) * 100)
+
+    held = {cents(x[1]) for x in re.finditer(_SUM.format("sum").replace("?P<sum>", ""), before[:m.start()])}
+    total = sum(cents(r["amount"]) for r in bills)
+    if len(held) != 1 or max(held) >= total or (m["total"] and cents(m["total"]) != total) or (
+            m["gap"] and cents(m["gap"]) != total - max(held)):
+        return False
+    count = (m["count"] or "").casefold().split()
+    n = {"both": 2, "all": max(len(bills), 2)}.get(count[-1]) or (
+        int(count[-1]) if count[-1].isdigit() else _NUMBERS.index(count[-1])) if count else len(bills)
+    return n == len(bills)
+
+
 def due_conflict(text: str, items: list, now: datetime, others=(), *, plan: bool = False):
     """The record whose own due day (an event's day) ``text`` contradicts, or None.
 
@@ -327,7 +501,9 @@ def due_conflict(text: str, items: list, now: datetime, others=(), *, plan: bool
     ``others``: the records shown beside it, which own a day standing next to their name. A day that differs from the
     record's counts against the line unless code can tell it is about something else: the right day is given as the due
     day too ("call today, it's due Friday"), another record, the weather, how busy a day is, something that happened,
-    a day in the record's title. An event of several days starts on its first and ends on its last. In a ``plan`` a bare day says when to do it, never when it is due."""
+    a day in the record's title. An event of several days starts on its first and ends on its last. In a ``plan`` a bare day says when to do it, never when it is due.
+    For an undated item, the day of the bills its money does not cover is theirs (:func:`_is_bills_day`).
+    The day the person brought a scanned item up is no due day (:func:`_on_day_said`); a wrong one is a conflict."""
     from . import offer_text
     today = now.date()
     others = [r for r in others if all(r is not i and r.get("ref") != i.get("ref") for i in items)]
@@ -343,7 +519,18 @@ def due_conflict(text: str, items: list, now: datetime, others=(), *, plan: bool
         return _match(day.m, own, today, day.before) is not day.denied
 
     left = []      # the days that are not another record's
-    for day in _days_said(text, items, others, now, plan):
+    days = _days_said(text, items, others, now, plan)
+    for day in days:
+        # "you mentioned it _, and the ink is due Friday" is not about the ink
+        lead = _name_words({"text": text[:day.m.start()]})
+        about = [o[0] for o in day.owners if _name_words(o[0]) & lead] or items
+        said = [_on_day_said(text, day, days, r, today, now.tzinfo) for r in about]
+        if True in said and (_own_days(about[said.index(True)], now) or all(
+                x is day or x.aside or any(right(x, own) for _, own, _ in x.owners) or any(
+                    _on_day_said(text, x, days, r, today, now.tzinfo) for r in about) for x in days)):
+            continue      # with no due day on record, a day nobody can place ("the cover stops today") excuses nothing
+        if False in said and not any(right(day, own) for own in (_own_days(r, now) for r in about) if own):
+            return about[said.index(False)]
         if any(right(day, own) for _, own, _ in day.owners):
             if not day.owners[0][2]:
                 continue
@@ -363,7 +550,8 @@ def due_conflict(text: str, items: list, now: datetime, others=(), *, plan: bool
         own, event = _own_days(item, now), item.get("source") == "calendar"
         if own is None:
             if not (event or item.get("source") == "weather" or item.get("event_ref")) and any(
-                    (d.due or d.by) and not d.denied and not _stated_by(item, d, now) for d in left):
+                    (d.due or d.by) and not d.denied and not _stated_by(item, d, now)
+                    and not _is_bills_day(text, d, others, now) for d in left):
                 return item
             continue
         told = [d for d in left if right(d, own) and not d.denied]

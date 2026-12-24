@@ -15,11 +15,11 @@ from pathlib import Path
 import pytest
 import yaml
 
+from child_env import venv_exe
 from conftest import REPO
 
 AGENT = Path(os.environ.get("HERMES_AGENT_DIR", Path.home() / ".hermes" / "hermes-agent"))
-PY = AGENT / "venv" / "bin" / "python"
-HERMES = AGENT / "venv" / "bin" / "hermes"
+PY, HERMES = venv_exe(AGENT, "python"), venv_exe(AGENT, "hermes")
 PLUGIN = "ruby_feedback"
 
 pytestmark = pytest.mark.skipif(not (HERMES.exists() and (AGENT / "cron" / "jobs.py").exists()),

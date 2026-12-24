@@ -16,6 +16,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
+from child_env import child_env
 from conftest import REPO
 from ruby import goals, ideas, store
 
@@ -120,9 +121,9 @@ def env_for(home: Path, tmp_path: Path, agent: Path = AGENT, **extra) -> dict:
     t = tmp_path / "tmp"
     h.mkdir(exist_ok=True)
     t.mkdir(exist_ok=True)
-    return {"HERMES_HOME": str(home), "HOME": str(h), "TMPDIR": str(t), "PATH": "/usr/bin:/bin",
+    return child_env({"HERMES_HOME": str(home), "HOME": str(h), "TMPDIR": str(t), "PATH": "/usr/bin:/bin",
             "LANG": "C.UTF-8", "RUBY_NO_NETWORK": "1", "HERMES_AGENT_DIR": str(agent), "HERMES_MACHINE_ID": "test",
-            "HERMES_DISABLE_LAZY_INSTALLS": "1", "PYTHONDONTWRITEBYTECODE": "1", **extra}
+            "HERMES_DISABLE_LAZY_INSTALLS": "1", "PYTHONDONTWRITEBYTECODE": "1", **extra})
 
 
 class Engine:
@@ -744,7 +745,8 @@ def test_read_only_browse_and_preview(home, scheduler):
 def test_active_wal_protected_text_not_ignored_or_changed(home, scheduler, monkeypatch):
     from observer_probe import OBSERVED
     from ruby import sqlite_observer
-    for key in ("HOME", "HERMES_HOME", "TMPDIR", "RUBY_NO_NETWORK"):
+    monkeypatch.setitem(sqlite_observer._ENV, "RUBY_NO_NETWORK", "1")
+    for key in ("HOME", "HERMES_HOME", "TMPDIR"):
         monkeypatch.setitem(sqlite_observer._ENV, key, os.environ[key])
     ws = home / "workspace"
     conn = _conn(home)
@@ -1045,6 +1047,7 @@ def real_owner(monkeypatch):
 
 
 @needs_hermes
+@pytest.mark.skipif(os.name == "nt", reason="Windows has no zombie processes")
 def test_claim_liveness_matches_installed_hermes_helpers(scheduler, real_owner):
     import socket
     import time
@@ -1184,14 +1187,19 @@ def test_removal_uses_real_hermes_flock(home, scheduler, monkeypatch, tmp_path):
         save(data, reg)
         if reg.get("pending"):
             # Fresh process, same path, real Hermes lock primitive. No inherited RLock/thread-local state.
-            code = '''import sys
+            code = '''import errno, sys
 sys.path.insert(0, sys.argv[1])
 from cron import jobs as cj
 with cj._jobs_lock_file().open("rb") as handle:
-    assert cj._acquire_flock(handle, 0.1) is False
+    try:
+        held = cj._acquire_flock(handle, 0.1) is False
+    except OSError as exc:      # Windows: the lock call itself gives up after ten seconds
+        held = exc.errno == errno.EDEADLK
+    assert held
 '''
-            subprocess.run([sys.executable, "-IB", "-c", code, str(AGENT)], env=env_for(home, tmp_path),
-                           check=True, timeout=10)
+            p = subprocess.run([sys.executable, "-IB", "-c", code, str(AGENT)], env=env_for(home, tmp_path),
+                               capture_output=True, text=True, timeout=30)
+            assert p.returncode == 0, p.stderr
             proof.append(True)
 
     monkeypatch.setattr(ideas, "_save_registry", check)
@@ -1256,4 +1264,4 @@ def test_exact_verify_and_private_archive_without_install(home, scheduler, monke
     assert not (ws / "ideas").exists() and not ideas.view(home)["routines"]
     archived, = paths["archive"].glob("removed-*/ideas")
     assert json.loads((archived / "routines.json").read_text())["routines"][0]["id"] == r["id"]
-    assert r["id"] in json.loads((archived / "results.json").read_text())
+    assert r["id"] in json.loads((archived / "results.json").read_text(encoding="utf-8"))

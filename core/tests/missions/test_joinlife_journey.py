@@ -10,6 +10,7 @@ real path: Ruby's sender (injected Telegram transport, no socket), Ruby's inboun
 from __future__ import annotations
 
 import json
+from pathlib import Path
 
 import pytest
 
@@ -77,7 +78,7 @@ def test_installed_hands_journey_delivery_reply_mutation_receipt_undo(w):
     todo = w.todo()
     assert [c for c in todo["calls"] if c[0] == "POST"] == [["POST", "t1"]]
     assert todo["tasks"]["t1"]["due"]["date"] == "2026-12-16"
-    assert all("/profiles/ruby-hands/scripts/" in f for f in todo["files"]), todo["files"]
+    assert all("/profiles/ruby-hands/scripts/" in Path(f).as_posix() for f in todo["files"]), todo["files"]
     assert not [m for m in todo["modules"] if m != "ruby" and not m.startswith("ruby.hands")], todo["modules"]
     w.run_hands(at(4))
     assert len(w.posts()) == 1                                  # never twice

@@ -34,6 +34,9 @@ _MESSAGE_KEYS = frozenset({"role", "content", "tool_calls", "function_call", "re
                            "reasoning_content", "reasoning"})
 _MUST_BE_EMPTY = ("tool_calls", "function_call", "refusal", "audio", "annotations")
 _CHOICE_KEYS = frozenset({"index", "message", "finish_reason", "logprobs"})
+# vLLM adds these to every choice (0.35.0, issue #19). Ruby asks for none of them, so they must be empty; only ``stop_reason``
+# may hold a token id, which vLLM reports for a model with more than one end token.
+_VLLM_CHOICE_KEYS = frozenset({"stop_reason", "token_ids", "routed_experts", "weight_versions"})
 
 
 def _fail(category: str) -> ValueError:
@@ -156,7 +159,9 @@ def parse_reply(raw: bytes) -> tuple[str, bool]:
     if not isinstance(choices, list) or len(choices) != 1:
         raise _fail("expected one choice")
     choice = choices[0]
-    if not isinstance(choice, dict) or not set(choice) <= _CHOICE_KEYS:
+    if not isinstance(choice, dict) or not set(choice) <= _CHOICE_KEYS | _VLLM_CHOICE_KEYS:
+        raise _fail("invalid choice")
+    if any(choice.get(k) is not None and not (k == "stop_reason" and type(choice[k]) is int) for k in _VLLM_CHOICE_KEYS):
         raise _fail("invalid choice")
     if choice.get("index", 0) != 0 or type(choice.get("index", 0)) is not int:
         raise _fail("invalid choice index")

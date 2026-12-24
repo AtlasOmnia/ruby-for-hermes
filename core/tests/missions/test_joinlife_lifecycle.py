@@ -14,6 +14,7 @@ from pathlib import Path
 
 import pytest
 
+from child_env import privacy_gaps
 from conftest import REPO
 from test_joinlife_support import (BASELINE, HAS_HERMES, InstalledWorld, at, cron_jobs, handsctl, rubyctl)
 from test_reply_support import T0, ReplyWorld
@@ -117,9 +118,9 @@ def test_installed_payloads_are_complete_isolated_and_default_off(tmp_path):
     assert r.returncode == 0, r.stdout + r.stderr
     doc = json.loads((hands / "workspace" / "hands.json").read_text())
     assert {k: v for k, v in doc.items() if k != "missions"} == cfg
-    assert oct((hands / "workspace" / "hands.json").stat().st_mode & 0o777) == "0o600"
+    assert privacy_gaps(hands / "workspace" / "hands.json", 0o600) == []
     area = hands / "workspace" / "queue" / "missions"
-    assert all(oct((area / d).stat().st_mode & 0o777) == "0o700" for d in ("", "bindings", "revocations", "receipts"))
+    assert [privacy_gaps(area / d, 0o700) for d in ("", "bindings", "revocations", "receipts")] == [[]] * 4
     assert sorted(p.name for p in (hands / "workspace" / "queue" / "grants").iterdir()) == ["used", "voided"]
     assert handsctl(hh, "verify").returncode == 0
     r = handsctl(hh, "status")
@@ -179,6 +180,7 @@ def test_uninstall_refuses_until_the_revocation_reaches_hands_then_revokes_and_a
     profile = w.base / "profiles" / "ruby"
     jobs_before = cron_jobs(profile)
     rev = w.root / "missions" / "revocations"
+    w.conn.close()                                    # Ruby is stopped: Windows refuses to archive a store in use
     os.rename(rev, rev.with_name("revocations-away"))
     r = _ruby_now(w.base, tmp_path, "uninstall", now=at(3))
     assert r.returncode == 2 and "could not be revoked at Hands; nothing was changed" in r.stdout, r.stdout

@@ -3,6 +3,19 @@
 All notable changes to Ruby for Hermes are listed here. Releases cover both components in this repository; each
 component also keeps its own version.
 
+## Beta 11.12 source preview — open items, overnight ideas and more platforms
+
+Use Ruby and the feedback plugin 0.21.12 with Controls 0.11.12. See the [update guide](docs/USER-GUIDE.md#beta-1112-changes).
+
+- Issue [#34](https://github.com/AtlasOmnia/ruby-for-hermes/issues/34): preferences, routines, facts about people and energy notes no longer use up the 50 places for open items. They stay in what Ruby has learned about you.
+- Issue [#35](https://github.com/AtlasOmnia/ruby-for-hermes/issues/35): a full overnight queue leaves room. When there are more than 50 open items, those due today come first, then overdue ones, and up to 10 places are kept for items added since the queue was made.
+- Issue [#36](https://github.com/AtlasOmnia/ruby-for-hermes/issues/36): an item found in your conversations that has no due date is no longer brought up 30 days after you said it. Check-ins and the daily messages see the day you said it. If you later write plainly that it's done or no longer wanted ("The plumber is booked"), the conversation scan closes it. The model suggests that and code checks it. The check is strict: it recognises only short, plain English statements, so many items you've finished stay open until you answer a check-in or the 30 days end. Scan prompt version `extract-v5`.
+- Issue [#27](https://github.com/AtlasOmnia/ruby-for-hermes/issues/27): Ruby can send you at most one overnight idea a day. It's off by default, and you can't turn it on until you've reviewed at least 20 ideas from a span of at least 14 nights and marked at least 70% useful. Your **Never tell me about** topics apply. If your reviews drop below that, sending pauses.
+- Issue [#3](https://github.com/AtlasOmnia/ruby-for-hermes/issues/3): the morning brief and midday check are asked to state their point, such as two payments due and not enough money for both. A line that only says "check back later" in one of the wordings Ruby knows is replaced by the item and its due day, or left out, and items it didn't name no longer count as mentioned. Ruby Controls says **Not enough found**, with what to do, when a Mission didn't find enough material.
+- Issue [#19](https://github.com/AtlasOmnia/ruby-for-hermes/issues/19): Ruby can now read replies from vLLM; before, it refused every one. The local model recipes were run against real Ollama, LM Studio and vLLM servers, including regular check-ins and the overnight dream, and there is a recipe for vLLM. See [what was run](docs/LOCAL-INFERENCE.md#what-was-run-against-real-servers).
+- Issue [#18](https://github.com/AtlasOmnia/ruby-for-hermes/issues/18): the test suite now runs outside a sandbox on macOS, x64 Linux and Windows 11 with a Hermes checkout. The [contributor guide](CONTRIBUTING.md) says what the test environment needs.
+- Tested with invented data in throwaway profiles.
+
 ## Beta 11.11 source preview — undo and due days
 
 Use Ruby and the feedback plugin 0.21.11 with Controls 0.11.11. See the [update guide](docs/USER-GUIDE.md#beta-1111-changes).

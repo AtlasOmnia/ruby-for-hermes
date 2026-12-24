@@ -19,7 +19,10 @@ def _windows_launcher(tmp: Path) -> Path:
     product and the fake. Build ``imsg.exe`` the way pip builds console scripts instead: distlib's console launcher (a
     real PE executable) + ``#!"<python>"`` + a zip whose ``__main__`` runs ``fake_imsg.py``. The product still starts
     it with ``subprocess.Popen([imsg_bin, "rpc", ...])`` and no shell; the launcher passes the arguments through."""
-    from pip._vendor.distlib.scripts import ScriptMaker, enquote_executable
+    try:
+        from distlib.scripts import ScriptMaker, enquote_executable          # Hermes' own test dependency on Windows
+    except ImportError:
+        from pip._vendor.distlib.scripts import ScriptMaker, enquote_executable
     src = tmp / "imsg-src"
     src.mkdir(exist_ok=True)
     (src / "imsg").write_text(f"#!python\nimport runpy, sys\nsys.argv[0] = 'imsg'\n"

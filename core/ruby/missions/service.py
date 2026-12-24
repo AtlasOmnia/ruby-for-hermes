@@ -3,7 +3,8 @@
 ``command(data, op, payload, *, now) -> dict`` (``data`` = the Ruby workspace ``Path``, ``now`` aware).
 
 * ``summary`` ``{}`` -> ``{ok: true, revision, enabled, capabilities: {local_brief, local_drafts, deadline_check,
-  public_research: off|ask|auto}, missions: [{id, state, kind}], proposals: [{id, kind}]}``. Read-only.
+  public_research: off|ask|auto}, missions: [{id, state, kind}], proposals: [{id, kind}]}``. Read-only. A mission
+  whose state is ``failed`` also carries ``reason``, the engine's content-free code (issue #3).
 * ``configure`` ``{revision, enabled, capabilities: <complete map>}``: modes and enablement only. Lanes, caps,
   expiry, catalogs, events, retention and the disclosure are untouched; ``public_research`` above ``off`` needs a
   current exact disclosure recorded by the local CLI (``disclosure_required`` otherwise).
@@ -66,7 +67,8 @@ def summary(data, now: datetime | None = None) -> dict:
     st = engine.status(Path(data))
     if st.get("ledger") == "refused":
         return _deny("ledger_" + str(st.get("reason")))
-    missions = [{"id": m["mission_id"], "state": m["status"], "kind": m["recipe"]}
+    missions = [{"id": m["mission_id"], "state": m["status"], "kind": m["recipe"],
+                 **({"reason": m["reason"]} if m["status"] == "failed" else {})}
                 for m in st.get("missions", [])][-MAX_LISTED:]
     proposals = [{"id": p["id"], "kind": p["kind"]} for p in feedback.proposals(Path(data))][:MAX_LISTED]
     out = {"ok": True, "revision": doc["revision"] if doc else 0, "enabled": bool(doc and doc["enabled"]),

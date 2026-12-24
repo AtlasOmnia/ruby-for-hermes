@@ -78,6 +78,7 @@ def _zoneinfo(tmp_path):
     return zi
 
 
+@pytest.mark.skipif(os.name == "nt", reason="POSIX zone files: Windows has no /etc/localtime")
 def test_probe_P3_a_two_level_localtime_chain_names_the_zone(tmp_path):
     """review2-rest probes/test_r2_rest_probe.py::test_probe_P3 'two-level chain', with the promised answer."""
     zi = _zoneinfo(tmp_path)
@@ -90,6 +91,7 @@ def test_probe_P3_a_two_level_localtime_chain_names_the_zone(tmp_path):
     assert "This computer is on Europe/Oslo." in line and "Berlin" not in line
 
 
+@pytest.mark.skipif(os.name == "nt", reason="POSIX zone files: Windows has no /etc/localtime")
 def test_a_relative_three_level_chain_stops_at_the_first_zoneinfo_path(tmp_path):
     zi = _zoneinfo(tmp_path)
     a, b = tmp_path / "a", tmp_path / "b"

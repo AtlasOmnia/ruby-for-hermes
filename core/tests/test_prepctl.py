@@ -15,6 +15,7 @@ from pathlib import Path
 
 import pytest
 
+from child_env import privacy_gaps
 from conftest import REPO
 
 WORKER_FILES = ("scripts/ruby_prep.py", "ruby/prep/__init__.py", "ruby/prep/worker.py", "ruby/prep/adapters.py")
@@ -209,7 +210,9 @@ def test_install_prints_the_exact_resume_command_with_the_job_id(checkout, tmp_p
     result = ctl(checkout, home, "install")
     assert result.returncode == 0, result.stdout + result.stderr
     (job,) = jobs_at(home)
-    assert f"HERMES_HOME={profile_at(home).resolve()} hermes cron resume {job['id']}" in result.stdout
+    where, resume = profile_at(home).resolve(), f"hermes cron resume {job['id']}"
+    shown = f'cmd /c "set HERMES_HOME={where}&& {resume}"' if os.name == "nt" else f"HERMES_HOME={where} {resume}"
+    assert shown in result.stdout
 
 
 def test_install_activate_is_the_explicit_opt_in_for_an_active_job(checkout, tmp_path):
@@ -436,7 +439,7 @@ def test_install_creates_the_prep_queue_ruby_reads_and_verify_checks_it(checkout
     queue = profile_at(home) / "workspace" / "queue"
     for name in QUEUE_DIRS:
         d = queue / name
-        assert d.is_dir() and not d.is_symlink() and (d.stat().st_mode & 0o777) == 0o700, name
+        assert d.is_dir() and not d.is_symlink() and privacy_gaps(d, 0o700) == [], name
     ruby_data = home / "profiles" / "ruby" / "workspace"
     assert pc.queue_root(ruby_data) == queue and pc.installed(ruby_data) is True
     assert ctl(checkout, home, "verify").returncode == 0

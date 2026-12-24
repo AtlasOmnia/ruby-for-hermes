@@ -76,7 +76,7 @@ def main() -> int:
 
     if op == "summary":
         doc = {"ok": True, "revision": st["revision"], "enabled": st["enabled"], "capabilities": st["capabilities"],
-               "missions": [{"id": m["id"], "state": m["state"], "kind": m["kind"]} for m in st["missions"]],
+               "missions": [{k: m[k] for k in ("id", "state", "kind", "reason") if k in m} for m in st["missions"]],
                "proposals": [{"id": q["id"], "kind": q["kind"]} for q in st["proposals"]]}
         if mode == "leak":
             doc["title"] = "SECRET-TITLE Acme Expo with Dana"

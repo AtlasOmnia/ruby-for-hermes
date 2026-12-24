@@ -1,5 +1,11 @@
 # Changelog
 
+## Beta 11.12 source preview (0.11.12)
+
+- **Overnight ideas** has a switch, **Send me one idea a day** (issue [#27](https://github.com/AtlasOmnia/ruby-for-hermes/issues/27)). It's off, and it stays locked until your reviews meet the bar. New route `POST /prep/offers` (addendum `ruby-controls/v5-prep-offers`).
+- A Mission that didn't find enough material says **Not enough found** and what to do, instead of **Failed** (issue [#3](https://github.com/AtlasOmnia/ruby-for-hermes/issues/3)).
+- The backend's list of trusted Ruby files matches Ruby 0.21.12. Use with Ruby and feedback plugin 0.21.12.
+
 ## Beta 11.11 source preview (0.11.11)
 
 - No change to the page. The backend's list of trusted Ruby files matches Ruby 0.21.11. Use with Ruby and feedback plugin 0.21.11.

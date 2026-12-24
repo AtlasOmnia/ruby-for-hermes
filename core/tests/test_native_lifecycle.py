@@ -23,6 +23,7 @@ from pathlib import Path
 
 import pytest
 
+from child_env import child_env, link_dir, privacy_gaps
 from conftest import REPO
 
 AGENT = Path(os.environ.get("HERMES_AGENT_DIR", Path.home() / ".hermes" / "hermes-agent"))
@@ -69,7 +70,7 @@ def _world(tmp_path: Path, *, tick: str | None = "active") -> Path:
     with open(scripts / "ruby" / "native_targets.py", "a", encoding="utf-8") as fh:
         fh.write(ELIGIBLE_FIXTURE)
     # The cron-spawned script finds Hermes where an installed Ruby does: <root>/hermes-agent (ideas.cron_api).
-    (root / "hermes-agent").symlink_to(AGENT)
+    link_dir(root / "hermes-agent", AGENT)
     if tick:
         _py(tmp_path, profile, f"""
             from cron import jobs as cj
@@ -100,7 +101,7 @@ def _py(tmp_path: Path, profile: Path, code: str, **extra) -> dict:
     env = {"PATH": "/usr/bin:/bin", "HOME": str(Path(os.path.realpath(tmp_path)) / "h"), "TMPDIR": str(tmp_path),
            "HERMES_HOME": str(profile), "PYTHONDONTWRITEBYTECODE": "1", "RUBY_NO_NETWORK": "1",
            "HERMES_DISABLE_LAZY_INSTALLS": "1", "RUBY_NOW": NOW, **extra}
-    r = subprocess.run(argv, capture_output=True, text=True, timeout=300, cwd=str(tmp_path), env=env)
+    r = subprocess.run(argv, capture_output=True, text=True, timeout=300, cwd=str(tmp_path), env=child_env(env))
     assert r.returncode == 0, r.stdout[-4000:] + r.stderr[-4000:]
     return json.loads(r.stdout.strip().splitlines()[-1])
 
@@ -354,9 +355,7 @@ def test_select_pins_one_job_holds_legacy_messages_and_routes(tmp_path):
         r = nj().route(DATA)
         stale = call(nj().select, DATA, "telegram", code_of(before, "telegram"))
         out({"before": before, "res": res, "after": after, "jobs": mine, "route": [r.platform, r.fingerprint,
-             r.current(), r.transport] if r else None, "stale": stale, "tree": tree(),
-             "modes": {n: oct(os.stat(DATA / n).st_mode & 0o777) for n in ("native-notices.json",
-                                                                           "native-notices.lock")}})
+             r.current(), r.transport] if r else None, "stale": stale, "tree": tree()})
     """)
     assert out["res"] == {"ok": None}
     after = out["after"]
@@ -371,7 +370,8 @@ def test_select_pins_one_job_holds_legacy_messages_and_routes(tmp_path):
     platform, fp, current, transport = out["route"]
     assert (platform, current, transport) == ("telegram", True, "native:telegram") and TG not in fp
     assert "messages-disconnected" in out["tree"]
-    assert out["modes"] == {"native-notices.json": "0o600", "native-notices.lock": "0o600"}
+    for name in ("native-notices.json", "native-notices.lock"):
+        assert privacy_gaps(profile / "workspace" / name, 0o600) == []
     state = _state(profile)
     assert state["generation"] == 1 and state["selection"]["platform"] == "telegram"
     assert state["selection"]["job_id"] == job["id"] and state["pending"] is None
@@ -558,7 +558,8 @@ def test_duplicate_notice_job_fails_closed(tmp_path):
     assert out["sel"] == {"error": "duplicate_job"}
 
 
-@pytest.mark.parametrize("damage", ["mode", "link", "garbage"])
+@pytest.mark.parametrize("damage", [
+    pytest.param("mode", marks=pytest.mark.skipif(os.name == "nt", reason="POSIX mode bits")), "link", "garbage"])
 def test_unsafe_or_damaged_state_is_invalid_and_never_routes(tmp_path, damage):
     profile = _world(tmp_path)
     _py(tmp_path, profile, """
@@ -863,7 +864,7 @@ def test_rubyctl_notices_resume(tmp_path):
         env = {"PATH": "/usr/bin:/bin", "HOME": str(home.parent), "TMPDIR": str(tmp_path), "RUBY_NOW": NOW,
                "HERMES_AGENT_DIR": str(AGENT), "PYTHONDONTWRITEBYTECODE": "1", "HERMES_DISABLE_LAZY_INSTALLS": "1"}
         r = subprocess.run([sys.executable, str(REPO / "rubyctl.py"), "notices", *args, "--hermes-home", str(home)],
-                           input=stdin, capture_output=True, text=True, timeout=120, cwd=str(tmp_path), env=env)
+                           input=stdin, capture_output=True, text=True, timeout=120, cwd=str(tmp_path), env=child_env(env))
         return r.returncode, r.stdout, r.stderr
     rc, text, err = ctl("status")
     line = next((ln for ln in text.splitlines() if ln.startswith("resume: ")), "")
@@ -919,7 +920,7 @@ def test_crash_after_create_is_invalid_then_disconnect_recovers_own_job(tmp_path
            "HERMES_DISABLE_LAZY_INSTALLS": "1", "RUBY_NOW": NOW}
     if SANDBOX.exists():
         argv = [str(SANDBOX), "-p", NO_REMOTE] + argv
-    crashed = subprocess.run(argv, capture_output=True, text=True, timeout=300, cwd=str(tmp_path), env=env)
+    crashed = subprocess.run(argv, capture_output=True, text=True, timeout=300, cwd=str(tmp_path), env=child_env(env))
     assert crashed.returncode == 9, crashed.stderr[-3000:]
     out = _py(tmp_path, profile, """
         st = status()
@@ -945,8 +946,10 @@ def test_notice_script_is_pinned_and_refuses_foreign_launches(tmp_path):
     for argv, extra in (([str(script)], {}), ([str(script), "x"], {}),
                         ([str(script)], {"HERMES_HOME": str(profile.parent)})):
         r = subprocess.run([sys.executable, *argv], capture_output=True, text=True, timeout=120,
-                           env={**env, **extra}, cwd=str(tmp_path))
+                           env=child_env({**env, **extra}), cwd=str(tmp_path))
         assert (r.returncode, r.stdout, r.stderr) == (0, "", "")
     assert not (profile / "workspace" / "ruby.db").exists()            # never creates the store
-    mode = stat.S_IMODE(script.stat().st_mode)
-    assert mode & 0o022 == 0
+    if os.name == "nt":
+        assert privacy_gaps(script, 0o600) == []
+    else:
+        assert stat.S_IMODE(script.stat().st_mode) & 0o022 == 0

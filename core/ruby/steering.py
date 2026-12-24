@@ -18,6 +18,8 @@ Rhythm (brief / midday / wrap) prompt, and only while the switch ``<workspace>/c
   UTF-8, carrying a control character (other than newline / tab), a secret (``ruby.secrets``) or a protected-record
   phrase (``goals.check_work_text`` against the recent tick snapshots, the same tripwire the Controls save uses);
   no store connection; any error.
+- One reader without a model (issue #27): ``ruby.prep_offers`` reads the page, whatever the switch says, only to leave out
+  an overnight idea about a "Never tell me about" topic.
 Never raises; returns fixed codes only (no page text) for telemetry and the Controls label.
 
 Learned procedures (``ruby.planning_learn``, learn logic): :func:`section` appends the owner-approved typed procedures

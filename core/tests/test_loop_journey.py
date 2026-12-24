@@ -269,6 +269,12 @@ def test_slot_audit_guard_refuses_network_and_processes():
     assert out.stdout.strip() == "blocked unexpected external operation"
 
 
+needs_history = pytest.mark.skipif(
+    subprocess.run(["git", "cat-file", "-e", run.BASE + "^{commit}"], cwd=run.CORE.parent, capture_output=True).returncode != 0,
+    reason=f"needs the repository history: commit {run.BASE[:7]} is not in this copy")
+
+
+@needs_history
 def test_base_core_reports_pending_candidate_modules():
     with tempfile.TemporaryDirectory() as scratch:
         missing = run.contract_gaps(run.base_core(scratch))
@@ -278,6 +284,7 @@ def test_base_core_reports_pending_candidate_modules():
 SUBSET = {"hotel_corroborated", "pause_resume", "revoke_reconsent", "later_reconsider_once", "silent_newsletter"}
 
 
+@needs_history
 def test_real_tick_subset_identical_inputs_no_side_effects():
     gaps = run.contract_gaps()
     if gaps:

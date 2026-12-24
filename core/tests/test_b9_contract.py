@@ -773,12 +773,12 @@ PROTECTED = {   # Beta 8 anchors; Beta 10.4 adds the TickTick gate in tick, stat
     "ruby/missions/permissions.py": "df21f3a1c2839609e2a0b7c3b9ecd9a862b728858ca4fdd0324f47e83d4f8797",
     "ruby/win_io.py": "8bf300ad51c41cb7ea85ee920a349e285e6fea7ec58363e2c8c14c2c4c47fb2d",
     "ruby/paths.py": "2bb616eea249977ac9f6afc111e22b065038999de6929d34182171ecb5b6d41b",
-    "ruby/tick.py": "092f691e7942f0b7f44392157b39bbfdbe8fb827f03f34114952af0074949013",
+    "ruby/tick.py": "f6c98c5a3c5c2d69b31e2fe5f4a6f921d5894cda7e8d0ea978c4bb80b409ccd8",
     "ruby/mission_bridge.py": "03f347762bfb2428adf6b87aca184774bdb4047b6a0bcc4a078dfefefb6624fd",
     "ruby/mission_issuer.py": "2ba5f63434318f61cc45555e9eef9caf23256244fa8aa3ba4a0d0fed3fa201e6",
     "ruby/missions/policy.py": "79b9fe12b29c482de1d47cdcd4aa2ef4e1fdeea45bd8d3c5c617e4ba9832a72f",
-    "../controls/dashboard/mission_trust.json": "73f4a054a1cd90d6d3bd1b852cec706ccfc8f92000cecc9d843ce55f5fbd025e",
-    "../controls/dashboard/plugin_api.py": "a4510297afaaabd63aa08a2435340974977593ac3ce7717e5dd17e2fb4838838",
+    "../controls/dashboard/mission_trust.json": "9097141b98fda883ca9643c7715aa63a11d8838153accf7a424aa4b93ec8d70b",
+    "../controls/dashboard/plugin_api.py": "438289a5c71031075707e53f7f341b5ff943109c44ee5352740c2327c29eae35",
     "tests/test_hands_isolation.py": "98dd9bfb0c5d01c05db76582c1be6662314bc8e75ba2ba106c69b31e008ba7f1",
 }
 

@@ -3,7 +3,7 @@
 Each JSON block is written as ``router.json`` into a temporary data dir and read back with ``router.load_config``,
 then a ``Router`` is built from it and polled once through an injected loopback transport that lists the example's
 model id (``GET /v1/models``, the only availability call the opt-in client makes). The guide must keep a recipe for
-Ollama and for LM Studio. Synthetic only: no socket is opened and no real server was involved.
+Ollama, LM Studio and vLLM. Synthetic only: no socket is opened here.
 """
 from __future__ import annotations
 
@@ -17,7 +17,7 @@ from ruby import router
 
 GUIDE = REPO.parent / "docs" / "LOCAL-INFERENCE.md"
 pytestmark = pytest.mark.skipif(not GUIDE.is_file(), reason="docs/LOCAL-INFERENCE.md is not part of this checkout")
-RUNTIMES = {"Ollama": 11434, "LM Studio": 1234}   # each server's default local port
+RUNTIMES = {"Ollama": 11434, "LM Studio": 1234, "vLLM": 8000}   # each server's default local port
 
 
 def examples() -> list[tuple[str, dict]]:
