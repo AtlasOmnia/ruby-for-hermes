@@ -1,5 +1,9 @@
 # Changelog
 
+## Beta 11.13 source preview (0.11.13)
+
+- TickTick can be turned on when the Hermes dashboard runs on a Python without Hermes' packages. No change to the page. The backend's list of trusted Ruby files matches Ruby 0.21.13. Use with Ruby and feedback plugin 0.21.13.
+
 ## Beta 11.12 source preview (0.11.12)
 
 - **Overnight ideas** has a switch, **Send me one idea a day** (issue [#27](https://github.com/AtlasOmnia/ruby-for-hermes/issues/27)). It's off, and it stays locked until your reviews meet the bar. New route `POST /prep/offers` (addendum `ruby-controls/v5-prep-offers`).

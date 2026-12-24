@@ -62,13 +62,13 @@ def _local(server):
     _require(not (home / "workspace").is_symlink())
     if os.getenv("RUBY_DATA"):
         _require(Path(os.environ["RUBY_DATA"]).resolve() == home / "workspace")
+    from ruby import yamlcompat
     path = home / "config.yaml"
     _require(path.is_file() and not path.is_symlink())
-    import yaml
     with path.open("rb") as source:
         data = source.read(_LIMIT + 1)
     _require(len(data) <= _LIMIT)
-    _entry(yaml.safe_load(data)["mcp_servers"], server)
+    _entry(yamlcompat.safe_load(data)["mcp_servers"], server)
     return home
 
 
@@ -117,8 +117,10 @@ def read_today(server: str) -> dict | list:
         home = _local(server)
         _require(os.getenv("RUBY_NO_NETWORK") != "1")
         env = {k: v for k, v in os.environ.items() if k in {
-            "HOME", "USERPROFILE", "SYSTEMROOT", "SystemRoot", "TEMP", "TMP", "TMPDIR", "DEVELOPER_DIR",
+            "HOME", "USERPROFILE", "LOCALAPPDATA", "SYSTEMROOT", "SystemRoot", "TEMP", "TMP", "TMPDIR", "DEVELOPER_DIR",
             "HERMES_HOME", "HERMES_AGENT_DIR", "HERMES_SAFE_MODE", "HERMES_SAFE_WORKER", "RUBY_DATA"}}
+        from ruby import paths
+        env["HERMES_AGENT_DIR"] = str(paths.hermes_agent_dir())   # the child imports Hermes from here
         env["HERMES_DISABLE_LAZY_INSTALLS"] = "1"
         result = subprocess.run([sys.executable, "-I", "-B", str(Path(__file__).resolve()), server,
                                  _authorization(home, server)],
@@ -269,8 +271,15 @@ if __name__ == "__main__":
     logging.disable(logging.CRITICAL)
     output = sys.stdout.buffer
     sys.stdout = sys.stderr
-    agent = Path(os.getenv("HERMES_AGENT_DIR") or Path.home() / ".hermes/hermes-agent")
+    agent = Path(os.environ["HERMES_AGENT_DIR"])      # set by read_today
     _require(agent.is_absolute() and (agent / "hermes_constants.py").is_file())
     sys.path.insert(0, str(agent))
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    from ruby import paths
+    # A bare Python (Hermes' Windows scheduler hands its packages over in PYTHONPATH, which -I drops).
+    # Nothing to attach (Hermes without its own venv): its packages are this Python's, or the imports below fail.
+    try:
+        paths.attach_hermes_packages(agent)
+    except Exception:
+        pass
     output.write(_encode(asyncio.run(asyncio.wait_for(_fetch(sys.argv[1], sys.argv[2]), timeout=14))))

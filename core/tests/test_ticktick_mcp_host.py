@@ -150,3 +150,66 @@ def test_real_mcp(profile, monkeypatch, mode):
         params = requests[-1]["params"]
         assert params.pop("_meta", {}) == {}  # SDK 2 sends an empty protocol envelope
         assert params == {"name": TOOL, "arguments": {}}
+
+
+# The child up to its first network step, with everything it imports from Hermes and its packages.
+IMPORTS = r"""
+import asyncio, runpy, sys
+sys.argv.pop(0)
+import zoneinfo
+bare = set(sys.path)
+class ZoneInfo(zoneinfo.ZoneInfo):      # Windows: no zones until Hermes' packages (tzdata) are there
+    def __new__(cls, key):
+        if set(sys.path) == bare or not any('site-packages' in p for p in set(sys.path) - bare):
+            raise zoneinfo.ZoneInfoNotFoundError(key)
+        return super().__new__(cls, key)
+zoneinfo.ZoneInfo = ZoneInfo
+def run(waiting):
+    waiting.close()
+    import httpx2, mcp, tools.mcp.auth.coordinator, hermes_cli.config
+    return ['loaded', sys.prefix == sys.base_prefix]
+asyncio.run = run
+runpy.run_path(sys.argv[0], run_name='__main__')
+"""
+
+
+def test_the_child_finds_hermes_packages_on_a_bare_python(profile, monkeypatch):
+    """Hermes' Windows scheduler runs scripts on the base Python and hands its packages over in PYTHONPATH, which the
+    isolated child (``-I``) ignores."""
+    monkeypatch.setenv("HERMES_AGENT_DIR", str(AGENT))
+    monkeypatch.setenv("DEVELOPER_DIR", str(profile.parent / "missing"))
+    monkeypatch.setattr(tt, "_local", lambda server: profile.parent)
+    monkeypatch.setattr(tt, "_authorization", lambda home, server: "x")
+    monkeypatch.setattr(tt.sys, "executable", sys._base_executable)
+    run = subprocess.run
+    monkeypatch.setattr(subprocess, "run", lambda c, **kw: run([*c[:3], "-c", IMPORTS, *c[3:]], **kw))
+    assert tt.read_today("my-tasks") == ["loaded", True]
+
+
+def test_the_config_is_read_without_pyyaml(profile, monkeypatch):
+    """Hermes' core install has ``ruamel.yaml`` but not PyYAML."""
+    pytest.importorskip("ruamel.yaml")
+    put(profile)
+    assert tt.configured("my-tasks")
+    monkeypatch.setitem(sys.modules, "yaml", None)
+    assert tt.configured("my-tasks")
+
+
+@pytest.mark.parametrize("attach", [lambda agent: False, lambda agent: 1 / 0], ids=["none", "broken"])
+def test_the_child_goes_on_when_there_is_nothing_to_attach(monkeypatch, capfdbinary, attach):
+    """A Hermes installed without its own venv: its packages are this Python's. Missing ones fail on import anyway."""
+    import asyncio
+    import runpy
+    from ruby import paths
+    monkeypatch.setenv("HERMES_AGENT_DIR", str(AGENT))
+    monkeypatch.setattr(sys, "path", list(sys.path))
+    monkeypatch.setattr(sys, "argv", ["x", "my-tasks", "p"])
+    monkeypatch.setattr(sys, "stdout", sys.stdout)
+    monkeypatch.setattr(paths, "attach_hermes_packages", attach)
+    monkeypatch.setattr(asyncio, "run", lambda waiting: waiting.close() or ["read"])
+    try:
+        runpy.run_path(tt.__file__, run_name="__main__")
+    finally:
+        import logging
+        logging.disable(logging.NOTSET)
+    assert b"read" in capfdbinary.readouterr().out

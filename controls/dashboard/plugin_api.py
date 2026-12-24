@@ -73,7 +73,7 @@ from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
 
 PLUGIN = "ruby-controls"
-VERSION = "0.11.12"
+VERSION = "0.11.13"
 TARGET_PROFILE = "ruby"
 CONTRACT_SHA256 = "7dba94251eb79c33b64de85c9c7dba54f56924c51529f4368aee613f52fe17e1"
 CONTRACT_V2_SHA256 = "6e9b545151059e375b4d131c5a5f4a2471de33e4deb633dc30fd58102920378c"
@@ -241,14 +241,16 @@ def _public(scope: dict) -> dict:
 
 def _hermes_agent_dir() -> dict:
     """``{"HERMES_AGENT_DIR": <live Hermes checkout>}`` for Ruby's v5 entry, whose Ideas engine imports Hermes' cron
-    store API from the checkout that runs this dashboard (and Ruby's jobs). Located from the documented public module
+    store API from the checkout that runs this dashboard (and Ruby's jobs); the TickTick switch reads Hermes' settings with its packages. Located from the documented public module
     ``hermes_constants`` (its file only; nothing private is imported). Empty when the layout is not recognised: the
     engine then uses its own default and fails safe (no scheduler, no capabilities)."""
     try:
         import hermes_constants
         repo = Path(hermes_constants.__file__).resolve().parent
         if (repo / "cron" / "jobs.py").is_file():
-            return {"HERMES_AGENT_DIR": str(repo)}
+            # Windows: Hermes finds the packages it selected through the user's own folders (POSIX asks the system).
+            user = {k: _env_dir(os.environ.get(k)) for k in (("LOCALAPPDATA", "USERPROFILE") if _WINDOWS else ())}
+            return {"HERMES_AGENT_DIR": str(repo), **{k: v for k, v in user.items() if v}}
     except Exception:  # noqa: BLE001
         pass
     return {}
@@ -1987,7 +1989,7 @@ PROVIDER_ENDPOINT_MAX = 300
 # Ruby's provider_setup service and its whole static import closure (model_binding for the model permission check).
 # Regenerate after any change to one of these files in Ruby core: sha256 of each file, exactly as committed (LF).
 PROVIDER_TRUST = {
-    "ruby/__init__.py": "cd2ebab278b27ba56985e3cf5b66251c96199f6ed80edc8fff075d9e5c63ef99",
+    "ruby/__init__.py": "01f858cbe99d0302b813db104fef3e6f25dd6b2ce4e24fafbc1d7c489146d187",
     "ruby/almanac_setup.py": "e0d5777bf788aae005bede12ed620a4061dc261388dcf6cf5e625d58d3d72e57",
     "ruby/collectors/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
     "ruby/collectors/almanac.py": "95b1191399f86fc3cdd3a3eab4480ea24b3bf5183986eb53e97cbe2a4ffe9308",
@@ -2001,7 +2003,7 @@ PROVIDER_TRUST = {
     "ruby/missions/permissions.py": "df21f3a1c2839609e2a0b7c3b9ecd9a862b728858ca4fdd0324f47e83d4f8797",
     "ruby/model_binding.py": "2715c8082433a5a6f86f02d8d85224f382dd572ae71369b2dccfe250dd8a6bc2",
     "ruby/native_offers.py": "1741049c189eb6ac41238f9994d6d44d58c91a90123da16f526f1a5504a15013",
-    "ruby/paths.py": "2bb616eea249977ac9f6afc111e22b065038999de6929d34182171ecb5b6d41b",
+    "ruby/paths.py": "69b577e85cf3fd3726f2ffbba73ee76ec3d1259cd62eca6eeb1c10145eefc63c",
     "ruby/planning_firewall.py": "2aa2726b30ee6db1a4106cbd416a7bbddb52662a605aeb211d0c3bb88d43c3f9",
     "ruby/provider_choices.py": "905d54282535271870297b19b9bdef5aea5853ff0037bf42f525a9a59480057c",
     "ruby/provider_setup.py": "28dc6e8e0d558e21263c542f98e61d31c082cf5d00e8092fc8f9cc4aedd42c5e",
@@ -2312,7 +2314,7 @@ HOST_ENTRY = "ruby/hermes_host.py"
 # The module-level import closure of ``ruby.hermes_host`` at the reviewed core (sha256 of each file, LF). Regenerate
 # with every Ruby core change to one of these files, together with ``PROVIDER_TRUST``.
 HOST_TRUST = {
-    "ruby/__init__.py": "cd2ebab278b27ba56985e3cf5b66251c96199f6ed80edc8fff075d9e5c63ef99",
+    "ruby/__init__.py": "01f858cbe99d0302b813db104fef3e6f25dd6b2ce4e24fafbc1d7c489146d187",
     "ruby/collectors/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
     "ruby/collectors/base.py": "d42bba4ed4b08767e875214a4468fd1af7169d89af96f8e56ff6b46620ce3ce7",
     "ruby/collectors/config.py": "46fed222df5e44e7ad8d3832a053e7f343b12eb0a3bfc823d334143d7ca42fee",
@@ -2325,7 +2327,7 @@ HOST_TRUST = {
     "ruby/missions/permissions.py": "df21f3a1c2839609e2a0b7c3b9ecd9a862b728858ca4fdd0324f47e83d4f8797",
     "ruby/model_binding.py": "2715c8082433a5a6f86f02d8d85224f382dd572ae71369b2dccfe250dd8a6bc2",
     "ruby/native_offers.py": "1741049c189eb6ac41238f9994d6d44d58c91a90123da16f526f1a5504a15013",
-    "ruby/paths.py": "2bb616eea249977ac9f6afc111e22b065038999de6929d34182171ecb5b6d41b",
+    "ruby/paths.py": "69b577e85cf3fd3726f2ffbba73ee76ec3d1259cd62eca6eeb1c10145eefc63c",
     "ruby/planning_dates.py": "2155c0f9d7dd2ed3d0051621c2e3cd36f55cb4bffc2f71d64a4c4e7113e66e1c",
     "ruby/planning_firewall.py": "2aa2726b30ee6db1a4106cbd416a7bbddb52662a605aeb211d0c3bb88d43c3f9",
     "ruby/provider_choices.py": "905d54282535271870297b19b9bdef5aea5853ff0037bf42f525a9a59480057c",
@@ -2913,10 +2915,10 @@ NOTICES_TRUST: dict[str, str] = {
     "ruby/schedule_evidence.py": "7ea8547a0b907bc9b844e91505d8f801a6e4605ff9a34c44c80185c228abc9a1",
     "ruby/am_dates.py": "600bdcec2a38177d23d3d328eed651e1c9bdd8eb6d3b496f4a39064c42d9a7b6",
     "ruby/am_reconcile.py": "d7d8dfae5ac83f9a746fc6e91bafc71a213fc11532413aa38265d80ea726d26a",
-    "ruby/__init__.py": "cd2ebab278b27ba56985e3cf5b66251c96199f6ed80edc8fff075d9e5c63ef99",
+    "ruby/__init__.py": "01f858cbe99d0302b813db104fef3e6f25dd6b2ce4e24fafbc1d7c489146d187",
     "ruby/acting.py": "03b53b8102383d8e293c18a9beb4c97ee28d9b1296cffe82f255eea75009a628",
     "ruby/actions.py": "4916310c84cad1c62d49f6b2f07580b8a5626f3051600058e834ad3237e5e2c4",
-    "ruby/asks.py": "22a08fb8afd5ed62735679fb4b4cd3fb339cc19dac484c7015436bc73da4e10f",
+    "ruby/asks.py": "16f25ca535fa17d221a05f427ea0722f8734868bf96204eb5cd1d81cdabcd775",
     "ruby/backlog.py": "dd5b26ef9810a592218a0dbe84159ce9e846aded5bf921731dd4b454b471daed",
     "ruby/caps.py": "fd4e1e24d41d774e6764bd21032f5282a1bc989b7ddebd60b665d8d3e66876f0",
     "ruby/changes.py": "54914467f25012b191f891e030927fee198e1ef06504d320c03dff29b8faf332",
@@ -2931,7 +2933,7 @@ NOTICES_TRUST: dict[str, str] = {
     "ruby/collectors/connector_tasks.py": "4811546445d4c9d7a48de831c2bd0863790cb493a78ad3858e67c7ca065abba0",
     "ruby/collectors/gmail.py": "43a5728c8ced8c6f315da9dcf4af06a105a9dcbcea2cd131667a565741fab45f",
     "ruby/collectors/google_calendar.py": "f21c0d71cc394b83678a621f0da5177d75969d38028c0d8b54af872f1dc70a10",
-    "ruby/collectors/hosted_read.py": "26e7f024940b4c74d907d2fc6d87c78b57f94d45f0a3f39e17ac32845c2dbe2a",
+    "ruby/collectors/hosted_read.py": "5e32458323e553810caaa16fa166578e4085bb8e19c362c42c8d49f1b35595d9",
     "ruby/collectors/http.py": "4b88af3086665230809083688dc507d8316b65d6fc0ad06dd819cd2381af7510",
     "ruby/collectors/mail.py": "a67578d4fb836a14254ab8db6ce2316fef3af16b7884ae87ff3926c298a31dac",
     "ruby/collectors/mailbody.py": "68aa7be9b994fe81c54c3ede809d25127b2c6e3b200226e89024de29163e2e76",
@@ -2974,7 +2976,7 @@ NOTICES_TRUST: dict[str, str] = {
     "ruby/hold_lock.py": "45141aa152dcd3fea923b7e40f81a6040e1e8d9b63ddc5c5245bc13691efd206",
     "ruby/host_relay.py": "063706c4a09be943960cba562d0b8a4eb4bbb036612dff9c99d6b8529f219c12",
     "ruby/hours.py": "6c5c97834de4ea09c670e0dd435404fd92502470451329bf8888ec3c009a0e8f",
-    "ruby/ideas.py": "dd72c1e78bbde11f8c9ec18039523a4f5564d0158f68147b7ad078cc7e25aa97",
+    "ruby/ideas.py": "89e54f45a3a07f01c98af01389a5430153ac2f1105ba043f9917fe326dd64543",
     "ruby/imsgcore/__init__.py": "8a6df0ce5cd7920f5c083b5ffccb1b7453cb4a7d4c2058a6df320c0321e37aa3",
     "ruby/imsgcore/config.py": "bf506bc6855f92b19a62c132b21ede47f51d5f25404e62a99c42bf76c4d661cd",
     "ruby/imsgcore/ledger.py": "a6cb50cbdcd5e89d6b9bb5ee3b84f1992dcb9c16c443adb74d01fb85a50043e3",
@@ -3008,7 +3010,7 @@ NOTICES_TRUST: dict[str, str] = {
     "ruby/outage.py": "3edb36399443d41429b91013990292553fd42ff5490f089cdbb68996b57761e5",
     "ruby/outbound_http.py": "b1952013155d4efcabb6a0befb0c321cd41b4a0c1c8e56990e32840e1debd989",
     "ruby/outcomes.py": "78677ac58cef4708ecca6bd4cb68e0138fbc0a2e5718a5015e42036c4844afda",
-    "ruby/paths.py": "2bb616eea249977ac9f6afc111e22b065038999de6929d34182171ecb5b6d41b",
+    "ruby/paths.py": "69b577e85cf3fd3726f2ffbba73ee76ec3d1259cd62eca6eeb1c10145eefc63c",
     "ruby/patterns.py": "912d088038cb550e4a508ff48e74872ef29f3c8f023bf6e6b85a0d3a7b1084fb",
     "ruby/phone.py": "2fec5b9e4c4ecbfecb23470da051605f64c3967237b7ec1a3450a119afa9a5b9",
     "ruby/planning_boundary.py": "ae45631e51f4e4db0a27bc5024ddc4786fbdb0f8866ba7c9435019846c73bc40",
@@ -3060,7 +3062,7 @@ NOTICES_TRUST: dict[str, str] = {
     "ruby/prep/heartbeat.py": "8b51b6c2800ebb55c6561bb4710c93d91670ab4463e4535542d8cc7d19de7c62",
     "ruby/channel_feedback.py": "b18c3a77ebf78df87b77123d5a8193d45f53f87269b74915b8ad2bac35fb8a68",
     "ruby/feedback.py": "5f106ea21628c7da1ec57d3641a482f00549154ba1f8f30e2fb1fbb891d7957f",
-    "ruby/ticktick_mcp.py": "3cf4bec32d4a1f7c44d58186d253bf24453e49bb0d6803727beb348566e70ccc",
+    "ruby/ticktick_mcp.py": "873d1fc419f3e83d569402d1c3e74b560b25257bda5ce7de3ef2f1425955cdf7",
     "ruby/ticktick_payload.py": "d22a3df959fc039cd6cd0f03548bc2d576445bf76261c80e0ee5397a99fa5ae8",
     "ruby/ticktick_setup.py": "a36e93cccfc3e7e94b52884ced520b881c1d54471d9a75da6dfa08da2ae67958",
     "ruby/context_input.py": "ec0eeaadef11a7a8a9a74d2230f4900026a7929d21fdd97ca5d9d0e954fffe90",
@@ -3428,7 +3430,7 @@ async def output_feedback(request: Request):
 
 # Offline developer preview. Independent snapshots: never load the other engine.
 PERSONAL_PREVIEW_TRUST = {
-    "ruby/__init__.py": "cd2ebab278b27ba56985e3cf5b66251c96199f6ed80edc8fff075d9e5c63ef99",
+    "ruby/__init__.py": "01f858cbe99d0302b813db104fef3e6f25dd6b2ce4e24fafbc1d7c489146d187",
     "ruby/preview_controls.py": "7bad7a1105fc6fd938458b070ea60b247eeb0041a76e7eb88b89187512fde5ca",
     "ruby/win_io.py": "8bf300ad51c41cb7ea85ee920a349e285e6fea7ec58363e2c8c14c2c4c47fb2d",
     "ruby/missions/__init__.py": "a357ffc544ad410724c9c3879e0f3deb4328a0fc80e9979d96f80a60852ef71f",
@@ -3436,7 +3438,7 @@ PERSONAL_PREVIEW_TRUST = {
     "ruby/personal.py": "c2167e294a20265869afec53e63d5c65df1d3676a0b1ee8d6ece8944a85257b5",
 }
 COMMUNITY_PREVIEW_TRUST = {
-    "ruby/__init__.py": "cd2ebab278b27ba56985e3cf5b66251c96199f6ed80edc8fff075d9e5c63ef99",
+    "ruby/__init__.py": "01f858cbe99d0302b813db104fef3e6f25dd6b2ce4e24fafbc1d7c489146d187",
     "ruby/preview_controls.py": "7bad7a1105fc6fd938458b070ea60b247eeb0041a76e7eb88b89187512fde5ca",
     "ruby/win_io.py": "8bf300ad51c41cb7ea85ee920a349e285e6fea7ec58363e2c8c14c2c4c47fb2d",
     "ruby/missions/__init__.py": "a357ffc544ad410724c9c3879e0f3deb4328a0fc80e9979d96f80a60852ef71f",
@@ -3559,7 +3561,7 @@ async def _preview_change(doc):
 
 # Practice has its own complete stdlib-only closure. No agent imports, provider pins or mission trust fallback.
 WATCH_TRUST = {
-    "ruby/__init__.py": "cd2ebab278b27ba56985e3cf5b66251c96199f6ed80edc8fff075d9e5c63ef99",
+    "ruby/__init__.py": "01f858cbe99d0302b813db104fef3e6f25dd6b2ce4e24fafbc1d7c489146d187",
     "ruby/responsibilities.py": "09d3850afe5e4b6530bb0db3ecaaf2ddaabc0b41eb566a5298cb452237f448c3",
     "ruby/watch_health.py": "bf5d814b54af86f4c49ba782f974bf5590c4fb8d3554c85030279ab4ff35d71d",
     "ruby/watch_controls.py": "bb9ef2a5b94a5569364c42dcaded96042f1fb1b62ca7f7fc369ffe910c0c3bbf",
@@ -3651,12 +3653,12 @@ async def practice_change(request: Request):
 TICKTICK_TRUST = {
     "ruby/deadline_evidence.py": "f2b88201b0a6c85b1559aec7bb1fef6d16fed3af8c7cfb0186f6a7832e784ce4",
     "ruby/schedule_evidence.py": "7ea8547a0b907bc9b844e91505d8f801a6e4605ff9a34c44c80185c228abc9a1",
-    "ruby/__init__.py": "cd2ebab278b27ba56985e3cf5b66251c96199f6ed80edc8fff075d9e5c63ef99",
+    "ruby/__init__.py": "01f858cbe99d0302b813db104fef3e6f25dd6b2ce4e24fafbc1d7c489146d187",
     "ruby/acting.py": "03b53b8102383d8e293c18a9beb4c97ee28d9b1296cffe82f255eea75009a628",
     "ruby/actions.py": "4916310c84cad1c62d49f6b2f07580b8a5626f3051600058e834ad3237e5e2c4",
     "ruby/am_dates.py": "600bdcec2a38177d23d3d328eed651e1c9bdd8eb6d3b496f4a39064c42d9a7b6",
     "ruby/am_reconcile.py": "d7d8dfae5ac83f9a746fc6e91bafc71a213fc11532413aa38265d80ea726d26a",
-    "ruby/asks.py": "22a08fb8afd5ed62735679fb4b4cd3fb339cc19dac484c7015436bc73da4e10f",
+    "ruby/asks.py": "16f25ca535fa17d221a05f427ea0722f8734868bf96204eb5cd1d81cdabcd775",
     "ruby/backlog.py": "dd5b26ef9810a592218a0dbe84159ce9e846aded5bf921731dd4b454b471daed",
     "ruby/caps.py": "fd4e1e24d41d774e6764bd21032f5282a1bc989b7ddebd60b665d8d3e66876f0",
     "ruby/changes.py": "54914467f25012b191f891e030927fee198e1ef06504d320c03dff29b8faf332",
@@ -3671,7 +3673,7 @@ TICKTICK_TRUST = {
     "ruby/collectors/connector_tasks.py": "4811546445d4c9d7a48de831c2bd0863790cb493a78ad3858e67c7ca065abba0",
     "ruby/collectors/gmail.py": "43a5728c8ced8c6f315da9dcf4af06a105a9dcbcea2cd131667a565741fab45f",
     "ruby/collectors/google_calendar.py": "f21c0d71cc394b83678a621f0da5177d75969d38028c0d8b54af872f1dc70a10",
-    "ruby/collectors/hosted_read.py": "26e7f024940b4c74d907d2fc6d87c78b57f94d45f0a3f39e17ac32845c2dbe2a",
+    "ruby/collectors/hosted_read.py": "5e32458323e553810caaa16fa166578e4085bb8e19c362c42c8d49f1b35595d9",
     "ruby/collectors/http.py": "4b88af3086665230809083688dc507d8316b65d6fc0ad06dd819cd2381af7510",
     "ruby/collectors/mail.py": "a67578d4fb836a14254ab8db6ce2316fef3af16b7884ae87ff3926c298a31dac",
     "ruby/collectors/mailbody.py": "68aa7be9b994fe81c54c3ede809d25127b2c6e3b200226e89024de29163e2e76",
@@ -3714,7 +3716,7 @@ TICKTICK_TRUST = {
     "ruby/hold_lock.py": "45141aa152dcd3fea923b7e40f81a6040e1e8d9b63ddc5c5245bc13691efd206",
     "ruby/host_relay.py": "063706c4a09be943960cba562d0b8a4eb4bbb036612dff9c99d6b8529f219c12",
     "ruby/hours.py": "6c5c97834de4ea09c670e0dd435404fd92502470451329bf8888ec3c009a0e8f",
-    "ruby/ideas.py": "dd72c1e78bbde11f8c9ec18039523a4f5564d0158f68147b7ad078cc7e25aa97",
+    "ruby/ideas.py": "89e54f45a3a07f01c98af01389a5430153ac2f1105ba043f9917fe326dd64543",
     "ruby/imsgcore/__init__.py": "8a6df0ce5cd7920f5c083b5ffccb1b7453cb4a7d4c2058a6df320c0321e37aa3",
     "ruby/imsgcore/config.py": "bf506bc6855f92b19a62c132b21ede47f51d5f25404e62a99c42bf76c4d661cd",
     "ruby/imsgcore/ledger.py": "a6cb50cbdcd5e89d6b9bb5ee3b84f1992dcb9c16c443adb74d01fb85a50043e3",
@@ -3746,7 +3748,7 @@ TICKTICK_TRUST = {
     "ruby/outage.py": "3edb36399443d41429b91013990292553fd42ff5490f089cdbb68996b57761e5",
     "ruby/outbound_http.py": "b1952013155d4efcabb6a0befb0c321cd41b4a0c1c8e56990e32840e1debd989",
     "ruby/outcomes.py": "78677ac58cef4708ecca6bd4cb68e0138fbc0a2e5718a5015e42036c4844afda",
-    "ruby/paths.py": "2bb616eea249977ac9f6afc111e22b065038999de6929d34182171ecb5b6d41b",
+    "ruby/paths.py": "69b577e85cf3fd3726f2ffbba73ee76ec3d1259cd62eca6eeb1c10145eefc63c",
     "ruby/patterns.py": "912d088038cb550e4a508ff48e74872ef29f3c8f023bf6e6b85a0d3a7b1084fb",
     "ruby/phone.py": "2fec5b9e4c4ecbfecb23470da051605f64c3967237b7ec1a3450a119afa9a5b9",
     "ruby/planning_boundary.py": "ae45631e51f4e4db0a27bc5024ddc4786fbdb0f8866ba7c9435019846c73bc40",
@@ -3784,7 +3786,7 @@ TICKTICK_TRUST = {
     "ruby/task_sources.py": "18bca24bc1225c4820b2ad305c70c4ce2063c1f4d751b3e2ff1398501df3d0ef",
     "ruby/threads.py": "8ddaac092825be6651fc09c2d953066532ca08ae49c4340ab5d70af4341f2411",
     "ruby/tick.py": "f6c98c5a3c5c2d69b31e2fe5f4a6f921d5894cda7e8d0ea978c4bb80b409ccd8",
-    "ruby/ticktick_mcp.py": "3cf4bec32d4a1f7c44d58186d253bf24453e49bb0d6803727beb348566e70ccc",
+    "ruby/ticktick_mcp.py": "873d1fc419f3e83d569402d1c3e74b560b25257bda5ce7de3ef2f1425955cdf7",
     "ruby/ticktick_payload.py": "d22a3df959fc039cd6cd0f03548bc2d576445bf76261c80e0ee5397a99fa5ae8",
     "ruby/ticktick_setup.py": "a36e93cccfc3e7e94b52884ced520b881c1d54471d9a75da6dfa08da2ae67958",
     "ruby/validate.py": "919d10e98020b10c32d4a7dbc6b6da5a97e3023dc1ed89d61ffd08c08aa0f774",
@@ -3817,9 +3819,20 @@ TICKTICK_TRUST = {
 }
 STATUS.update({"ticktick_unavailable": 503})
 _TICKTICK_DRIVER = """
-import json, os, sys
+import contextlib, json, os, sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent))
+try:
+    # A bare Python (the dashboard's own) has none of the packages the Hermes settings are read with, and on Windows no
+    # time zones either. Before anything else of Ruby; without Hermes, turning the selection off must still work.
+    # The answer is this child's only output, so whatever Hermes or a package prints while loading goes to stderr.
+    from ruby import paths
+    with contextlib.redirect_stdout(sys.stderr):
+        agent = paths.hermes_agent_dir()
+        sys.path.append(str(agent))
+        paths.attach_hermes_packages(agent)
+except (Exception, SystemExit):
+    pass
 from ruby import ticktick_setup
 workspace = Path(os.environ['HERMES_HOME']) / 'workspace'
 change = json.load(sys.stdin)
@@ -3856,6 +3869,7 @@ def _ticktick_call(home, change=None):
     env = _child_env(home)
     if bad or not files or env is None:
         return failure
+    env.update(_hermes_agent_dir())
     snap = _mission_snapshot(home, {**files, "ticktick.py": _TICKTICK_DRIVER.encode()}, prefix="rc-ticktick-")
     if snap is None:
         return failure

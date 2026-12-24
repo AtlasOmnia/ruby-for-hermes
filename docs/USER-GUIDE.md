@@ -9,7 +9,7 @@ helps decide whether to check in. Ruby then applies your quiet hours, privacy an
 A new install is in **practice mode** with every scheduled job paused: Ruby prepares messages and stores them instead of
 sending them. Choosing Max does not turn on live messages.
 
-This guide describes the current version, **Beta 11.12** (Ruby and its feedback plugin 0.21.12, Ruby Controls 0.11.12). Keep
+This guide describes the current version, **Beta 11.13** (Ruby and its feedback plugin 0.21.13, Ruby Controls 0.11.13). Keep
 those versions together.
 
 | I want to… | Go to |
@@ -72,9 +72,9 @@ Look for **SMOKE OK**. The test prepares a sample morning brief and checks how R
 ## Set up Ruby on macOS
 
 You need macOS, a working Hermes install and Python 3.11 or newer. `rubyctl.py` runs under Hermes' own Python (by
-default `~/.hermes/hermes-agent/venv/bin/python`) because it uses Hermes' cron store API and PyYAML; set
+default `~/.hermes/hermes-agent/venv/bin/python`) because it uses Hermes' cron store API and its YAML reader (PyYAML or `ruamel.yaml`); set
 `HERMES_AGENT_DIR` if Hermes lives somewhere else. The Ruby runtime itself uses the standard library; look-up-only
-questions to other profiles also need that PyYAML (see [core/README.md](../core/README.md)). A model, a messaging
+questions to other profiles also need that YAML reader (see [core/README.md](../core/README.md)). A model, a messaging
 channel and your sources are needed only when you go beyond practice; see
 [what this beta's tests don't cover](#not-covered-by-this-betas-tests) first.
 
@@ -95,6 +95,7 @@ channel and your sources are needed only when you go beyond practice; see
 <a name="levels-suggestions-and-web-lookups"></a>
 <a name="update"></a>
 <a name="after-updating"></a>
+<a name="beta-1113-changes"></a>
 <a name="beta-1112-changes"></a>
 <a name="beta-1111-changes"></a>
 <a name="beta-1110-changes"></a>

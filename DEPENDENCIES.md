@@ -1,4 +1,4 @@
-# Dependencies, third-party material and provenance (Ruby for Hermes Beta 11.12 source preview: beta on macOS and Linux, practice preview on Windows)
+# Dependencies, third-party material and provenance (Ruby for Hermes Beta 11.13 source preview: beta on macOS and Linux, practice preview on Windows)
 
 Status: prepared from an offline, read-only inspection of this tree. It is not legal advice. Licence values come from
 the locally installed package metadata of one host. Ruby does not pin those versions, and nothing here was checked
@@ -26,8 +26,8 @@ online. Values marked (*) come from general knowledge and still need confirmatio
 
 | Package | Observed version | Declared licence | Where | Required? |
 |---|---|---|---|---|
-| PyYAML | 6.0.3 | MIT | `core/ruby/asks.py`, `core/ruby/questions.py`, `core/rubyctl.py`, `core/ruby/ticktick_mcp.py` | Yes, for asks and the CLI |
-| ruamel.yaml | 0.18.17 | MIT | `core/ruby/yamlcompat.py` | Optional (used only when PyYAML is missing) |
+| PyYAML | 6.0.3 | MIT | `core/ruby/asks.py`, `core/ruby/questions.py`, `core/rubyctl.py`, `core/ruby/ticktick_mcp.py` | No: `ruamel.yaml` is used when it is missing |
+| ruamel.yaml | 0.18.17 | MIT | `core/ruby/yamlcompat.py` | Yes, when PyYAML is missing |
 | mcp | 2.0.0 | MIT | `core/ruby/ticktick_mcp.py` | Only for the optional TickTick connection |
 | httpx2 | 2.7.0 | BSD-3-Clause | `core/ruby/ticktick_mcp.py` | Only for the optional TickTick connection |
 | psutil | 7.2.2 | BSD-3-Clause | `core/ruby/ideas.py` | Optional (ImportError fallback) |
@@ -36,8 +36,8 @@ online. Values marked (*) come from general knowledge and still need confirmatio
 | Uvicorn | 0.41.0 | BSD-3-Clause | `controls/scripts/harness/serve.py` | Development harness only |
 | pytest | 9.1.1 | MIT | tests | Tests only |
 
-The CLI, asks and the Telegram configuration fallback use PyYAML from Hermes. The optional TickTick connection runs
-Hermes' own MCP client (`mcp`, `httpx2`) and PyYAML under Hermes' Python. See `core/README.md`.
+The CLI, asks and the Telegram configuration fallback use PyYAML or `ruamel.yaml` from Hermes. The optional TickTick connection runs
+Hermes' own MCP client (`mcp`, `httpx2`) under Hermes' Python. See `core/README.md`.
 
 The web-lookup worker (`ruby-prep` profile) uses no web package of its own. It calls Hermes' own `web_search_tool`
 and `web_extract_tool` (`tools/web_tools.py` in Hermes),

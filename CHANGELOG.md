@@ -3,6 +3,17 @@
 All notable changes to Ruby for Hermes are listed here. Releases cover both components in this repository; each
 component also keeps its own version.
 
+## Beta 11.13 source preview — TickTick on Windows, and finding Hermes
+
+Use Ruby and the feedback plugin 0.21.13 with Controls 0.11.13. See the [update guide](docs/USER-GUIDE.md#beta-1113-changes).
+
+- **TickTick on Windows:** scheduled checks can now read it. Before, its reader looked for Hermes only in `~/.hermes/hermes-agent` and couldn't load Hermes' packages when the scheduler started it, so TickTick always showed as unavailable. It needs Hermes 1.0.0 or later.
+- **Turning TickTick on in Ruby Controls** now works when the Hermes dashboard runs on a Python without Hermes' packages, as current Hermes installs do. Before, Controls answered that TickTick was unavailable, on a Mac too.
+- **Finding Hermes:** TickTick, routines and the Gmail, Google Calendar and Todoist readers that go through Hermes now also look in the standard Windows folder (`%LOCALAPPDATA%\hermes`) and, on Linux, around the running Python, as in the Hermes container. `HERMES_AGENT_DIR` still comes first. The usual Mac and Linux install works as before.
+- **TickTick without PyYAML:** newer Hermes installs may not include PyYAML, and Ruby then showed TickTick as not set up. It now also reads the settings with `ruamel.yaml`, which Hermes includes.
+- **`handsctl.py`** now uses the same default Hermes folder as `rubyctl.py`, so its commands work without `--hermes-home` on Windows and in the container.
+- Checked on a Windows 11 PC, started the way Hermes' scheduler starts Ruby: turning TickTick on and off in the Controls backend, and a whole TickTick read against a pretend server. No real account was used on Windows, and the container layout was checked only with made-up folders.
+
 ## Beta 11.12 source preview — open items, overnight ideas and more platforms
 
 Use Ruby and the feedback plugin 0.21.12 with Controls 0.11.12. See the [update guide](docs/USER-GUIDE.md#beta-1112-changes).

@@ -361,12 +361,12 @@ def _run(tool: str, args: dict, wait: float):
 
 
 def _agent_dir() -> Path:
-    return Path(os.environ.get("HERMES_AGENT_DIR") or (Path.home() / ".hermes" / "hermes-agent"))
+    return paths.hermes_agent_dir()
 
 
 def _host():
-    """``(handle_function_call, collect_data_use)`` from the installed Hermes (``HERMES_AGENT_DIR`` or
-    ``~/.hermes/hermes-agent``, first on ``sys.path`` as :func:`ruby.ideas.cron_api` does)."""
+    """``(handle_function_call, collect_data_use)`` from the installed Hermes
+    (:func:`ruby.paths.hermes_agent_dir`, first on ``sys.path`` as :func:`ruby.ideas.cron_api` does)."""
     root = logging.getLogger()
     if not root.handlers:   # Hermes logs warnings; never let them reach this process's stderr
         root.addHandler(logging.NullHandler())

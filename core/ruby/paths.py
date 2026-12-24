@@ -17,8 +17,10 @@ the stamp written by rubyctl (:func:`set_mode` / :func:`install_config`: ``mode_
 """
 from __future__ import annotations
 
+import importlib.util
 import json
 import os
+import sys
 import tempfile
 from datetime import date, datetime
 from pathlib import Path
@@ -70,6 +72,81 @@ def data_dir() -> Path:
 def profile_home(d: Path | None = None) -> Path:
     """The Hermes profile home that owns the data dir (its ``.env`` holds the bot token)."""
     return Path(d if d is not None else data_dir()).expanduser().parent
+
+
+def _platform() -> str:
+    return sys.platform
+
+
+def _module_dir() -> Path | None:
+    """The folder of an importable ``hermes_constants`` (found, never imported here), or None."""
+    try:
+        spec = importlib.util.find_spec("hermes_constants")
+    except Exception:  # noqa: BLE001 -- a foreign import finder may raise anything
+        return None
+    return Path(spec.origin).parent if spec is not None and spec.has_location and spec.origin else None
+
+
+def _is_agent_dir(p: Path | None) -> bool:
+    try:
+        return p is not None and p.is_absolute() and (p / "hermes_constants.py").is_file()
+    except OSError:      # a folder this account may not look into
+        return False
+
+
+def hermes_agent_dir() -> Path:
+    """The installed Hermes, whose own code the hosted readers, TickTick and the Ideas engine import.
+
+    ``HERMES_AGENT_DIR`` when set, always. Else the first of these that holds ``hermes_constants.py``: ``hermes-agent``
+    in the platform's default Hermes home (Windows ``%LOCALAPPDATA%\\hermes``, elsewhere ``~/.hermes``; with
+    ``HERMES_DATA_DIR_SUFFIX`` first, then without); ``hermes-agent`` in the root of the profile ``HERMES_HOME`` names;
+    on Linux the checkout around the running Python (the container: ``/opt/hermes/.venv``), as rubyctl does; an
+    importable ``hermes_constants``. With none of them, the default folder: the caller's own check then reports Hermes
+    as unavailable."""
+    env = os.environ.get("HERMES_AGENT_DIR", "").strip()
+    if env:
+        return Path(env)
+    if _platform() == "win32":
+        local = os.environ.get("LOCALAPPDATA", "").strip()
+        base, name = (Path(local) if local else Path.home() / "AppData" / "Local"), "hermes"
+    else:
+        base, name = Path.home(), ".hermes"
+    usual = base / name / "hermes-agent"
+    found = [base / (name + os.environ.get("HERMES_DATA_DIR_SUFFIX", "")) / "hermes-agent", usual]
+    home = os.environ.get("HERMES_HOME", "").strip()
+    if home and Path(home).expanduser().parent.name == "profiles":
+        found.append(Path(home).expanduser().parent.parent / "hermes-agent")
+    if _platform() == "linux":
+        found.append(Path(sys.prefix).parent)
+    for p in found:
+        if _is_agent_dir(p):
+            return p
+    p = _module_dir()
+    return p if _is_agent_dir(p) else usual
+
+
+_ATTACHED: list = []
+
+
+def attach_hermes_packages(agent: Path) -> bool:
+    """Give a bare interpreter (``sys.prefix == sys.base_prefix``) the packages Hermes needs; it carries none itself.
+    Attaches the dependency environment Hermes selected for this checkout (``pm.environments.selected_venv``, the one
+    its cron runs profile scripts on) the way Hermes' own ``pm/_venv_entry.py`` does: ``site.addsitedir`` of its
+    site-packages, and only when that environment's Python version is this interpreter's (never mix compiled
+    extensions; False then). A venv interpreter (the Hermes venv, a test environment) is used as it is. ``agent`` must
+    already be on ``sys.path``. Kept here because this module needs no time zone data: Windows has none of its own, so
+    modules that load a zone on import fail until these packages (``tzdata``) are attached."""
+    if sys.prefix != sys.base_prefix or _ATTACHED:
+        return True
+    import site
+    from pm.environments import selected_venv, site_packages, venv_python_version
+    venv = selected_venv(agent)
+    sp = site_packages(venv)
+    if venv_python_version(venv) != tuple(sys.version_info[:2]) or not sp.is_dir():
+        return False
+    site.addsitedir(str(sp))
+    _ATTACHED.append(str(sp))
+    return True
 
 
 def hold_path(d: Path) -> Path:

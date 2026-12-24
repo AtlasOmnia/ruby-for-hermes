@@ -14,7 +14,8 @@ Ruby for Hermes runs on Linux (tested on Debian 13 inside the Hermes Docker cont
   ```
 
 - **Agent checkout fallback**: if `<root>/hermes-agent` does not exist (as in the container layout where the checkout is `/opt/hermes` and the venv is `/opt/hermes/.venv`), `rubyctl.py` checks `$HERMES_AGENT_DIR` and then falls back to the running interpreter's `sys.prefix` parent or `cron` package location.
-- **Gmail, Google Calendar and TickTick**: Ruby's readers look for Hermes in `~/.hermes/hermes-agent`. If it is somewhere else, as in the container, set `HERMES_AGENT_DIR` to its folder in the environment that runs Ruby's jobs. This hasn't been tested in the container.
+- **Gmail, Google Calendar and TickTick**: Ruby's readers find the same Hermes by themselves, including the container layout. If yours is somewhere unusual, set `HERMES_AGENT_DIR` to its folder in the environment that runs Ruby's jobs. This hasn't been tested in a real container.
+- **Conversation scan and look-up questions**: both look for Hermes profiles in `~/.hermes`. In the container, set `hermes_root` in `scan.json` and `asks.json` to `/opt/data`. If `collectors.json` has a strict `firewall` block, also declare each `scan:<profile>` store there as `production`, or it is refused.
 - **YAML availability**: `rubyctl.py` and Ruby's YAML readers try PyYAML (`import yaml`) first and fall back to `ruamel.yaml` (`YAML(typ="safe")`) when PyYAML is absent from the venv. Verify one of them is importable:
 
   ```bash

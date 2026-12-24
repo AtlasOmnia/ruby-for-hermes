@@ -16,8 +16,8 @@ pull request. Security problems go through [SECURITY.md](SECURITY.md), not publi
 - **Never weaken a test to hide a failure.** Skips need a stated reason (for example "Hermes agent not present").
 - **Standard library only** at runtime in `core/` (`requires-python >= 3.11`), with the exceptions listed under
   "Dependencies" in [core/README.md](core/README.md). They all come from Hermes' own Python: `rubyctl.py` needs the
-  cron store API and PyYAML, look-up-only questions (`ruby/asks.py`) need PyYAML, and the Ideas engine needs Hermes'
-  cron module. Don't add another third-party import.
+  cron store API and a YAML reader (PyYAML or `ruamel.yaml`), look-up-only questions (`ruby/asks.py`) need that YAML
+  reader, and the Ideas engine needs Hermes' cron module. Don't add another third-party import.
 - **Lane names.** The protected work lane is `work` in code, settings and protocol, and `WORK` in labels. Keep the
   two components consistent.
 

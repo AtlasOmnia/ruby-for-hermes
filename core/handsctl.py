@@ -940,7 +940,7 @@ def hands_cmd(home: Path, rest: list[str], dry: bool, as_json: bool, force: bool
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("rest", nargs="*", help="install|upgrade|status|verify|uninstall")
-    parser.add_argument("--hermes-home", default=str(Path.home() / ".hermes"))
+    parser.add_argument("--hermes-home", default=str(rubyctl.default_hermes_home()))
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--json", dest="as_json", action="store_true")
     parser.add_argument("--force", action="store_true")

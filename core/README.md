@@ -1,6 +1,6 @@
 # Ruby
 
-A local-first, generic proactive assistant for Hermes (Beta 11.12 source preview, Ruby 0.21.12: beta on macOS and Linux, practice preview on Windows). On a schedule, deterministic
+A local-first, generic proactive assistant for Hermes (Beta 11.13 source preview, Ruby 0.21.13: beta on macOS and Linux, practice preview on Windows). On a schedule, deterministic
 code builds a situation snapshot (calendar, tasks, reminders, weather, travel time, bills, recent conversations with
 the user's other, optional assistants); a local model decides whether one short offer is worth sending now; Ruby
 sends it on its own Telegram bot (or iMessage, when bound) and learns from the user's emoji reactions.
@@ -11,9 +11,9 @@ Profile id: `ruby`. `requires-python >= 3.11`.
 them import Hermes modules where noted below.
 A few parts need what Hermes' own Python provides, so run Ruby under that interpreter:
 
-- PyYAML: `rubyctl.py` (it reads the profile's `config.yaml`); look-up-only questions to other profiles
-  (`ruby/asks.py`; without PyYAML every ask is refused); and the Telegram home-chat fallback in `ruby/questions.py`,
-  which reads `config.yaml` only when `.env` has no `TELEGRAM_HOME_CHANNEL` (without PyYAML there is no fallback).
+- PyYAML or `ruamel.yaml`: `rubyctl.py` (it reads the profile's `config.yaml`); look-up-only questions to other profiles
+  (`ruby/asks.py`; with neither, every ask is refused); and the Telegram home-chat fallback in `ruby/questions.py`,
+  which reads `config.yaml` only when `.env` has no `TELEGRAM_HOME_CHANNEL` (with neither, there is no fallback).
 - Hermes modules: the cron store API (`cron`) for `rubyctl.py` and the Ideas engine (`ruby/ideas.py`, which also
   uses `hermes_constants` and Hermes' `pm` dependency environment), and `hermes_constants` for the `ruby_feedback`
   plugin. Imported only where used: `hermes_cli`, `agent` and `tools` for the in-process host binding
@@ -22,7 +22,7 @@ A few parts need what Hermes' own Python provides, so run Ruby under that interp
 - `psutil`, optional: the Ideas engine uses it when present to detect a finished process, and otherwise falls back to
   `os.kill(pid, 0)`.
 - The optional TickTick connection (`ruby/ticktick_mcp.py`): Hermes' MCP client packages (`mcp`, `httpx2`),
-  Hermes' `tools.mcp` module and PyYAML. Without them the TickTick source reports itself unavailable.
+  Hermes' `tools.mcp` module, and PyYAML or `ruamel.yaml`. Without them the TickTick source reports itself unavailable.
 
 ## Safe by default: fresh install is practice mode
 

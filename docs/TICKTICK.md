@@ -1,6 +1,6 @@
 # TickTick for Ruby
 
-If “Pick up a prescription” is on today’s TickTick list, Ruby can read it during a scheduled check without a CSV export. Ruby does not create, complete, reschedule or delete tasks. This is not a two-way sync or a copy of your entire backlog. It doesn't work on [Windows](WINDOWS.md) yet.
+If “Pick up a prescription” is on today’s TickTick list, Ruby can read it during a scheduled check without a CSV export. Ruby does not create, complete, reschedule or delete tasks. This is not a two-way sync or a copy of your entire backlog. It needs Hermes 1.0.0 or later. On [Windows](WINDOWS.md) it has been tested only with a pretend TickTick server.
 
 ## Connect with Hermes
 
@@ -35,7 +35,7 @@ In **Ruby Controls → Setup → Connections**, choose TickTick, check the serve
 
 Ruby asks TickTick for its default **today** window. A failed read is not an empty task list. Check sign-in and tool permissions if the reader is unavailable. Turn the reader off in Connections to stop future collection; revoke authorization separately in TickTick to disconnect Hermes. Neither step erases earlier Ruby history.
 
-Use Hermes’ Python environment with MCP 2, httpx2, PyYAML and support for pinned OAuth scopes. The worker runs noninteractively in the `ruby` profile. If the token expires, renew it in Hermes; Ruby will not open a browser or contact a separate login endpoint during a scheduled check. An alias identifies the configured connection, not a guaranteed account identity. Disable the reader before switching accounts. Task titles and due dates can enter normal Ruby snapshots and planning; the settings file does not store credentials.
+Use Hermes’ Python environment with MCP 2, httpx2 and support for pinned OAuth scopes. The worker runs noninteractively in the `ruby` profile. If the token expires, renew it in Hermes; Ruby will not open a browser or contact a separate login endpoint during a scheduled check. An alias identifies the configured connection, not a guaranteed account identity. Disable the reader before switching accounts. Task titles and due dates can enter normal Ruby snapshots and planning; the settings file does not store credentials.
 
 **Preview limit:** Offline tests use synthetic data. A signed-in account and the exact response format returned to it have not been verified. Use the manual option below if your server returns an unsupported format.
 

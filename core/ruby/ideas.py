@@ -43,7 +43,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from . import hours, planning_drafts, schedule
+from . import hours, paths, planning_drafts, schedule
 from . import win_io
 from .win_io import fcntl  # POSIX module (None on Windows): the identity Hermes' cron.jobs must share
 
@@ -349,33 +349,18 @@ def load_results(data: Path) -> dict:
 # ---------------------------------------------------------------- Hermes cron (supported store API only)
 
 def _agent_dir() -> Path:
-    return Path(os.environ.get("HERMES_AGENT_DIR") or (Path.home() / ".hermes" / "hermes-agent"))
-
-
-_DEPS_ATTACHED: list = []
+    return paths.hermes_agent_dir()
 
 
 def _attach_dependency_env(agent: Path) -> None:
-    """A bare interpreter (``sys.prefix == sys.base_prefix``: the Hermes store Python the dashboard runs on, which the
-    Controls plugin starts Ruby's v5 entry with) carries none of Hermes' dependencies. Attach the dependency
-    environment Hermes selected for this checkout (``pm.environments.selected_venv``, the one its cron runs profile
-    scripts on) the way Hermes' own ``pm/_venv_entry.py`` does: ``site.addsitedir`` of its site-packages, and only when
-    that environment's Python version is this interpreter's (never mix compiled extensions). A venv interpreter (the
-    Hermes venv, a test environment) is used as it is."""
-    if sys.prefix != sys.base_prefix or _DEPS_ATTACHED:
-        return
-    import site
-    from pm.environments import selected_venv, site_packages, venv_python_version
-    venv = selected_venv(agent)
-    sp = site_packages(venv)
-    if venv_python_version(venv) != tuple(sys.version_info[:2]) or not sp.is_dir():
+    """Hermes' packages for a bare interpreter: the Hermes store Python the dashboard runs on, which the Controls
+    plugin starts Ruby's v5 entry with (:func:`ruby.paths.attach_hermes_packages`)."""
+    if not paths.attach_hermes_packages(agent):
         raise IdeasError("scheduler_unavailable")
-    site.addsitedir(str(sp))
-    _DEPS_ATTACHED.append(str(sp))
 
 
 def cron_api(home: Path):
-    """``cron.jobs`` from the installed Hermes (``HERMES_AGENT_DIR`` or ``~/.hermes/hermes-agent``). Needs Hermes'
+    """``cron.jobs`` from the installed Hermes (:func:`ruby.paths.hermes_agent_dir`). Needs Hermes'
     dependencies: the Hermes venv interpreter, or a bare interpreter plus the selected dependency environment (see
     :func:`_attach_dependency_env`). Every call into it runs inside ``use_cron_store(home)``."""
     try:

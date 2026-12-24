@@ -14,7 +14,7 @@ Ruby hasn’t paid the bill. It’s telling you what needs attention. A new inst
 
 **Tried Ruby?** [Leave quick feedback](https://github.com/AtlasOmnia/ruby-for-hermes/issues/new?template=1-quick-feedback.yml). It takes about a minute, every field is optional, and good or bad both help.
 
-**Current version: Beta 11.12 source preview.** Use Ruby and feedback plugin 0.21.12 with Controls 0.11.12, all from [`main`](https://github.com/AtlasOmnia/ruby-for-hermes/archive/refs/heads/main.zip). The files under Releases are older and no longer get fixes. [What changed in each version](CHANGELOG.md)
+**Current version: Beta 11.13 source preview.** Use Ruby and feedback plugin 0.21.13 with Controls 0.11.13, all from [`main`](https://github.com/AtlasOmnia/ruby-for-hermes/archive/refs/heads/main.zip). The files under Releases are older and no longer get fixes. [What changed in each version](CHANGELOG.md)
 
 <a name="new-in-beta-3"></a>
 
@@ -163,7 +163,7 @@ You don’t need a Mac or any Apple app for personal and business reminders. Mes
 
 | I want Ruby to… | My options | What to know |
 | --- | --- | --- |
-| See my tasks | [Todoist](docs/INTEGRATIONS.md#gmail-and-todoist), [TickTick](docs/TICKTICK.md) (not on Windows yet), [Hermes Kanban](docs/PROVIDERS.md) or Apple Reminders (Mac) | Use one at a time, and remove the others if you copy the example settings file. TickTick and Kanban are read-only. Kanban cards have no due dates and count as work, so without iMessage (Mac) Ruby can’t message you about them, and a card can hold back other reminders from the same check. Day plans and task changes need Todoist. |
+| See my tasks | [Todoist](docs/INTEGRATIONS.md#gmail-and-todoist), [TickTick](docs/TICKTICK.md), [Hermes Kanban](docs/PROVIDERS.md) or Apple Reminders (Mac) | Use one at a time, and remove the others if you copy the example settings file. TickTick and Kanban are read-only. Kanban cards have no due dates and count as work, so without iMessage (Mac) Ruby can’t message you about them, and a card can hold back other reminders from the same check. Day plans and task changes need Todoist. |
 | Plan around my calendar | [Google Calendar](docs/CONNECTORS.md) or Apple Calendar (Mac) | Google access is experimental and read-only, and [some accounts refuse every read](docs/CONNECTORS.md#if-google-reads-fail-with-data_use_restricted). Apple Calendar, Reminders and travel times need a Mac and [Almanac](https://github.com/AtlasOmnia/almanac), a separate app. Travel estimates can send locations to Apple Maps. |
 | Check email | [Gmail](docs/INTEGRATIONS.md#gmail-and-todoist) or Apple Mail (Mac) | The Gmail reader sees unread inbox subjects, not bodies. Its privacy category covers the whole account, so choose `work` for a mixed one. The Apple Mail reader covers the accounts set up in that app (Google accounts there haven’t been tested), and also reads message text unless you turn that off. |
 | Read notes, bills or weather | Obsidian, a local bills file, Open-Meteo or Apple Notes (Mac) | Set these in a [local file](core/config/collectors.example.json). Notes in folders you don’t map count as work. [How to write the bills file](docs/USER-GUIDE.md#keep-a-bills-file) |
@@ -192,7 +192,7 @@ Disconnecting stops Ruby using that choice. It never goes back to an older one b
 | Computer | What you can use | What to know |
 | --- | --- | --- |
 | Windows 11 | **Practice preview.** See a sample brief and simulated Telegram replies in the demo, and install Ruby in practice mode. | Live messages, real accounts and the Controls page haven’t been checked on Windows yet. Reading Hermes conversations, the action simulator and the private Google brief don’t work there. |
-| Linux or Docker | Every option under [What can I connect?](#what-can-i-connect) that isn’t marked (Mac). Reading your Hermes conversations needs [Linux 6.2 or newer](docs/LINUX.md#conversation-scan-and-live-stores). | Mail access and live messages haven’t been tested on Linux. If Hermes is in an unusual place, as in its container, some connections need [one extra setting](docs/LINUX.md#prerequisites). |
+| Linux or Docker | Every option under [What can I connect?](#what-can-i-connect) that isn’t marked (Mac). Reading your Hermes conversations needs [Linux 6.2 or newer](docs/LINUX.md#conversation-scan-and-live-stores). | Mail access and live messages haven’t been tested on Linux. In the Hermes container, reading your conversations and look-up questions need [one extra setting each](docs/LINUX.md#prerequisites). |
 | Mac | Everything in this README. | This is where Ruby gets the most use. See [what has been tested](#what-has-been-tested). |
 
 Apple Calendar, Reminders, Notes and Mail, travel times and iMessage need Ruby to run on a Mac. Everywhere else, use the other options under [What can I connect?](#what-can-i-connect)

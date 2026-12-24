@@ -241,7 +241,7 @@ def _profile_home(root: Path, target: str) -> Path:
 
 def _yaml():
     try:
-        import yaml  # Hermes' venv ships PyYAML; without it every ask is refused
+        import yaml  # or ruamel.yaml below; with neither, every ask is refused
         return yaml
     except ImportError:
         try:
