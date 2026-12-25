@@ -2,8 +2,9 @@
 
 Ruby's mission job calls :func:`step` at each fire. A step is first recorded as claimed, which uses up one check, then
 worked out, then saved only if nothing has changed: the claim, the revision the person started, HOLD, STOP, hours and
-the stop date. A killed step is taken again after its lease and costs another check. Nothing here decides by elapsed
-time how many checks are left, so a clock change gives none back.
+the stop date. A killed step is taken again after its lease and costs another check. A step is taken only when the
+checks left can still end in a result. Nothing here decides by elapsed time how many checks are left, so a clock change
+gives none back.
 """
 from __future__ import annotations
 
@@ -43,7 +44,8 @@ def _claim(conn, data, now):
                  "WHERE state = 'active' AND consent_at <= ?", (at, _stopped_at(data)))
     # ``next_wake`` is the place in the queue, not a time to wait for: a clock set back must not strand the work.
     for row in conn.execute("SELECT * FROM assignments WHERE state = 'active' ORDER BY next_wake, id").fetchall():
-        if lifecycle.past_stop(row, now) or lifecycle.checks_used(conn, row["id"]) >= row["max_checks"]:
+        needed = lifecycle.steps_left(row["step"], lifecycle.needs(row, json.loads(row["quotes"])))
+        if lifecycle.past_stop(row, now) or lifecycle.checks_used(conn, row["id"]) + needed > row["max_checks"]:
             continue
         if conn.execute("SELECT 1 FROM assignment_steps WHERE assignment_id = ? AND revision = ? AND state = 'claimed' "
                         "AND claimed_at <= ? AND lease_until > ?", (row["id"], row["revision"], at, at)).fetchone():

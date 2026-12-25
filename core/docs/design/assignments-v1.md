@@ -12,7 +12,8 @@ there is nothing to start.
 `currency`, `budget`, `deadline`, `stop_on`, `max_checks`, `quotes` (JSON, only the newest version of each), `step`,
 `consent_at` (the last start, answer or revised quote), `next_wake`, `created_at`, `updated_at`.
 A quote is `id, vendor, revision, as_of, currency, goods, delivery_fee, tax, delivers_by`. Amounts are decimal strings
-with two places. `null` means the quote does not state it; it is never zero.
+with two places. `null` means the quote does not state it; it is never zero. Each quote has its own `currency`, as the
+person entered it. Ruby never changes it; only an `answer` or `revise` with a new version does.
 
 | op | from | to | fields |
 |---|---|---|---|
@@ -28,8 +29,12 @@ with two places. `null` means the quote does not state it; it is never zero.
 - `stop_on` is the last day Ruby may work on it, by this computer's date. After it, `start`, `answer` and
   `revise` are refused (`past_stop`).
 - `max_checks` (2 to 100) is a total for the whole comparison, not a daily allowance. A check is one scheduled step, also
-  one that was killed or whose result was dropped. At the limit, `start` and `answer` are refused (`limit_reached`), and `revise`
-  already with fewer than the two checks it needs.
+  one that was killed or whose result was dropped.
+- A result takes 1 more check when `step` is `compare`, 2 when it is `terms`, and 3 when it is `terms` and the quotes leave
+  something to ask for (`steps_left`): Ruby reads them, asks, reads the answer and compares. With fewer left, `start`,
+  `answer` and `revise` are refused (`limit_reached`), judged on the quotes as they would be saved, and no scheduled step
+  is taken. So a partial answer needs 3 and a complete one 2. `create` refuses a lower `max_checks` (`invalid:max_checks`).
+- A comparison saved earlier with too low a limit stays readable. It can be cancelled, and while active also revised.
 - Pausing, closing or cancelling twice changes nothing. A pause or cancel is never refused for an old revision.
 - At most 20 comparisons that are not over (`closed`, `cancelled`).
 
@@ -70,5 +75,6 @@ switch has no effect.
 
 **Controls.** `GET /assignments` and `POST /assignments` (`target_profile`, `op` and the fields above) both answer
 `{ok, items, scheduled}`, or `{ok: false, code}`. `scheduled` says whether the mission job is registered as on. Items add
-`past_stop`, `checks_used`, `result` (or null) and, while waiting, `needs` (`quote`, `field`). Ruby runs from the bytes pinned in `ASSIGNMENTS_TRUST`. `needs_assignments` is an
+`past_stop`, `checks_used`, `checks_needed` (the fewest further checks until a result; when waiting, after a complete
+answer; no meaning once compared or over), `result` (or null) and, while waiting, `needs` (`quote`, `field`). Ruby runs from the bytes pinned in `ASSIGNMENTS_TRUST`. `needs_assignments` is an
 older Ruby and hides the card. `assignments_unavailable` after a POST means the outcome is not known: read again.

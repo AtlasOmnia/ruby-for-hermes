@@ -18,7 +18,7 @@ import sqlite3
 OPEN_MAX = 20       # comparisons that are not over
 LIST_MAX = 50
 QUOTES = (2, 10)
-CHECKS = (2, 100)   # one scheduled step each; reading the terms and comparing are two
+CHECKS = (2, 100)   # one scheduled step each; ``steps_left`` says how many a result still takes
 BUSY_S = 5
 OVER = ("closed", "cancelled")
 DDL = """CREATE TABLE IF NOT EXISTS assignments (
@@ -129,6 +129,12 @@ def needs(row, quotes):
             + [k for k in (*AMOUNTS, "delivers_by") if q[k] is None]]
 
 
+def steps_left(step, missing):
+    """The fewest checks that can still end in a result. Comparing is one, reading the quotes before it another. When
+    something is missing, Ruby reads twice: once to ask for it and once with the answer."""
+    return 1 if step == "compare" else 3 if missing else 2
+
+
 def checks_used(conn, key):
     """Counted from the record of steps: a total, so no date or clock change gives any back."""
     return conn.execute("SELECT count(*) FROM assignment_steps WHERE assignment_id = ?", (key,)).fetchone()[0]
@@ -176,6 +182,7 @@ def items(conn, now):
             **{k: r[k] for k in ("id", "revision", "state", "title", "currency", "budget", "deadline", "stop_on",
                                  "max_checks", "created_at", "updated_at")},
             "quotes": quotes, "past_stop": past_stop(r, now), "checks_used": checks_used(conn, r["id"]),
+            "checks_needed": steps_left(r["step"], r["state"] != "waiting" and needs(r, quotes)),
             "needs": needs(r, quotes) if r["state"] == "waiting" else [], "result": _result(conn, r),
             "goal": None if r["goal_id"] is None else {
                 "id": r["goal_id"], "state": "linked" if _goal_exists(conn, r["goal_id"]) else "missing"}})
@@ -193,6 +200,7 @@ def _create(conn, now, f):
     _need(isinstance(f["quotes"], list) and QUOTES[0] <= len(f["quotes"]) <= QUOTES[1], "quotes")
     quotes = [quote(q) for q in f["quotes"]]
     _need(len({q["id"] for q in quotes}) == len(quotes), "quotes")
+    _need(checks >= steps_left("terms", needs({"currency": currency}, quotes)), "max_checks")
     if f["goal_id"] is not None:
         _count(f["goal_id"], "goal_id", 1, 2**63 - 1)
         if not _goal_exists(conn, f["goal_id"]):
@@ -208,17 +216,14 @@ def _create(conn, now, f):
                   _iso(now)))
 
 
-def _open_to_work(conn, row, now, f):
-    """What Start, an answer and a revised quote need: the version the person saw, a stop date ahead and checks left.
-    A revised quote needs both steps again, so it never takes back a result that Ruby could not replace."""
+def _open_to_work(row, now, f):
+    """What Start, an answer and a revised quote need first: the version the person saw and a stop date ahead."""
     if row["revision"] != _count(f["revision"], "revision", 1, 2**63 - 1):
         raise Refused("stale_revision")
     if row["state"] not in FROM[f["op"]]:
         raise Refused("bad_state")
     if past_stop(row, now):
         raise Refused("past_stop")
-    if checks_used(conn, row["id"]) + (2 if f["op"] == "revise" else 1) > row["max_checks"]:
-        raise Refused("limit_reached")
 
 
 def _answered(row, given):
@@ -238,8 +243,11 @@ def _answered(row, given):
 def _move(conn, now, op, f):
     row = get(conn, _count(f["id"], "id", 1, 2**63 - 1))
     if op in FROM:
-        _open_to_work(conn, row, now, f)
+        _open_to_work(row, now, f)
         quotes, step = (row["quotes"], row["step"]) if op == "start" else (_answered(row, f["quotes"]), "terms")
+        # Never start work that cannot end in a result, nor take back a result that Ruby could not replace.
+        if checks_used(conn, row["id"]) + steps_left(step, needs(row, json.loads(quotes))) > row["max_checks"]:
+            raise Refused("limit_reached")
         conn.execute("UPDATE assignments SET state = 'active', revision = revision + 1, quotes = ?, step = ?, "
                      "consent_at = ?, next_wake = ?, updated_at = ? WHERE id = ?",
                      (quotes, step, _iso(now), _iso(now), _iso(now), row["id"]))

@@ -3735,27 +3735,38 @@ const cqWhy = (code) => {
   const f = /^invalid:(.+)$/.exec(code)
   return f ? `Check ${CQ_FIELD[f[1]] || 'what you entered'}.` : CQ_CODE[code] || 'Ruby did not accept this.'
 }
-const CQ_QUOTE = { vendor: '', as_of: '', goods: '', delivery_fee: '', tax: '', delivers_by: '' }
+const CQ_QUOTE = { vendor: '', as_of: '', currency: null, goods: '', delivery_fee: '', tax: '', delivers_by: '' }
 const CQ_COLS = [['vendor', 'vendor', 'Vendor', 'text'], ['as_of', 'date of the quote', 'Quote date', 'date'], ['goods', 'goods', 'Goods', 'text'],
   ['delivery_fee', 'delivery fee', 'Delivery fee', 'text'], ['tax', 'tax', 'Tax', 'text'], ['delivers_by', 'arrives by', 'Arrives by', 'date']]
 const CQ_AMOUNTS = ['goods', 'delivery_fee', 'tax']
+const CQ_ENTRY = [CQ_COLS[0], CQ_COLS[1], ['currency', 'currency', 'Currency', 'text'], ...CQ_COLS.slice(2)]   // what a quote's fields ask for
+const cqCode = (v) => v.trim().toUpperCase()
+const cqMax = (k, type) => (k === 'currency' ? 3 : type === 'text' ? 80 : undefined)
+const cqForeign = (quotes, currency) => quotes.filter((q) => q.currency !== currency)
+// Checks from here to a result: read and compare, and read once more when these quotes leave something to ask for (Ruby's steps_left).
+const cqChecks = (quotes, currency) => (cqForeign(quotes, currency).length || quotes.some((q) => [...CQ_AMOUNTS, 'delivers_by'].some((k) => !q[k])) ? 3 : 2)
 const CQ_NEW = () => ({ title: '', goal: '', currency: 'USD', budget: '', deadline: '', stop_on: '', max_checks: '10', quotes: [1, 2, 3].map(() => ({ ...CQ_QUOTE })) })
 const CQ_NOTE = 'Ruby buys nothing, contacts no one and never marks a goal as done.'
 // What Start allows, from what Ruby saved (never from the form).
 export const assignmentReview = (x) => [
-  `Ruby may use only the ${x.quotes.length} quotes you entered: ${x.quotes.map((q) => q.vendor).join(', ')}. No web search, no other files and no AI model.`,
+  `Ruby may use only the ${x.quotes.length} quotes you entered: ${x.quotes.map((q) => (q.currency === x.currency ? q.vendor : `${q.vendor} (in ${q.currency})`)).join(', ')}. No web search, no other files and no AI model.`,
+  ...(cqForeign(x.quotes, x.currency).length ? [`Ruby does not convert currencies. She ranks nothing until you enter the amounts in ${x.currency} for ${cqForeign(x.quotes, x.currency).map((q) => q.vendor).join(', ')}.`] : []),
   `You get a dated shortlist here: which quotes stay within ${x.budget} ${x.currency} in total and arrive by ${bDate(x.deadline)}, or what is missing.`,
   `Ruby works in her scheduled checks, one step each time, and asks you here for anything a quote leaves out. She stops after ${bDate(x.stop_on)}, or sooner after ${bCount(x.max_checks, 'check')}.`,
   CQ_NOTE]
 
 function AssignmentForm({ goals, busy, onSave, onClose }) {
   const [f, setF, fb] = useForm(CQ_NEW)
-  const setQ = (i, k, v) => setF((x) => ({ ...x, quotes: x.quotes.map((q, n) => (n === i ? { ...q, [k]: v } : q)) }))
+  // A quote shows the currency of the comparison until an amount is typed; from then on only its own field changes it.
+  const setQ = (i, k, v) => setF((x) => ({ ...x, quotes: x.quotes.map((q, n) => (n === i ? { ...q, currency: q.currency === null && CQ_AMOUNTS.includes(k) ? x.currency : q.currency, [k]: v } : q)) }))
   const field = (k, label, props = {}) => [e('label', { key: `${k}l`, htmlFor: `rc-cq-${k}` }, label), e('input', { key: k, id: `rc-cq-${k}`, ...fb(k, props) })]
-  const ready = [f.title, f.currency, f.budget, f.deadline, f.stop_on, f.max_checks].every((v) => v.trim()) && f.quotes.every((q) => q.vendor.trim() && q.as_of)
-  const save = () => onSave({ title: f.title, goal_id: f.goal ? Number(f.goal) : null, currency: f.currency.trim().toUpperCase(), budget: f.budget.trim(), deadline: f.deadline,
-    stop_on: f.stop_on, max_checks: Number(f.max_checks), quotes: f.quotes.map((q, i) => ({ id: `q${i + 1}`, revision: 1, currency: f.currency.trim().toUpperCase(),
-      ...Object.fromEntries(CQ_COLS.map(([k]) => [k, q[k].trim() || null])) })) })
+  const currency = cqCode(f.currency)
+  const quotes = f.quotes.map((q, i) => ({ id: `q${i + 1}`, revision: 1, ...Object.fromEntries(CQ_COLS.map(([k]) => [k, q[k].trim() || null])), currency: cqCode(q.currency ?? f.currency) }))
+  const least = cqChecks(quotes, currency)
+  const few = !!f.max_checks.trim() && Number(f.max_checks) < least
+  const ready = [f.title, f.currency, f.budget, f.deadline, f.stop_on, f.max_checks].every((v) => v.trim()) && quotes.every((q) => q.vendor && q.as_of && q.currency) && !few
+  const save = () => onSave({ title: f.title, goal_id: f.goal ? Number(f.goal) : null, currency, budget: f.budget.trim(), deadline: f.deadline,
+    stop_on: f.stop_on, max_checks: Number(f.max_checks), quotes })
   return e('div', { className: 'rc-b-new', role: 'group', 'aria-label': 'New comparison' },
     e('div', { className: 'rc-form' },
       ...field('title', 'What are you comparing?', { maxLength: 120, placeholder: 'For example: twelve task chairs' }),
@@ -3765,12 +3776,14 @@ function AssignmentForm({ goals, busy, onSave, onClose }) {
       ...field('currency', 'Currency', { maxLength: 3 }),
       ...field('deadline', 'Needed by', { type: 'date' }),
       ...field('stop_on', 'Stop working on this after', { type: 'date' }),
-      ...field('max_checks', 'Most checks Ruby may make', { type: 'number', min: 2, max: 100 })),
+      ...field('max_checks', 'Most checks Ruby may make', { type: 'number', min: least, max: 100 })),
+    e('p', { className: 'rc-muted' }, 'Ruby needs 2 checks to read and compare complete quotes, and 1 more each time she has to ask you for something. A quote you revise after the result takes 2 more. You cannot raise this limit later.'),
     ...f.quotes.map((q, i) => e('fieldset', { key: i, className: 'rc-cq-quote' }, e('legend', null, `Quote ${i + 1}`),
-      ...CQ_COLS.map(([k, name, label, type]) => e('div', { key: k }, e('span', { 'aria-hidden': 'true', className: 'rc-muted' }, label),
-        e('input', { type, 'aria-label': `Quote ${i + 1}: ${name}`, maxLength: type === 'text' ? 80 : undefined, value: q[k], onChange: (ev) => setQ(i, k, ev.target.value) }))),
+      ...CQ_ENTRY.map(([k, name, label, type]) => e('div', { key: k }, e('span', { 'aria-hidden': 'true', className: 'rc-muted' }, label),
+        e('input', { type, 'aria-label': `Quote ${i + 1}: ${name}`, maxLength: cqMax(k, type), value: q[k] ?? f.currency, onChange: (ev) => setQ(i, k, ev.target.value) }))),
       f.quotes.length > 2 ? e('button', { type: 'button', onClick: () => setF((x) => ({ ...x, quotes: x.quotes.filter((_, n) => n !== i) })) }, `Remove quote ${i + 1}`) : null)),
-    e('p', { className: 'rc-muted' }, 'Leave an amount or the arrival date empty when the quote does not state it. Enter 0 only when it says it is free.'),
+    e('p', { className: 'rc-muted' }, 'Leave an amount or the arrival date empty when the quote does not state it. Enter 0 only when it says it is free. Give each quote in its own currency: Ruby does not convert, and ranks nothing until you have every amount in the currency of the comparison.'),
+    few ? e('p', { role: 'status', 'data-rc': 'assignment-least' }, `Allow at least ${least} checks${least > 2 ? ': a quote leaves something out or is in another currency, so Ruby has to ask you' : ''}.`) : null,
     e('div', { className: 'rc-row' },
       e('button', { type: 'button', disabled: f.quotes.length >= 10, onClick: () => setF((x) => ({ ...x, quotes: [...x.quotes, { ...CQ_QUOTE }] })) }, 'Add a quote'),
       e('button', { type: 'button', 'data-kind': 'primary', disabled: busy || !ready, onClick: save }, 'Save draft'),
@@ -3783,6 +3796,9 @@ const cqGroups = (x) => x.quotes.map((q) => {
   const foreign = asked.includes('currency')
   return { q, foreign, fields: CQ_COLS.filter(([k]) => asked.includes(k) || (foreign && CQ_AMOUNTS.includes(k))) }
 }).filter((g) => g.fields.length)
+// Whether Ruby has the checks to take these quotes as they are now. The buttons that open a form already ask for two.
+const cqEnough = (x, quotes) => x.checks_used + cqChecks(quotes, x.currency) <= x.max_checks
+const cqLast = (x) => (x.checks_used + 3 > x.max_checks ? e('p', null, 'Ruby has only 2 checks left. That is enough only when no quote leaves anything out and all are in the currency of the comparison.') : null)
 const cqToday = () => { const d = new Date(); return [d.getFullYear(), d.getMonth() + 1, d.getDate()].map((n) => String(n).padStart(2, '0')).join('-') }
 
 function AssignmentAnswer({ x, busy, blocked, boxRef, onSave, onClose }) {
@@ -3791,8 +3807,11 @@ function AssignmentAnswer({ x, busy, blocked, boxRef, onSave, onClose }) {
   const groups = cqGroups(x)
   const value = (g, k) => (f[`${g.q.id}.${k}`] || '').trim()
   const given = groups.filter((g) => g.fields.some(([k]) => value(g, k)))
-  const save = () => onSave(given.map((g) => ({ ...g.q, revision: g.q.revision + 1, as_of: day, currency: x.currency,
-    ...Object.fromEntries(g.fields.map(([k]) => [k, value(g, k) || null])) })))
+  // Only new amounts change the currency of a quote: an arrival date alone leaves its amounts as they were.
+  const priced = (g) => !g.foreign || CQ_AMOUNTS.some((k) => value(g, k))
+  const quotes = given.map((g) => ({ ...g.q, revision: g.q.revision + 1, as_of: day, currency: priced(g) ? x.currency : g.q.currency,
+    ...Object.fromEntries(g.fields.filter(([k]) => priced(g) || !CQ_AMOUNTS.includes(k)).map(([k]) => [k, value(g, k) || null])) }))
+  const enough = cqEnough(x, x.quotes.map((q) => quotes.find((n) => n.id === q.id) || q))
   return e('div', { className: 'rc-confirm', role: 'group', 'aria-label': 'Answer', 'data-rc': 'assignment-answer', 'data-tone': 'info', tabIndex: -1, ref: boxRef },
     ...groups.map((g) => e('fieldset', { key: g.q.id, className: 'rc-cq-quote' }, e('legend', null, g.foreign ? `${g.q.vendor}: the amounts in ${x.currency}, from the vendor` : g.q.vendor),
       ...g.fields.map(([k, name, label, type]) => e('div', { key: k }, e('span', { 'aria-hidden': 'true', className: 'rc-muted' }, label),
@@ -3800,26 +3819,31 @@ function AssignmentAnswer({ x, busy, blocked, boxRef, onSave, onClose }) {
     e('div', { className: 'rc-form' }, e('label', { htmlFor: `rc-cq-day-${x.id}` }, 'When the vendor told you'),
       e('input', { id: `rc-cq-day-${x.id}`, type: 'date', value: day, onChange: (ev) => setDay(ev.target.value) })),
     e('p', { className: 'rc-muted' }, 'Enter 0 only when it is free. Leave empty what you still do not know, and Ruby will ask again.'),
+    cqLast(x),
     e('div', { className: 'rc-row' },
-      e('button', { type: 'button', 'data-kind': 'primary', disabled: busy || blocked || !given.length || !day, onClick: save }, 'Save and continue'),
+      e('button', { type: 'button', 'data-kind': 'primary', disabled: busy || blocked || !given.length || !day || !enough, onClick: () => onSave(quotes) }, 'Save and continue'),
       e('button', { type: 'button', disabled: busy, onClick: onClose }, 'Not now')))
 }
 
 // A newer version of one quote. Ruby works out that quote again and ranks all of them again; the other quotes stay as read.
 function AssignmentRevise({ x, busy, blocked, boxRef, onSave, onClose }) {
-  const filled = (q) => ({ id: q.id, as_of: cqToday(), delivers_by: q.delivers_by || '', ...Object.fromEntries(CQ_AMOUNTS.map((k) => [k, q.currency === x.currency && q[k] !== null ? q[k] : ''])) })
+  const filled = (q) => ({ id: q.id, as_of: cqToday(), currency: q.currency, delivers_by: q.delivers_by || '', ...Object.fromEntries(CQ_AMOUNTS.map((k) => [k, q[k] ?? ''])) })
   const [f, setF, fb] = useForm(() => filled(x.quotes[0]))
   const q = x.quotes.find((n) => n.id === f.id)
-  const save = () => onSave([{ ...q, revision: q.revision + 1, currency: x.currency, as_of: f.as_of, ...Object.fromEntries([...CQ_AMOUNTS, 'delivers_by'].map((k) => [k, f[k].trim() || null])) }])
+  const next = { ...q, revision: q.revision + 1, currency: cqCode(f.currency), as_of: f.as_of, ...Object.fromEntries([...CQ_AMOUNTS, 'delivers_by'].map((k) => [k, f[k].trim() || null])) }
+  const enough = cqEnough(x, x.quotes.map((n) => (n.id === q.id ? next : n)))
+  // An amount from the old version must not be read in a new currency.
+  const setCurrency = (v) => setF((cur) => ({ ...cur, currency: v, ...(cqCode(v) === q.currency ? {} : Object.fromEntries(CQ_AMOUNTS.filter((k) => cur[k] === q[k]).map((k) => [k, '']))) }))
   return e('div', { className: 'rc-confirm', role: 'group', 'aria-label': 'Revise a quote', 'data-rc': 'assignment-revise', 'data-tone': 'info', tabIndex: -1, ref: boxRef },
     e('div', { className: 'rc-form' }, e('label', { htmlFor: `rc-cq-which-${x.id}` }, 'Which quote changed?'),
       e('select', { id: `rc-cq-which-${x.id}`, value: f.id, onChange: (ev) => setF(filled(x.quotes.find((n) => n.id === ev.target.value))) }, ...x.quotes.map((n) => e('option', { key: n.id, value: n.id }, n.vendor)))),
-    e('fieldset', { className: 'rc-cq-quote' }, e('legend', null, `${q.vendor}: the new version, in ${x.currency}`),
-      ...CQ_COLS.filter(([k]) => k !== 'vendor').map(([k, name, label, type]) => e('div', { key: k }, e('span', { 'aria-hidden': 'true', className: 'rc-muted' }, label),
-        e('input', { type, 'aria-label': `New version: ${name}`, maxLength: type === 'text' ? 80 : undefined, ...fb(k) })))),
-    e('p', { className: 'rc-muted' }, `${x.result ? 'When you save, the result you see is taken back. ' : ''}Ruby works out this quote again and ranks all of them again, in two checks. Leave empty what the new version does not state.`),
+    e('fieldset', { className: 'rc-cq-quote' }, e('legend', null, `${q.vendor}: the new version`),
+      ...CQ_ENTRY.filter(([k]) => k !== 'vendor').map(([k, name, label, type]) => e('div', { key: k }, e('span', { 'aria-hidden': 'true', className: 'rc-muted' }, label),
+        e('input', { type, 'aria-label': `New version: ${name}`, maxLength: cqMax(k, type), ...fb(k), ...(k === 'currency' ? { onChange: (ev) => setCurrency(ev.target.value) } : {}) })))),
+    e('p', { className: 'rc-muted' }, `${x.result ? 'When you save, the result you see is taken back. ' : ''}Ruby works out this quote again and ranks all of them again, in two checks. Leave empty what the new version does not state. If you change the currency, the old amounts are cleared. Ruby does not convert: she ranks nothing until every amount is in ${x.currency}.`),
+    cqLast(x),
     e('div', { className: 'rc-row' },
-      e('button', { type: 'button', 'data-kind': 'primary', disabled: busy || blocked || !f.as_of, onClick: save }, 'Save and compare again'),
+      e('button', { type: 'button', 'data-kind': 'primary', disabled: busy || blocked || !f.as_of || !next.currency || !enough, onClick: () => onSave([next]) }, 'Save and compare again'),
       e('button', { type: 'button', disabled: busy, onClick: onClose }, 'Not now')))
 }
 
@@ -3923,7 +3947,8 @@ export function AssignmentsPanel({ ctx, goals = null, api = null }) {
     const review = (op) => () => { setMsg(null); setAsk({ id: x.id, op, revision: x.revision }) }
     const revisable = ['active', 'waiting', 'compared'].includes(x.state) && !x.past_stop && x.checks_used + 2 <= x.max_checks
     const over = !['draft', 'active', 'waiting', 'paused'].includes(x.state) ? null : x.past_stop ? 'The stop date has passed'
-      : x.checks_used >= x.max_checks ? `Ruby has used all ${x.max_checks} checks` : null
+      : x.checks_used >= x.max_checks ? `Ruby has used all ${x.max_checks} checks`
+        : x.checks_used + x.checks_needed > x.max_checks ? `Ruby has ${bCount(x.max_checks - x.checks_used, 'check')} left and needs ${x.checks_needed} for a result` : null
     return e('li', { key: x.id, className: 'rc-b2-item', 'data-assignment': x.id, 'data-state': x.state },
       e('div', { className: 'rc-b2-line' }, e('div', { className: 'rc-b2-text' }, e('strong', null, x.title)), over && !idle ? uiPill('Stopped', { tone: 'warn' }) : uiPill(text, { tone })),
       e('p', { className: 'rc-muted' }, `Up to ${x.budget} ${x.currency}, needed by ${bDate(x.deadline)}. Ruby stops after ${bDate(x.stop_on)} or ${bCount(x.max_checks, 'check')}${x.checks_used ? ` (${x.checks_used} used)` : ''}.`),

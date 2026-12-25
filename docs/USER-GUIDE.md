@@ -851,6 +851,7 @@ Ruby uses only what you typed in: no web search, no AI model. She buys nothing a
 
 1. In **Goals & routines**, under **Compare quotes**, select **New comparison**.
 2. Fill in your limits and 2 to 10 quotes. Leave an amount empty when the quote does not state it; 0 means it is free.
+   Give each quote in its own currency. It starts as the currency of your comparison.
 3. Select **Save draft**, then **Review and start…**. Read what Ruby may use and when she stops, then select **Start**.
 
 Ruby works in her scheduled checks, one step about every 10 minutes and within her hours. If the page says these checks are
@@ -860,10 +861,12 @@ Python and the `--hermes-home` option from the [Linux guide](LINUX.md). The same
 
 - **Needs your answer:** a quote leaves something out. Ruby ranks nothing until you select **Answer…** and fill it in. She
   does not convert currencies: get those amounts in the currency of your comparison.
+- **Checks:** complete quotes take 2 checks. Each time Ruby has to ask you for something takes 1 more, so quotes with a gap or in
+  another currency need at least 3. When too few are left for a result, the page says so and Ruby stops.
 - **Result ready:** the quotes within your limits, lowest total first, and why others are left out. Each line shows the date
   and version of its quote. Ruby compares price and arrival only, not quality. The result appears on this page; no message is sent.
 - **Revise a quote…:** for a newer version from a vendor. The old result disappears at once, and a new one follows after two
-  checks.
+  checks. If you change its currency, enter the amounts again.
 - **Close comparison…:** when you have decided. Ruby never closes one herself, and never marks a linked goal as done.
 
 You can pause while Ruby is working, and cancel at any time before the result. Limits can't be changed after you save the

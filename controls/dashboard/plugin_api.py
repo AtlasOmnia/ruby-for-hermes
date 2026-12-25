@@ -3978,7 +3978,7 @@ async def practice_change(request: Request):
 ASSIGNMENTS_TRUST = {
     "ruby/__init__.py": "2ee2309c6431f5164c92d1152edbbdda8f96a4d6a54392a3b383e31622dc68db",
     "ruby/assignments/__init__.py": "a35fc90af3fb56fb977378bfaad6d2a0bb6fdd544f331f185551b64c356367a4",
-    "ruby/assignments/lifecycle.py": "ab44b7a5dea383adc5f893768e1fb1183dc137e1e6753ead3e8f895c687ac014",
+    "ruby/assignments/lifecycle.py": "e3831c0037f354aaf3d2fcaf19e6f85e39c2a2dc398361e3d4afcb5cea107c30",
 }
 ASSIGNMENTS_OPS = ("create", "start", "answer", "revise", "pause", "close", "cancel")
 STATUS.update({"needs_assignments": 501, "assignments_unavailable": 503})

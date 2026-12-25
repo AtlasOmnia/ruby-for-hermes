@@ -114,6 +114,30 @@ def test_a_waiting_comparison_goes_on_with_the_answer(host, ws):
     assert row["state"] == "compared" and row["checks_used"] == 3
 
 
+def test_a_quote_in_another_currency_is_kept_and_never_ranked_until_corrected(host, ws):
+    client, auth = host
+
+    def post(**body):
+        return client.post(URL, headers=auth, json={"target_profile": "ruby", **body})
+
+    quotes = [CREATE["quotes"][0], {**CREATE["quotes"][1], "delivery_fee": "95.50", "currency": "EUR"}]
+    refused = post(**{**CREATE, "quotes": quotes, "max_checks": 2})
+    assert (refused.status_code, refused.json()["code"]) == (400, "invalid:max_checks")
+    row, = post(**{**CREATE, "quotes": quotes, "max_checks": 3}).json()["items"]
+    assert row["quotes"] == quotes and row["checks_needed"] == 3
+    post(op="start", id=row["id"], revision=1)
+    assert [core(WAKE).strip() for _ in range(2)] == ["done", "idle"]
+    row, = client.get(URL, headers=auth).json()["items"]
+    assert (row["state"], row["result"], row["needs"]) == ("waiting", None, [{"quote": "q2", "field": "currency"}])
+    usd = {**quotes[1], "revision": 2, "currency": "USD", "goods": "1300.00"}
+    refused = post(op="answer", id=row["id"], revision=2, quotes=[{**usd, "tax": None}])
+    assert (refused.status_code, refused.json()["code"]) == (409, "limit_reached")
+    post(op="answer", id=row["id"], revision=2, quotes=[usd])
+    assert [core(WAKE).strip() for _ in range(2)] == ["done", "done"]
+    row, = client.get(URL, headers=auth).json()["items"]
+    assert row["result"]["ranking"] == ["q1", "q2"] and row["result"]["totals"]["q2"] == "1471.10"
+
+
 def test_a_result_is_revised_and_closed_by_the_person(host, ws):
     client, auth = host
 

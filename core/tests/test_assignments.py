@@ -184,6 +184,9 @@ def test_lifecycle_stop_date_blocks_start_but_not_cancel(ws):
     ({"budget": "NaN"}, "budget"), ({"deadline": "2027-02-30"}, "deadline"), ({"deadline": "2027-01-01"}, "deadline"),
     ({"stop_on": "2027-01-01"}, "stop_on"), ({"stop_on": None}, "stop_on"),
     ({"max_checks": 0}, "max_checks"), ({"max_checks": 101}, "max_checks"), ({"max_checks": True}, "max_checks"),
+    ({"max_checks": 1, "quotes": [quote(), quote(id="b")]}, "max_checks"),
+    ({"max_checks": 2}, "max_checks"),                                       # one fee is missing: read, read again, compare
+    ({"max_checks": 2, "quotes": [quote(), quote(id="b", currency="EUR")]}, "max_checks"),
     ({"quotes": [quote()]}, "quotes"), ({"quotes": [quote(), quote()]}, "quotes"),
     ({"quotes": [quote(id=f"q{i}") for i in range(11)]}, "quotes"),
     ({"quotes": [quote(), quote(id="b", note="x")]}, "quotes"),
@@ -415,29 +418,98 @@ def test_worker_killed_step_is_taken_again_once_and_its_late_result_is_ignored(w
     assert steps(ws) == [(key, "terms", "lost"), (key, "terms", "done")] and item(ws, key)["checks_used"] == 2
 
 
-def test_worker_limit_is_a_total_that_no_clock_change_refills(ws):
-    key = started(ws, max_checks=2, stop_on="2099-01-01", deadline="2099-01-01")["id"]
+def killed(data, monkeypatch, now):
+    """One fire that dies after its claim: the check is used, nothing is saved."""
+    def die(name):
+        raise SystemExit
+    with monkeypatch.context() as m:
+        m.setattr(worker, "_checkpoint", die)
+        with pytest.raises(SystemExit):
+            wake(data, now)
+
+
+def set_limit(data, key, checks):
+    """A comparison an earlier Ruby saved with a limit that is too low."""
+    conn = sqlite3.connect(data / "ruby.db")
+    with conn:
+        conn.execute("UPDATE assignments SET max_checks = ? WHERE id = ?", (checks, key))
+    conn.close()
+
+
+def test_worker_limit_is_a_total_that_no_clock_change_refills(ws, monkeypatch):
+    key = started(ws, max_checks=3, quotes=STATED, stop_on="2099-01-01", deadline="2099-01-01")["id"]
     wake(ws, NOW)
-    items(run(ws, op="answer", id=key, revision=2, quotes=[quote(**FEE)]))
-    assert wake(ws, NOW + TEN) == "done"                         # the second and last check: terms are complete now
-    for now in (NOW + 2 * TEN, NOW + timedelta(days=1), NOW + timedelta(days=400), NOW - timedelta(days=400)):
+    for n in (1, 2):                                             # the second and last check
+        killed(ws, monkeypatch, NOW + n * TEN)
+    for now in (NOW + 3 * TEN, NOW + timedelta(days=1), NOW + timedelta(days=400), NOW - timedelta(days=400)):
         assert wake(ws, now.replace(hour=16)) == "idle"
     row = item(ws, key)
-    assert row["checks_used"] == 2 == len(steps(ws)) and row["state"] == "active"
+    assert row["checks_used"] == 3 == len(steps(ws)) and row["state"] == "active"
     items(run(ws, op="pause", id=key))
-    assert run(ws, op="start", id=key, revision=4) == {"ok": False, "code": "limit_reached"}
-    other = started(ws, max_checks=2)["id"]                       # another comparison has its own limit
+    assert run(ws, op="start", id=key, revision=3) == {"ok": False, "code": "limit_reached"}
+    other = started(ws, max_checks=3)["id"]                       # another comparison has its own limit
     assert wake(ws, NOW + 3 * TEN) == "done" and steps(ws)[-1] == (other, "terms", "done")
 
 
-def test_worker_answer_after_the_limit_or_the_stop_date_is_refused(ws):
-    key = started(ws, max_checks=2)["id"]
+def test_worker_answer_is_taken_only_when_the_checks_left_can_give_a_result(ws):
+    foreign = quote(id="cedar", vendor="Cedar Depot", currency="EUR")
+    key = started(ws, max_checks=3, quotes=[*request()["quotes"], foreign])["id"]
     wake(ws, NOW)
-    req = {"op": "answer", "id": key, "revision": 2, "quotes": [quote(**{**FEE, "delivery_fee": None})]}
-    assert run(ws, **req, now=LATER) == {"ok": False, "code": "past_stop"}
-    items(run(ws, **req))
-    wake(ws, NOW + TEN)
-    assert run(ws, **{**req, "revision": 3, "quotes": [quote(**{**FEE, "revision": 3})]}) == {"ok": False, "code": "limit_reached"}
+    row = item(ws, key)
+    assert (row["state"], row["checks_used"], row["checks_needed"]) == ("waiting", 1, 2)
+    before = dump(ws)
+    fee, usd = quote(**FEE), {**foreign, "revision": 2, "currency": "USD"}
+    for part in ([fee], [usd], [fee, {**usd, "currency": "EUR"}], [{**fee, "delivery_fee": None}, usd]):
+        assert run(ws, op="answer", id=key, revision=2, quotes=part) == {"ok": False, "code": "limit_reached"}
+    full = {"op": "answer", "id": key, "revision": 2, "quotes": [fee, usd]}
+    assert run(ws, **full, now=LATER) == {"ok": False, "code": "past_stop"} and dump(ws) == before
+    items(run(ws, **full))
+    assert [wake(ws, NOW + n * TEN) for n in (1, 2)] == ["done", "done"]
+    row = item(ws, key)
+    assert row["state"] == "compared" and row["checks_used"] == 3
+
+
+def test_worker_answer_with_one_check_left_is_refused(ws):
+    key = started(ws)["id"]
+    wake(ws, NOW)
+    set_limit(ws, key, 2)
+    before = dump(ws)
+    assert run(ws, op="answer", id=key, revision=2, quotes=[quote(**FEE)]) == {"ok": False, "code": "limit_reached"}
+    assert dump(ws) == before and items(run(ws, op="cancel", id=key))[0]["state"] == "cancelled"
+
+
+def test_worker_continues_with_one_check_left_only_for_the_last_step(ws, monkeypatch):
+    key = started(ws, max_checks=2, quotes=STATED)["id"]          # two checks are enough for complete quotes
+    assert wake(ws, NOW) == "done" and item(ws, key)["checks_needed"] == 1
+    items(run(ws, op="pause", id=key))
+    items(run(ws, op="start", id=key, revision=3))
+    assert wake(ws, NOW + TEN) == "done" and item(ws, key)["state"] == "compared"
+
+    key = started(ws, max_checks=2, quotes=STATED)["id"]
+    killed(ws, monkeypatch, NOW + 2 * TEN)
+    row, before = item(ws, key), dump(ws)
+    assert (row["checks_used"], row["checks_needed"]) == (1, 2)
+    assert wake(ws, NOW + 3 * TEN) == "idle" and dump(ws) == before      # the last check is not spent on half the work
+    items(run(ws, op="pause", id=key))
+    assert run(ws, op="start", id=key, revision=3) == {"ok": False, "code": "limit_reached"}
+
+
+def test_worker_saved_comparison_with_too_low_a_limit_is_kept_but_not_started(ws):
+    for start in (False, True):                                  # a missing fee: two checks can only end in a question
+        key = create(ws)["id"]
+        if start:
+            items(run(ws, op="start", id=key, revision=1))
+        set_limit(ws, key, 2)
+        row, before = item(ws, key), dump(ws)
+        assert (row["state"], row["checks_needed"]) == ("active" if start else "draft", 3)
+        if start:
+            assert wake(ws, NOW) == "idle"
+            assert run(ws, op="revise", id=key, revision=2, quotes=[quote(**{**FEE, "delivery_fee": None})])["code"] == "limit_reached"
+            assert dump(ws) == before
+            items(run(ws, op="revise", id=key, revision=2, quotes=[quote(**FEE)]))       # the stated fee makes two enough
+            assert [wake(ws, NOW + n * TEN) for n in (1, 2)] == ["done", "done"] and item(ws, key)["state"] == "compared"
+        else:
+            assert run(ws, op="start", id=key, revision=1) == {"ok": False, "code": "limit_reached"} and dump(ws) == before
 
 
 def test_worker_stop_date_ends_the_work_and_a_clock_set_back_does_not_strand_it(ws):
@@ -647,7 +719,24 @@ def test_result_revised_quote_takes_it_back_and_only_that_quote_is_worked_out_ag
     assert item(ws, other["id"]) == other
 
 
+def test_result_revised_quote_in_another_currency_waits_until_it_is_corrected(ws):
+    key = finished(ws, max_checks=6)["id"]
+    items(run(ws, op="revise", id=key, revision=2, quotes=[{**ALDER_2, "currency": "EUR"}]))
+    assert wake(ws, NOW + 2 * TEN) == "done"
+    row = item(ws, key)
+    assert (row["state"], row["result"], row["needs"]) == ("waiting", None, [{"quote": "alder", "field": "currency"}])
+    assert "alder" not in output(ws)["totals"]                                 # a EUR amount is never added up as USD
+    items(run(ws, op="answer", id=key, revision=3, quotes=[{**ALDER_2, "revision": 3}]))
+    assert [wake(ws, NOW + n * TEN) for n in (3, 4)] == ["done", "done"]
+    row = item(ws, key)
+    assert row["result"]["ranking"] == ["alder", "birch", "cedar"] and row["checks_used"] == 5
+
+
 def test_result_revised_quote_with_a_missing_amount_waits_again(ws):
+    key = finished(ws, max_checks=4)["id"]
+    before = dump(ws)                                           # two checks left: enough for a complete version only
+    assert run(ws, op="revise", id=key, revision=2, quotes=[{**ALDER_2, "tax": None}]) == {"ok": False, "code": "limit_reached"}
+    assert dump(ws) == before
     key = finished(ws)["id"]
     items(run(ws, op="revise", id=key, revision=2, quotes=[{**ALDER_2, "tax": None}]))
     assert wake(ws, NOW + 2 * TEN) == "done"

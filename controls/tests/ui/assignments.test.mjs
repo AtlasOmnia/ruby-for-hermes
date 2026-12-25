@@ -15,7 +15,7 @@ const tick = async () => act(async () => { await new Promise((r) => setTimeout(r
 const GOALS = [{ id: 4, slug: 'studio', title: 'Furnish the studio', status: 'active' }, { id: 5, slug: 'old', title: 'Old goal', status: 'completed' }]
 const Q = (id, vendor, over = {}) => ({ id, vendor, revision: 1, as_of: '2027-01-04', currency: 'USD', goods: '1200.00', delivery_fee: '60.00', tax: '75.60', delivers_by: '2027-01-19', ...over })
 const row = (over = {}) => ({ id: 1, revision: 1, state: 'draft', title: 'Twelve task chairs', goal: null, currency: 'USD', budget: '1500.00', deadline: '2027-01-22',
-  stop_on: '2027-01-15', max_checks: 10, past_stop: false, checks_used: 0, needs: [], quotes: [Q('q1', 'Alder Supply'), Q('q2', 'Birch Works', { delivery_fee: null })], created_at: '2027-01-07T15:00:00+00:00', updated_at: '2027-01-07T15:00:00+00:00', ...over })
+  stop_on: '2027-01-15', max_checks: 10, past_stop: false, checks_used: 0, checks_needed: 3, needs: [], quotes: [Q('q1', 'Alder Supply'), Q('q2', 'Birch Works', { delivery_fee: null })], created_at: '2027-01-07T15:00:00+00:00', updated_at: '2027-01-07T15:00:00+00:00', ...over })
 let open = null
 async function mount(over = {}) {
   sdk.host.state.profile.set('ruby')
@@ -88,6 +88,45 @@ test('Create, review, start, pause and cancel; nothing starts before the review 
   for (const gone of ['Pause', 'Review and start…', 'Review and continue…', 'Cancel comparison…']) assert.ok(!button(el, gone))
 })
 
+const fillNew = async (el, checks = '10') => {
+  await click(button(el, 'New comparison')); await type(el, 'What are you comparing?', 'Chairs'); await type(el, 'Most you want to pay', '1500')
+  await type(el, 'Needed by', '2027-01-22'); await type(el, 'Stop working on this after', '2027-01-15'); await type(el, 'Most checks Ruby may make', checks)
+  await click(button(el, 'Remove quote 3'))
+  for (const [i, vendor] of [[1, 'Alder Supply'], [2, 'Birch Works']]) for (const [k, v] of [['vendor', vendor], ['date of the quote', '2027-01-04'], ['goods', '1200.00'], ['delivery fee', '60.00'], ['tax', '75.60'], ['arrives by', '2027-01-19']]) await type(el, `Quote ${i}: ${k}`, v)
+}
+
+test('A quote keeps the currency typed for it, through the draft and the review', async () => {
+  const { el, posts } = await mount()
+  await fillNew(el)
+  assert.equal(el.querySelector('[aria-label="Quote 2: currency"]').value, 'USD', 'starts as the currency of the comparison')
+  assert.match(el.textContent, /does not convert/)
+  await type(el, 'Quote 2: currency', ''); assert.ok(button(el, 'Save draft').disabled)
+  await type(el, 'Quote 2: currency', 'eur'); await click(button(el, 'Save draft'))
+  assert.deepEqual(posts[0].quotes, [Q('q1', 'Alder Supply'), Q('q2', 'Birch Works', { currency: 'EUR' })])
+  assert.match(el.querySelector('table').textContent, /1200\.00 EUR/)
+  await click(button(el, 'Review and start…'))
+  assert.match(el.querySelector('[data-rc=confirm-assignment-start]').textContent, /Alder Supply, Birch Works \(in EUR\)\..*ranks nothing until you enter the amounts in USD for Birch Works/)
+})
+
+test('Changing the currency of the comparison never relabels amounts already typed', async () => {
+  const { el, posts } = await mount()
+  await fillNew(el); await click(button(el, 'Add a quote')); await type(el, 'Currency', 'CAD')
+  assert.deepEqual([1, 2, 3].map((i) => el.querySelector(`[aria-label="Quote ${i}: currency"]`).value), ['USD', 'USD', 'CAD'])
+  await click(button(el, 'Remove quote 3')); await click(button(el, 'Save draft'))
+  assert.equal(posts[0].currency, 'CAD'); assert.deepEqual(posts[0].quotes.map((q) => q.currency), ['USD', 'USD'])
+})
+
+test('The form says how many checks are needed and does not save fewer', async () => {
+  const { el, posts } = await mount()
+  await fillNew(el, '2')
+  assert.match(el.textContent, /needs 2 checks/); assert.ok(!button(el, 'Save draft').disabled, 'complete quotes need two')
+  await type(el, 'Quote 2: delivery fee', '')
+  assert.ok(button(el, 'Save draft').disabled); assert.match(el.querySelector('[data-rc=assignment-least]').textContent, /at least 3 checks/)
+  await type(el, 'Quote 2: delivery fee', '0'); await type(el, 'Quote 2: currency', 'EUR'); assert.ok(button(el, 'Save draft').disabled)
+  await type(el, 'Most checks Ruby may make', '3'); assert.ok(!el.querySelector('[data-rc=assignment-least]'))
+  await click(button(el, 'Save draft')); assert.equal(posts[0].max_checks, 3)
+})
+
 test('A deleted goal is named as gone, without its title; the comparison keeps working', async () => {
   const m = await mount({ items: [row({ goal: { id: 4, state: 'missing' } })] })
   assert.match(m.el.textContent, /linked goal no longer exists/); assert.ok(!/Furnish/.test(m.el.textContent))
@@ -131,7 +170,7 @@ test('Past the stop date it cannot be started, only cancelled', async () => {
   assert.ok(!button(m.el, 'Cancel comparison…').disabled)
 })
 
-const waiting = (over = {}) => row({ state: 'waiting', revision: 2, checks_used: 1, needs: [{ quote: 'q2', field: 'delivery_fee' }], ...over })
+const waiting = (over = {}) => row({ state: 'waiting', revision: 2, checks_used: 1, checks_needed: 2, needs: [{ quote: 'q2', field: 'delivery_fee' }], ...over })
 const poll = async (m) => { await act(async () => m.api.current.poll()); await tick() }
 
 test('A waiting comparison says what is missing and goes on with the answer', async () => {
@@ -155,6 +194,14 @@ test('A quote in another currency needs all its amounts again; what is left empt
   assert.deepEqual(m.posts[0].quotes, [Q('q2', 'Birch Works', { revision: 2, as_of: '2027-01-06', goods: '1300', delivery_fee: null, tax: '80' })])
 })
 
+test('An arrival date alone does not relabel a quote in another currency', async () => {
+  const eur = Q('q2', 'Birch Works', { currency: 'EUR', delivers_by: null })
+  const m = await mount({ items: [waiting({ quotes: [Q('q1', 'Alder Supply'), eur], needs: [{ quote: 'q2', field: 'currency' }, { quote: 'q2', field: 'delivers_by' }] })] })
+  await click(button(m.el, 'Answer…')); await type(m.el, 'Birch Works: arrives by', '2027-01-20'); await type(m.el, 'When the vendor told you', '2027-01-06')
+  await click(button(m.el, 'Save and continue'))
+  assert.deepEqual(m.posts[0].quotes, [{ ...eur, revision: 2, as_of: '2027-01-06', delivers_by: '2027-01-20' }])
+})
+
 test('Stopped by its limit or its date: said, and only Cancel is left', async () => {
   for (const [over, why] of [[{ checks_used: 10 }, /used all 10 checks, so Ruby no longer works on this/], [{ past_stop: true }, /stop date has passed, so Ruby no longer works on this/]]) {
     for (const x of [waiting(over), row({ state: 'active', ...over })]) {
@@ -165,6 +212,35 @@ test('Stopped by its limit or its date: said, and only Cancel is left', async ()
   }
   const m = await mount({ items: [row({ state: 'paused', checks_used: 10 })] })
   assert.ok(button(m.el, 'Review and continue…').disabled)
+})
+
+test('Too few checks for a result: said with both numbers, and nothing is offered that could not finish', async () => {
+  const cases = [[waiting({ checks_used: 9 }), /1 check left and needs 2 for a result, so Ruby no longer works on this/, 'Answer…'],
+    [row({ state: 'active', checks_used: 9, checks_needed: 2 }), /1 check left and needs 2 for a result, so Ruby no longer works on this/, null],
+    [row({ max_checks: 2 }), /2 checks left and needs 3 for a result, so this can no longer be started/, 'Review and start…'],
+    [row({ state: 'paused', checks_used: 9, checks_needed: 2 }), /1 check left and needs 2 for a result, so this can no longer be started/, 'Review and continue…']]
+  for (const [x, why, off] of cases) {
+    const m = await mount({ items: [x] })
+    assert.match(m.el.textContent, why); assert.ok(!button(m.el, off) || button(m.el, off).disabled); assert.ok(button(m.el, 'Cancel comparison…')); await open(); open = null
+  }
+  for (const [x, on] of [[waiting({ checks_used: 8 }), 'Answer…'], [row({ state: 'paused', checks_used: 9, checks_needed: 1 }), 'Review and continue…'], [row({ max_checks: 2, checks_needed: 2 }), 'Review and start…']]) {
+    const m = await mount({ items: [x] })
+    assert.ok(!button(m.el, on).disabled); assert.ok(!/for a result, so/.test(m.el.textContent)); await open(); open = null
+  }
+})
+
+test('With two checks left, an answer or a revised quote must leave nothing missing', async () => {
+  const quotes = [Q('q1', 'Alder Supply', { tax: null }), Q('q2', 'Birch Works', { delivery_fee: null })]
+  const m = await mount({ items: [waiting({ checks_used: 8, quotes, needs: [{ quote: 'q1', field: 'tax' }, { quote: 'q2', field: 'delivery_fee' }] })] })
+  await click(button(m.el, 'Answer…')); await type(m.el, 'Birch Works: delivery fee', '95.50')
+  assert.match(m.el.querySelector('[data-rc=assignment-answer]').textContent, /only 2 checks left/); assert.ok(button(m.el, 'Save and continue').disabled)
+  await type(m.el, 'Alder Supply: tax', '70'); assert.ok(!button(m.el, 'Save and continue').disabled)
+  await click(button(m.el, 'Not now')); await click(button(m.el, 'Revise a quote…')); await type(m.el, 'New version: tax', '70')
+  assert.ok(button(m.el, 'Save and compare again').disabled, 'the other quote still lacks its fee'); await open(); open = null
+  const n = await mount({ items: [compared({ checks_used: 8 })] })
+  await click(button(n.el, 'Revise a quote…')); assert.ok(!button(n.el, 'Save and compare again').disabled)
+  await type(n.el, 'New version: tax', ''); assert.ok(button(n.el, 'Save and compare again').disabled)
+  await type(n.el, 'New version: tax', '70'); await type(n.el, 'New version: currency', 'EUR'); assert.ok(button(n.el, 'Save and compare again').disabled)
 })
 
 test('The scheduled checks being off is said, with the command; on or unknown says nothing', async () => {
@@ -258,6 +334,21 @@ test('A revised quote starts from what is known, sends one newer version and tak
   await click(button(el, 'Save and compare again'))
   assert.deepEqual(posts, [{ target_profile: 'ruby', op: 'revise', id: 1, revision: 2, quotes: [Q('q2', 'Birch Works', { revision: 3, as_of: '2027-01-07', goods: '1100', delivery_fee: '95.50', tax: null, delivers_by: '2027-01-22' })] }])
   assert.equal(state(el), 'active'); assert.ok(!result(el)); assert.ok(!el.querySelector('[data-rc=assignment-revise]'))
+})
+
+test('A revised quote keeps its own currency; a change of currency clears the old amounts', async () => {
+  const { el, posts } = await mount({ items: [compared()] })
+  await click(button(el, 'Revise a quote…')); await type(el, 'New version: goods', '1100'); await type(el, 'New version: currency', 'eur')
+  const value = (k) => el.querySelector(`[aria-label="New version: ${k}"]`).value
+  assert.deepEqual(['goods', 'delivery fee', 'tax'].map(value), ['1100', '', ''], 'only what was typed for the new version stays')
+  await type(el, 'New version: delivery fee', '50'); await type(el, 'New version: tax', '70'); await type(el, 'New version: date of the quote', '2027-01-07')
+  await click(button(el, 'Save and compare again'))
+  assert.deepEqual(posts[0].quotes, [Q('q1', 'Alder Supply', { revision: 2, as_of: '2027-01-07', currency: 'EUR', goods: '1100', delivery_fee: '50', tax: '70' })])
+  await open(); open = null
+  const m = await mount({ items: [waiting({ quotes: [Q('q1', 'Alder Supply', { currency: 'EUR' }), Q('q2', 'Birch Works')], needs: [{ quote: 'q1', field: 'currency' }] })] })
+  await click(button(m.el, 'Revise a quote…')); assert.equal(m.el.querySelector('[aria-label="New version: goods"]').value, '1200.00')
+  await type(m.el, 'New version: date of the quote', '2027-01-07'); await click(button(m.el, 'Save and compare again'))
+  assert.equal(m.posts[0].quotes[0].currency, 'EUR', 'a foreign quote is not relabelled by a new date')
 })
 
 test('A quote can be revised while Ruby works or waits, not without the two checks or days it needs', async () => {
