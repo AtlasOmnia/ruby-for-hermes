@@ -262,7 +262,7 @@ def test_the_reader_script_has_no_write_or_request_call():
     setup_words = set(re.findall(r"[A-Za-z_]+", apple_events.SETUP_SCRIPT))
     assert not {w for w in setup_words if re.match(r"(?i)(save|remove|commit|delete|reset)", w)}
     core = Path(apple_events.__file__).resolve().parents[2]
-    users = sorted(str(p.relative_to(core)) for p in (core / "ruby").rglob("*.py")
+    users = sorted(p.relative_to(core).as_posix() for p in (core / "ruby").rglob("*.py")
                    if re.search(r"\b(request_access|SETUP_SCRIPT)\b", p.read_text(encoding="utf-8")))
     assert users == ["ruby/apple_events_setup.py", "ruby/collectors/apple_events.py"]
 
@@ -431,7 +431,8 @@ def test_config_choice_and_choose():
     alm = FakeAlmanac({})
     assert apple_events.choose(config.parse({}), alm) is alm
     assert apple_events.choose(config.parse({"apple_reader": "almanac"}), alm) is alm
-    assert apple_events.choose(config.parse({"apple_reader": "builtin", "almanac": {"json_dir": "/fixtures"}}),
+    fixtures = str(Path("/fixtures").absolute())         # with a drive on Windows
+    assert apple_events.choose(config.parse({"apple_reader": "builtin", "almanac": {"json_dir": fixtures}}),
                                alm) is alm
     assert apple_events.choose(config.parse({"apple_reader": "builtin"}), alm) is not alm
 

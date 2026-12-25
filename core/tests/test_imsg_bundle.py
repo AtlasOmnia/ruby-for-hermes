@@ -38,12 +38,14 @@ def test_install_upgrade_verify_uninstall_keeps_existing_binding_and_enabled_sta
     manifest_path = profile / 'workspace' / 'manifest.json'
     manifest = json.loads(manifest_path.read_text())
     # Exactly the pre-bundle upgrade state: unmanaged hand install and old manifest file set.
-    manifest['files'] = {k:v for k,v in manifest['files'].items() if '/ruby_imsg/' not in k}
+    shipped = manifest['files']
+    manifest['files'] = {k:v for k,v in shipped.items() if 'ruby_imsg' not in Path(k).parts}
+    assert len(manifest['files']) < len(shipped)
     manifest_path.write_text(json.dumps(manifest))
     r = ctl(tmp_path, 'upgrade')
     assert r.returncode == 0, r.stdout + r.stderr
     assert (plugin / 'adapter.py').exists()
-    assert any('/ruby_imsg/' in k for k in json.loads(manifest_path.read_text())['files'])
+    assert any('ruby_imsg' in Path(k).parts for k in json.loads(manifest_path.read_text())['files'])
     assert ctlmod._effectively_enabled(ctlmod.paths(tmp_path), 'ruby_imsg') is enabled
     assert (profile / 'imsg.json').read_bytes() == binding
     assert ctl(tmp_path, 'verify').returncode == 0
