@@ -9,7 +9,7 @@ helps decide whether to check in. Ruby then applies your quiet hours, privacy an
 A new install is in **practice mode** with every scheduled job paused: Ruby prepares messages and stores them instead of
 sending them. Choosing Max does not turn on live messages.
 
-This guide describes the current version, **Beta 11.15** (Ruby and its feedback plugin 0.21.15, Ruby Controls 0.11.15). Keep
+This guide describes the current version, **Beta 12** (Ruby and its feedback plugin 0.22.0, Ruby Controls 0.12.0). Keep
 those versions together.
 
 | I want to… | Go to |
@@ -18,7 +18,7 @@ those versions together.
 | Get messages | [Connect your phone](#connect-your-phone) · [Daily messages and the day plan](#daily-messages-and-the-day-plan) |
 | Change how Ruby behaves | [Using Ruby Controls](#using-ruby-controls) · [Tone and detail](#choose-tone-and-detail) · [Time zone](#change-rubys-time-zone) · [Lasting corrections](#corrections-ruby-keeps) |
 | Connect tasks, a model or alerts | [Connections](#connections) · [What Ruby reads from your chats](#what-ruby-reads-from-your-chats) · [Your own profile names](#use-your-own-hermes-profile-names) |
-| Let Ruby do more | [Day suggestions](#day-suggestions) · [Web lookups](#web-lookups-for-events-optional-ruby-prep-profile) · [Prep work](#prep-work) · [Bills you've already opened](#find-bills-youve-already-opened) · [Overnight ideas](#review-rubys-overnight-ideas) |
+| Let Ruby do more | [Compare quotes](#compare-quotes) · [Day suggestions](#day-suggestions) · [Web lookups](#web-lookups-for-events-optional-ruby-prep-profile) · [Prep work](#prep-work) · [Bills you've already opened](#find-bills-youve-already-opened) · [Overnight ideas](#review-rubys-overnight-ideas) |
 | Fix a problem | [If something looks wrong](#if-something-looks-wrong) · [Alert when checks stop](#get-an-alert-when-checks-stop) · [Recovery](RECOVERY.md) |
 
 ## Work messages on private channels
@@ -135,6 +135,7 @@ channel and your sources are needed only when you go beyond practice; see
 <a name="levels-suggestions-and-web-lookups"></a>
 <a name="update"></a>
 <a name="after-updating"></a>
+<a name="beta-12-changes"></a>
 <a name="beta-1115-changes"></a>
 <a name="beta-1114-changes"></a>
 <a name="beta-1113-changes"></a>
@@ -214,6 +215,11 @@ HERMES_PY=~/.hermes/hermes-agent/venv/bin/python
 
 Notes for some setups:
 
+- **Coming from Beta 11.15.** Nothing you set up changes, and nothing new starts. New and optional: [compare quotes](#compare-quotes)
+  you already have, in Ruby Controls. Update both Ruby and Ruby Controls, or the card isn't shown. It uses the same scheduled job as
+  prep work. If `rubyctl.py missions status` says the job is `enabled`, it is ready; otherwise run `rubyctl.py missions enable`.
+  That doesn't turn on prep work, but prep work you had already turned on will run too. If you go back to an older version, your
+  comparisons are kept but nothing works on them until you update again. [What changed](../CHANGELOG.md).
 - **Coming from Beta 11.14.** Nothing you set up changes. A task list you chose no longer turns off the day plan or
   the daily messages. New and optional: [day plans with any task list](#day-plans-with-any-task-list) and today's picks,
   [private channels for full messages and work](#work-messages-on-private-channels), the
@@ -555,7 +561,7 @@ alongside Ruby, then open **Ruby Controls** from the Hermes sidebar. The page ha
 | --- | --- |
 | **Home** | See what Ruby is doing now. Pause Ruby. Ask for something different for a while. |
 | **Schedule** | Choose your everyday level, the hours Ruby is on, and busier or calmer times. |
-| **Goals & routines** | Keep your goals, set up routines, and let Ruby prepare things before a deadline. |
+| **Goals & routines** | Keep your goals, compare quotes, set up routines, and let Ruby prepare things before a deadline. |
 | **Style** | Choose how Ruby words its messages and what it should bring up. |
 | **Setup** | Check that everything is working and choose what Ruby connects to. You rarely need this one. |
 
@@ -848,9 +854,14 @@ off until it has been [set up](#prep-work) on the computer that runs Ruby. Every
 
 Give Ruby quotes you already have, the most you want to pay and the date you need it by. You get back a dated shortlist.
 Ruby uses only what you typed in: no web search, no AI model. She buys nothing and contacts no one.
+[See a worked example](../README.md#compare-quotes).
+
+A comparison is not a goal. A goal is something you keep track of yourself, and adding one doesn't set Ruby to work on it. A
+comparison is one job with an end. You can link the two, but Ruby doesn't work on the goal itself.
 
 1. In **Goals & routines**, under **Compare quotes**, select **New comparison**.
-2. Fill in your limits and 2 to 10 quotes. Leave an amount empty when the quote does not state it; 0 means it is free.
+2. Fill in your limits and 2 to 10 quotes. Type amounts without a thousands separator, such as 1250.00. Leave an amount empty
+   when the quote does not state it; 0 means it is free.
    Give each quote in its own currency. It starts as the currency of your comparison.
 3. Select **Save draft**, then **Review and start…**. Read what Ruby may use and when she stops, then select **Start**.
 
@@ -872,6 +883,9 @@ Python and the `--hermes-home` option from the [Linux guide](LINUX.md). The same
 
 You can pause while Ruby is working, and cancel at any time before the result. Limits can't be changed after you save the
 draft; start a new comparison instead. After a STOP, a comparison Ruby was working on is paused until you continue it.
+
+Your quotes and results stay in Ruby's database on the computer that runs Ruby. You can have 20 open comparisons. Closed and
+cancelled ones are kept, and there is no delete button. The page lists up to 50, open ones first.
 
 ### Tell Ruby what to bring up
 
@@ -1750,6 +1764,8 @@ and Windows, but not for every update. One maintainer runs Ruby on a Mac with iM
 - **Models:** a live provider through Hermes. The Ollama, LM Studio and vLLM setups were run by hand against real servers with
   invented data ([what was run](LOCAL-INFERENCE.md#what-was-run-against-real-servers)), which shows that Ruby can read the
   replies, not how good they are.
+- **Quote comparisons:** the page inside a running Hermes Desktop, and the gateway's own scheduler loop. They were run with
+  invented quotes through Hermes' scheduler command on a Mac, Linux and Windows 11, with the page in a browser on Mac and Linux.
 - **Web lookups:** any real search or page provider, or a live install of `ruby-prep`. On Windows, its heartbeat needs Python 3.13
   or newer.
 - **Ruby Controls** inside a running Hermes Desktop on Windows or Linux. **Explore fictional practice** in Setup works only in a

@@ -3,6 +3,20 @@
 All notable changes to Ruby for Hermes are listed here. Releases cover both components in this repository; each
 component also keeps its own version.
 
+## Beta 12 source preview — compare quotes you already have
+
+Use Ruby and the feedback plugin 0.22.0 with Controls 0.12.0. See the [update guide](docs/USER-GUIDE.md#beta-12-changes). For existing setups nothing changes until you start a comparison.
+
+- **Compare quotes**, in **Ruby Controls → Goals & routines → Goals**: enter 2 to 10 quotes you already have, the most you want to pay and the date you need it by. Ruby adds up goods, delivery and tax, leaves out what is over budget or late, and lists the rest with the lowest total first. The result shows the date and version of each quote it used. [How to use it](docs/USER-GUIDE.md#compare-quotes).
+  - **You start it.** A draft does nothing until you review it and select **Start**. The review says what Ruby may use, the stop date and the most checks she may make.
+  - **Nothing is guessed.** When an amount or arrival date is missing, or a quote is in another currency, Ruby ranks nothing and asks you. She doesn't convert currencies.
+  - **You can change your mind.** Pause, continue, cancel, or enter a newer version of a quote; the old result is then taken back and all quotes are ranked again. Only you close a comparison.
+  - **It is one small job, not general work on your goals.** Ruby uses only the quotes you typed in: no web search, no AI model and no other files. She buys nothing, contacts no one and sends no message. A comparison can be linked to a goal, but never changes it.
+  - **It needs the optional scheduled job** that prep work also uses (`rubyctl.py missions enable`). Turning that job on doesn't turn on prep work, and starting a comparison doesn't turn on the job. If it is already on, there is nothing more to do.
+  - Limits: 20 open comparisons, and 2 to 100 checks for each. You can't change a comparison's limits after saving the draft. Closed and cancelled ones stay in Ruby's store on your computer.
+- **Try Ruby on Windows:** `demo/windows_smoke.py` no longer ends with `SMOKE FAILED`. The demo still expected an older reason for not sending a work task by Telegram. Ruby itself was not affected.
+- Tested with invented quotes, in new and updated throwaway profiles, through Hermes' scheduler command on a Mac, Linux (arm64) and Windows 11. The page was checked in a browser on Mac and Linux. Not tested: the page inside Hermes Desktop, or the gateway's own scheduler loop.
+
 ## Beta 11.15 source preview — any task list, private channels for full messages, a Ruby calendar, and your main assistant
 
 Use Ruby and the feedback plugin 0.21.15 with Controls 0.11.15. See the [update guide](docs/USER-GUIDE.md#beta-1115-changes). For existing setups nothing changes until you choose it: a saved task list, a private channel, the Ruby calendar and the relay through your assistant are all off or as before.

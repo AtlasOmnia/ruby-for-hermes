@@ -14,7 +14,7 @@ Ruby hasn’t paid the bill. It’s telling you what needs attention. A new inst
 
 **Tried Ruby?** [Leave quick feedback](https://github.com/AtlasOmnia/ruby-for-hermes/issues/new?template=1-quick-feedback.yml). It takes about a minute, every field is optional, and good or bad both help.
 
-**Current version: Beta 11.15 source preview.** Use Ruby and feedback plugin 0.21.15 with Controls 0.11.15, all from [`main`](https://github.com/AtlasOmnia/ruby-for-hermes/archive/refs/heads/main.zip). The files under Releases are older and no longer get fixes. [What changed in each version](CHANGELOG.md)
+**Current version: Beta 12 source preview.** Use Ruby and feedback plugin 0.22.0 with Controls 0.12.0, all from [`main`](https://github.com/AtlasOmnia/ruby-for-hermes/archive/refs/heads/main.zip). The files under Releases are older and no longer get fixes. [What changed in each version](CHANGELOG.md)
 
 <a name="new-in-beta-3"></a>
 
@@ -27,6 +27,7 @@ Ruby hasn’t paid the bill. It’s telling you what needs attention. A new inst
 | **Move a task to a better day** | [Suggests a new due day](docs/USER-GUIDE.md#day-suggestions) for a task. Reply `go` to accept, and undo within 24 hours. | Any connected list whose tasks have due dates, at the Active level or higher. Ruby changes the date only in Todoist, with the optional [`ruby-hands` profile](docs/USER-GUIDE.md#set-up-ruby-hands-todoist-changes); for other lists she names the day and you change it there |
 | **Look up event dates on the web** | You read the [exact search words](docs/USER-GUIDE.md#web-lookups-for-events-optional-ruby-prep-profile) before anything is sent. Answers are marked “From the web, not verified”. | Active level or higher, the optional `ruby-prep` profile, and [their own switch](docs/USER-GUIDE.md#day-plans-with-any-task-list) (`rubyctl.py lookups on`) |
 | **Prepare for a deadline or meeting** | [Prep work](docs/MISSIONS.md) builds a checklist, comparison or meeting packet from material you choose. It can also write [short briefs](docs/BETA8.md) before your personal meetings. You read the result on Ruby’s computer. | Off until you turn it on |
+| **Compare quotes you already have** | You enter the quotes, your budget and the date you need it. Ruby adds up each total, asks for anything missing and lists what fits, cheapest first. [See an example](#compare-quotes) | Ruby Controls and one optional scheduled job. Nothing starts until you select **Start** |
 | **Keep goals and routines** | Track a goal and its steps, or schedule a [routine](docs/USER-GUIDE.md#goals-and-routines) such as a bill check. Routine results appear in Ruby Controls, not as messages. | Goals are on in a new install. You add routines yourself |
 | **Catch bills and deadlines** | Watches due dates in your task list, your calendar and a [bills file](docs/USER-GUIDE.md#keep-a-bills-file) you can keep yourself. It also sees new mail, and may mention a bill it spots there. An optional [deeper mail search](docs/USER-GUIDE.md#find-bills-youve-already-opened) looks for bills and renewals you’ve already opened or filed. | Connect any one of these, and a model. The deeper search is off by default and works only with Apple Mail (Mac) so far |
 | **Think ahead overnight** | Sorts what it learned that day and ranks tomorrow’s items. Optional overnight ideas list things you may want ready, and you [mark each one useful or not](docs/USER-GUIDE.md#review-rubys-overnight-ideas). Ruby doesn’t send these ideas. | Needs a model. Overnight ideas are a separate setup |
@@ -122,11 +123,52 @@ Then reinstall Ruby Controls, which has no in-place upgrade, and restart the Her
 | --- | --- |
 | **Home** | See today’s timeline, rate messages, pause Ruby or make a temporary change. New users can [choose a time zone, a first goal and topics](docs/USER-GUIDE.md#give-ruby-a-starting-point). |
 | **Schedule** | Choose active hours, your [time zone](docs/USER-GUIDE.md#change-rubys-time-zone) and how much Ruby speaks up. |
-| **Goals & routines** | Set a goal, create a routine, review overnight ideas or prep work. |
+| **Goals & routines** | Set a goal, [compare quotes](#compare-quotes), create a routine, review overnight ideas or prep work. |
 | **Style** | [Choose tone and detail](docs/USER-GUIDE.md#choose-tone-and-detail), and tell Ruby what to bring up or leave alone. |
 | **Setup** | Check what’s working and manage connections. |
 
 [See all five screens and examples](docs/USER-GUIDE.md#using-ruby-controls)
+
+## Compare quotes
+
+Say you need twelve task chairs by March 20 and can spend up to $1500. You already have three quotes. Type them into Ruby Controls:
+
+| Vendor | Goods | Delivery | Tax | Arrives |
+| --- | --- | --- | --- | --- |
+| Alder Supply | 1250.00 | 60.00 | 104.80 | March 12 |
+| Birch Works | 1180.00 | 95.00 | *not stated* | March 18 |
+| Cedar & Co | 1050.00 | 0 | 84.00 | March 28 |
+
+Ruby doesn’t guess the missing tax. The comparison shows **Needs your answer** and waits. You ask Birch Works, enter 98.50, and get this result:
+
+> 1. **Birch Works:** 1373.50 USD in total, arrives March 18
+> 2. **Alder Supply:** 1414.80 USD in total, arrives March 12
+>
+> Left out: **Cedar & Co**, 1134.00 USD in total. It arrives too late.
+
+Each line also shows the date of the quote it came from. If a vendor sends a new price, choose **Revise a quote…** and Ruby ranks them again. You decide which one to take, if any.
+
+**To start one**
+
+1. In Hermes Desktop, open **Ruby Controls → Goals & routines → Goals**. Under your goals, find **Compare quotes** and select **New comparison**.
+2. Enter your limits and 2 to 10 quotes, then select **Save draft**.
+3. Select **Review and start…**, read what Ruby may use and when it stops, then select **Start**.
+4. If the page says Ruby’s scheduled checks are off, turn them on once. Run this in the source folder, with `HERMES_PY` set as in the [quickstart](docs/QUICKSTART.md#before-you-start). On Windows or in Docker, use the [command in the guide](docs/USER-GUIDE.md#compare-quotes).
+
+   ```sh
+   "$HERMES_PY" core/rubyctl.py missions enable
+   ```
+
+Ruby takes one step about every 10 minutes, during the hours you set. The example above takes three steps, plus the time you need to answer. It also works in practice mode, and it needs no AI model.
+
+**Good to know**
+
+- **It isn’t a goal.** A goal is something you keep track of yourself, with steps and notes. Ruby can use it when planning your day, but adding one doesn’t set Ruby to work on it. A comparison is one small job with an end: Ruby works only on the quotes you typed in, until there’s a result, your stop date passes or the number of checks you allowed is used up. You can link a comparison to a goal, but Ruby never changes the goal or marks it done.
+- **It’s this one job, not a general assistant that works on its own.** Ruby doesn’t search for vendors, read quote files or emails, negotiate or order. It compares total price and arrival date, not quality, and it doesn’t convert currencies.
+- **Your quotes stay with Ruby.** Comparing uses no web search and no AI model, and Ruby sends no message about it. The quotes are saved in Ruby’s own database, on the computer that runs Ruby. Closed and cancelled comparisons stay there; the page has no delete button.
+- **If you already use Ruby,** updating starts nothing and changes none of your goals or settings. The scheduled job is the one [prep work](docs/MISSIONS.md#running-on-a-schedule) uses: if yours is already on, skip step 4. Turning the job on doesn’t turn on prep work, but prep work you had already turned on will run too. `missions disable` stops the scheduled steps of both.
+
+[Full steps and what each status means](docs/USER-GUIDE.md#compare-quotes)
 
 ## Change how much Ruby speaks up
 
@@ -228,6 +270,8 @@ Apple Calendar, Reminders, Notes and Mail, travel times and iMessage need Ruby t
 ## What has been tested
 
 Ruby is a beta. Its tests run offline with invented data and a scripted model, mostly on macOS. They have also run on Linux and Windows, but not for every update. One maintainer runs Ruby on a Mac, with messages over iMessage.
+
+Quote comparisons were also run with invented quotes through Hermes’ own scheduler command on a Mac, Linux and Windows 11, in new and updated throwaway profiles. The page was checked in a browser on Mac and Linux, not inside Hermes Desktop.
 
 The tests don’t cover real services: Telegram delivery, Todoist changes, home-channel alerts, Hermes Kanban, Almanac, web lookups, a signed-in TickTick account, a Hermes model from a live provider, the check monitor’s alert or the host relay. In a trial with a real local model and invented cases, Max often sent a message when silence was expected. That trial predates the current, calmer Max and hasn’t been repeated. [Testing limits](docs/USER-GUIDE.md#not-covered-by-this-betas-tests)
 

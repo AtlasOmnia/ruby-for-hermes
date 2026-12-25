@@ -11,7 +11,7 @@ consent. Follow [the shutdown order](docs/MISSIONS.md#stopping-and-rolling-back)
 
 ## Supported versions
 
-Ruby for Hermes is a pre-release beta. Only the latest source preview (Beta 11.15: Ruby 0.21.15, Controls 0.11.15)
+Ruby for Hermes is a pre-release beta. Only the latest source preview (Beta 12: Ruby 0.22.0, Controls 0.12.0)
 receives fixes. The last tagged prerelease, `v0.1.0-beta.5`, no longer does.
 
 ## Reporting a vulnerability
@@ -49,6 +49,12 @@ and a JSON schema only, without tools, to a model on a loopback address.
 many questions it may ask a day and, from Active up, whether it may suggest a new day or a web lookup. Every level
 shares one safety block that tells the model the level allows no new action. Nothing a level suggests happens until
 you reply `go` to that exact message, through the same checks as any other ask-level offer.
+
+**Quote comparisons use only what you typed in.** The comparison step (`core/ruby/assignments/`) calls no model, opens no
+connection, sends no message and never writes a goal. It reads only Ruby's own store, settings and stop files. It
+runs only after you press **Start** for the exact version you reviewed, and stops at your stop date and check limit. HOLD, a
+STOP and closed hours stop it too. Vendors, amounts and dates are stored unencrypted in Ruby's `ruby.db`, like Ruby's other
+records. Closed and cancelled comparisons are kept.
 
 **Chat replies Ruby handles in code.** The `ruby_feedback` plugin records reactions, tapbacks and replies as labels
 and adds Ruby's open offers as attributed data to Ruby's own chat turns. It is not only an observer. Before any model

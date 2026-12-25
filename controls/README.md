@@ -1,4 +1,4 @@
-# Ruby Controls (plugin 0.11.15, Ruby for Hermes Beta 11.15 source preview)
+# Ruby Controls (plugin 0.12.0, Ruby for Hermes Beta 12 source preview)
 
 **TickTick:** [Connect the official server](../docs/TICKTICK.md) through Hermes, then use **Setup → Connections** to opt in to today’s unfinished tasks. Ruby does not edit them.
 
@@ -8,7 +8,7 @@ Use the Ruby profile directly in Hermes with a dashboard session, a verified pro
 
 A Hermes unified plugin: a desktop settings page for the **Ruby** profile and an authenticated backend. The page has
 five places: **Home** (what Ruby is doing now, Pause and Resume, a temporary change), **Schedule** (everyday level,
-hours, busier or calmer times), **Goals & routines** (Goals, Routines, Prep work), **Style** (tone, check-in wording,
+hours, busier or calmer times), **Goals & routines** (Goals, Compare quotes, Routines, Prep work), **Style** (tone, check-in wording,
 follow-through, what Ruby should bring up) and **Setup** (health, Connections, limits and permissions). See
 [The page](#the-page). Settings are validated, saved and enforced by Ruby's own runtime
 (`ruby/controls.py`, `scripts/ruby_controls.py` and `scripts/ruby_controls_goals.py` in the Ruby profile). The wire
@@ -24,7 +24,8 @@ Apple Calendar, Reminders and Apple Maps travel times. Detection does not start 
 * `dashboard/plugin_api.py` — routes under `/api/plugins/ruby-controls/`: `GET /state`, `POST /preview`,
   `POST /commit`, `POST /control/intent`, `POST /control`, and for v5 `GET /v5/state`, `POST /goals/show`,
   `POST /goals/preview|commit`, `POST /steering/preview|commit`, `POST /ideas/preview|commit`, `GET /prep/state` and `POST /prep/review` (one press, no intent: whether an overnight idea was useful), `POST /prep/offers` (one press, no intent: the on/off choice for sending one idea a day, refused by Ruby below the usefulness bar), and for Missions
-  (Beta 5) `GET /missions/state`, `POST /missions/intent`, `POST /missions/commit`. Auth: the host's
+  (Beta 5) `GET /missions/state`, `POST /missions/intent`, `POST /missions/commit`, and for quote comparisons `GET /assignments`,
+  `POST /assignments` ([contract](../core/docs/design/assignments-v1.md)). Auth: the host's
   documented mandatory plugin-route gate (401 before the route runs); no private Hermes import. Scope: the host's
   per-request profile home must be `profiles/ruby`; writes go through Ruby's installed entry scripts.
   Single-use 120 s intents bind each write to profile home, target, base revision and digest (or action).
@@ -40,7 +41,7 @@ own names, which the rest of this document and the command-line tools use.
 |---|---|---|
 | **Home** | One sentence on what Ruby is doing now, **Pause Ruby** and **Resume now**, "Need something different right now?", today's timeline, "For you", "How it's going" | status, HOLD / STOP, the temporary override ("Just for now"), the acceptance summary |
 | **Schedule** | The everyday level as five cards (Quiet, Balanced, Active, Close, Max) with what the chosen level does, "When is Ruby on?", "Busier or calmer times", a picture of the week | support intensity, weekly hours, the intensity schedule |
-| **Goals & routines** | Sub-sections **Goals**, **Routines** and **Prep work** | Goals, Ideas, Missions |
+| **Goals & routines** | Sub-sections **Goals** (with **Compare quotes** below it), **Routines** and **Prep work** | Goals, assignments, Ideas, Missions |
 | **Style** | Tone, check-in wording, follow-through, "What Ruby should bring up" | follow-through preferences, Steering |
 | **Setup** | "Is everything working?", **Connections**, Almanac, "Limits that never change", "Permissions and sources (read-only)" | Activity, provider choices (Choices), the hard ceiling |
 
@@ -80,7 +81,7 @@ On **Home**, open **Feedback → Review outputs** to browse stored Ruby messages
 | Tracking, analytics, telemetry | None |
 | Network access | None. The page talks only to its own authenticated host routes; the backend opens no listener and makes no outbound request. |
 | Data shown | Ruby's own local status: saved settings, levels, counts, fixed codes and times, goal titles and notes, the steering text, routine titles, latest routine results and explicitly opened output history. Visible to the authenticated client. |
-| Data written | Ruby stores ratings when you press a rating button. For other changes, Ruby's own entry writes `workspace/controls/settings.json`, goal records, `workspace/PROACTIVE_PREFERENCES.md` or its routine list only after Ruby has checked the change in a preview and you press the button that applies it: **Save**, a one-press addition, or the confirm next to the control (see [The page](#the-page)). |
+| Data written | Ruby stores ratings when you press a rating button, and quote comparisons (the quotes and limits you typed in) in her own `ruby.db` when you press **Save draft** or a later button there. For other changes, Ruby's own entry writes `workspace/controls/settings.json`, goal records, `workspace/PROACTIVE_PREFERENCES.md` or its routine list only after Ruby has checked the change in a preview and you press the button that applies it: **Save**, a one-press addition, or the confirm next to the control (see [The page](#the-page)). |
 | Protected work | Text that repeats a protected work record is refused (`work_content`); work details are never echoed back. |
 | Secrets | Steering or routine text that looks like a credential is refused (`steering_secret`, `ideas_secret`); a routine result that looks like one is withheld. |
 | Model access | None. No model-facing tool, hook or command can read or change these settings. |

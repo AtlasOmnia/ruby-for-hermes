@@ -1,9 +1,9 @@
 {
  "count": 186,
- "digest": "f44f5c6808c21d4d7d748f63299107d8e09123a6145f94bd3c8faa050bbd71b5",
+ "digest": "9e57ef6dd249a0ebe992462842c117e910314ed1074dc50ea0abd90654bb74c4",
  "entry": "scripts/ruby_mission_control.py",
  "files": {
-  "ruby/__init__.py": "2ee2309c6431f5164c92d1152edbbdda8f96a4d6a54392a3b383e31622dc68db",
+  "ruby/__init__.py": "20a76e7a2b295eebabb85fd4dbe2d30922f09264d29c60ea7fa734992f0a4ec7",
   "ruby/acting.py": "f8cda8d78c7cac7a350c4a1c57fbe4cb563d52fb391413a3e216ed3e7cdc3fb6",
   "ruby/actions.py": "4916310c84cad1c62d49f6b2f07580b8a5626f3051600058e834ad3237e5e2c4",
   "ruby/am_dates.py": "54fa05b47600196d564fcd3dcc884c7abe49dc3382772fdc20255a8afb3d6247",
@@ -191,5 +191,5 @@
   "scripts/ruby_mission_control.py": "20420fefc57f6846bb79810e66cdf0d2ced43f617f0c19e670746e33f108c83d"
  },
  "schema": "ruby-controls/mission-trust/1",
- "total_bytes": 3982251
+ "total_bytes": 3982250
 }

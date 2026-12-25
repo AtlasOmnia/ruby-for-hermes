@@ -1,4 +1,4 @@
-# Dependencies, third-party material and provenance (Ruby for Hermes Beta 11.15 source preview: beta on macOS and Linux, practice preview on Windows)
+# Dependencies, third-party material and provenance (Ruby for Hermes Beta 12 source preview: beta on macOS and Linux, practice preview on Windows)
 
 Status: prepared from an offline, read-only inspection of this tree. It is not legal advice. Licence values come from
 the locally installed package metadata of one host. Ruby does not pin those versions, and nothing here was checked

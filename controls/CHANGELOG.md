@@ -1,5 +1,10 @@
 # Changelog
 
+## Beta 12 source preview (0.12.0)
+
+- **Goals & routines → Goals → Compare quotes**: enter quotes, review and start a comparison, answer what a quote leaves out, enter a newer version of a quote, pause, cancel and close, and see the dated result. The page says when Ruby's scheduled checks are off and shows the command that turns them on; it can't turn them on itself. Routes `GET`/`POST /assignments` ([contract](../core/docs/design/assignments-v1.md)). With an older Ruby the card is not shown.
+- The backend's lists of trusted Ruby files match Ruby 0.22.0 and include the files for quote comparisons. Use with Ruby and feedback plugin 0.22.0.
+
 ## Beta 11.15 source preview (0.11.15)
 
 - **Setup → Connections → Full messages and work** (issue [#38](https://github.com/AtlasOmnia/ruby-for-hermes/issues/38)): choose a private Telegram, Discord or Matrix destination for personal messages, allow work messages there after a second confirmation, and turn work off in one press. Routes `GET`/`POST /work-channels` (addendum `ruby-work-channels/v1`). Opening the page reads only what is saved on this computer; **Check my channels** (`op: check`) asks the services. The page never sends a raw chat or account id.
