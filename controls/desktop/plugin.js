@@ -3798,7 +3798,11 @@ const cqGroups = (x) => x.quotes.map((q) => {
 }).filter((g) => g.fields.length)
 // Whether Ruby has the checks to take these quotes as they are now. The buttons that open a form already ask for two.
 const cqEnough = (x, quotes) => x.checks_used + cqChecks(quotes, x.currency) <= x.max_checks
-const cqLast = (x) => (x.checks_used + 3 > x.max_checks ? e('p', null, 'Ruby has only 2 checks left. That is enough only when no quote leaves anything out and all are in the currency of the comparison.') : null)
+// A form can stay open while Ruby uses more checks, so this counts what is left now.
+const cqLast = (x) => {
+  const left = Math.max(0, x.max_checks - x.checks_used)
+  return left > 2 ? null : e('p', null, `Ruby has ${left ? `only ${bCount(left, 'check')}` : 'no checks'} left. ${left === 2 ? 'That is enough only when no quote leaves anything out and all are in the currency of the comparison.' : 'Comparing changed quotes takes at least 2, so this cannot be saved.'}`)
+}
 const cqToday = () => { const d = new Date(); return [d.getFullYear(), d.getMonth() + 1, d.getDate()].map((n) => String(n).padStart(2, '0')).join('-') }
 
 function AssignmentAnswer({ x, busy, blocked, boxRef, onSave, onClose }) {
@@ -3857,8 +3861,13 @@ function AssignmentResult({ x }) {
       e('span', { key: 's', className: 'rc-muted' }, `From the quote of ${bDate(s.as_of)}${s.revision > 1 ? `, version ${s.revision}` : ''}, checked ${bStamp(r.checked[id])}.`)]
   }
   const out = x.quotes.filter((q) => r.excluded[q.id])
+  // Ruby ranks by total, then arrival, then quote id. The id is no reason to prefer a quote, so it is not given as one.
+  const arrives = (id) => x.quotes.find((q) => q.id === id).delivers_by
+  const ties = r.ranking.slice(1).map((id, i) => [r.ranking[i], id]).filter(([a, b]) => r.totals[a] === r.totals[b]).map(([a, b]) => arrives(a) === arrives(b))
   return e('div', { 'data-rc': 'assignment-result' },
-    e('p', null, e('strong', null, `Result of ${bDate(r.at)}`), `: ${r.ranking.length ? `${r.ranking.length} of ${x.quotes.length} quotes within your limits${r.ranking.length > 1 ? ', lowest total first' : ''}.` : 'no quote is within your limits.'}`),
+    e('p', null, e('strong', null, `Result of ${bDate(r.at)}`), `: ${r.ranking.length ? `${r.ranking.length} of ${x.quotes.length} quotes within your limits${r.ranking.length > 1 ? ', lowest total first' : ''}.` : 'no quote is within your limits.'}`,
+      ties.includes(false) ? ' Where totals are equal, the earlier arrival comes first.' : null,
+      ties.includes(true) ? ' Quotes with the same total and arrival date are in no particular order.' : null),
     r.ranking.length ? e('ol', { className: 'rc-list' }, ...r.ranking.map((id) => e('li', { key: id }, ...line(id)))) : null,
     out.length ? e('p', null, 'Left out:') : null,
     out.length ? e('ul', { className: 'rc-list' }, ...out.map((q) => e('li', { key: q.id }, ...line(q.id), ` It ${r.excluded[q.id].map((w) => CQ_OUT[w] || w).join(' and ')}.`))) : null,

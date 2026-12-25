@@ -368,3 +368,35 @@ test('A result that moved on while a box was open cannot be closed or revised fr
     assert.ok(button(m.el, yes).disabled); assert.equal(m.posts.length, 0); await open(); open = null
   }
 })
+
+test('A form left open while Ruby works says how many checks are left now, and one or none cannot save', async () => {
+  for (const [kind, x, opens, save] of [['answer', waiting({ checks_used: 7 }), 'Answer…', 'Save and continue'], ['revise', compared({ checks_used: 7 }), 'Revise a quote…', 'Save and compare again']]) {
+    const m = await mount({ items: [x] }); await click(button(m.el, opens))
+    const said = () => (m.el.querySelector(`[data-rc=assignment-${kind}]`).textContent.match(/Ruby has (?:only \d+ checks?|no checks) left\.[^.]*\./) || [null])[0]
+    if (kind === 'answer') await type(m.el, 'Birch Works: delivery fee', '95.50')
+    assert.equal(said(), null, 'three left: nothing to warn about'); assert.ok(!button(m.el, save).disabled)
+    for (const [used, line] of [[8, 'Ruby has only 2 checks left. That is enough only when no quote leaves anything out and all are in the currency of the comparison.'],
+      [9, 'Ruby has only 1 check left. Comparing changed quotes takes at least 2, so this cannot be saved.'],
+      [10, 'Ruby has no checks left. Comparing changed quotes takes at least 2, so this cannot be saved.']]) {
+      m.items = [{ ...m.items[0], checks_used: used }]; await poll(m)     // same revision: only the count holds Save back
+      assert.equal(said(), line, `${kind}, ${used} of 10 used`); assert.equal(button(m.el, save).disabled, used > 8)
+    }
+    assert.equal(m.posts.length, 0); await open(); open = null
+  }
+})
+
+test('Equal totals: the arrival is named as the reason only where it decided the order', async () => {
+  const ARRIVAL = /Where totals are equal, the earlier arrival comes first\./, SAME = /Quotes with the same total and arrival date are in no particular order\./
+  const three = (q1, q2, q3, excluded = {}) => compared({ quotes: [['q1', 'Alder Supply', q1], ['q2', 'Birch Works', q2], ['q3', 'Cedar Depot', q3]].map(([id, vendor, [, by]]) => Q(id, vendor, { delivers_by: by })),
+    result: { ...RESULT, ranking: ['q1', 'q2', 'q3'].filter((id) => !excluded[id]), totals: { q1: q1[0], q2: q2[0], q3: q3[0] }, excluded } })
+  for (const [name, x, arrival, same] of [
+    ['no tie', three(['10.00', '2027-01-19'], ['11.00', '2027-01-18'], ['12.00', '2027-01-17']), false, false],
+    ['a tie the arrival decided', three(['10.00', '2027-01-18'], ['10.00', '2027-01-19'], ['12.00', '2027-01-17']), true, false],
+    ['the same total and arrival', three(['10.00', '2027-01-18'], ['12.00', '2027-01-19'], ['12.00', '2027-01-19']), false, true],
+    ['both', three(['10.00', '2027-01-18'], ['10.00', '2027-01-18'], ['10.00', '2027-01-19']), true, true],
+    ['a tie with a quote that is left out', three(['10.00', '2027-01-18'], ['12.00', '2027-01-19'], ['10.00', '2027-01-28'], { q3: ['late'] }), false, false]]) {
+    const { el } = await mount({ items: [x] }); const text = result(el).textContent
+    assert.match(text, /lowest total first\./); assert.equal(ARRIVAL.test(text), arrival, name); assert.equal(SAME.test(text), same, name)
+    await open(); open = null
+  }
+})
