@@ -394,6 +394,7 @@ test('Equal totals: the arrival is named as the reason only where it decided the
     ['a tie the arrival decided', three(['10.00', '2027-01-18'], ['10.00', '2027-01-19'], ['12.00', '2027-01-17']), true, false],
     ['the same total and arrival', three(['10.00', '2027-01-18'], ['12.00', '2027-01-19'], ['12.00', '2027-01-19']), false, true],
     ['both', three(['10.00', '2027-01-18'], ['10.00', '2027-01-18'], ['10.00', '2027-01-19']), true, true],
+    ['both, the arrival first', three(['10.00', '2027-01-18'], ['10.00', '2027-01-19'], ['10.00', '2027-01-19']), true, true],
     ['a tie with a quote that is left out', three(['10.00', '2027-01-18'], ['12.00', '2027-01-19'], ['10.00', '2027-01-28'], { q3: ['late'] }), false, false]]) {
     const { el } = await mount({ items: [x] }); const text = result(el).textContent
     assert.match(text, /lowest total first\./); assert.equal(ARRIVAL.test(text), arrival, name); assert.equal(SAME.test(text), same, name)
