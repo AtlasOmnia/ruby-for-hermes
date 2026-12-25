@@ -253,7 +253,8 @@ def test_rollback_to_beta4_hands_never_runs_a_queued_mission_request(tmp_path, m
 
     # upgrade back to Beta 5 and opt in again: the old request stays finished, nothing is replayed
     r = w.hands_cli("upgrade", "--force")
-    assert r.returncode == 0 and "VERIFY OK" in r.stdout, r.stdout + r.stderr
+    assert r.returncode == 0, r.stdout + r.stderr        # installed correctly; this world has no Todoist token
+    assert r.stdout.splitlines()[-1] == "SETUP INCOMPLETE (installed correctly): missing TODOIST_API_TOKEN", r.stdout
     assert w.hands_cli("missions", "enable", "--profile", "ruby", "--lane", "personal", now=at(4)).returncode == 0
     w.run_hands(at(5))
     w.run_hands(at(6))
