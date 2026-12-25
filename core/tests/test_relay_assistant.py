@@ -7,11 +7,13 @@ real store, sender gates, provider runtime, tick and Day Driver. The assistant p
 """
 from __future__ import annotations
 
+import asyncio
 import inspect
 import json
 import os
 import socket
 import sys
+import threading
 from datetime import timedelta
 from pathlib import Path
 from types import SimpleNamespace
@@ -37,10 +39,28 @@ ROUND2 = "profile" in inspect.signature(ra.poll).parameters
 
 @pytest.fixture(autouse=True)
 def _offline(monkeypatch):
+    """No connection at all, this computer included. The one exception is the inside of ``socket.socketpair()``: on
+    Windows Python builds that pair, which every asyncio loop needs to start, by connecting to itself. asyncio
+    connects there without ``socket.connect``, so that way is closed as well."""
+    connect, socketpair, pairing = socket.socket.connect, socket.socketpair, threading.local()
+
     def refuse(*a, **k):
         raise AssertionError("network used")
-    monkeypatch.setattr(socket.socket, "connect", refuse)
+
+    def guarded_connect(self, address):
+        return connect(self, address) if getattr(pairing, "on", False) else refuse()
+
+    def guarded_socketpair(*a, **k):
+        pairing.on = True
+        try:
+            return socketpair(*a, **k)
+        finally:
+            pairing.on = False
+    monkeypatch.setattr(socket.socket, "connect", guarded_connect)
+    monkeypatch.setattr(socket, "socketpair", guarded_socketpair)
     monkeypatch.setattr(socket, "create_connection", refuse)
+    if os.name == "nt":
+        monkeypatch.setattr(asyncio.IocpProactor, "connect", refuse)
 
 
 class Clock:
@@ -177,6 +197,25 @@ def handoff(w, text=TEXT, kind="offer"):
 def label(w, oid):
     row = w.conn.execute("SELECT label FROM feedback WHERE offer_id = ? AND source = 'reply'", (oid,)).fetchone()
     return row[0] if row else None
+
+
+# ---------------------------------------------------------------- the network block of these tests
+
+def test_the_network_block_refuses_every_connection_but_lets_asyncio_start():
+    with socket.create_server(("127.0.0.1", 0)) as server:       # a real listener: only the block can refuse
+        address = server.getsockname()
+
+        async def streams():
+            await asyncio.open_connection(*address)
+        with socket.socket() as s, pytest.raises(AssertionError, match="network used"):
+            s.connect(address)
+        with pytest.raises(AssertionError, match="network used"):
+            socket.create_connection(address)
+        with pytest.raises(AssertionError, match="network used"):
+            asyncio.run(streams())
+        a, b = socket.socketpair()
+        with a, b, socket.socket() as s, pytest.raises(AssertionError, match="network used"):
+            s.connect(address)                                   # still closed after a pair was made
 
 
 # ---------------------------------------------------------------- setup in Controls
