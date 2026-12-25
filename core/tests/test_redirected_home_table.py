@@ -22,6 +22,7 @@ from pathlib import Path
 import pytest
 
 from conftest import REPO
+from ruby.calendar.worker import WINDOWS_MESSAGE
 from test_rubyctl import fake_hermes
 
 STRIP = {"PYTHONPATH", "HERMES_HOME", "RUBY_DATA", "RUBY_MODE", "RUBY_NOW", "RUBY_GPU_LEASE", "RUBY_PACKAGE_DIR"}
@@ -29,6 +30,8 @@ STRIP = {"PYTHONPATH", "HERMES_HOME", "RUBY_DATA", "RUBY_MODE", "RUBY_NOW", "RUB
 MAIN = "REFUSED: redirected Hermes home"   # rubyctl's refusal line (exit 2)
 JSON = "redirected_home"                   # the JSON front ends (notices api, relay): {"error": ...}, exit 2
 OWN = "unredirected home"                  # context / providers: their parser's error, exit 2
+# Windows refuses every calendar command, for any home, before it looks at one (tests/test_i45_portable.py), exit 2
+CALENDAR = WINDOWS_MESSAGE if os.name == "nt" else JSON
 UNSAFE = '"error"'                         # practice: its own workspace check (HERMES_HOME, no option), exit 2
 
 TOKEN = "u" + "0" * 31
@@ -66,14 +69,14 @@ TABLE = [
     ("refuse", MAIN, None, ("missions", "recover")),
     # --- own option sets
     ("refuse", MAIN, 2, ("imessage", "setup")),
-    ("refuse", "redirected_home", None, ("calendar", "status")),
-    ("refuse", "redirected_home", None, ("calendar", "install")),
-    ("refuse", "redirected_home", None, ("calendar", "upgrade")),
-    ("refuse", "redirected_home", None, ("calendar", "uninstall")),
-    ("refuse", "redirected_home", None, ("calendar", "verify")),
-    ("refuse", "redirected_home", None, ("calendar", "remove-all")),
-    ("refuse", "redirected_home", None, ("calendar", "on")),
-    ("refuse", "redirected_home", None, ("calendar", "off")),
+    ("refuse", CALENDAR, None, ("calendar", "status")),
+    ("refuse", CALENDAR, None, ("calendar", "install")),
+    ("refuse", CALENDAR, None, ("calendar", "upgrade")),
+    ("refuse", CALENDAR, None, ("calendar", "uninstall")),
+    ("refuse", CALENDAR, None, ("calendar", "verify")),
+    ("refuse", CALENDAR, None, ("calendar", "remove-all")),
+    ("refuse", CALENDAR, None, ("calendar", "on")),
+    ("refuse", CALENDAR, None, ("calendar", "off")),
     ("refuse", MAIN, None, ("goals", "list")),
     ("refuse", MAIN, None, ("goals", "on")),
     ("refuse", MAIN, None, ("goals", "off")),
