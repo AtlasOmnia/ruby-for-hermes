@@ -12,11 +12,11 @@ from pathlib import Path
 import pytest
 import yaml
 
-from child_env import privacy_gaps
+from child_env import privacy_gaps, venv_exe
 from conftest import REPO
 
 AGENT = Path(os.environ.get("HERMES_AGENT_DIR", Path.home() / ".hermes" / "hermes-agent"))
-PY = AGENT / "venv" / "bin" / "python"
+PY = venv_exe(AGENT, "python")
 pytestmark = pytest.mark.skipif(not (AGENT / "cron" / "jobs.py").exists(), reason="Hermes agent not present")
 
 REQUIRED_SOURCES = (
