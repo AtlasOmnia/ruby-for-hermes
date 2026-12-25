@@ -113,8 +113,9 @@ It runs three steps, each in a separate child process of the same Python:
    hands it, answers the way the Bot API would, and opens no connection. Four scenarios:
    - a. *pilot (live) mode, personal task:* the tick reports `sent`, and exactly one `sendMessage` for the
      invented home chat reaches the capture transport;
-   - b. *pilot mode, WORK-lane task:* the tick reports `send_refused:held_work_imessage_only`, and nothing reaches
-     the transport (Ruby sends WORK-lane text by iMessage only, never by Telegram);
+   - b. *pilot mode, WORK-lane task:* the tick reports `all_work_excluded` and does not ask the model. A WORK
+     offer given straight to the sender is refused with `refused:held_work_imessage_only`. Nothing reaches the
+     transport (Ruby sends WORK-lane text by iMessage only, never by Telegram);
    - c. *practice (shadow) mode, personal task:* the tick reports `shadow_prepared`, the offer is stored as a shadow
      offer, and nothing reaches the transport;
    - d. *inbound messages, through the gateway hook:* a stranger's `stop` from another chat and a plain message are

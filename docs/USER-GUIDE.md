@@ -863,7 +863,8 @@ Python and the `--hermes-home` option from the [Linux guide](LINUX.md). The same
   does not convert currencies: get those amounts in the currency of your comparison.
 - **Checks:** complete quotes take 2 checks. Each time Ruby has to ask you for something takes 1 more, so quotes with a gap or in
   another currency need at least 3. When too few are left for a result, the page says so and Ruby stops.
-- **Result ready:** the quotes within your limits, lowest total first, and why others are left out. Each line shows the date
+- **Result ready:** the quotes within your limits, lowest total first, and why others are left out. Where totals are equal, the
+  earlier arrival comes first; quotes with the same total and arrival date are in no particular order. Each line shows the date
   and version of its quote. Ruby compares price and arrival only, not quality. The result appears on this page; no message is sent.
 - **Revise a quote…:** for a newer version from a vendor. The old result disappears at once, and a new one follows after two
   checks. If you change its currency, enter the amounts again.
