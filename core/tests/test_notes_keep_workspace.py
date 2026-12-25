@@ -10,11 +10,14 @@ import base64
 import io
 import json
 import os
+import subprocess
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
+from child_env import WINDOWS, privacy_gaps
 from collector_helpers import NOW
 from ruby.collectors import base, config as ccfg, notes_contract as nc
 
@@ -31,6 +34,7 @@ MAILBOX = "reader@invented.example"
 CLIENT = "ruby-keep@invented-project.iam.gserviceaccount.example"
 TOKEN = "ya29.INVENTED_ACCESS_TOKEN_MARK"
 NOTE_TEXT = "INVENTED_NOTE_TEXT_MARK"
+KEY_PATH = str(Path("/invented/keys/ruby-keep.json").absolute())      # with a drive on Windows; never opened
 
 
 @pytest.fixture(scope="module")
@@ -49,6 +53,18 @@ def key_file(tmp_path, rsa_key):
                              "token_uri": "https://oauth2.googleapis.com/token"}))
     p.chmod(0o600)
     return p
+
+
+def set_mode(path, mode):
+    """``path.chmod(mode)``. On Windows that lets nobody else in, so there "others may read" (0o644) is a real access
+    entry: Everyone may read; 0o600 takes it away again."""
+    path.chmod(mode)
+    shared = bool(mode & 0o044)
+    if WINDOWS:
+        tool = os.path.join(os.environ["SYSTEMROOT"], "System32", "icacls.exe")
+        change = ["/grant", "*S-1-1-0:(R)"] if shared else ["/remove:g", "*S-1-1-0"]
+        subprocess.run([tool, str(path), *change], check=True, capture_output=True, timeout=30)
+    assert bool(privacy_gaps(path, 0o600)) is shared
 
 
 def _iso(dt):
@@ -210,7 +226,7 @@ def test_the_key_file_must_be_a_private_service_account_key(key_file, mode, writ
     if mode is None:
         key_file.unlink()
     else:
-        key_file.chmod(mode)
+        set_mode(key_file, mode)
     g = Google([{"notes": [note("a")]}])
     with pytest.raises(base.CollectorError) as failed:
         read(key_file, g)
@@ -250,7 +266,7 @@ def test_the_worker_process_answers_items_or_a_code_and_nothing_else(key_file, m
     kw._main()
     got = json.loads(out.getvalue())
     assert [it["id"] for it in got["items"]] == ["notes/a"]
-    key_file.chmod(0o644)
+    set_mode(key_file, 0o644)
     out2 = io.StringIO()
     monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps({"key_file": str(key_file), "mailbox": MAILBOX,
                                                              "now": NOW.isoformat(), "cfg": {}})))
@@ -260,19 +276,19 @@ def test_the_worker_process_answers_items_or_a_code_and_nothing_else(key_file, m
 
 
 def test_config_checks_the_key_path_and_the_mailbox():
-    good = {"notes": {"keepworkspace": {"key_file": "/invented/keys/ruby-keep.json", "mailbox": MAILBOX}}}
+    good = {"notes": {"keepworkspace": {"key_file": KEY_PATH, "mailbox": MAILBOX}}}
     cfg = ccfg.parse(good)
     assert cfg["notes_keepworkspace"]["unmapped_lane"] == "work" and ccfg.enabled(cfg, "notes_keepworkspace")
-    for bad in ({"key_file": "relative.json", "mailbox": MAILBOX}, {"key_file": "/k.json", "mailbox": "not-an-address"},
-                {"key_file": "/k.json", "mailbox": MAILBOX, "private_key": "x"},
-                {"key_file": "/k.json", "mailbox": [MAILBOX, "second@invented.example"]}):
+    for bad in ({"key_file": "relative.json", "mailbox": MAILBOX}, {"key_file": KEY_PATH, "mailbox": "not-an-address"},
+                {"key_file": KEY_PATH, "mailbox": MAILBOX, "private_key": "x"},
+                {"key_file": KEY_PATH, "mailbox": [MAILBOX, "second@invented.example"]}):
         with pytest.raises(ccfg.ConfigError):
             ccfg.parse({"notes": {"keepworkspace": bad}})
     ccfg.parse({"notes": {"keepworkspace": {"enabled": False}}})       # off needs neither
 
 
 def test_the_firewall_treats_it_as_a_live_production_source():
-    doc = {"notes": {"keepworkspace": {"key_file": "/k.json", "mailbox": MAILBOX}},
+    doc = {"notes": {"keepworkspace": {"key_file": KEY_PATH, "mailbox": MAILBOX}},
            "firewall": {"schema": "ruby-firewall/v1", "environment": "production", "strict": True}}
     cfg = ccfg.parse(doc)
     assert cfg["notes_keepworkspace"]["_firewall"]["provenance"] == "production"
@@ -321,11 +337,11 @@ def test_setup_refuses_a_key_file_others_can_read_and_labels_it_cannot_have(tmp_
     data = tmp_path / "workspace"
     data.mkdir(mode=0o700)
     rev = ns.status(data)["revision"]
-    key_file.chmod(0o644)
+    set_mode(key_file, 0o644)
     with pytest.raises(ValueError, match="private"):
         ns.save(data, "keepworkspace", enabled=True, folders={}, unmapped_lane="work", location=str(key_file),
                 mailbox=MAILBOX, revision=rev)
-    key_file.chmod(0o600)
+    set_mode(key_file, 0o600)
     with pytest.raises(ValueError, match="no labels"):
         ns.preview(data, "keepworkspace", folders={"Family": "personal"}, unmapped_lane="work",
                    location=str(key_file), mailbox=MAILBOX)
