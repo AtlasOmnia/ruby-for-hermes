@@ -11,8 +11,10 @@ Three steps, each in its own child Python process (the same interpreter that run
   3. telegram   -- drives Ruby's real tick, sender and ``ruby_feedback`` gateway hook with invented records, an
                    invented bot token / chat id and a capture-only Telegram transport that never opens a socket:
                      a. pilot mode, personal-lane offer      -> handed to the Telegram transport once (captured);
-                     b. pilot mode, WORK-lane offer          -> refused before the transport
-                                                                (``send_refused:held_work_imessage_only``);
+                     b. pilot mode, WORK-lane task           -> left out before the model is asked
+                                                                (``all_work_excluded``); a WORK offer given straight
+                                                                to the sender is refused before the transport
+                                                                (``refused:held_work_imessage_only``);
                      c. practice (shadow) mode, personal     -> nothing reaches the transport;
                      d. inbound, through the gateway hook    -> a stranger's ``stop`` and a plain message fall through
                                                                 untouched; the allowed user's ``too much`` reply labels
@@ -469,16 +471,30 @@ def child_telegram(core: Path, root: Path) -> int:
             shared.update(data_a=data, sent_mid=str(tg.next_id))
 
     def scenario_b(name):
-        """Pilot mode, WORK lane: refused before the Telegram transport (WORK text is iMessage-only)."""
-        from ruby import validate
+        """Pilot mode, WORK lane: the tick leaves it out before the model is asked, and the sender itself refuses a
+        WORK offer before the Telegram transport (WORK text is iMessage-only)."""
+        from ruby import sender, validate
         data = profile("b-work", "pilot")
         work_text = validate.POINTER_EXAMPLES[1].replace("calendar", "tasks")
         tg = CaptureTelegram()
         rec, judge = run_tick(t0, {"todoist": [work_task]}, decision("todoist:7", work_text, "work"), tg)
         details["b"] = {"reason": rec.get("reason"), "decision": rec.get("decision"), "schemas": judge.asked,
                         "offer_text": work_text}
-        check(name, "tick reason is send_refused:held_work_imessage_only",
-              rec.get("reason") == "send_refused:held_work_imessage_only", rec.get("reason"))
+        check(name, "tick ends gated_silent / all_work_excluded",
+              (rec.get("decision"), rec.get("reason")) == ("gated_silent", "all_work_excluded"), rec.get("reason"))
+        check(name, "the model was not asked and no offer was stored",
+              judge.asked == [] and rows(data, "SELECT id FROM offers") == [], judge.asked)
+        conn = store.open_store(data)
+        try:
+            oid = store.create_offer(conn, tag=store.next_offer_tag(conn), lane="work", item_ref="todoist:7",
+                                     text=work_text, now=t0, band="weekday", expires_at=t0 + timedelta(hours=8))
+            sent = sender.deliver_offer(conn, oid, data=data, now=t0, transport=tg,
+                                        revalidate=lambda text: validate.Verdict(True))
+        finally:
+            conn.close()
+        details["b"]["sender"] = sent
+        check(name, "the sender refuses a WORK offer: refused:held_work_imessage_only",
+              sent == "refused:held_work_imessage_only", sent)
         check(name, "nothing handed to the Telegram transport", tg.calls == [], len(tg.calls))
         dl = rows(data, "SELECT status FROM deliveries WHERE status IN ('claimed','confirmed','unconfirmed')")
         check(name, "no delivery recorded as (possibly) sent", dl == [], dl)
