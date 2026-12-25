@@ -20,7 +20,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from child_env import script_exe
+from child_env import WINDOWS, script_exe
 from conftest import REPO, et
 from send_helpers import Boom, write_env
 from ruby import host_relay as hr, paths, provider_runtime, relay_assistant as ra, relay_setup, sender, store
@@ -234,8 +234,13 @@ def test_controls_lists_assistants_and_private_chats_by_name_never_ids(w):
 
 def test_install_is_one_explicit_step_and_uninstall_removes_it(w, tmp_path, monkeypatch):
     log = tmp_path / "hermes.log"
-    exe = script_exe(tmp_path / "fakehermes", f"#!{sys.executable}\nimport os, sys\nwith open({str(log)!r}, 'a') as f:\n"
-                     "    f.write(os.environ['HERMES_HOME'] + '|' + ' '.join(sys.argv[1:]) + '\\n')\n")
+    exe = tmp_path / "fakehermes"
+    if WINDOWS:
+        exe = script_exe(exe, f"#!{sys.executable}\nimport os, sys\nwith open({str(log)!r}, 'a') as f:\n"
+                         "    f.write(os.environ['HERMES_HOME'] + '|' + ' '.join(sys.argv[1:]) + '\\n')\n")
+    else:                                          # sh, not Python: a #! line cannot hold a Python path with a space
+        exe.write_text(f'#!/bin/sh\necho "$HERMES_HOME|$*" >> "{log}"\n')
+        exe.chmod(0o755)
     monkeypatch.setenv("RUBY_HERMES_BIN", str(exe))
     before = sorted(p.relative_to(w.aide_home) for p in w.aide_home.rglob("*"))
     with pytest.raises(relay_setup.SetupError, match="relay:plugin_not_enabled"):
