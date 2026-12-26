@@ -1,0 +1,145 @@
+{
+  "goal": {
+    "id": "g_lang",
+    "revision": 1,
+    "owner": "o_ana",
+    "origin": "synthetic",
+    "lane": "personal",
+    "accepted": true,
+    "status": "active",
+    "outcome": "Get better at conversational Portuguese.",
+    "success": null,
+    "facts": {},
+    "constraints": {},
+    "progress": [],
+    "reports": []
+  },
+  "proposal": {
+    "schema": "ruby3.strategy_proposal/1",
+    "goal": "g_lang",
+    "goal_revision": 1,
+    "objectives": [
+      {
+        "id": "o_speak",
+        "text": "Hold everyday conversations."
+      }
+    ],
+    "alternatives": [
+      {
+        "id": "a_self",
+        "objective": "o_speak",
+        "title": "Self-guided practice",
+        "approach": "Short speaking drills from free material.",
+        "tradeoffs": {
+          "effort": "medium",
+          "time": "low",
+          "cost": "low",
+          "risk": "low"
+        },
+        "tradeoff": "Flexible but little feedback.",
+        "needs": {},
+        "milestones": [
+          "m_baseline",
+          "m_target",
+          "m_plan"
+        ],
+        "fallback": null
+      }
+    ],
+    "milestones": [
+      {
+        "id": "m_baseline",
+        "text": "Prepare a baseline self-assessment worksheet.",
+        "check": "Owner fills every row.",
+        "after": [],
+        "inputs": [],
+        "done_by": null
+      },
+      {
+        "id": "m_target",
+        "text": "Agree a meaningful target outcome.",
+        "check": "Owner states the outcome.",
+        "after": [],
+        "inputs": [
+          "success"
+        ],
+        "done_by": null
+      },
+      {
+        "id": "m_plan",
+        "text": "Choose a practice rhythm.",
+        "check": "Owner picks one.",
+        "after": [
+          "m_baseline",
+          "m_target"
+        ],
+        "inputs": [],
+        "done_by": null
+      }
+    ],
+    "obstacles": [],
+    "missing": [
+      {
+        "key": "success",
+        "question": "What should you be able to do in conversation?",
+        "decides": "Which practice route and pace make sense."
+      }
+    ],
+    "reconsider": "Revisit once the baseline is filled."
+  },
+  "assignment": {
+    "plan_id": "w_lang",
+    "origin": "synthetic",
+    "lane": "personal",
+    "deadline": 1800604800,
+    "max_checks": 3,
+    "checks": [
+      "worksheet_saved",
+      "answer_bound",
+      "every_option_assessed"
+    ],
+    "need": {
+      "name": "daily_minutes",
+      "prompt": "Minutes per day for practice?",
+      "unit": "minutes/day",
+      "min": 5,
+      "max": 240
+    },
+    "inputs": {
+      "title": "Baseline practice worksheet",
+      "rows": [
+        {
+          "id": "r_vocab",
+          "label": "Known vocabulary estimate",
+          "value": 300,
+          "unit": "words"
+        },
+        {
+          "id": "r_level",
+          "label": "Target level",
+          "value": null,
+          "unit": "level"
+        }
+      ],
+      "options": [
+        {
+          "id": "o_cards",
+          "label": "Daily flash cards",
+          "requires": 15,
+          "rows": [
+            "r_vocab"
+          ]
+        },
+        {
+          "id": "o_class",
+          "label": "Extended speaking practice",
+          "requires": 90,
+          "rows": [
+            "r_level"
+          ]
+        }
+      ]
+    }
+  },
+  "answer": 20
+}

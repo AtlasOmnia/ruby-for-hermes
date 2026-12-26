@@ -1,0 +1,153 @@
+{
+  "turns": [
+    {
+      "id": "t1",
+      "revision": 1,
+      "owner": "owner_a",
+      "lane": "personal",
+      "origin": "synthetic",
+      "authorship": "first_party",
+      "at": "2027-02-03T09:00:00Z",
+      "text": "My favourite act is Mara Vell, the folk singer. I'd love to catch her next show.",
+      "excluded": [],
+      "withdrawn": false
+    }
+  ],
+  "hints": {
+    "schema": "curiosity.hints/1",
+    "hints": [
+      {
+        "turn": "t1",
+        "revision": 1,
+        "stance": "interest",
+        "holder": "self",
+        "mention": "Mara Vell",
+        "decision": [
+          "date",
+          "venue"
+        ],
+        "constraints": {
+          "genre": "folk"
+        },
+        "needs": [],
+        "sensitive": false
+      }
+    ]
+  },
+  "facts": {
+    "schema": "curiosity.facts/1",
+    "entities": [
+      {
+        "id": "e_mv",
+        "name": "Mara Vell",
+        "aliases": [],
+        "kind": "performer",
+        "qualifiers": {
+          "genre": "folk"
+        }
+      },
+      {
+        "id": "e_mv2",
+        "name": "Mara Vell",
+        "aliases": [],
+        "kind": "performer",
+        "qualifiers": {
+          "genre": "jazz"
+        }
+      }
+    ],
+    "listings": [
+      {
+        "id": "l1",
+        "entity": "e_mv",
+        "section": "s1",
+        "label": "Mara Vell spring tour",
+        "qualifiers": {}
+      },
+      {
+        "id": "l2",
+        "entity": "e_mv2",
+        "section": "s2",
+        "label": "Mara Vell Quartet live",
+        "qualifiers": {}
+      }
+    ],
+    "statements": [
+      {
+        "id": "a1",
+        "revision": 1,
+        "listing": "l1",
+        "section": "s1",
+        "publisher": "pub_a",
+        "lineage": "pub_a",
+        "attribute": "date",
+        "value": "2027-03-14",
+        "role": "event",
+        "status": "confirmed",
+        "observed": "2027-02-01T00:00:00Z",
+        "valid_until": null,
+        "text": null
+      },
+      {
+        "id": "a2",
+        "revision": 1,
+        "listing": "l1",
+        "section": "s1",
+        "publisher": "pub_a",
+        "lineage": "pub_a",
+        "attribute": "venue",
+        "value": "Old Mill Hall",
+        "role": "detail",
+        "status": "confirmed",
+        "observed": "2027-02-01T00:00:00Z",
+        "valid_until": null,
+        "text": null
+      },
+      {
+        "id": "a3",
+        "revision": 1,
+        "listing": "l1",
+        "section": "s1",
+        "publisher": "pub_a",
+        "lineage": "pub_a",
+        "attribute": "tickets",
+        "value": "available",
+        "role": "detail",
+        "status": "unconfirmed",
+        "observed": "2027-02-01T00:00:00Z",
+        "valid_until": null,
+        "text": null
+      },
+      {
+        "id": "a4",
+        "revision": 1,
+        "listing": "l2",
+        "section": "s2",
+        "publisher": "pub_a",
+        "lineage": "pub_a",
+        "attribute": "date",
+        "value": "2027-02-20",
+        "role": "event",
+        "status": "confirmed",
+        "observed": "2027-02-01T00:00:00Z",
+        "valid_until": null,
+        "text": null
+      },
+      {
+        "id": "a5",
+        "revision": 1,
+        "listing": "l2",
+        "section": "s2",
+        "publisher": "pub_a",
+        "lineage": "pub_a",
+        "attribute": "venue",
+        "value": "Quay Club",
+        "role": "detail",
+        "status": "confirmed",
+        "observed": "2027-02-01T00:00:00Z",
+        "valid_until": null,
+        "text": null
+      }
+    ]
+  }
+}

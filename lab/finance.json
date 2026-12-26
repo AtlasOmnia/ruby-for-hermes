@@ -1,0 +1,264 @@
+{
+  "goal": {
+    "id": "g_fin",
+    "revision": 1,
+    "owner": "o_lee",
+    "origin": "synthetic",
+    "lane": "personal",
+    "accepted": true,
+    "status": "active",
+    "outcome": "Make household finances more resilient.",
+    "success": null,
+    "facts": {
+      "shift_hours": 6
+    },
+    "constraints": {},
+    "progress": [],
+    "reports": []
+  },
+  "proposal": {
+    "schema": "ruby3.strategy_proposal/1",
+    "goal": "g_fin",
+    "goal_revision": 1,
+    "objectives": [
+      {
+        "id": "o_income",
+        "text": "Earn more without overloading the week."
+      },
+      {
+        "id": "o_costs",
+        "text": "Reduce avoidable recurring costs."
+      }
+    ],
+    "alternatives": [
+      {
+        "id": "a_shifts",
+        "objective": "o_income",
+        "title": "Extra shifts",
+        "approach": "Take additional paid shifts.",
+        "tradeoffs": {
+          "effort": "high",
+          "time": "high",
+          "cost": "low",
+          "risk": "low"
+        },
+        "tradeoff": "Quick income but consumes scarce hours.",
+        "needs": {
+          "weekly_hours": {
+            "fact": "shift_hours"
+          }
+        },
+        "milestones": [
+          "m_hours",
+          "m_shift_plan"
+        ],
+        "fallback": "a_skill"
+      },
+      {
+        "id": "a_skill",
+        "objective": "o_income",
+        "title": "Skills investment",
+        "approach": "Build a skill for later higher pay.",
+        "tradeoffs": {
+          "effort": "medium",
+          "time": "medium",
+          "cost": "medium",
+          "risk": "medium"
+        },
+        "tradeoff": "Delayed, uncertain return; lighter week.",
+        "needs": {
+          "weekly_hours": {
+            "fact": "study_hours"
+          }
+        },
+        "milestones": [
+          "m_hours",
+          "m_course_scan"
+        ],
+        "fallback": null
+      },
+      {
+        "id": "a_review",
+        "objective": "o_costs",
+        "title": "Recurring charge review",
+        "approach": "List recurring charges.",
+        "tradeoffs": {
+          "effort": "low",
+          "time": "low",
+          "cost": "low",
+          "risk": "low"
+        },
+        "tradeoff": "Cheap to start; cancelling may lose benefits.",
+        "needs": {},
+        "milestones": [
+          "m_baseline",
+          "m_mark"
+        ],
+        "fallback": null
+      },
+      {
+        "id": "a_renew",
+        "objective": "o_costs",
+        "title": "Negotiate a renewal",
+        "approach": "Prepare notes for a renewal call.",
+        "tradeoffs": {
+          "effort": "medium",
+          "time": "low",
+          "cost": "low",
+          "risk": "medium"
+        },
+        "tradeoff": "May keep benefits; outcome uncertain.",
+        "needs": {},
+        "milestones": [
+          "m_baseline",
+          "m_renewal_notes"
+        ],
+        "fallback": null
+      }
+    ],
+    "milestones": [
+      {
+        "id": "m_baseline",
+        "text": "Prepare a blank monthly baseline worksheet.",
+        "check": "Owner verifies the baseline rows.",
+        "after": [],
+        "inputs": [],
+        "done_by": null
+      },
+      {
+        "id": "m_mark",
+        "text": "Mark charges the owner may not value.",
+        "check": "Each row has an owner mark.",
+        "after": [
+          "m_baseline"
+        ],
+        "inputs": [],
+        "done_by": null
+      },
+      {
+        "id": "m_renewal_notes",
+        "text": "Draft questions for the renewal.",
+        "check": "Owner reviews the questions.",
+        "after": [
+          "m_baseline"
+        ],
+        "inputs": [],
+        "done_by": null
+      },
+      {
+        "id": "m_hours",
+        "text": "Record spare weekly hours.",
+        "check": "Owner enters available hours.",
+        "after": [],
+        "inputs": [
+          "weekly_hours"
+        ],
+        "done_by": null
+      },
+      {
+        "id": "m_shift_plan",
+        "text": "Sketch a shift pattern.",
+        "check": "Owner confirms the pattern fits.",
+        "after": [
+          "m_hours"
+        ],
+        "inputs": [
+          "shift_hours"
+        ],
+        "done_by": null
+      },
+      {
+        "id": "m_course_scan",
+        "text": "List candidate courses.",
+        "check": "Owner shortlists courses.",
+        "after": [
+          "m_hours"
+        ],
+        "inputs": [],
+        "done_by": null
+      }
+    ],
+    "obstacles": [
+      {
+        "id": "x_hours",
+        "text": "Spare hours are unknown and may be scarce.",
+        "report": null,
+        "affects": [
+          "a_shifts",
+          "a_skill"
+        ]
+      }
+    ],
+    "missing": [
+      {
+        "key": "weekly_hours",
+        "question": "How many hours can you spare each week?",
+        "decides": "Whether extra shifts or study fit at all."
+      }
+    ],
+    "reconsider": "Revisit if available hours or household costs change."
+  },
+  "assignment": {
+    "plan_id": "w_fin",
+    "origin": "synthetic",
+    "lane": "personal",
+    "deadline": 1800086400,
+    "max_checks": 4,
+    "checks": [
+      "worksheet_saved",
+      "answer_bound",
+      "every_option_assessed",
+      "gaps_disclosed",
+      "one_feasible"
+    ],
+    "need": {
+      "name": "weekly_hours",
+      "prompt": "How many hours a week can you give this?",
+      "unit": "hours/week",
+      "min": 0,
+      "max": 60
+    },
+    "inputs": {
+      "title": "Recurring expense worksheet",
+      "rows": [
+        {
+          "id": "r_stream",
+          "label": "Streaming services",
+          "value": 45,
+          "unit": "USD/month"
+        },
+        {
+          "id": "r_gym",
+          "label": "Gym membership",
+          "value": null,
+          "unit": "USD/month"
+        },
+        {
+          "id": "r_phone",
+          "label": "Phone plan",
+          "value": 60,
+          "unit": "USD/month"
+        }
+      ],
+      "options": [
+        {
+          "id": "a_review",
+          "label": "Recurring charge review",
+          "requires": 1,
+          "rows": [
+            "r_stream",
+            "r_gym",
+            "r_phone"
+          ]
+        },
+        {
+          "id": "a_shifts",
+          "label": "Extra shifts",
+          "requires": 6,
+          "rows": []
+        }
+      ]
+    }
+  },
+  "answer": 3
+}
