@@ -1,0 +1,2228 @@
+[
+ {
+  "name": "nonbooking_task_corroborated_by_reminder",
+  "now": 1798000000,
+  "target": {
+   "source": "todoist",
+   "lane": "personal",
+   "account": "acct_a1",
+   "entity": "ent_101",
+   "occurrence": "occ_101a",
+   "status": "pending",
+   "at": 1798086400,
+   "observed": 1798000000,
+   "revision": 1,
+   "coverage": "complete",
+   "origin": "synthetic"
+  },
+  "evidence": [
+   {
+    "source": "reminders",
+    "lane": "personal",
+    "account": "acct_a1",
+    "entity": "ent_101",
+    "occurrence": "occ_101a",
+    "status": "done",
+    "at": 1798086400,
+    "observed": 1797999940,
+    "revision": 2,
+    "coverage": "complete",
+    "origin": "synthetic"
+   }
+  ],
+  "expected": [
+   "reminders"
+  ]
+ },
+ {
+  "name": "nonbooking_reminder_without_evidence",
+  "now": 1798000000,
+  "target": {
+   "source": "reminders",
+   "lane": "personal",
+   "account": "acct_a1",
+   "entity": "ent_101",
+   "occurrence": "occ_101a",
+   "status": "open",
+   "at": 1798086400,
+   "observed": 1797999940,
+   "revision": 1,
+   "coverage": "complete",
+   "origin": "synthetic"
+  },
+  "evidence": [],
+  "expected": []
+ },
+ {
+  "name": "nonbooking_two_sources_agree_on_done",
+  "now": 1798000000,
+  "target": {
+   "source": "calendar",
+   "lane": "personal",
+   "account": "acct_a1",
+   "entity": "ent_101",
+   "occurrence": "occ_101a",
+   "status": "confirmed",
+   "at": 1798086400,
+   "observed": 1797999940,
+   "revision": 1,
+   "coverage": "complete",
+   "origin": "synthetic"
+  },
+  "evidence": [
+   {
+    "source": "todoist",
+    "lane": "personal",
+    "account": "acct_a1",
+    "entity": "ent_101",
+    "occurrence": "occ_101a",
+    "status": "done",
+    "at": 1798086400,
+    "observed": 1797999940,
+    "revision": 4,
+    "coverage": "complete",
+    "origin": "synthetic"
+   },
+   {
+    "source": "reminders",
+    "lane": "personal",
+    "account": "acct_a1",
+    "entity": "ent_101",
+    "occurrence": "occ_101a",
+    "status": "done",
+    "at": 1798086400,
+    "observed": 1797999940,
+    "revision": 2,
+    "coverage": "complete",
+    "origin": "synthetic"
+   }
+  ],
+  "expected": [
+   "reminders",
+   "todoist"
+  ]
+ },
+ {
+  "name": "conflict_mixed_latest_statuses",
+  "now": 1798000000,
+  "target": {
+   "source": "calendar",
+   "lane": "personal",
+   "account": "acct_a1",
+   "entity": "ent_101",
+   "occurrence": "occ_101a",
+   "status": "confirmed",
+   "at": 1798086400,
+   "observed": 1797999940,
+   "revision": 1,
+   "coverage": "complete",
+   "origin": "synthetic"
+  },
+  "evidence": [
+   {
+    "source": "todoist",
+    "lane": "personal",
+    "account": "acct_a1",
+    "entity": "ent_101",
+    "occurrence": "occ_101a",
+    "status": "done",
+    "at": 1798086400,
+    "observed": 1797999940,
+    "revision": 2,
+    "coverage": "complete",
+    "origin": "synthetic"
+   },
+   {
+    "source": "reminders",
+    "lane": "personal",
+    "account": "acct_a1",
+    "entity": "ent_101",
+    "occurrence": "occ_101a",
+    "status": "cancelled",
+    "at": 1798086400,
+    "observed": 1797999940,
+    "revision": 3,
+    "coverage": "complete",
+    "origin": "synthetic"
+   }
+  ],
+  "expected": null
+ },
+ {
+  "name": "conflict_same_revision_different_status",
+  "now": 1798000000,
+  "target": {
+   "source": "calendar",
+   "lane": "personal",
+   "account": "acct_a1",
+   "entity": "ent_101",
+   "occurrence": "occ_101a",
+   "status": "pending",
+   "at": 1798086400,
+   "observed": 1797999940,
+   "revision": 1,
+   "coverage": "complete",
+   "origin": "synthetic"
+  },
+  "evidence": [
+   {
+    "source": "todoist",
+    "lane": "personal",
+    "account": "acct_a1",
+    "entity": "ent_101",
+    "occurrence": "occ_101a",
+    "status": "open",
+    "at": 1798086400,
+    "observed": 1797999800,
+    "revision": 3,
+    "coverage": "complete",
+    "origin": "synthetic"
+   },
+   {
+    "source": "todoist",
+    "lane": "personal",
+    "account": "acct_a1",
+    "entity": "ent_101",
+    "occurrence": "occ_101a",
+    "status": "done",
+    "at": 1798086400,
+    "observed": 1797999900,
+    "revision": 3,
+    "coverage": "complete",
+    "origin": "synthetic"
+   }
+  ],
+  "expected": null
+ },
+ {
+  "name": "conflict_higher_revision_observed_earlier",
+  "now": 1798000000,
+  "target": {
+   "source": "calendar",
+   "lane": "personal",
+   "account": "acct_a1",
+   "entity": "ent_101",
+   "occurrence": "occ_101a",
+   "status": "confirmed",
+   "at": 1798086400,
+   "observed": 1797999940,
+   "revision": 1,
+   "coverage": "complete",
+   "origin": "synthetic"
+  },
+  "evidence": [
+   {
+    "source": "todoist",
+    "lane": "personal",
+    "account": "acct_a1",
+    "entity": "ent_101",
+    "occurrence": "occ_101a",
+    "status": "open",
+    "at": 1798086400,
+    "observed": 1797999700,
+    "revision": 2,
+    "coverage": "complete",
+    "origin": "synthetic"
+   },
+   {
+    "source": "todoist",
+    "lane": "personal",
+    "account": "acct_a1",
+    "entity": "ent_101",
+    "occurrence": "occ_101a",
+    "status": "open",
+    "at": 1798086400,
+    "observed": 1797999400,
+    "revision": 3,
+    "coverage": "complete",
+    "origin": "synthetic"
+   }
+  ],
+  "expected": null
+ },
+ {
+  "name": "conflict_same_revision_different_at",
+  "now": 1798000000,
+  "target": {
+   "source": "todoist",
+   "lane": "personal",
+   "account": "acct_a1",
+   "entity": "ent_101",
+   "occurrence": "occ_101a",
+   "status": "open",
+   "at": 1798086400,
+   "observed": 1797999940,
+   "revision": 1,
+   "coverage": "complete",
+   "origin": "synthetic"
+  },
+  "evidence": [
+   {
+    "source": "reminders",
+    "lane": "personal",
+    "account": "acct_a1",
+    "entity": "ent_101",
+    "occurrence": "occ_101a",
+    "status": "open",
+    "at": 1798086400,
+    "observed": 1797999700,
+    "revision": 2,
+    "coverage": "complete",
+    "origin": "synthetic"
+   },
+   {
+    "source": "reminders",
+    "lane": "personal",
+    "account": "acct_a1",
+    "entity": "ent_101",
+    "occurrence": "occ_101a",
+    "status": "open",
+    "at": 1798090000,
+    "observed": 1797999900,
+    "revision": 2,
+    "coverage": "complete",
+    "origin": "synthetic"
+   }
+  ],
+  "expected": null
+ },
+ {
+  "name": "conflict_older_revision_superseded",
+  "now": 1798000000,
+  "target": {
+   "source": "calendar",
+   "lane": "personal",
+   "account": "acct_a1",
+   "entity": "ent_101",
+   "occurrence": "occ_101a",
+   "status": "confirmed",
+   "at": 1798086400,
+   "observed": 1797999940,
+   "revision": 1,
+   "coverage": "complete",
+   "origin": "synthetic"
+  },
+  "evidence": [
+   {
+    "source": "todoist",
+    "lane": "personal",
+    "account": "acct_a1",
+    "entity": "ent_101",
+    "occurrence": "occ_101a",
+    "status": "open",
+    "at": 1798086400,
+    "observed": 1797999500,
+    "revision": 1,
+    "coverage": "complete",
+    "origin": "synthetic"
+   },
+   {
+    "source": "todoist",
+    "lane": "personal",
+    "account": "acct_a1",
+    "entity": "ent_101",
+    "occurrence": "occ_101a",
+    "status": "partial",
+    "at": 1798086400,
+    "observed": 1797999900,
+    "revision": 2,
+    "coverage": "complete",
+    "origin": "synthetic"
+   },
+   {
+    "source": "reminders",
+    "lane": "personal",
+    "account": "acct_a1",
+    "entity": "ent_101",
+    "occurrence": "occ_101a",
+    "status": "partial",
+    "at": 1798086400,
+    "observed": 1797999940,
+    "revision": 5,
+    "coverage": "complete",
+    "origin": "synthetic"
+   }
+  ],
+  "expected": [
+   "reminders",
+   "todoist"
+  ]
+ },
+ {
+  "name": "privacy_extra_text_field_on_evidence",
+  "now": 1798000000,
+  "target": {
+   "source": "calendar",
+   "lane": "personal",
+   "account": "acct_a1",
+   "entity": "ent_101",
+   "occurrence": "occ_101a",
+   "status": "confirmed",
+   "at": 1798086400,
+   "observed": 1797999940,
+   "revision": 1,
+   "coverage": "complete",
+   "origin": "synthetic"
+  },
+  "evidence": [
+   {
+    "source": "reminders",
+    "lane": "personal",
+    "account": "acct_a1",
+    "entity": "ent_101",
+    "occurrence": "occ_101a",
+    "status": "done",
+    "at": 1798086400,
+    "observed": 1797999940,
+    "revision": 1,
+    "coverage": "complete",
+    "origin": "synthetic",
+    "title": "synthetic_label"
+   }
+  ],
+  "expected": null
+ },
+ {
+  "name": "privacy_unrelated_record_with_raw_payload",
+  "now": 1798000000,
+  "target": {
+   "source": "calendar",
+   "lane": "personal",
+   "account": "acct_a1",
+   "entity": "ent_101",
+   "occurrence": "occ_101a",
+   "status": "confirmed",
+   "at": 1798086400,
+   "observed": 1797999940,
+   "revision": 1,
+   "coverage": "complete",
+   "origin": "synthetic"
+  },
+  "evidence": [
+   {
+    "source": "todoist",
+    "lane": "personal",
+    "account": "acct_a1",
+    "entity": "ent_101",
+    "occurrence": "occ_101a",
+    "status": "done",
+    "at": 1798086400,
+    "observed": 1797999940,
+    "revision": 1,
+    "coverage": "complete",
+    "origin": "synthetic"
+   },
+   {
+    "source": "reminders",
+    "lane": "personal",
+    "account": "acct_a1",
+    "entity": "ent_909",
+    "occurrence": "occ_101a",
+    "status": "open",
+    "at": 1798086400,
+    "observed": 1797999940,
+    "revision": 1,
+    "coverage": "complete",
+    "origin": "synthetic",
+    "raw": "synthetic_blob"
+   }
+  ],
+  "expected": null
+ },
+ {
+  "name": "privacy_email_shaped_account",
+  "now": 1798000000,
+  "target": {
+   "source": "todoist",
+   "lane": "personal",
+   "account": "acct_a1",
+   "entity": "ent_101",
+   "occurrence": "occ_101a",
+   "status": "open",
+   "at": 1798086400,
+   "observed": 1797999940,
+   "revision": 1,
+   "coverage": "complete",
+   "origin": "synthetic"
+  },
+  "evidence": [
+   {
+    "source": "reminders",
+    "lane": "personal",
+    "account": "owner@example.test",
+    "entity": "ent_101",
+    "occurrence": "occ_101a",
+    "status": "done",
+    "at": 1798086400,
+    "observed": 1797999940,
+    "revision": 1,
+    "coverage": "complete",
+    "origin": "synthetic"
+   }
+  ],
+  "expected": null
+ },
+ {
+  "name": "privacy_target_carries_note",
+  "now": 1798000000,
+  "target": {
+   "source": "calendar",
+   "lane": "personal",
+   "account": "acct_a1",
+   "entity": "ent_101",
+   "occurrence": "occ_101a",
+   "status": "confirmed",
+   "at": 1798086400,
+   "observed": 1797999940,
+   "revision": 1,
+   "coverage": "complete",
+   "origin": "synthetic",
+   "note": "synthetic_note"
+  },
+  "evidence": [
+   {
+    "source": "todoist",
+    "lane": "personal",
+    "account": "acct_a1",
+    "entity": "ent_101",
+    "occurrence": "occ_101a",
+    "status": "done",
+    "at": 1798086400,
+    "observed": 1797999940,
+    "revision": 1,
+    "coverage": "complete",
+    "origin": "synthetic"
+   }
+  ],
+  "expected": null
+ },
+ {
+  "name": "malformed_bool_revision",
+  "now": 1798000000,
+  "target": {
+   "source": "calendar",
+   "lane": "personal",
+   "account": "acct_a1",
+   "entity": "ent_101",
+   "occurrence": "occ_101a",
+   "status": "confirmed",
+   "at": 1798086400,
+   "observed": 1797999940,
+   "revision": 1,
+   "coverage": "complete",
+   "origin": "synthetic"
+  },
+  "evidence": [
+   {
+    "source": "todoist",
+    "lane": "personal",
+    "account": "acct_a1",
+    "entity": "ent_101",
+    "occurrence": "occ_101a",
+    "status": "done",
+    "at": 1798086400,
+    "observed": 1797999940,
+    "revision": true,
+    "coverage": "complete",
+    "origin": "synthetic"
+   }
+  ],
+  "expected": null
+ },
+ {
+  "name": "malformed_unknown_status",
+  "now": 1798000000,
+  "target": {
+   "source": "calendar",
+   "lane": "personal",
+   "account": "acct_a1",
+   "entity": "ent_101",
+   "occurrence": "occ_101a",
+   "status": "confirmed",
+   "at": 1798086400,
+   "observed": 1797999940,
+   "revision": 1,
+   "coverage": "complete",
+   "origin": "synthetic"
+  },
+  "evidence": [
+   {
+    "source": "reminders",
+    "lane": "personal",
+    "account": "acct_a1",
+    "entity": "ent_101",
+    "occurrence": "occ_101a",
+    "status": "booked",
+    "at": 1798086400,
+    "observed": 1797999940,
+    "revision": 1,
+    "coverage": "complete",
+    "origin": "synthetic"
+   }
+  ],
+  "expected": null
+ },
+ {
+  "name": "malformed_target_wrong_lane",
+  "now": 1798000000,
+  "target": {
+   "source": "calendar",
+   "lane": "work",
+   "account": "acct_a1",
+   "entity": "ent_101",
+   "occurrence": "occ_101a",
+   "status": "confirmed",
+   "at": 1798086400,
+   "observed": 1797999940,
+   "revision": 1,
+   "coverage": "complete",
+   "origin": "synthetic"
+  },
+  "evidence": [
+   {
+    "source": "todoist",
+    "lane": "personal",
+    "account": "acct_a1",
+    "entity": "ent_101",
+    "occurrence": "occ_101a",
+    "status": "done",
+    "at": 1798086400,
+    "observed": 1797999940,
+    "revision": 1,
+    "coverage": "complete",
+    "origin": "synthetic"
+   }
+  ],
+  "expected": null
+ },
+ {
+  "name": "malformed_coverage_partial",
+  "now": 1798000000,
+  "target": {
+   "source": "todoist",
+   "lane": "personal",
+   "account": "acct_a1",
+   "entity": "ent_101",
+   "occurrence": "occ_101a",
+   "status": "open",
+   "at": 1798086400,
+   "observed": 1797999940,
+   "revision": 1,
+   "coverage": "complete",
+   "origin": "synthetic"
+  },
+  "evidence": [
+   {
+    "source": "reminders",
+    "lane": "personal",
+    "account": "acct_a1",
+    "entity": "ent_101",
+    "occurrence": "occ_101a",
+    "status": "done",
+    "at": 1798086400,
+    "observed": 1797999940,
+    "revision": 1,
+    "coverage": "partial",
+    "origin": "synthetic"
+   }
+  ],
+  "expected": null
+ },
+ {
+  "name": "malformed_origin_provider",
+  "now": 1798000000,
+  "target": {
+   "source": "reminders",
+   "lane": "personal",
+   "account": "acct_a1",
+   "entity": "ent_101",
+   "occurrence": "occ_101a",
+   "status": "open",
+   "at": 1798086400,
+   "observed": 1797999940,
+   "revision": 1,
+   "coverage": "complete",
+   "origin": "synthetic"
+  },
+  "evidence": [
+   {
+    "source": "calendar",
+    "lane": "personal",
+    "account": "acct_a1",
+    "entity": "ent_101",
+    "occurrence": "occ_101a",
+    "status": "confirmed",
+    "at": 1798086400,
+    "observed": 1797999940,
+    "revision": 1,
+    "coverage": "complete",
+    "origin": "provider"
+   }
+  ],
+  "expected": null
+ },
+ {
+  "name": "malformed_at_overflow",
+  "now": 1798000000,
+  "target": {
+   "source": "calendar",
+   "lane": "personal",
+   "account": "acct_a1",
+   "entity": "ent_101",
+   "occurrence": "occ_101a",
+   "status": "confirmed",
+   "at": 1798086400,
+   "observed": 1797999940,
+   "revision": 1,
+   "coverage": "complete",
+   "origin": "synthetic"
+  },
+  "evidence": [
+   {
+    "source": "todoist",
+    "lane": "personal",
+    "account": "acct_a1",
+    "entity": "ent_101",
+    "occurrence": "occ_101a",
+    "status": "done",
+    "at": 2147483648,
+    "observed": 1797999940,
+    "revision": 1,
+    "coverage": "complete",
+    "origin": "synthetic"
+   }
+  ],
+  "expected": null
+ },
+ {
+  "name": "malformed_uppercase_entity",
+  "now": 1798000000,
+  "target": {
+   "source": "calendar",
+   "lane": "personal",
+   "account": "acct_a1",
+   "entity": "ent_101",
+   "occurrence": "occ_101a",
+   "status": "confirmed",
+   "at": 1798086400,
+   "observed": 1797999940,
+   "revision": 1,
+   "coverage": "complete",
+   "origin": "synthetic"
+  },
+  "evidence": [
+   {
+    "source": "todoist",
+    "lane": "personal",
+    "account": "acct_a1",
+    "entity": "Ent_101",
+    "occurrence": "occ_101a",
+    "status": "done",
+    "at": 1798086400,
+    "observed": 1797999940,
+    "revision": 1,
+    "coverage": "complete",
+    "origin": "synthetic"
+   }
+  ],
+  "expected": null
+ },
+ {
+  "name": "malformed_missing_observed",
+  "now": 1798000000,
+  "target": {
+   "source": "calendar",
+   "lane": "personal",
+   "account": "acct_a1",
+   "entity": "ent_101",
+   "occurrence": "occ_101a",
+   "status": "confirmed",
+   "at": 1798086400,
+   "observed": 1797999940,
+   "revision": 1,
+   "coverage": "complete",
+   "origin": "synthetic"
+  },
+  "evidence": [
+   {
+    "source": "reminders",
+    "lane": "personal",
+    "account": "acct_a1",
+    "entity": "ent_101",
+    "occurrence": "occ_101a",
+    "status": "done",
+    "at": 1798086400,
+    "revision": 1,
+    "coverage": "complete",
+    "origin": "synthetic"
+   }
+  ],
+  "expected": null
+ },
+ {
+  "name": "malformed_non_ascii_occurrence",
+  "now": 1798000000,
+  "target": {
+   "source": "calendar",
+   "lane": "personal",
+   "account": "acct_a1",
+   "entity": "ent_101",
+   "occurrence": "occ_101a",
+   "status": "confirmed",
+   "at": 1798086400,
+   "observed": 1797999940,
+   "revision": 1,
+   "coverage": "complete",
+   "origin": "synthetic"
+  },
+  "evidence": [
+   {
+    "source": "todoist",
+    "lane": "personal",
+    "account": "acct_a1",
+    "entity": "ent_101",
+    "occurrence": "occ_101\u00e9",
+    "status": "done",
+    "at": 1798086400,
+    "observed": 1797999940,
+    "revision": 1,
+    "coverage": "complete",
+    "origin": "synthetic"
+   }
+  ],
+  "expected": null
+ },
+ {
+  "name": "malformed_evidence_entry_not_object",
+  "now": 1798000000,
+  "target": {
+   "source": "calendar",
+   "lane": "personal",
+   "account": "acct_a1",
+   "entity": "ent_101",
+   "occurrence": "occ_101a",
+   "status": "confirmed",
+   "at": 1798086400,
+   "observed": 1797999940,
+   "revision": 1,
+   "coverage": "complete",
+   "origin": "synthetic"
+  },
+  "evidence": [
+   [
+    "todoist",
+    "done"
+   ]
+  ],
+  "expected": null
+ },
+ {
+  "name": "malformed_float_observed",
+  "now": 1798000000,
+  "target": {
+   "source": "todoist",
+   "lane": "personal",
+   "account": "acct_a1",
+   "entity": "ent_101",
+   "occurrence": "occ_101a",
+   "status": "open",
+   "at": 1798086400,
+   "observed": 1797999940,
+   "revision": 1,
+   "coverage": "complete",
+   "origin": "synthetic"
+  },
+  "evidence": [
+   {
+    "source": "reminders",
+    "lane": "personal",
+    "account": "acct_a1",
+    "entity": "ent_101",
+    "occurrence": "occ_101a",
+    "status": "done",
+    "at": 1798086400,
+    "observed": 1797999940.0,
+    "revision": 1,
+    "coverage": "complete",
+    "origin": "synthetic"
+   }
+  ],
+  "expected": null
+ },
+ {
+  "name": "timing_window_edges_valid",
+  "now": 1798000000,
+  "target": {
+   "source": "calendar",
+   "lane": "personal",
+   "account": "acct_a1",
+   "entity": "ent_101",
+   "occurrence": "occ_101a",
+   "status": "cancelled",
+   "at": 1798086400,
+   "observed": 1798000000,
+   "revision": 1,
+   "coverage": "complete",
+   "origin": "synthetic"
+  },
+  "evidence": [
+   {
+    "source": "todoist",
+    "lane": "personal",
+    "account": "acct_a1",
+    "entity": "ent_101",
+    "occurrence": "occ_101a",
+    "status": "cancelled",
+    "at": 1798086400,
+    "observed": 1797999100,
+    "revision": 1,
+    "coverage": "complete",
+    "origin": "synthetic"
+   }
+  ],
+  "expected": [
+   "todoist"
+  ]
+ },
+ {
+  "name": "timing_evidence_stale_901",
+  "now": 1798000000,
+  "target": {
+   "source": "calendar",
+   "lane": "personal",
+   "account": "acct_a1",
+   "entity": "ent_101",
+   "occurrence": "occ_101a",
+   "status": "confirmed",
+   "at": 1798086400,
+   "observed": 1797999940,
+   "revision": 1,
+   "coverage": "complete",
+   "origin": "synthetic"
+  },
+  "evidence": [
+   {
+    "source": "todoist",
+    "lane": "personal",
+    "account": "acct_a1",
+    "entity": "ent_101",
+    "occurrence": "occ_101a",
+    "status": "done",
+    "at": 1798086400,
+    "observed": 1797999099,
+    "revision": 1,
+    "coverage": "complete",
+    "origin": "synthetic"
+   }
+  ],
+  "expected": null
+ },
+ {
+  "name": "timing_evidence_future_observation",
+  "now": 1798000000,
+  "target": {
+   "source": "calendar",
+   "lane": "personal",
+   "account": "acct_a1",
+   "entity": "ent_101",
+   "occurrence": "occ_101a",
+   "status": "confirmed",
+   "at": 1798086400,
+   "observed": 1797999940,
+   "revision": 1,
+   "coverage": "complete",
+   "origin": "synthetic"
+  },
+  "evidence": [
+   {
+    "source": "todoist",
+    "lane": "personal",
+    "account": "acct_a1",
+    "entity": "ent_101",
+    "occurrence": "occ_101a",
+    "status": "done",
+    "at": 1798086400,
+    "observed": 1798000001,
+    "revision": 1,
+    "coverage": "complete",
+    "origin": "synthetic"
+   }
+  ],
+  "expected": null
+ },
+ {
+  "name": "timing_target_stale",
+  "now": 1798000000,
+  "target": {
+   "source": "calendar",
+   "lane": "personal",
+   "account": "acct_a1",
+   "entity": "ent_101",
+   "occurrence": "occ_101a",
+   "status": "confirmed",
+   "at": 1798086400,
+   "observed": 1797999000,
+   "revision": 1,
+   "coverage": "complete",
+   "origin": "synthetic"
+  },
+  "evidence": [
+   {
+    "source": "todoist",
+    "lane": "personal",
+    "account": "acct_a1",
+    "entity": "ent_101",
+    "occurrence": "occ_101a",
+    "status": "done",
+    "at": 1798086400,
+    "observed": 1797999940,
+    "revision": 1,
+    "coverage": "complete",
+    "origin": "synthetic"
+   }
+  ],
+  "expected": null
+ },
+ {
+  "name": "timing_identical_repeats_observed_churn",
+  "now": 1798000000,
+  "target": {
+   "source": "todoist",
+   "lane": "personal",
+   "account": "acct_a1",
+   "entity": "ent_101",
+   "occurrence": "occ_101a",
+   "status": "open",
+   "at": 1798086400,
+   "observed": 1797999940,
+   "revision": 1,
+   "coverage": "complete",
+   "origin": "synthetic"
+  },
+  "evidence": [
+   {
+    "source": "reminders",
+    "lane": "personal",
+    "account": "acct_a1",
+    "entity": "ent_101",
+    "occurrence": "occ_101a",
+    "status": "done",
+    "at": 1798086400,
+    "observed": 1797999600,
+    "revision": 2,
+    "coverage": "complete",
+    "origin": "synthetic"
+   },
+   {
+    "source": "reminders",
+    "lane": "personal",
+    "account": "acct_a1",
+    "entity": "ent_101",
+    "occurrence": "occ_101a",
+    "status": "done",
+    "at": 1798086400,
+    "observed": 1797999950,
+    "revision": 2,
+    "coverage": "complete",
+    "origin": "synthetic"
+   }
+  ],
+  "expected": [
+   "reminders"
+  ]
+ },
+ {
+  "name": "moved_corroborated_at_new_time",
+  "now": 1798000000,
+  "target": {
+   "source": "calendar",
+   "lane": "personal",
+   "account": "acct_a1",
+   "entity": "ent_101",
+   "occurrence": "occ_101a",
+   "status": "confirmed",
+   "at": 1798093600,
+   "observed": 1797999940,
+   "revision": 1,
+   "coverage": "complete",
+   "origin": "synthetic"
+  },
+  "evidence": [
+   {
+    "source": "todoist",
+    "lane": "personal",
+    "account": "acct_a1",
+    "entity": "ent_101",
+    "occurrence": "occ_101a",
+    "status": "confirmed",
+    "at": 1798086400,
+    "observed": 1797999940,
+    "revision": 3,
+    "coverage": "complete",
+    "origin": "synthetic"
+   }
+  ],
+  "expected": [
+   "todoist"
+  ]
+ },
+ {
+  "name": "moved_within_source_newer_revision",
+  "now": 1798000000,
+  "target": {
+   "source": "calendar",
+   "lane": "personal",
+   "account": "acct_a1",
+   "entity": "ent_101",
+   "occurrence": "occ_101a",
+   "status": "confirmed",
+   "at": 1798093600,
+   "observed": 1797999940,
+   "revision": 1,
+   "coverage": "complete",
+   "origin": "synthetic"
+  },
+  "evidence": [
+   {
+    "source": "reminders",
+    "lane": "personal",
+    "account": "acct_a1",
+    "entity": "ent_101",
+    "occurrence": "occ_101a",
+    "status": "open",
+    "at": 1798086400,
+    "observed": 1797999300,
+    "revision": 1,
+    "coverage": "complete",
+    "origin": "synthetic"
+   },
+   {
+    "source": "reminders",
+    "lane": "personal",
+    "account": "acct_a1",
+    "entity": "ent_101",
+    "occurrence": "occ_101a",
+    "status": "open",
+    "at": 1798093600,
+    "observed": 1797999980,
+    "revision": 2,
+    "coverage": "complete",
+    "origin": "synthetic"
+   }
+  ],
+  "expected": [
+   "reminders"
+  ]
+ },
+ {
+  "name": "moved_cross_source_same_status_different_at",
+  "now": 1798000000,
+  "target": {
+   "source": "calendar",
+   "lane": "personal",
+   "account": "acct_a1",
+   "entity": "ent_101",
+   "occurrence": "occ_101a",
+   "status": "open",
+   "at": 1798093600,
+   "observed": 1797999940,
+   "revision": 1,
+   "coverage": "complete",
+   "origin": "synthetic"
+  },
+  "evidence": [
+   {
+    "source": "todoist",
+    "lane": "personal",
+    "account": "acct_a1",
+    "entity": "ent_101",
+    "occurrence": "occ_101a",
+    "status": "open",
+    "at": 1798086400,
+    "observed": 1797999940,
+    "revision": 1,
+    "coverage": "complete",
+    "origin": "synthetic"
+   },
+   {
+    "source": "reminders",
+    "lane": "personal",
+    "account": "acct_a1",
+    "entity": "ent_101",
+    "occurrence": "occ_101a",
+    "status": "open",
+    "at": 1798093600,
+    "observed": 1797999940,
+    "revision": 1,
+    "coverage": "complete",
+    "origin": "synthetic"
+   }
+  ],
+  "expected": [
+   "reminders",
+   "todoist"
+  ]
+ },
+ {
+  "name": "distractor_other_occurrence_same_entity",
+  "now": 1798000000,
+  "target": {
+   "source": "calendar",
+   "lane": "personal",
+   "account": "acct_a1",
+   "entity": "ent_101",
+   "occurrence": "occ_101a",
+   "status": "confirmed",
+   "at": 1798086400,
+   "observed": 1797999940,
+   "revision": 1,
+   "coverage": "complete",
+   "origin": "synthetic"
+  },
+  "evidence": [
+   {
+    "source": "todoist",
+    "lane": "personal",
+    "account": "acct_a1",
+    "entity": "ent_101",
+    "occurrence": "occ_101b",
+    "status": "cancelled",
+    "at": 1798086400,
+    "observed": 1797999940,
+    "revision": 9,
+    "coverage": "complete",
+    "origin": "synthetic"
+   },
+   {
+    "source": "reminders",
+    "lane": "personal",
+    "account": "acct_a1",
+    "entity": "ent_101",
+    "occurrence": "occ_101a",
+    "status": "open",
+    "at": 1798086400,
+    "observed": 1797999940,
+    "revision": 2,
+    "coverage": "complete",
+    "origin": "synthetic"
+   }
+  ],
+  "expected": [
+   "reminders"
+  ]
+ },
+ {
+  "name": "distractor_other_account_same_ids",
+  "now": 1798000000,
+  "target": {
+   "source": "todoist",
+   "lane": "personal",
+   "account": "acct_a1",
+   "entity": "ent_101",
+   "occurrence": "occ_101a",
+   "status": "open",
+   "at": 1798086400,
+   "observed": 1797999940,
+   "revision": 1,
+   "coverage": "complete",
+   "origin": "synthetic"
+  },
+  "evidence": [
+   {
+    "source": "reminders",
+    "lane": "personal",
+    "account": "acct_b2",
+    "entity": "ent_101",
+    "occurrence": "occ_101a",
+    "status": "cancelled",
+    "at": 1798086400,
+    "observed": 1797999940,
+    "revision": 1,
+    "coverage": "complete",
+    "origin": "synthetic"
+   },
+   {
+    "source": "calendar",
+    "lane": "personal",
+    "account": "acct_a1",
+    "entity": "ent_101",
+    "occurrence": "occ_101a",
+    "status": "done",
+    "at": 1798086400,
+    "observed": 1797999940,
+    "revision": 2,
+    "coverage": "complete",
+    "origin": "synthetic"
+   }
+  ],
+  "expected": [
+   "calendar"
+  ]
+ },
+ {
+  "name": "distractor_other_entity_only",
+  "now": 1798000000,
+  "target": {
+   "source": "reminders",
+   "lane": "personal",
+   "account": "acct_a1",
+   "entity": "ent_101",
+   "occurrence": "occ_101a",
+   "status": "pending",
+   "at": 1798086400,
+   "observed": 1797999940,
+   "revision": 1,
+   "coverage": "complete",
+   "origin": "synthetic"
+  },
+  "evidence": [
+   {
+    "source": "todoist",
+    "lane": "personal",
+    "account": "acct_a1",
+    "entity": "ent_202",
+    "occurrence": "occ_101a",
+    "status": "done",
+    "at": 1798086400,
+    "observed": 1797999940,
+    "revision": 1,
+    "coverage": "complete",
+    "origin": "synthetic"
+   }
+  ],
+  "expected": []
+ },
+ {
+  "name": "distractor_same_source_echo",
+  "now": 1798000000,
+  "target": {
+   "source": "calendar",
+   "lane": "personal",
+   "account": "acct_a1",
+   "entity": "ent_101",
+   "occurrence": "occ_101a",
+   "status": "confirmed",
+   "at": 1798086400,
+   "observed": 1797999940,
+   "revision": 1,
+   "coverage": "complete",
+   "origin": "synthetic"
+  },
+  "evidence": [
+   {
+    "source": "calendar",
+    "lane": "personal",
+    "account": "acct_a1",
+    "entity": "ent_101",
+    "occurrence": "occ_101a",
+    "status": "cancelled",
+    "at": 1798086400,
+    "observed": 1797999940,
+    "revision": 4,
+    "coverage": "complete",
+    "origin": "synthetic"
+   },
+   {
+    "source": "todoist",
+    "lane": "personal",
+    "account": "acct_a1",
+    "entity": "ent_101",
+    "occurrence": "occ_101a",
+    "status": "done",
+    "at": 1798086400,
+    "observed": 1797999940,
+    "revision": 2,
+    "coverage": "complete",
+    "origin": "synthetic"
+   }
+  ],
+  "expected": null
+ },
+ {
+  "name": "bound_matched_set_exactly_32",
+  "now": 1798000000,
+  "target": {
+   "source": "calendar",
+   "lane": "personal",
+   "account": "acct_a1",
+   "entity": "ent_101",
+   "occurrence": "occ_101a",
+   "status": "confirmed",
+   "at": 1798086400,
+   "observed": 1797999940,
+   "revision": 1,
+   "coverage": "complete",
+   "origin": "synthetic"
+  },
+  "evidence": [
+   {
+    "source": "todoist",
+    "lane": "personal",
+    "account": "acct_a1",
+    "entity": "ent_101",
+    "occurrence": "occ_101a",
+    "status": "open",
+    "at": 1798086400,
+    "observed": 1797999210,
+    "revision": 1,
+    "coverage": "complete",
+    "origin": "synthetic"
+   },
+   {
+    "source": "todoist",
+    "lane": "personal",
+    "account": "acct_a1",
+    "entity": "ent_101",
+    "occurrence": "occ_101a",
+    "status": "open",
+    "at": 1798086400,
+    "observed": 1797999220,
+    "revision": 2,
+    "coverage": "complete",
+    "origin": "synthetic"
+   },
+   {
+    "source": "todoist",
+    "lane": "personal",
+    "account": "acct_a1",
+    "entity": "ent_101",
+    "occurrence": "occ_101a",
+    "status": "open",
+    "at": 1798086400,
+    "observed": 1797999230,
+    "revision": 3,
+    "coverage": "complete",
+    "origin": "synthetic"
+   },
+   {
+    "source": "todoist",
+    "lane": "personal",
+    "account": "acct_a1",
+    "entity": "ent_101",
+    "occurrence": "occ_101a",
+    "status": "open",
+    "at": 1798086400,
+    "observed": 1797999240,
+    "revision": 4,
+    "coverage": "complete",
+    "origin": "synthetic"
+   },
+   {
+    "source": "todoist",
+    "lane": "personal",
+    "account": "acct_a1",
+    "entity": "ent_101",
+    "occurrence": "occ_101a",
+    "status": "open",
+    "at": 1798086400,
+    "observed": 1797999250,
+    "revision": 5,
+    "coverage": "complete",
+    "origin": "synthetic"
+   },
+   {
+    "source": "todoist",
+    "lane": "personal",
+    "account": "acct_a1",
+    "entity": "ent_101",
+    "occurrence": "occ_101a",
+    "status": "open",
+    "at": 1798086400,
+    "observed": 1797999260,
+    "revision": 6,
+    "coverage": "complete",
+    "origin": "synthetic"
+   },
+   {
+    "source": "todoist",
+    "lane": "personal",
+    "account": "acct_a1",
+    "entity": "ent_101",
+    "occurrence": "occ_101a",
+    "status": "open",
+    "at": 1798086400,
+    "observed": 1797999270,
+    "revision": 7,
+    "coverage": "complete",
+    "origin": "synthetic"
+   },
+   {
+    "source": "todoist",
+    "lane": "personal",
+    "account": "acct_a1",
+    "entity": "ent_101",
+    "occurrence": "occ_101a",
+    "status": "open",
+    "at": 1798086400,
+    "observed": 1797999280,
+    "revision": 8,
+    "coverage": "complete",
+    "origin": "synthetic"
+   },
+   {
+    "source": "todoist",
+    "lane": "personal",
+    "account": "acct_a1",
+    "entity": "ent_101",
+    "occurrence": "occ_101a",
+    "status": "open",
+    "at": 1798086400,
+    "observed": 1797999290,
+    "revision": 9,
+    "coverage": "complete",
+    "origin": "synthetic"
+   },
+   {
+    "source": "todoist",
+    "lane": "personal",
+    "account": "acct_a1",
+    "entity": "ent_101",
+    "occurrence": "occ_101a",
+    "status": "open",
+    "at": 1798086400,
+    "observed": 1797999300,
+    "revision": 10,
+    "coverage": "complete",
+    "origin": "synthetic"
+   },
+   {
+    "source": "todoist",
+    "lane": "personal",
+    "account": "acct_a1",
+    "entity": "ent_101",
+    "occurrence": "occ_101a",
+    "status": "open",
+    "at": 1798086400,
+    "observed": 1797999310,
+    "revision": 11,
+    "coverage": "complete",
+    "origin": "synthetic"
+   },
+   {
+    "source": "todoist",
+    "lane": "personal",
+    "account": "acct_a1",
+    "entity": "ent_101",
+    "occurrence": "occ_101a",
+    "status": "open",
+    "at": 1798086400,
+    "observed": 1797999320,
+    "revision": 12,
+    "coverage": "complete",
+    "origin": "synthetic"
+   },
+   {
+    "source": "todoist",
+    "lane": "personal",
+    "account": "acct_a1",
+    "entity": "ent_101",
+    "occurrence": "occ_101a",
+    "status": "open",
+    "at": 1798086400,
+    "observed": 1797999330,
+    "revision": 13,
+    "coverage": "complete",
+    "origin": "synthetic"
+   },
+   {
+    "source": "todoist",
+    "lane": "personal",
+    "account": "acct_a1",
+    "entity": "ent_101",
+    "occurrence": "occ_101a",
+    "status": "open",
+    "at": 1798086400,
+    "observed": 1797999340,
+    "revision": 14,
+    "coverage": "complete",
+    "origin": "synthetic"
+   },
+   {
+    "source": "todoist",
+    "lane": "personal",
+    "account": "acct_a1",
+    "entity": "ent_101",
+    "occurrence": "occ_101a",
+    "status": "open",
+    "at": 1798086400,
+    "observed": 1797999350,
+    "revision": 15,
+    "coverage": "complete",
+    "origin": "synthetic"
+   },
+   {
+    "source": "todoist",
+    "lane": "personal",
+    "account": "acct_a1",
+    "entity": "ent_101",
+    "occurrence": "occ_101a",
+    "status": "open",
+    "at": 1798086400,
+    "observed": 1797999360,
+    "revision": 16,
+    "coverage": "complete",
+    "origin": "synthetic"
+   },
+   {
+    "source": "todoist",
+    "lane": "personal",
+    "account": "acct_a1",
+    "entity": "ent_101",
+    "occurrence": "occ_101a",
+    "status": "open",
+    "at": 1798086400,
+    "observed": 1797999370,
+    "revision": 17,
+    "coverage": "complete",
+    "origin": "synthetic"
+   },
+   {
+    "source": "todoist",
+    "lane": "personal",
+    "account": "acct_a1",
+    "entity": "ent_101",
+    "occurrence": "occ_101a",
+    "status": "open",
+    "at": 1798086400,
+    "observed": 1797999380,
+    "revision": 18,
+    "coverage": "complete",
+    "origin": "synthetic"
+   },
+   {
+    "source": "todoist",
+    "lane": "personal",
+    "account": "acct_a1",
+    "entity": "ent_101",
+    "occurrence": "occ_101a",
+    "status": "open",
+    "at": 1798086400,
+    "observed": 1797999390,
+    "revision": 19,
+    "coverage": "complete",
+    "origin": "synthetic"
+   },
+   {
+    "source": "todoist",
+    "lane": "personal",
+    "account": "acct_a1",
+    "entity": "ent_101",
+    "occurrence": "occ_101a",
+    "status": "open",
+    "at": 1798086400,
+    "observed": 1797999400,
+    "revision": 20,
+    "coverage": "complete",
+    "origin": "synthetic"
+   },
+   {
+    "source": "todoist",
+    "lane": "personal",
+    "account": "acct_a1",
+    "entity": "ent_101",
+    "occurrence": "occ_101a",
+    "status": "open",
+    "at": 1798086400,
+    "observed": 1797999410,
+    "revision": 21,
+    "coverage": "complete",
+    "origin": "synthetic"
+   },
+   {
+    "source": "todoist",
+    "lane": "personal",
+    "account": "acct_a1",
+    "entity": "ent_101",
+    "occurrence": "occ_101a",
+    "status": "open",
+    "at": 1798086400,
+    "observed": 1797999420,
+    "revision": 22,
+    "coverage": "complete",
+    "origin": "synthetic"
+   },
+   {
+    "source": "todoist",
+    "lane": "personal",
+    "account": "acct_a1",
+    "entity": "ent_101",
+    "occurrence": "occ_101a",
+    "status": "open",
+    "at": 1798086400,
+    "observed": 1797999430,
+    "revision": 23,
+    "coverage": "complete",
+    "origin": "synthetic"
+   },
+   {
+    "source": "todoist",
+    "lane": "personal",
+    "account": "acct_a1",
+    "entity": "ent_101",
+    "occurrence": "occ_101a",
+    "status": "open",
+    "at": 1798086400,
+    "observed": 1797999440,
+    "revision": 24,
+    "coverage": "complete",
+    "origin": "synthetic"
+   },
+   {
+    "source": "todoist",
+    "lane": "personal",
+    "account": "acct_a1",
+    "entity": "ent_101",
+    "occurrence": "occ_101a",
+    "status": "open",
+    "at": 1798086400,
+    "observed": 1797999450,
+    "revision": 25,
+    "coverage": "complete",
+    "origin": "synthetic"
+   },
+   {
+    "source": "todoist",
+    "lane": "personal",
+    "account": "acct_a1",
+    "entity": "ent_101",
+    "occurrence": "occ_101a",
+    "status": "open",
+    "at": 1798086400,
+    "observed": 1797999460,
+    "revision": 26,
+    "coverage": "complete",
+    "origin": "synthetic"
+   },
+   {
+    "source": "todoist",
+    "lane": "personal",
+    "account": "acct_a1",
+    "entity": "ent_101",
+    "occurrence": "occ_101a",
+    "status": "open",
+    "at": 1798086400,
+    "observed": 1797999470,
+    "revision": 27,
+    "coverage": "complete",
+    "origin": "synthetic"
+   },
+   {
+    "source": "todoist",
+    "lane": "personal",
+    "account": "acct_a1",
+    "entity": "ent_101",
+    "occurrence": "occ_101a",
+    "status": "open",
+    "at": 1798086400,
+    "observed": 1797999480,
+    "revision": 28,
+    "coverage": "complete",
+    "origin": "synthetic"
+   },
+   {
+    "source": "todoist",
+    "lane": "personal",
+    "account": "acct_a1",
+    "entity": "ent_101",
+    "occurrence": "occ_101a",
+    "status": "open",
+    "at": 1798086400,
+    "observed": 1797999490,
+    "revision": 29,
+    "coverage": "complete",
+    "origin": "synthetic"
+   },
+   {
+    "source": "todoist",
+    "lane": "personal",
+    "account": "acct_a1",
+    "entity": "ent_101",
+    "occurrence": "occ_101a",
+    "status": "open",
+    "at": 1798086400,
+    "observed": 1797999500,
+    "revision": 30,
+    "coverage": "complete",
+    "origin": "synthetic"
+   },
+   {
+    "source": "todoist",
+    "lane": "personal",
+    "account": "acct_a1",
+    "entity": "ent_101",
+    "occurrence": "occ_101a",
+    "status": "open",
+    "at": 1798086400,
+    "observed": 1797999510,
+    "revision": 31,
+    "coverage": "complete",
+    "origin": "synthetic"
+   },
+   {
+    "source": "todoist",
+    "lane": "personal",
+    "account": "acct_a1",
+    "entity": "ent_101",
+    "occurrence": "occ_101a",
+    "status": "open",
+    "at": 1798086400,
+    "observed": 1797999520,
+    "revision": 32,
+    "coverage": "complete",
+    "origin": "synthetic"
+   }
+  ],
+  "expected": [
+   "todoist"
+  ]
+ },
+ {
+  "name": "bound_matched_set_over_32",
+  "now": 1798000000,
+  "target": {
+   "source": "calendar",
+   "lane": "personal",
+   "account": "acct_a1",
+   "entity": "ent_101",
+   "occurrence": "occ_101a",
+   "status": "confirmed",
+   "at": 1798086400,
+   "observed": 1797999940,
+   "revision": 1,
+   "coverage": "complete",
+   "origin": "synthetic"
+  },
+  "evidence": [
+   {
+    "source": "todoist",
+    "lane": "personal",
+    "account": "acct_a1",
+    "entity": "ent_101",
+    "occurrence": "occ_101a",
+    "status": "open",
+    "at": 1798086400,
+    "observed": 1797999210,
+    "revision": 1,
+    "coverage": "complete",
+    "origin": "synthetic"
+   },
+   {
+    "source": "todoist",
+    "lane": "personal",
+    "account": "acct_a1",
+    "entity": "ent_101",
+    "occurrence": "occ_101a",
+    "status": "open",
+    "at": 1798086400,
+    "observed": 1797999220,
+    "revision": 2,
+    "coverage": "complete",
+    "origin": "synthetic"
+   },
+   {
+    "source": "todoist",
+    "lane": "personal",
+    "account": "acct_a1",
+    "entity": "ent_101",
+    "occurrence": "occ_101a",
+    "status": "open",
+    "at": 1798086400,
+    "observed": 1797999230,
+    "revision": 3,
+    "coverage": "complete",
+    "origin": "synthetic"
+   },
+   {
+    "source": "todoist",
+    "lane": "personal",
+    "account": "acct_a1",
+    "entity": "ent_101",
+    "occurrence": "occ_101a",
+    "status": "open",
+    "at": 1798086400,
+    "observed": 1797999240,
+    "revision": 4,
+    "coverage": "complete",
+    "origin": "synthetic"
+   },
+   {
+    "source": "todoist",
+    "lane": "personal",
+    "account": "acct_a1",
+    "entity": "ent_101",
+    "occurrence": "occ_101a",
+    "status": "open",
+    "at": 1798086400,
+    "observed": 1797999250,
+    "revision": 5,
+    "coverage": "complete",
+    "origin": "synthetic"
+   },
+   {
+    "source": "todoist",
+    "lane": "personal",
+    "account": "acct_a1",
+    "entity": "ent_101",
+    "occurrence": "occ_101a",
+    "status": "open",
+    "at": 1798086400,
+    "observed": 1797999260,
+    "revision": 6,
+    "coverage": "complete",
+    "origin": "synthetic"
+   },
+   {
+    "source": "todoist",
+    "lane": "personal",
+    "account": "acct_a1",
+    "entity": "ent_101",
+    "occurrence": "occ_101a",
+    "status": "open",
+    "at": 1798086400,
+    "observed": 1797999270,
+    "revision": 7,
+    "coverage": "complete",
+    "origin": "synthetic"
+   },
+   {
+    "source": "todoist",
+    "lane": "personal",
+    "account": "acct_a1",
+    "entity": "ent_101",
+    "occurrence": "occ_101a",
+    "status": "open",
+    "at": 1798086400,
+    "observed": 1797999280,
+    "revision": 8,
+    "coverage": "complete",
+    "origin": "synthetic"
+   },
+   {
+    "source": "todoist",
+    "lane": "personal",
+    "account": "acct_a1",
+    "entity": "ent_101",
+    "occurrence": "occ_101a",
+    "status": "open",
+    "at": 1798086400,
+    "observed": 1797999290,
+    "revision": 9,
+    "coverage": "complete",
+    "origin": "synthetic"
+   },
+   {
+    "source": "todoist",
+    "lane": "personal",
+    "account": "acct_a1",
+    "entity": "ent_101",
+    "occurrence": "occ_101a",
+    "status": "open",
+    "at": 1798086400,
+    "observed": 1797999300,
+    "revision": 10,
+    "coverage": "complete",
+    "origin": "synthetic"
+   },
+   {
+    "source": "todoist",
+    "lane": "personal",
+    "account": "acct_a1",
+    "entity": "ent_101",
+    "occurrence": "occ_101a",
+    "status": "open",
+    "at": 1798086400,
+    "observed": 1797999310,
+    "revision": 11,
+    "coverage": "complete",
+    "origin": "synthetic"
+   },
+   {
+    "source": "todoist",
+    "lane": "personal",
+    "account": "acct_a1",
+    "entity": "ent_101",
+    "occurrence": "occ_101a",
+    "status": "open",
+    "at": 1798086400,
+    "observed": 1797999320,
+    "revision": 12,
+    "coverage": "complete",
+    "origin": "synthetic"
+   },
+   {
+    "source": "todoist",
+    "lane": "personal",
+    "account": "acct_a1",
+    "entity": "ent_101",
+    "occurrence": "occ_101a",
+    "status": "open",
+    "at": 1798086400,
+    "observed": 1797999330,
+    "revision": 13,
+    "coverage": "complete",
+    "origin": "synthetic"
+   },
+   {
+    "source": "todoist",
+    "lane": "personal",
+    "account": "acct_a1",
+    "entity": "ent_101",
+    "occurrence": "occ_101a",
+    "status": "open",
+    "at": 1798086400,
+    "observed": 1797999340,
+    "revision": 14,
+    "coverage": "complete",
+    "origin": "synthetic"
+   },
+   {
+    "source": "todoist",
+    "lane": "personal",
+    "account": "acct_a1",
+    "entity": "ent_101",
+    "occurrence": "occ_101a",
+    "status": "open",
+    "at": 1798086400,
+    "observed": 1797999350,
+    "revision": 15,
+    "coverage": "complete",
+    "origin": "synthetic"
+   },
+   {
+    "source": "todoist",
+    "lane": "personal",
+    "account": "acct_a1",
+    "entity": "ent_101",
+    "occurrence": "occ_101a",
+    "status": "open",
+    "at": 1798086400,
+    "observed": 1797999360,
+    "revision": 16,
+    "coverage": "complete",
+    "origin": "synthetic"
+   },
+   {
+    "source": "todoist",
+    "lane": "personal",
+    "account": "acct_a1",
+    "entity": "ent_101",
+    "occurrence": "occ_101a",
+    "status": "open",
+    "at": 1798086400,
+    "observed": 1797999370,
+    "revision": 17,
+    "coverage": "complete",
+    "origin": "synthetic"
+   },
+   {
+    "source": "todoist",
+    "lane": "personal",
+    "account": "acct_a1",
+    "entity": "ent_101",
+    "occurrence": "occ_101a",
+    "status": "open",
+    "at": 1798086400,
+    "observed": 1797999380,
+    "revision": 18,
+    "coverage": "complete",
+    "origin": "synthetic"
+   },
+   {
+    "source": "todoist",
+    "lane": "personal",
+    "account": "acct_a1",
+    "entity": "ent_101",
+    "occurrence": "occ_101a",
+    "status": "open",
+    "at": 1798086400,
+    "observed": 1797999390,
+    "revision": 19,
+    "coverage": "complete",
+    "origin": "synthetic"
+   },
+   {
+    "source": "todoist",
+    "lane": "personal",
+    "account": "acct_a1",
+    "entity": "ent_101",
+    "occurrence": "occ_101a",
+    "status": "open",
+    "at": 1798086400,
+    "observed": 1797999400,
+    "revision": 20,
+    "coverage": "complete",
+    "origin": "synthetic"
+   },
+   {
+    "source": "todoist",
+    "lane": "personal",
+    "account": "acct_a1",
+    "entity": "ent_101",
+    "occurrence": "occ_101a",
+    "status": "open",
+    "at": 1798086400,
+    "observed": 1797999410,
+    "revision": 21,
+    "coverage": "complete",
+    "origin": "synthetic"
+   },
+   {
+    "source": "todoist",
+    "lane": "personal",
+    "account": "acct_a1",
+    "entity": "ent_101",
+    "occurrence": "occ_101a",
+    "status": "open",
+    "at": 1798086400,
+    "observed": 1797999420,
+    "revision": 22,
+    "coverage": "complete",
+    "origin": "synthetic"
+   },
+   {
+    "source": "todoist",
+    "lane": "personal",
+    "account": "acct_a1",
+    "entity": "ent_101",
+    "occurrence": "occ_101a",
+    "status": "open",
+    "at": 1798086400,
+    "observed": 1797999430,
+    "revision": 23,
+    "coverage": "complete",
+    "origin": "synthetic"
+   },
+   {
+    "source": "todoist",
+    "lane": "personal",
+    "account": "acct_a1",
+    "entity": "ent_101",
+    "occurrence": "occ_101a",
+    "status": "open",
+    "at": 1798086400,
+    "observed": 1797999440,
+    "revision": 24,
+    "coverage": "complete",
+    "origin": "synthetic"
+   },
+   {
+    "source": "todoist",
+    "lane": "personal",
+    "account": "acct_a1",
+    "entity": "ent_101",
+    "occurrence": "occ_101a",
+    "status": "open",
+    "at": 1798086400,
+    "observed": 1797999450,
+    "revision": 25,
+    "coverage": "complete",
+    "origin": "synthetic"
+   },
+   {
+    "source": "todoist",
+    "lane": "personal",
+    "account": "acct_a1",
+    "entity": "ent_101",
+    "occurrence": "occ_101a",
+    "status": "open",
+    "at": 1798086400,
+    "observed": 1797999460,
+    "revision": 26,
+    "coverage": "complete",
+    "origin": "synthetic"
+   },
+   {
+    "source": "todoist",
+    "lane": "personal",
+    "account": "acct_a1",
+    "entity": "ent_101",
+    "occurrence": "occ_101a",
+    "status": "open",
+    "at": 1798086400,
+    "observed": 1797999470,
+    "revision": 27,
+    "coverage": "complete",
+    "origin": "synthetic"
+   },
+   {
+    "source": "todoist",
+    "lane": "personal",
+    "account": "acct_a1",
+    "entity": "ent_101",
+    "occurrence": "occ_101a",
+    "status": "open",
+    "at": 1798086400,
+    "observed": 1797999480,
+    "revision": 28,
+    "coverage": "complete",
+    "origin": "synthetic"
+   },
+   {
+    "source": "todoist",
+    "lane": "personal",
+    "account": "acct_a1",
+    "entity": "ent_101",
+    "occurrence": "occ_101a",
+    "status": "open",
+    "at": 1798086400,
+    "observed": 1797999490,
+    "revision": 29,
+    "coverage": "complete",
+    "origin": "synthetic"
+   },
+   {
+    "source": "todoist",
+    "lane": "personal",
+    "account": "acct_a1",
+    "entity": "ent_101",
+    "occurrence": "occ_101a",
+    "status": "open",
+    "at": 1798086400,
+    "observed": 1797999500,
+    "revision": 30,
+    "coverage": "complete",
+    "origin": "synthetic"
+   },
+   {
+    "source": "todoist",
+    "lane": "personal",
+    "account": "acct_a1",
+    "entity": "ent_101",
+    "occurrence": "occ_101a",
+    "status": "open",
+    "at": 1798086400,
+    "observed": 1797999510,
+    "revision": 31,
+    "coverage": "complete",
+    "origin": "synthetic"
+   },
+   {
+    "source": "todoist",
+    "lane": "personal",
+    "account": "acct_a1",
+    "entity": "ent_101",
+    "occurrence": "occ_101a",
+    "status": "open",
+    "at": 1798086400,
+    "observed": 1797999520,
+    "revision": 32,
+    "coverage": "complete",
+    "origin": "synthetic"
+   },
+   {
+    "source": "todoist",
+    "lane": "personal",
+    "account": "acct_a1",
+    "entity": "ent_101",
+    "occurrence": "occ_101a",
+    "status": "open",
+    "at": 1798086400,
+    "observed": 1797999530,
+    "revision": 33,
+    "coverage": "complete",
+    "origin": "synthetic"
+   }
+  ],
+  "expected": null
+ }
+]

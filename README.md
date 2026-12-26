@@ -1,5 +1,7 @@
 # Ruby for Hermes
 
+> **Experimental branch: proactive intelligence.** This is an offline developer preview, not a release. A fictional meeting is cancelled, and Ruby finds a watercolor lesson that fits the opening without displacing existing tasks. [Run the four-step example](core/docs/day-preview.md) with Python 3.11 or newer and the included fictional data. The example was verified on macOS and needs no Ruby installation, account or model. This preview does not run in installed Ruby. For normal installation, use [main](https://github.com/AtlasOmnia/ruby-for-hermes/tree/main).
+
 Ruby is a personal assistant that checks in **without waiting for you to ask**. It runs on your computer in its own Hermes profile. You choose what it can see, when it can interrupt you and where messages go.
 
 Here’s the morning brief from the [offline demo](demo/README.md):
