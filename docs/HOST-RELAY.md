@@ -191,7 +191,7 @@ An older Ruby reads the same relay file unchanged and keeps holding its other me
    `too much`, or a short explicit assessment such as `that was helpful`) becomes a feedback label. Supported handling
    markers such as `on it` and `done` are recorded as handling state without granting action authority. Replies to
    open questions can be recorded as answers under the existing restrictions (open asked question, non-WORK lane,
-   inside its answer window, once, up to the answer length limit). Approval and other authority-bearing control or
+   inside its answer window, up to the answer length limit; clear corrections must be bound to the same delivery). Approval and other authority-bearing control or
    consent words return `no_authority`; echo, replay, mismatch and replies received more than seven days after the original delivery attempt are refused.
 
 `rubyctl relay status` returns state, host label, platform and generation, never the target digest. `rubyctl relay
@@ -261,7 +261,7 @@ printf '%s' '👍' | "$HERMES_PY" core/rubyctl.py relay feedback \
 The reply is accepted at most once per inbound ID and bound to Ruby's own confirmed delivery. A supported rating
 labels the delivery. Supported handling markers such as `on it` and `done` are recorded as handling state without
 granting action authority. A reply to an open question can be recorded as its answer under the existing restrictions
-(open asked question, non-WORK lane, inside its answer window, once, up to the answer length limit). Approval and other
+(open asked question, non-WORK lane, inside its answer window, up to the answer length limit; clear corrections must be bound to the same delivery). Approval and other
 authority-bearing control or consent words (for example `approve`, `go`, `undo`, `stop`) are refused with
 `no_authority` even on open questions, without recording a fact or consuming the answer slot. Plain `yes` and `no`
 can answer an open question; handling markers remain markers. Outside questions arbitrary text is `not_feedback`; an unknown reply target is `no_receipt`. If the host bound the reply

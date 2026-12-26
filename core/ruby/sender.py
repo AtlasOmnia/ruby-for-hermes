@@ -529,6 +529,30 @@ def _expire(conn, oid: int, now: datetime, reason: str) -> None:
         log.warning("ruby offer %s could not be expired", oid)
 
 
+FRESHNESS_CODES = ("current", "stale", "unknown")
+
+
+def _observe_freshness(conn, offer_id: int, now: datetime) -> None:
+    """Log ``ruby.freshness.assess`` for an offer about to be claimed; never changes the send. A missing module, a
+    failure or any answer other than an exact fixed code reads ``unknown``; only the fixed code is logged (no id, no
+    text), nothing goes to the reporter or the store, and a transaction the assessor left open is rolled back."""
+    open_before = getattr(conn, "in_transaction", False)
+    code = "unknown"
+    try:
+        from .freshness import assess
+        got = assess(conn, offer_id, now)
+        if type(got) is str:
+            code = next((c for c in FRESHNESS_CODES if c == got), "unknown")
+    except Exception:  # noqa: BLE001 — observation only: no assessor answer is ever a reason to change a send
+        code = "unknown"
+    try:
+        if getattr(conn, "in_transaction", False) and not open_before:
+            conn.rollback()
+    except Exception:  # noqa: BLE001 — the claim's own BEGIN IMMEDIATE then refuses as before
+        pass
+    log.info("ruby freshness=%s", code)
+
+
 def deliver_offer(conn, offer_id: int, *, data: Path, now: datetime, transport, revalidate,
                   creds: Credentials | None = None, report=None, timeout: float = DEFAULT_TIMEOUT_S,
                   work_taint: bool | None = None, channel_binding=None, claim_kind: str = "offer") -> str:
@@ -635,6 +659,7 @@ def deliver_offer(conn, offer_id: int, *, data: Path, now: datetime, transport, 
     if why is not None:
         _expire(conn, offer_id, now, why)
         return "refused:global_cap"
+    _observe_freshness(conn, offer_id, now)   # observation only: after every gate, right before the claim
     try:
         delivery_id = store.claim_send(conn, offer_id, now, transport=creds.channel, chat_id=creds.chat_id,
                                        onboarding=onboard)

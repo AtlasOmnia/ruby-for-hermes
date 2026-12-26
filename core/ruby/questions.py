@@ -15,9 +15,12 @@ Rules (code, not prompt):
   passes a Telegram reply to :func:`record_reply`. Only a reply in Ruby's home chat, from a non-bot, to the exact
   message that carried an open question (a live delivery or a shadow digest item) counts. When the home chat is a
   group, the sender must also be on Ruby's ``TELEGRAM_ALLOWED_USERS`` (the user, not another member; a wildcard
-  never counts); a private home chat has only the user. The answer is stored with the question as a learned fact
-  ``source=answer`` (inferred = 0),
+  never counts); a private home chat has only the user. A clear status reply (yes / no / not yet / done / a time /
+  a bare choice) closes the question and stores nothing durable. Only an explicit preference ("I prefer ...") is
+  stored, as the user's own scrubbed words (never the question's wording), as a learned fact ``source=answer``
+  (inferred = 0),
   which supersedes inferred facts for the same slot and is never overridden by them (``learned.add_answer``).
+  A later clear reply inside the answer window may correct the answer (:func:`_answer`); ambiguity stays chat.
 - WORK-lane items never get a question (``validate``), and a WORK-lane question row is never answered here.
 """
 from __future__ import annotations
@@ -186,7 +189,7 @@ def _is_the_user(chat_id, chat_type, sender_id, allowed_users) -> bool:
 
 def record_reply(conn: sqlite3.Connection, *, home_chat_id, chat_id, chat_type, from_bot, reply_to_message_id, text,
                  now: datetime, sender_id=None, allowed_users=None) -> dict | None:
-    """Store the user's reply to an open question as an answer fact. Returns {question_id, fact_id} or None (not a
+    """Record status or preference. Returns {question_id, fact_id (nullable), kind} or None (not a
     question reply / not the user / not open). Never raises for a non-matching message. S14.4: a reply to an offer
     that asked "when do you think you'll get to it?" (or to its check-in) goes to ``commitments.record_reply`` under
     the same identity rule and returns {commitment_id, state}.
@@ -217,8 +220,8 @@ def is_question_reply(conn, *, chat_id, reply_to_message_id) -> bool:
 
 def answer_for_offer(conn: sqlite3.Connection, offer_id: int, text, now: datetime, via: str = "relay") -> dict | None:
     """The host relay's path: the user's reply to the delivered question ``offer_id`` (the host already bound it to
-    that exact delivery and refused replays) -> the same answer fact as a Telegram reply. Same rules: only an open
-    (``asked``) question in a non-WORK lane, inside its window, once, ``ANSWER_MAX_CHARS``."""
+    that exact delivery and refused replays) -> the same status/preference rules as a Telegram reply.
+    Only non-WORK questions inside their original answer window are eligible."""
     reply = _clean(text)
     if not reply or reply.startswith("/"):
         return None
@@ -233,6 +236,10 @@ def _clear_answer(question: str, reply: str) -> bool:
             r"\b(what|why|where|when|who|which|how|explain|clarify|maybe|perhaps|unsure|"
             r"probably|unless|but|if|might|think|guess|not sure|don't know|tell me|can you|could you)\b", text):
         return False
+    # Do not guess which half of a conflicting answer represents the user.
+    if re.match(r"no,? i(?:'d| would)? prefer ", text):
+        return False
+    text = re.sub(r"^(?:yes,? )?i(?:'d| would)? prefer ", "i prefer ", text)
     # Short confirmations can include a time preference, not a second request.
     period = r'(?:morning|afternoon|evening|night)'
     day = r'(?:today|tomorrow|tonight|monday|tuesday|wednesday|thursday|friday|saturday|sunday)'
@@ -282,34 +289,99 @@ def _clear_answer(question: str, reply: str) -> bool:
     return verb in terms and bool(subject or polar)
 
 
+_PREFERENCE = re.compile(r"(?:yes,? )?i(?: prefer|'d prefer| would prefer) [\w'-].*")
+_NOT_PREFERENCE = re.compile(r"n't\b|\b(?:not|never|no longer|dont|rather not|maybe|perhaps|unsure|probably|unless|"
+                             r"but|if|might|think|guess|sometimes|depends|today|yesterday|tomorrow|tonight|last (?:week|month|night))\b")
+
+
+def answer_kind(reply: str) -> str:
+    """``preference`` only for an explicit first-person preference with no negation or hedge (the user's words are
+    then durable); anything else that :func:`_clear_answer` accepted is ``status``: it closes the question and is
+    never memory."""
+    text = unicodedata.normalize('NFKC', _clean(reply)).casefold().replace('’', "'").strip(' .!')
+    return "preference" if _PREFERENCE.fullmatch(text) and not _NOT_PREFERENCE.search(text) else "status"
+
+
+def _open(row, now: datetime) -> bool:
+    return (row is not None and row["state"] in ("asked", "answered") and row["lane"] != "work"
+            and to_utc(datetime.fromisoformat(row["expires_at"])) > to_utc(now))
+
+
 def _answer(conn, row, via, reply: str, now: datetime) -> dict | None:
-    if row is None or row["state"] != "asked" or row["lane"] == "work":
+    """A clear reply to an open question (or a correction inside its window) -> {question_id, fact_id, kind}.
+
+    ``status`` closes the question with no learned fact (``fact_id`` None), so nothing blocks the slot and the
+    question may be asked again after ``REPEAT_DAYS``. ``preference`` stores the user's own scrubbed words (never
+    the question's wording) as an answer fact. A later clear reply may correct a status answer, or replace a
+    preference with another preference; a status reply never rewrites a stored preference. Every decision is
+    re-made inside the write transaction from the stored row and question text; a row that changed since the
+    caller read it is refused."""
+    if not _open(row, now):
         return None
-    if to_utc(datetime.fromisoformat(row["expires_at"])) <= to_utc(now):
-        return None
-    qtext = conn.execute("SELECT text FROM offers WHERE id = ?", (row["offer_id"],)).fetchone()["text"]
-    if not _clear_answer(qtext, reply):
-        return None
-    # review 10: the whole answer is scrubbed before it is cut, never the other way round
-    fact = f"Asked \"{_clean(qtext)}\"; answered: {secrets.scrub(reply)[:ANSWER_MAX_CHARS]}"
     nowiso = store.iso(now)
     conn.execute("BEGIN IMMEDIATE")
     try:
-        cur = conn.execute("SELECT state FROM questions WHERE id = ?", (row["id"],)).fetchone()
-        if cur["state"] != "asked":
+        cur = conn.execute("SELECT * FROM questions WHERE id = ?", (row["id"],)).fetchone()
+        # Candidate expiry governs offering, not the question's reply window.
+        # Only positive terminal evidence or a conflicting binding vetoes a
+        # reply. The send observer's “unknown” is not a decision about replies.
+        offer = conn.execute("SELECT text, candidate_id, item_ref, lane, item_source FROM offers WHERE id = ?",
+                             (row["offer_id"],)).fetchone()
+        if offer is not None and offer["candidate_id"] is not None:
+            linked = conn.execute("SELECT item_ref, lane, source, status FROM candidates WHERE id = ?",
+                                  (offer["candidate_id"],)).fetchone()
+            if (offer["item_ref"] != row["item_ref"] or offer["lane"] != row["lane"]
+                    or (linked is not None and (
+                        linked["item_ref"] != offer["item_ref"] or linked["lane"] != offer["lane"]
+                        or (offer["item_source"] is not None and offer["item_source"] != linked["source"])
+                        or linked["status"] in ("done", "dropped", "closed")))):
+                conn.execute("ROLLBACK")
+                return None
+        ok = (cur is not None and dict(cur) == dict(row) and offer is not None       # == row: _open already held
+              and _clear_answer(offer["text"], reply))
+        kind = answer_kind(reply) if ok else None
+        prev = cur["answer_fact_id"] if ok and cur["state"] == "answered" else None
+        if (not ok or (prev is not None and kind != "preference")
+                or nowiso < (cur["answered_at"] or cur["asked_at"])):
             conn.execute("ROLLBACK")
             return None
-        fid = learned.add_answer(conn, fact=fact, category=row["category"] or DEFAULT_CATEGORY, topic=row["topic"],
-                                 now=now, lane=row["lane"], evidence_ref=f"question:{row['id']}")
-        conn.execute("UPDATE questions SET state = 'answered', answered_at = ?, answer_fact_id = ?, answer_via = ?, "
-                     "updated_at = ? WHERE id = ? AND state = 'asked'", (nowiso, fid, via, nowiso, row["id"]))
+        fid = None
+        if kind == "preference":
+            # review 10: the whole answer is scrubbed before it is cut, never the other way round
+            words = learned.cap_fact(secrets.scrub(reply)[:ANSWER_MAX_CHARS])
+            old = learned.get(conn, prev) if prev is not None else None
+            # Do not revive a forgotten answer or overwrite a newer decision
+            # through an older message, even while its reply window is open.
+            if prev is not None:
+                if (old is None or old["deleted_at"] or old["superseded_by"]
+                        or not learned.normalize(cur["topic"])):
+                    conn.execute("ROLLBACK")
+                    return None
+            elif conn.execute("SELECT 1 FROM learned_facts WHERE fact_key = ? AND inferred = 0 "
+                              "AND updated_at >= ? LIMIT 1",
+                              (learned.fact_key(cur["category"] or DEFAULT_CATEGORY, cur["topic"], words),
+                               cur["asked_at"])).fetchone():
+                conn.execute("ROLLBACK")
+                return None
+            if old is not None and old["fact"] == words:
+                conn.execute("ROLLBACK")                               # the same preference again: nothing new
+                return {"question_id": cur["id"], "fact_id": prev, "kind": kind}
+            fid = learned.add_answer(conn, fact=words, category=cur["category"] or DEFAULT_CATEGORY,
+                                     topic=cur["topic"], now=now, lane=cur["lane"],
+                                     evidence_ref=f"question:{cur['id']}")
+        done = conn.execute("UPDATE questions SET state = 'answered', answered_at = ?, answer_fact_id = ?, "
+                            "answer_via = ?, updated_at = ? WHERE id = ? AND state = ? AND updated_at = ?",
+                            (nowiso, fid, via, nowiso, cur["id"], cur["state"], cur["updated_at"])).rowcount
+        if done != 1:
+            conn.execute("ROLLBACK")
+            return None
         conn.execute("UPDATE offers SET state = 'resolved', state_reason = 'answered', updated_at = ? WHERE id = ? "
-                     "AND state IN ('confirmed','unconfirmed')", (nowiso, row["offer_id"]))
+                     "AND state IN ('confirmed','unconfirmed')", (nowiso, cur["offer_id"]))
         conn.execute("COMMIT")
     except Exception:
         conn.execute("ROLLBACK")
         raise
-    return {"question_id": row["id"], "fact_id": fid}
+    return {"question_id": cur["id"], "fact_id": fid, "kind": kind}
 
 
 def counts(conn: sqlite3.Connection, lo: str, hi: str) -> dict:

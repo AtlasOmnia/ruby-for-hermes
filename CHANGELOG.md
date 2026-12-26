@@ -3,6 +3,15 @@
 All notable changes to Ruby for Hermes are listed here. Releases cover both components in this repository; each
 component also keeps its own version.
 
+## Beta 13 source preview — replies and commitments
+
+Use Ruby and the feedback plugin 0.23.0 with Controls 0.13.0. [Update instructions](docs/USER-GUIDE.md#beta-13-changes).
+
+- A short status or a bare choice answers a question without creating a lasting profile fact. Ruby no longer includes these replies in its earlier-messages summary. A bare “no” does not replace inferred preferences. For a recognized preference, Ruby saves your scrubbed reply, not the wording of its question. Earlier saved facts are unchanged.
+- An answer can be corrected within the original reply window. Closed linked items cannot teach Ruby a new preference. A lead reaching its expiration date does not by itself close the question.
+- “Done with part of it” no longer closes a commitment. “I’ll get it done by tomorrow” still sets a check-in time. Ambiguous replies may stay in chat.
+- Before sending an offer Ruby can log a local freshness result for a linked personal item. This is observation only, not a check of your calendar or inbox. No new model calls, permissions or automatic actions.
+
 ## Beta 12 source preview — compare quotes you already have
 
 Use Ruby and the feedback plugin 0.22.0 with Controls 0.12.0. See the [update guide](docs/USER-GUIDE.md#beta-12-changes). For existing setups nothing changes until you start a comparison.

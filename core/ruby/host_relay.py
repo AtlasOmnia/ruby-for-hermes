@@ -854,7 +854,7 @@ def feedback(conn, *, data, now: datetime, reply_to: str, inbound_id: str, text:
         kind, label, reaction = channel_feedback.classify(text)
         from . import feedback as _fb, questions
         asked = (row["kind"] == "question" and conn.execute(
-            "SELECT 1 FROM questions WHERE offer_id = ? AND state = 'asked'", (row["offer_id"],)).fetchone() is not None)
+            "SELECT 1 FROM questions WHERE offer_id = ? AND state IN ('asked','answered')", (row["offer_id"],)).fetchone() is not None)
         norm = _fb._norm_reply(text)
         handling_state = _fb.HANDLING_WORDS.get(norm)
         # classify() caps rating length. A long argument must not hide a command head.

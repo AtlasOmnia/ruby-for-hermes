@@ -9,7 +9,7 @@ helps decide whether to check in. Ruby then applies your quiet hours, privacy an
 A new install is in **practice mode** with every scheduled job paused: Ruby prepares messages and stores them instead of
 sending them. Choosing Max does not turn on live messages.
 
-This guide describes the current version, **Beta 12** (Ruby and its feedback plugin 0.22.0, Ruby Controls 0.12.0). Keep
+This guide describes the current version, **Beta 13** (Ruby and its feedback plugin 0.23.0, Ruby Controls 0.13.0). Keep
 those versions together.
 
 | I want to… | Go to |
@@ -145,7 +145,10 @@ channel and your sources are needed only when you go beyond practice; see
 <a name="beta-112-changes"></a>
 <a name="beta-111-fixes"></a>
 
+<a name="beta-13-changes"></a>
 ## Upgrading
+
+**Beta 13:** Update Ruby, its feedback plugin and Controls together. Existing saved answers are not migrated. New status replies no longer become learned facts. A clear preference can be corrected by replying to the same question within its original window. When INFO logging is enabled, a local check can report whether a linked personal item looks current, stale or unknown. It does not suppress messages, fetch more data or make extra model calls.
 
 Upgrade every part from the same new source, in this order. Run each command from the folder of the new source (the
 one that contains `core/` and `controls/`), with `HERMES_PY` set as in the [quickstart](QUICKSTART.md):
@@ -993,7 +996,7 @@ Disconnecting stops Ruby using that choice. It never goes back to an older one b
 
 Check-ins leave these out of the request and ask the model about the rest: work items (Kanban cards included, and work mail
 and notes Ruby may only point to), local-only items, items without a lane, items in which Ruby recognises a password, key or
-other secret, patterns learned from work, and Ruby's earlier messages about an item (with your replies) when they may hold
+other secret, patterns learned from work, and Ruby's earlier messages about an item (with any retained replies) when they may hold
 work content or such a secret. The morning brief, midday check and wrap-up do the same for items. If nothing is left, Ruby makes no model request.
 
 When items were left out, Ruby tells the model that some aren't shown, and checks any message that says nothing else needs you.
@@ -1489,6 +1492,12 @@ and save again to undo. Examples of the same reminder (not fixed scripts):
 | Brief | Aim for one short sentence | "Call in 10 minutes." |
 | Direct | Lead with the action | "Review your notes now. The call starts in 10 minutes." |
 | Gentle | Keep it warm and low-pressure | "You've got 10 minutes before your call if you'd like a moment to prepare." |
+
+<a name="reply-memory"></a>
+
+**Replies to Ruby’s questions.** A short status such as “not yet” answers that question without adding a lasting fact to your profile. Ruby won’t include that reply in the earlier-messages summary for a future check-in. A bare “no” does not change an inferred preference; the question can come back after 30 days. A temporary answer such as “I prefer reminders today” does not set an ongoing preference. To remember an offered preference, reply directly to the question with “I prefer Emacs” rather than just “Emacs”. A clear preference can correct an earlier answer in the original reply window. Ruby does not treat its own question as your words. Ambiguous replies can still stay in chat. Existing saved answers are not rewritten.
+
+For a commitment, “done” or “done, thanks” reports completion. “Done with the first part, but not the rest” does not. Reply with a separate clear completion or time when appropriate. These replies are not permission to change your external task list.
 
 **Check-ins.** On the same page, **When Ruby asks “did you do it?”** sets how Ruby asks whether a planned task is done:
 

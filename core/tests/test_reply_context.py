@@ -71,7 +71,8 @@ def test_intent_answer_once(chat, world, text):
     assert states(conn) == ['asked', 'answered']
     dispatch(hook, text)
     facts = conn.execute('SELECT fact FROM learned_facts').fetchall()
-    assert len(facts) == 1 and facts[0][0].endswith(text) and not grants(world.root)
+    assert not facts and not grants(world.root)
+    assert states(conn) == ['asked', 'answered']
     assert ARC in dispatch(hook, 'Why now?', mid='next').reply_to_text
 
 
@@ -156,7 +157,7 @@ def test_intent_natural_answers(chat, text):
     conn, hook = chat
     dispatch(hook, text)
     assert states(conn) == ['asked', 'answered']
-    assert conn.execute('SELECT fact FROM learned_facts').fetchone()[0].endswith(text)
+    assert not conn.execute('SELECT fact FROM learned_facts').fetchall()
 
 
 def test_open_choice_needs_a_choice(chat):
@@ -187,7 +188,5 @@ def test_answer_shape(chat, prompt, reply, captured, relay):
         dispatch(hook, reply)
     assert states(conn) == ['asked', 'answered' if captured else 'asked']
     facts = conn.execute('SELECT fact FROM learned_facts').fetchall()
-    assert len(facts) == int(captured)
-    if captured:
-        assert facts[0][0].endswith(reply)
+    assert not facts  # status and bare choices are not durable preferences
     assert not handling.active(conn, NOW)

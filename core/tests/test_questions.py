@@ -185,14 +185,20 @@ def test_reply_to_question_is_stored_as_answer_fact_overriding_inferred(setup):
     out = questions.record_reply(conn, home_chat_id=CHAT, chat_id=chat, chat_type="dm", from_bot=False,
                                  reply_to_message_id=mid, text="Yes, the evening before please",
                                  now=T0 + timedelta(minutes=10))
-    assert out and out["question_id"] == 1
+    assert out and out["question_id"] == 1 and out["fact_id"] is None          # a status reply: closes, no fact
     q = conn.execute("SELECT * FROM questions").fetchone()
     assert (q["state"], q["answered_at"], q["answer_via"]) == ("answered", store.iso(T0 + timedelta(minutes=10)),
                                                                "reply")
+    assert q["answer_fact_id"] is None and learned.get(conn, inferred_id)["superseded_by"] is None
+    out = questions.record_reply(conn, home_chat_id=CHAT, chat_id=chat, chat_type="dm", from_bot=False,
+                                 reply_to_message_id=mid, text="I prefer reminders",       # explicit preference
+                                 now=T0 + timedelta(minutes=11))
+    q = conn.execute("SELECT * FROM questions").fetchone()
     fact = learned.get(conn, q["answer_fact_id"])
+    assert out["fact_id"] == fact["id"]
     assert (fact["source"], fact["inferred"], fact["category"], fact["topic"]) == ("answer", 0, "preference",
                                                                                  "errand-reminders")
-    assert "evening before" in fact["fact"] and len(fact["fact"]) <= learned.FACT_MAX_CHARS
+    assert fact["fact"] == "I prefer reminders" and len(fact["fact"]) <= learned.FACT_MAX_CHARS
     assert learned.get(conn, inferred_id)["superseded_by"] == fact["id"]
     active = [r["id"] for r in learned.active_facts(conn)]
     assert fact["id"] in active and inferred_id not in active
@@ -407,7 +413,8 @@ def test_plugin_captures_reply_without_a_turn_and_lets_the_message_through(ruby_
     assert rows(data, "SELECT state FROM questions")[0]["state"] == "asked"
     assert cb(event=event(CHAT, mid), gateway=object(), session_store=None) is None   # never skip / rewrite
     q = rows(data, "SELECT state, answer_fact_id FROM questions")[0]
-    assert q["state"] == "answered" and q["answer_fact_id"]
+    assert q["state"] == "answered" and q["answer_fact_id"] is None          # "Yes please" is status, not memory
+    assert rows(data, "SELECT id FROM learned_facts") == []
     assert cb(event=None) is None and cb() is None                        # malformed: ignored, no raise
 
 
@@ -450,7 +457,7 @@ def test_rollup_counts_questions_asked_and_answered(setup):
     doc = rollup.build(conn, T0 + timedelta(minutes=2), {"mode": "pilot", "ramp": "week1"}, hold=False)
     conn.close()
     assert doc["productivity"]["questions_asked"] == 1 and doc["productivity"]["questions_answered"] == 1
-    assert doc["findings"]["learned_facts_added"]["answered"] == 1
+    assert doc["findings"]["learned_facts_added"]["answered"] == 0        # a status "Yes" adds no learned fact
 
 
 def test_rubyctl_questions_list(setup, capsys, monkeypatch):

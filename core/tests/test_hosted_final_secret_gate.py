@@ -446,7 +446,7 @@ def test_a_timed_reply_keeps_its_time_and_its_candidate_holds_no_part_of_the_sec
 def test_a_question_answer_is_scrubbed_before_it_is_cut(data_dir, monkeypatch):
     """Review 10 P3-3: today ``_clear_answer`` only takes short answers; the cut must still never come first."""
     monkeypatch.setattr(questions, "_clear_answer", lambda q, r: True)
-    reply = "yes, " + "and " * 33 + TOKEN + " is it"                   # the token runs across character 160
+    reply = "I prefer " + "and " * 32 + TOKEN + " is it"                   # the token runs across character 160
     assert not secrets.contains(reply[:questions.ANSWER_MAX_CHARS]) and TOKEN[:12] in reply[:questions.ANSWER_MAX_CHARS]
     conn = store.open_store(data_dir)
     try:

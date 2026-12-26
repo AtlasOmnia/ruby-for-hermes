@@ -1,6 +1,6 @@
 # Ruby
 
-A local-first, generic proactive assistant for Hermes (Beta 12 source preview, Ruby 0.22.0: beta on macOS and Linux, practice preview on Windows). On a schedule, deterministic
+A local-first, generic proactive assistant for Hermes (Beta 13 source preview, Ruby 0.23.0: beta on macOS and Linux, practice preview on Windows). On a schedule, deterministic
 code builds a situation snapshot (calendar, tasks, reminders, weather, travel time, bills, recent conversations with
 the user's other, optional assistants); a local model decides whether one short offer is worth sending now; Ruby
 sends it on its own Telegram bot (or iMessage, when bound) and learns from the user's emoji reactions.

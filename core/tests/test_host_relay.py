@@ -656,14 +656,46 @@ def _qstate(w, oid):
     return (r["state"], r["answer_via"])
 
 
+def test_native_delivery_still_refuses_business_questions(w):
+    _, result = handoff(w, kind="question", lane="business")
+    assert result == "refused:native:lane"
+
+
+def test_relay_personal_question_with_expired_open_candidate(w):
+    from test_fresh_reply_review import _lane
+    oid = _asked(w, text="Which editor do you prefer, Vim or Emacs?")
+    _lane(w.conn, oid, "personal", expires=store.iso(T0 + timedelta(minutes=5)))
+    assert fb(w, "Emacs", reply_to="600")["result"] == "answer"
+    assert fb(w, "I'd prefer Vim", reply_to="600", inbound="901")["result"] == "answer"
+    assert [r[0] for r in w.conn.execute("SELECT fact FROM learned_facts")] == ["I'd prefer Vim"]
+
+
+def test_status_correction_inside_window_is_not_a_fact(w):
+    oid = _asked(w, text="Which editor do you prefer, Vim or Emacs?")
+    assert fb(w, "Vim", reply_to="600")["result"] == "answer"
+    assert fb(w, "Emacs", reply_to="600", inbound="901")["result"] == "answer"
+    assert not w.conn.execute("SELECT 1 FROM learned_facts").fetchone()
+    assert fb(w, "Emacs", reply_to="600", inbound="901")["result"] == "replay"
+
+
+def test_relay_only_explicit_preference_corrects_a_status(w):
+    oid = _asked(w, text="Which editor do you prefer, Vim or Emacs?")
+    assert fb(w, "Vim", reply_to="600")["result"] == "answer"
+    assert not w.conn.execute("SELECT 1 FROM learned_facts").fetchone()
+    assert fb(w, "I prefer Emacs", reply_to="600", inbound="901")["result"] == "answer"
+    assert fb(w, "I prefer Vim", reply_to="600", inbound="901")["result"] == "replay"
+    assert fb(w, "approve", reply_to="600", inbound="902")["result"] == "no_authority"
+    assert [r[0] for r in w.conn.execute("SELECT fact FROM learned_facts")] == ["I prefer Emacs"]
+
+
 def test_the_owner_reply_to_a_relayed_question_becomes_its_answer_once(w):
     oid = _asked(w)
     got = fb(w, "Before Friday please", reply_to="600")
     assert got["result"] == "answer" and _qstate(w, oid) == ("answered", "relay")
     fact = w.conn.execute("SELECT fact FROM learned_facts WHERE evidence_ref LIKE '%question:%'").fetchone()
-    assert fact is not None and "Before Friday please" in fact[0]
+    assert fact is None  # a time for this question only
     assert fb(w, "Another reply", reply_to="600", inbound="901")["result"] == "not_feedback"   # already answered
-    assert w.conn.execute("SELECT COUNT(*) FROM learned_facts WHERE evidence_ref LIKE '%question:%'").fetchone()[0] == 1
+    assert w.conn.execute("SELECT COUNT(*) FROM learned_facts WHERE evidence_ref LIKE '%question:%'").fetchone()[0] == 0
 
 
 def test_an_answer_may_use_a_word_that_is_a_control_word_elsewhere(w):

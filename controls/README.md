@@ -1,4 +1,4 @@
-# Ruby Controls (plugin 0.12.0, Ruby for Hermes Beta 12 source preview)
+# Ruby Controls (plugin 0.13.0, Ruby for Hermes Beta 13 source preview)
 
 **TickTick:** [Connect the official server](../docs/TICKTICK.md) through Hermes, then use **Setup → Connections** to opt in to today’s unfinished tasks. Ruby does not edit them.
 
