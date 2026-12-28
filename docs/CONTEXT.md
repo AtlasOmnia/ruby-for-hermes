@@ -39,7 +39,8 @@ redirected path. The workspace must already exist; context never creates it.
    32 sources. An import from a source that is not allowed is refused `source_not_allowed` before its input is parsed.
 3. **Import.** One JSON object on stdin, at most 16 KiB (see the shapes below). Re-importing the same content is
    `unchanged`; a newer observation for the same `source/id` is `replaced`; an older one is refused `stale`. The same
-   id from another source is a separate item. At most 500 items.
+   id from another source is a separate item. At most 500 items unless you raise the limit
+   (see [Item limit](#item-limit)).
 4. **Review.** `list` shows metadata (`ref`, `kind`, timestamps, `chars`) and never the text. `preview` shows one
    item's text with control and format characters replaced by visible `<U+XXXX>` markers.
 5. **Suggest and give feedback.** `suggest` ranks only `commitment` items and only prints them
@@ -118,6 +119,26 @@ On **native Windows** the same rules are checked with the Windows security model
 
 On any other platform every context command is refused `unsupported_platform` before a lock module is loaded, and
 nothing is created.
+
+## Item limit
+
+The store holds 500 items by default. To allow more, add `"context_max_items"` to `judge.json` in Ruby's data folder,
+with a whole number from 500 to 2000 (for example `"context_max_items": 1000`). Remove the line to go back to 500.
+`context status` shows the limit beside the item count.
+
+- The limit only decides when a **new** item is refused (`store_full`). Items already stored can still be refreshed,
+  deleted and read.
+- If you lower it below the number of items you hold, nothing is lost and the store is not treated as damaged. Ruby
+  just refuses new items until enough have expired or been deleted.
+- A value outside 500-2000, or one that isn't a whole number, is refused (`invalid_settings`) by `context status` and
+  the import commands, and the check-ins refuse the whole `judge.json`, as they do for any other bad value there.
+- Ruby reads a store of up to 2000 items whatever the setting is. A store above 2000 is refused as `store_corrupt`.
+  Tombstones stay at 2000 per source, and the 16 MiB file limit is unchanged.
+
+**Going back to an older version.** A version without this setting treats a store above 500 items as damaged
+(`store_corrupt`) and reads nothing from it, and it refuses a `judge.json` that has `context_max_items`. Before you
+go back, bring the store down to 500 items or fewer (`delete`, or wait for items to expire) and remove
+`context_max_items` from `judge.json`.
 
 ## Let check-ins read context (off by default)
 

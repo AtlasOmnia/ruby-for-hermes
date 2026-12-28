@@ -99,7 +99,7 @@ def test_windows_cli_journey_uses_native_storage(ws):
     assert sorted(os.listdir(ws / "context")) == [".lock", "state.json"]
     from child_env import privacy_gaps
     assert privacy_gaps(ws / "context", 0o700) == [] and privacy_gaps(ws / "context" / "state.json", 0o600) == []
-    assert _cli(ws, "status") == ({"ok": True, "enabled": True, "sources": [], "items": 0}, 0)
+    assert _cli(ws, "status") == ({"ok": True, "enabled": True, "sources": [], "items": 0, "limit": 500}, 0)
 
 
 @windows_only

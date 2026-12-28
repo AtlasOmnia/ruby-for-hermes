@@ -123,7 +123,7 @@ def test_expired_text_is_purged_even_while_disabled(ws):
     _imp(ws, _doc())
     ok(ws, "disable")
     assert ok(ws, "status", now=T0 + timedelta(days=2)) == {"ok": True, "enabled": False, "sources": ["notes"],
-                                                            "items": 0}
+                                                            "items": 0, "limit": 500}
     assert SECRET.encode() not in _state_bytes(ws)
     refused(ws, "context_off", "list", now=T0 + timedelta(days=2))
 
@@ -332,7 +332,7 @@ def test_uninstall_archive_is_outside_expiry_and_revocation(ws, tmp_path):
     os.rename(ws / "context", archive / "context")                              # what uninstall's move does
     before = (archive / "context" / "state.json").read_bytes()
     later = T0 + timedelta(days=2)
-    assert ok(ws, "status", now=later) == {"ok": True, "enabled": False, "sources": [], "items": 0}
+    assert ok(ws, "status", now=later) == {"ok": True, "enabled": False, "sources": [], "items": 0, "limit": 500}
     assert ok(ws, "revoke", "--source", "notes", now=later) == {"ok": True, "removed": 0, "sources": []}
     assert list(ws.iterdir()) == []                                             # the live workspace stays empty
     assert (archive / "context" / "state.json").read_bytes() == before and SECRET.encode() in before

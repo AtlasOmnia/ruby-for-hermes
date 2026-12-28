@@ -87,7 +87,7 @@ def _import(ws, doc, source=None, now=NOW):
 # ---------- off by default, explicit allowlist ----------
 
 def test_off_by_default_status_creates_nothing(ws):
-    assert ok(ws, "status") == {"ok": True, "enabled": False, "sources": [], "items": 0}
+    assert ok(ws, "status") == {"ok": True, "enabled": False, "sources": [], "items": 0, "limit": 500}
     assert list(ws.iterdir()) == []
     for argv in (("import", "--source", "notes-export"), ("list",), ("suggest",), ("allow", "--source", "a"),
                  ("preview", "--source", "a", "--id", "x"), ("feedback", "--source", "a", "--id", "x", "--label",
@@ -109,7 +109,7 @@ def test_enable_creates_owner_only_storage_and_disable_blocks_reads(ws):
     refused(ws, "context_off", "list")
     refused(ws, "context_off", "suggest")
     refused(ws, "context_off", "import", "--source", "notes-export", stdin=_raw(_doc(ident="item-0002")))
-    assert ok(ws, "status") == {"ok": True, "enabled": False, "sources": ["notes-export"], "items": 1}
+    assert ok(ws, "status") == {"ok": True, "enabled": False, "sources": ["notes-export"], "items": 1, "limit": 500}
 
 
 def test_unlisted_source_and_mismatched_payload_source_are_refused(ws):

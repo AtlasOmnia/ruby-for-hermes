@@ -73,8 +73,9 @@ LEGACY_SCHEMA = "ruby-context-store/v1"   # unkeyed tombstones; read and migrate
 KEY_BYTES = 32
 KEY_FIELD = "_tombstone_key"              # in-memory only (hex); save() never writes it to state.json
 _KEY_CHECK_LABEL = b"ruby-context-store/v2 key-check"
-MAX_ITEMS = 500
-MAX_TOMBSTONES = 4 * MAX_ITEMS        # per source; durable until revoke
+MAX_ITEMS = 500                       # default item limit for new imports (``judge.json`` ``context_max_items``)
+ITEMS_CEILING = 2000                  # the most the setting may be; loading accepts a store up to this, whatever it is
+MAX_TOMBSTONES = 2000                 # per source; durable until revoke
 MAX_SOURCES = 32
 MAX_STATE_BYTES = 16 * 1024 * 1024
 ITEM_FIELDS = frozenset({"kind", "text", "observed_at", "expires_at", "imported_at", "digest"})
@@ -623,7 +624,7 @@ def _validate_state(raw: bytes) -> dict:
             or not all(isinstance(s, str) and ci.SOURCE_NAME.fullmatch(s) for s in doc["sources"]):
         raise bad
     items, tombs, fb = doc["items"], doc["tombstones"], doc["feedback"]
-    if not isinstance(items, dict) or not isinstance(tombs, dict) or not isinstance(fb, dict) or len(items) > MAX_ITEMS:
+    if not isinstance(items, dict) or not isinstance(tombs, dict) or not isinstance(fb, dict) or len(items) > ITEMS_CEILING:
         raise bad
     for k, item in items.items():
         src, _, ident = k.partition("/")
@@ -701,8 +702,34 @@ def revoke(state: dict, source: str) -> int:
     return len(gone)
 
 
-def import_payload(state: dict, raw: bytes, *, source: str, now: datetime) -> tuple[str, str]:
-    """Validate and store one payload. Returns ``(result, key)``; refusals raise :class:`ContextError`."""
+def valid_item_limit(value) -> bool:
+    return type(value) is int and MAX_ITEMS <= value <= ITEMS_CEILING
+
+
+def item_limit(workspace: Path) -> int:
+    """``context_max_items`` from ``judge.json`` in the workspace: 500 (:data:`MAX_ITEMS`) when the file or the key is
+    absent, and ``invalid_settings`` for an unreadable file or a value outside 500-2000. Nothing else in the file is
+    read here (``ruby.judge`` checks the whole file); this module stays free of the router and the network."""
+    try:
+        doc = json.loads((Path(workspace) / "judge.json").read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return MAX_ITEMS
+    except (OSError, ValueError):
+        _fail("invalid_settings")
+    if not isinstance(doc, dict):
+        _fail("invalid_settings")
+    value = doc.get("context_max_items", MAX_ITEMS)
+    if not valid_item_limit(value):
+        _fail("invalid_settings")
+    return value
+
+
+def import_payload(state: dict, raw: bytes, *, source: str, now: datetime,
+                   max_items: int = MAX_ITEMS) -> tuple[str, str]:
+    """Validate and store one payload. Returns ``(result, key)``; refusals raise :class:`ContextError`.
+
+    ``max_items`` only decides when a *new* item is refused ``store_full``. A store that already holds more is still
+    read in full; it just takes no new item until there is room."""
     check_source(source)
     t = _utc(now)
     if not state["enabled"]:
@@ -734,7 +761,7 @@ def import_payload(state: dict, raw: bytes, *, source: str, now: datetime) -> tu
         return "unchanged", k
     if old is not None and _when(doc["observed_at"]) < _when(old["observed_at"]):
         _fail("stale")
-    if old is None and len(state["items"]) >= MAX_ITEMS:
+    if old is None and len(state["items"]) >= max_items:
         _fail("store_full")
     state["items"][k] = {"kind": doc["kind"], "text": doc["text"], "observed_at": doc["observed_at"],
                          "expires_at": doc["expires_at"], "imported_at": t.isoformat(), "digest": digest}

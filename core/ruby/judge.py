@@ -32,7 +32,7 @@ import unicodedata
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import wake
+from . import context_store, wake
 from .prompt import MAX_RELATED, MAX_TEXT, SCHEMA, Prompt, schema_for
 from .router import LEGACY_CLIENT, MAX_TOKENS_CEILING, THINKING_TOKENS_CEILING, Router, RouterResult
 
@@ -75,6 +75,7 @@ DEFAULTS = {
     "thinking": True,             # PLAN-R3 T3 (J4): judge requests ask for thinking (llama.cpp client only)
     "reply_tokens": MAX_TOKENS_CEILING,  # T3: the judge's own reply budget per call, so thinking cannot truncate it
     "read_context": False,        # opt-in: a loopback model may see live local context (docs/CONTEXT.md)
+    "context_max_items": context_store.MAX_ITEMS,  # most items the context store takes (500-2000; docs/CONTEXT.md)
     "english_only": False,        # opt-in: model wording not recognised as English is replaced (docs/USER-GUIDE.md)
 }
 _TAG = re.compile(r"\[[A-Za-z][A-Za-z0-9_-]*\]|</?think>", re.I)
@@ -101,6 +102,9 @@ def parse_config(doc) -> dict:
         raise ConfigError("thinking must be a boolean")
     if not isinstance(cfg["read_context"], bool):
         raise ConfigError("read_context must be a boolean")
+    if not context_store.valid_item_limit(cfg["context_max_items"]):
+        raise ConfigError(f"context_max_items must be an integer in [{context_store.MAX_ITEMS}, "
+                          f"{context_store.ITEMS_CEILING}]")
     if not isinstance(cfg["english_only"], bool):
         raise ConfigError("english_only must be a boolean")
     v = cfg["reply_tokens"]
