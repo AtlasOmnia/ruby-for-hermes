@@ -66,7 +66,7 @@ redirected path. The workspace must already exist; context never creates it.
      yours (`unsafe_storage`), or if `state.json` has tombstones but no `key_check` (`store_corrupt`). Ruby never makes
      a new key over existing tombstones. To recover, restore the key file from the same backup as `state.json`, or
      delete `<workspace>/context/` (which removes everything).
-   - Tombstones are bounded at 2000 per source (4 × the item limit). Once a source has 2000, `delete` still removes
+   - Tombstones are bounded at 2000 per source. Once a source has 2000, `delete` still removes
      items, but every import of an id that is not already stored from that source is refused `tombstones_full`
      until you `revoke` and re-allow it. A deletion that could not be recorded is never silently re-imported.
    - `revoke --source S` removes the source from the allowlist together with all of its items, feedback and
@@ -128,17 +128,26 @@ with a whole number from 500 to 2000 (for example `"context_max_items": 1000`). 
 
 - The limit only decides when a **new** item is refused (`store_full`). Items already stored can still be refreshed,
   deleted and read.
+- With very long items, the 16 MiB file limit can come first. Imports are then refused `store_full` below the item
+  limit, and so is a longer version of an item you already hold. Reading, deleting, revoking and disabling still work.
 - If you lower it below the number of items you hold, nothing is lost and the store is not treated as damaged. Ruby
   just refuses new items until enough have expired or been deleted.
-- A value outside 500-2000, or one that isn't a whole number, is refused (`invalid_settings`) by `context status` and
-  the import commands, and the check-ins refuse the whole `judge.json`, as they do for any other bad value there.
+- A value outside 500-2000, one that isn't a whole number, or a `judge.json` that can't be read is refused
+  (`invalid_settings`) by `context status` and the import commands. A bad value also stops Ruby's check-ins until you
+  fix it, as any other bad value in `judge.json` does. No message tells you.
 - Ruby reads a store of up to 2000 items whatever the setting is. A store above 2000 is refused as `store_corrupt`.
   Tombstones stay at 2000 per source, and the 16 MiB file limit is unchanged.
 
-**Going back to an older version.** A version without this setting treats a store above 500 items as damaged
-(`store_corrupt`) and reads nothing from it, and it refuses a `judge.json` that has `context_max_items`. Before you
-go back, bring the store down to 500 items or fewer (`delete`, or wait for items to expire) and remove
-`context_max_items` from `judge.json`.
+**Going back to an older version.** An older version counts every item in the file, expired ones too, and refuses a
+store above 500 (`store_corrupt`). It also refuses a `judge.json` that has `context_max_items`. Before you go back:
+
+1. Bring the store down: `delete` items, `revoke` a source, or wait for items to expire.
+2. Run `rubyctl.py context status`. This also clears expired items out of the file. `items` must be 500 or less.
+3. Remove `context_max_items` from `judge.json`.
+
+If the line stays in `judge.json`, Ruby's check-ins stop, and so do the reminders and daily messages they send. No
+message tells you. If the store is still above 500, every context command is refused, including `purge`, `revoke`
+and `disable`, and check-ins run without context. Nothing is deleted: update again and it works as before.
 
 ## Let check-ins read context (off by default)
 

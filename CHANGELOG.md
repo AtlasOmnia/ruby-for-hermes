@@ -3,9 +3,14 @@
 All notable changes to Ruby for Hermes are listed here. Releases cover both components in this repository; each
 component also keeps its own version.
 
-## Unreleased
+## Beta 14.1 source preview — a higher limit for the context store
 
-- New: `"context_max_items"` in `judge.json` (500 to 2000, default 500) sets how many items the [context store](docs/CONTEXT.md#item-limit) takes. `context status` shows the limit. An older version treats a store above 500 items as damaged, so bring it down before going back.
+Use Ruby and the feedback plugin 0.24.1 with Controls 0.14.1. [Update instructions](docs/USER-GUIDE.md#beta-141-changes).
+
+- New: `"context_max_items"` in `judge.json` (500 to 2000, default 500) sets how many items the [context store](docs/CONTEXT.md#item-limit) takes. `context status` shows the limit. Before you go back to an older version, remove that line from `judge.json`, or Ruby’s check-ins stop without saying so, and bring the store down to 500 items ([how](docs/CONTEXT.md#item-limit)). Contributed by @phoebsie ([#48](https://github.com/AtlasOmnia/ruby-for-hermes/pull/48)).
+- The default is unchanged, so nothing changes unless you set it. A full store still refuses every new item, whatever it is ([#46](https://github.com/AtlasOmnia/ruby-for-hermes/issues/46) stays open for that).
+- `context status` and the imports now read `judge.json`, so a `judge.json` that can’t be read stops them (`invalid_settings`).
+- Update Ruby and Ruby Controls together: Controls 0.14.0 doesn’t know Ruby 0.24.1’s files, and parts of it then report that the versions don’t match.
 
 ## Beta 14 source preview — goal help
 

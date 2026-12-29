@@ -709,12 +709,15 @@ def valid_item_limit(value) -> bool:
 def item_limit(workspace: Path) -> int:
     """``context_max_items`` from ``judge.json`` in the workspace: 500 (:data:`MAX_ITEMS`) when the file or the key is
     absent, and ``invalid_settings`` for an unreadable file or a value outside 500-2000. Nothing else in the file is
-    read here (``ruby.judge`` checks the whole file); this module stays free of the router and the network."""
+    read here (``ruby.judge`` checks the whole file); this module stays free of the router and the network.
+
+    Bytes that are not UTF-8 are replaced, not refused: check-ins read the file in the computer's own encoding, so a
+    file they accept (an accented name saved as "ANSI" on Windows) must not stop ``status`` and the imports."""
     try:
-        doc = json.loads((Path(workspace) / "judge.json").read_text(encoding="utf-8"))
+        doc = json.loads((Path(workspace) / "judge.json").read_text(encoding="utf-8", errors="replace"))
     except FileNotFoundError:
         return MAX_ITEMS
-    except (OSError, ValueError):
+    except (OSError, ValueError, RecursionError):      # RecursionError: JSON nested too deeply to parse
         _fail("invalid_settings")
     if not isinstance(doc, dict):
         _fail("invalid_settings")

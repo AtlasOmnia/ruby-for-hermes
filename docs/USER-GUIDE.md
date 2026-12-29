@@ -9,7 +9,7 @@ helps decide whether to check in. Ruby then applies your quiet hours, privacy an
 A new install is in **practice mode** with every scheduled job paused: Ruby prepares messages and stores them instead of
 sending them. Choosing Max does not turn on live messages.
 
-This guide describes the current version, **Beta 14** (Ruby and its feedback plugin 0.24.0, Ruby Controls 0.14.0). Keep
+This guide describes the current version, **Beta 14.1** (Ruby and its feedback plugin 0.24.1, Ruby Controls 0.14.1). Keep
 those versions together.
 
 | I want to… | Go to |
@@ -147,7 +147,10 @@ channel and your sources are needed only when you go beyond practice; see
 
 <a name="beta-13-changes"></a>
 <a name="beta-14-changes"></a>
+<a name="beta-141-changes"></a>
 ## Upgrading
+
+**Beta 14.1:** Update Ruby, its feedback plugin and Controls together. Ruby Controls runs only the Ruby files it knows, so with Controls 0.14.0 and Ruby 0.24.1, or the other way round, parts of Ruby Controls report that the versions don't match. Nothing you set up changes and nothing new starts. New: `"context_max_items"` in `judge.json` lets the [context store](CONTEXT.md#item-limit) take more than 500 items; the default stays 500. Before you go back to an older Ruby, remove that line and bring the store down to 500 items. Ruby's store is not changed by the update.
 
 **Beta 14:** Update Ruby, its feedback plugin and Controls together. Nothing you set up changes and nothing new starts. Goal help is new and has three optional parts, each off until you turn it on with `rubyctl.py goals help check on`, `fact on` or `offers on`: the [goal check](#goals-and-routines) when you add or edit a goal, [one fact about a goal](#one-fact-about-a-goal) and [offers of legwork](#offers-of-legwork). The last two also need one line in `dream.json`, shown there; if you later go back to an older Ruby, remove that line first. Goal help needs a local model route. Ruby's store is not changed by the update.
 
@@ -249,7 +252,9 @@ Notes for some setups:
 - **Coming from a version before 0.21.2.** Run `rubyctl.py reschedule` so routines follow
   [Ruby's saved time zone](#change-rubys-time-zone). Coming from before Beta 11.7, check whether
   [goals and topics are on](#turn-goals-and-topics-on-or-off).
-- **Going back.** Older versions refuse settings they don't know and pause what uses them. Before you go back to 0.21.2 or older,
+- **Going back.** Older versions refuse settings they don't know and pause what uses them. Before you go back to 0.24.0
+  or older, remove `context_max_items` from `judge.json` and bring the context store down to 500 items
+  ([how](CONTEXT.md#item-limit)). Before you go back to 0.21.2 or older,
   remove `english_only` from `judge.json`. For 0.21.1 or older, also remove `read_context` from `judge.json`, and `idle_policy` and
   `connect.source_groups` from `dream.json`, and see [time zones](#change-rubys-time-zone).
 

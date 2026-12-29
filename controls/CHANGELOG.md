@@ -1,5 +1,10 @@
 # Changelog
 
+## Beta 14.1 source preview (0.14.1)
+
+- No change to the page. The backend's list of trusted Ruby files matches Ruby 0.24.1. The new `context_max_items` setting has
+  no control on the page; edit `judge.json`. Use with Ruby and feedback plugin 0.24.1.
+
 ## Beta 14 source preview (0.14.0)
 
 - **Goals & routines → Goals**: while Ruby's goal check is on, **Add goal** and **Save changes to this goal** first show up to two short questions or a clearer wording; nothing is saved until you choose. Route `POST /goals/check`.
