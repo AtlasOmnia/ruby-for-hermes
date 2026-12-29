@@ -608,6 +608,16 @@ const CSS = `
 .rc .rc-night-idea>.rc-row{margin-top:9px;align-items:center}
 .rc .rc-night-bar{height:8px;border-radius:4px;background:var(--ui-stroke-tertiary);overflow:hidden;margin:4px 0 8px}
 .rc .rc-night-bar i{display:block;height:100%;background:var(--rc-hue,var(--ui-text-primary))}
+/* About your goals (goal help), inside Overnight ideas */
+.rc .rc-goal-note{border:1px solid var(--ui-stroke-tertiary);border-radius:8px;padding:11px 13px;margin:0 0 10px}
+.rc .rc-goal-note p{margin:0 0 4px}
+.rc .rc-goal-said{font-weight:600;overflow-wrap:anywhere}
+.rc .rc-goal-note>.rc-row{margin-top:9px;align-items:center}
+.rc .rc-goal-note label{display:block;margin:8px 0 0}
+.rc .rc-goal-note label input{display:block;width:100%;margin-top:3px}
+.rc .rc-goal-brief textarea{display:block;width:100%;min-height:220px;margin-top:9px;font-family:ui-monospace,monospace;font-size:12px}
+.rc .rc-goal-result{margin-top:9px}
+.rc .rc-goal-result td,.rc .rc-goal-result th{overflow-wrap:anywhere;white-space:pre-wrap}
 /* First goal and topics */
 .rc-shell .rc [data-rc=start]>h2:focus{outline:none}
 .rc [data-rc=start] h3{font-size:14px;font-weight:600;margin:16px 0 4px}
@@ -3123,11 +3133,12 @@ export function tabKeys(ids, current, select, attr) {
 // Home's "For you" list, from what the other places already read: prep work ready to read, overnight ideas to
 // review (never on an answer that is out of date), then how Ruby is
 // running (the same verdict Setup shows). Nothing is listed for a section Ruby did not report.
-export function forYouItems({ ready = 0, activity = null, night = 0, go = null }) {
+export function forYouItems({ ready = 0, activity = null, night = 0, goals = 0, go = null }) {
   const nav = (place, s) => (typeof go === 'function' ? () => go(place, s) : null)
   const out = []
   if (ready > 0) out.push({ key: 'prep', tone: 'ok', tag: 'Ready', text: ready === 1 ? 'Something Ruby prepared is ready to read.' : `${ready} things Ruby prepared are ready to read.`, actionLabel: 'Open', onAction: nav('helps', 'prep') })
   if (night > 0) out.push({ key: 'night', tone: null, tag: 'To review', text: `Ruby has ${night} overnight ${night === 1 ? 'idea' : 'ideas'} for you to review.`, actionLabel: 'Review', onAction: nav('helps', 'routines') })
+  if (goals > 0) out.push({ key: 'goal-notes', tone: null, tag: 'About your goals', text: goals === 1 ? 'Ruby has one thing about your goals for you to look at.' : `Ruby has ${goals} things about your goals for you to look at.`, actionLabel: 'Look', onAction: nav('helps', 'routines') })
   if (activity && typeof activity === 'object') {
     const v = healthVerdict(activity, healthLines(activity))
     if (v.tone === 'ok') out.push({ key: 'health', tone: 'ok', tag: 'All good', text: 'Everything Ruby reports is working.', actionLabel: 'Details', onAction: nav('setup') })
@@ -3324,6 +3335,8 @@ export function ControlsRoot({ ctx }) {
   const live5 = !!(v5 && !v5.off)
   const night = useNight({ ctx, on: live5, profile })
   const loadNight = night.load
+  const about = useGoalNotes({ ctx, on: live5, profile })
+  const loadAbout = about.load
   const liveMs = !!ms
   const livePv = !!pvs
   const v4 = !!(caps && caps.v4)
@@ -3366,16 +3379,18 @@ export function ControlsRoot({ ctx }) {
       onPrep ? loadMs(true) : null,
       quotes.current ? quotes.current.poll() : null,
       needsNight ? loadNight(true) : null,
+      needsNight ? loadAbout(true) : null,
       needsPv ? loadPv(true) : null]), POLL_MS)
     return () => { if (typeof stop === 'function') stop() }
-  }, [hosted, needsState, needs5, retry5, onPrep, needsPv, needsNight, ctx, load5, loadMs, loadPv, loadNight])
+  }, [hosted, needsState, needs5, retry5, onPrep, needsPv, needsNight, ctx, load5, loadMs, loadPv, loadNight, loadAbout])
 
   const alerts = live5 ? (v5.st.activity && v5.st.activity.alerts) || 0 : 0
   const nightN = night.p && live5 && !v5.stale && !night.stale ? night.p.ideas.length : 0
   const readyMs = liveMs && ms.m && ms.m.ok === true ? missionReadyCount(ms.m) : 0
   // Home's links and its "For you" list: only what Ruby reported (never "all good" about something unread).
   const go = useCallback((place, s = null) => { setTab(place); if (s) setSub(s) }, [])
-  const forYou = React.useMemo(() => forYouItems({ ready: readyMs, activity: live5 ? v5.st.activity : null, night: nightN, go }), [readyMs, live5, v5, nightN, go])
+  const aboutN = live5 && !v5.stale && !about.stale ? goalNotesCount(about.v) : 0
+  const forYou = React.useMemo(() => forYouItems({ ready: readyMs, activity: live5 ? v5.st.activity : null, night: nightN, goals: aboutN, go }), [readyMs, live5, v5, nightN, aboutN, go])
   const problems = alerts ? e('span', { className: 'rc-badge', 'aria-label': `${alerts} problem${alerts === 1 ? '' : 's'}` }, String(alerts)) : null
   const ready = () => (readyMs ? e('span', { className: 'rc-badge', 'data-tone': 'ok', 'aria-label': `${readyMs} ready to read` }, String(readyMs)) : null)
   const label = (pairs, id) => pairs.find(([x]) => x === id)[1]
@@ -3398,7 +3413,7 @@ export function ControlsRoot({ ctx }) {
   const v5Panel = (t) => (live5 ? e(V5Panel, { key: 'v5', ctx, tab: t, desc: v5.desc, st: v5.st, stale: v5.stale || null, reload: load5 }) : null)
   const settings = e(ControlsPage, { key: 'page', ctx, place: shown, hosted, onCaps, onZone, api: page, forYou: hosted ? forYou : [], go: hosted ? go : null })
   const kids = shown === 'helps' ? [onPrep ? e(MissionsPanel, { key: 'ms', ctx, m: ms.m, stale: ms.stale || null, reload: loadMs })
-    : shownSub === 'routines' && live5 ? e(NightIdeas, { key: 'night', night, stale: !!v5.stale }) : null,
+    : shownSub === 'routines' && live5 ? e(NightIdeas, { key: 'night', night, stale: !!v5.stale, about }) : null,
     shownSub === 'routines' && live5 && !onPrep ? e(DayPicks, { key: 'picks', ctx }) : null,
     onPrep ? null : v5Panel(shownSub === 'routines' ? 'ideas' : 'goals'),
     shownSub === 'goals' && live5 ? e(AssignmentsPanel, { key: 'assignments', ctx, api: quotes, goals: v5.st.goals && v5.st.goals.ok ? v5.st.goals.goals : null }) : null, settings]
@@ -3433,8 +3448,38 @@ const B_SAVED = { create: 'your new goal.', milestone_add: 'the new step.', mile
 const bRefusal = (x, at) => ({ tone: 'bad', at, code: x && x.code ? String(x.code) : null, field: x && x.field ? String(x.field) : null,
   text: `Not saved. ${(x && V5_CODE_TEXT[x.code]) || B_REFUSED}` })
 
+// Goal check at entry (Ruby's "goal help"): what the page may show of Ruby's answer to POST /goals/check, or null.
+// A clearer wording (verdict rewrite: a title within Ruby's limit and a date or none) or one or two questions (verdict
+// ask). Anything else, including no answer and an older Ruby or backend, is null: the goal then saves as it always has.
+const GOAL_DATE = /^\d{4}-\d{2}-\d{2}$/
+export function goalCheckShown(r, titleMax = 120) {
+  const c = r && r.ok === true && r.check && typeof r.check === 'object' ? r.check : null
+  if (!c) return null
+  if (c.verdict === 'rewrite' && bStr(c.title) && c.title.trim() && c.title.length <= titleMax && (c.target == null || (typeof c.target === 'string' && GOAL_DATE.test(c.target)))) {
+    return { verdict: 'rewrite', title: c.title, target: c.target || null }
+  }
+  if (c.verdict === 'ask' && Array.isArray(c.questions) && c.questions.length >= 1 && c.questions.length <= 2 && c.questions.every((q) => bStr(q) && q.trim() && q.length <= 140)) {
+    return { verdict: 'ask', questions: [...c.questions] }
+  }
+  return null
+}
+
+// What became of a goal whose page was left while Ruby was still reading it (the goal check): saved as typed, or not
+// saved, with what was typed. Kept in memory for this plugin context only, so it is still there when Goals is next
+// opened, even after the panel itself was taken down. Never written anywhere.
+const GOAL_LEFT = new WeakMap()
+const goalTyped = (op) => [bStr(op.title) ? `\u201c${op.title}\u201d` : null, bStr(op.target) ? `finish by ${op.target}` : null, bStr(op.why) ? `why it matters: ${op.why}` : null].filter(Boolean).join(', ')
+
 export function V5Panel({ ctx, tab, desc, st, stale = null, reload, onePressList = ONE_PRESS }) {
   const [confirm, setConfirm] = useState(null)   // { kind, pv, body, rev, at, ask }: drawn by slot(at), next to its control
+  const [check, setCheck] = useState(null)       // goal check at entry: { fields, body, at, onSaved, fill, c }, drawn by slot(at)
+  const [left, setLeft] = useState(() => GOAL_LEFT.get(ctx) || null)   // { saved, op, code }: see GOAL_LEFT
+  const [behind, setBehind] = useState(null)     // the goal op still being read or saved for a page that was left; writes wait for it
+  const reading = useRef(null)                   // the goal op Ruby is reading now
+  const away = useRef(null)                      // that op, once its page was left while she was reading
+  const shown = useRef(null)                     // the goal check on screen now, for the moment the page is left
+  shown.current = check
+  const behindN = useRef(0)                      // saves on their way for a page that was left
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState(null)           // { tone, text, at, code, field }: at null = the top of the panel
   const [open, setOpen] = useState(null)
@@ -3445,15 +3490,27 @@ export function V5Panel({ ctx, tab, desc, st, stale = null, reload, onePressList
   const flight = useRef(false)                   // 'preview' | 'commit' while one is on its way: nothing else is sent meanwhile
   const asked = useRef(0)                        // counts previews asked and places left: an answer to an older count is dropped
   const gseq = useRef(0)                         // the newest goal read wins
-  useEffect(() => () => { live.current = false }, [])
+  // Her question or wording is on screen and he has not chosen: nothing is saved without his choice, so when the page
+  // is left what he typed is kept, to be shown again with "Not saved".
+  const unchosen = () => (shown.current ? { saved: false, op: shown.current.body({}).op, code: 'not_chosen' } : null)
+  useEffect(() => () => { live.current = false; const note = unchosen(); if (note) GOAL_LEFT.set(ctx, note) }, [])
   // Leaving a place (or a sub-section) withdraws its open question and message, and a preview still on its way is
   // dropped when it answers: it opens no confirm, commits nothing and does not lock the place the user is in now.
   // A commit already on its way cannot be taken back; it finishes, and nothing else is sent until it has.
+  // A goal check still on its way is different: what was typed is not dropped. It is saved as typed when Ruby has
+  // answered (saveBehind), and until then Goals says so and takes no other change.
   useEffect(() => {
-    setConfirm(null); setMsg(null)
+    const note = unchosen()
+    if (note) { GOAL_LEFT.set(ctx, note); setLeft(note) }
+    setConfirm(null); setMsg(null); setCheck(null)
     asked.current += 1
-    if (flight.current === 'preview') { flight.current = false; setBusy(false) }
+    if (flight.current === 'check' && reading.current) { away.current = reading.current; behindN.current += 1; setBehind(reading.current) }
+    if (flight.current === 'preview' || flight.current === 'check') { flight.current = false; setBusy(false) }
   }, [tab])
+  const leave = (note) => {
+    if (note) GOAL_LEFT.set(ctx, note); else GOAL_LEFT.delete(ctx)
+    if (live.current) setLeft(note)
+  }
   // An open confirm is bound to what it was made on: a newer Goals revision or Steering page withdraws it, and so does
   // losing contact with Ruby (the text being edited stays; only the confirm goes).
   const goalsRev = st.goals ? st.goals.revision : null
@@ -3486,6 +3543,7 @@ export function V5Panel({ ctx, tab, desc, st, stale = null, reload, onePressList
   const showGoal = (slug) => {
     if (flight.current) return undefined
     if (confirm && confirm.at !== 'top') setConfirm(null)
+    if (check && check.at !== 'top') setCheck(null)
     if (msg && msg.at != null && msg.at !== 'top') setMsg(null)
     if (slug !== open) return loadGoal(slug)
     gseq.current += 1
@@ -3503,6 +3561,7 @@ export function V5Panel({ ctx, tab, desc, st, stale = null, reload, onePressList
       if (!live.current) return true
       const op = kind === 'goals' && body.op ? body.op.op : null
       setConfirm(null)
+      if (kind === 'goals') leave(null)
       setMsg(kind === 'goals' ? { tone: 'ok', at: op === 'delete' ? 'top' : at, text: `Saved by Ruby: ${B_SAVED[op] || 'your change.'}`, more: bStr(r.line) ? r.line : null }
         : { tone: 'ok', at, text: `Saved by Ruby: your notes (${r.chars} characters).` })
       if (op === 'delete') { gseq.current += 1; setOpen(null); setDetail(null) }
@@ -3523,7 +3582,7 @@ export function V5Panel({ ctx, tab, desc, st, stale = null, reload, onePressList
   // the preview is a plain ok) or open a confirm at the control that asked (rule D, and anything that is not plain).
   // A refused or unusable preview is shown and nothing is committed. at names the slot; ask the confirm's words.
   const run = async (kind, body, at, ask = B_ASK.check, onSaved = null) => {
-    if (stale || busy || confirm || flight.current) return false
+    if (stale || busy || confirm || flight.current || behindN.current) return false
     flight.current = 'preview'
     const n = ++asked.current
     const rev = revOf(kind)
@@ -3554,9 +3613,93 @@ export function V5Panel({ ctx, tab, desc, st, stale = null, reload, onePressList
     return false
   }
   const commit = () => {
-    if (!confirm || stale || flight.current) return false
+    if (!confirm || stale || flight.current || behindN.current) return false
     flight.current = 'commit'
     return send(confirm)
+  }
+  // ---- Goal check at entry. Off unless Ruby's goals view says check: 'on' (her switch, set in a terminal); while it
+  // is off, saveGoal is run() and nothing else. On: before a new goal, or a changed name or date, is saved, Ruby reads
+  // it once. If she has a clearer wording or a question, a box opens at the control that asked and nothing is saved until
+  // one of its buttons is pressed. If she has nothing, cannot be reached or does not answer in time, the goal saves as
+  // it always has. If the page was left meanwhile, or is gone, the goal is saved as typed all the same (saveBehind).
+  // Nothing that was typed is dropped on any of these paths. s = { fields (what Ruby reads; null = no check), body(over) (the op to save, with her wording put
+  // over the typed one), at, onSaved, fill(over) (puts her wording in the form) }.
+  const checkOn = !!(st.goals && st.goals.ok && st.goals.check === 'on')
+  const saveGoal = async (s) => {
+    const plain = () => run('goals', s.body({}), s.at, B_ASK.check, s.onSaved)
+    if (!checkOn || !s.fields) return plain()
+    if (stale || busy || confirm || check || flight.current || behindN.current) return false
+    flight.current = 'check'
+    const n = ++asked.current
+    const op = s.body({}).op
+    reading.current = op
+    setBusy(true)
+    setMsg({ tone: 'info', at: s.at, text: 'Ruby is reading your goal\u2026' })
+    let c = null
+    try {
+      const typed = Object.fromEntries(Object.entries(s.fields).filter(([, v]) => v !== '' && v != null))
+      c = goalCheckShown(await ctx.rest('/goals/check', { method: 'POST', body: { target_profile: TARGET, ...typed } }), desc.goals.title_max)
+    } catch (err) { c = null }
+    if (reading.current === op) reading.current = null
+    // Goals was left while she was reading, or the page is gone: what was typed is saved as typed.
+    if (!live.current || n !== asked.current) return saveBehind(op, away.current === op)
+    flight.current = false
+    if (!c) return plain()
+    setMsg(null)
+    setBusy(false)
+    setCheck({ ...s, c })
+    return false
+  }
+  // The save for a page that was left while Ruby was reading: what was typed, as typed, by the same preview and commit
+  // as with the check off. Her answer is not used: there is nobody to show it to. When Ruby will not save it in one
+  // press (she refuses, wants a yes, or does not answer), nothing is saved and what was typed is kept for Goals to
+  // show again with "Not saved" (GOAL_LEFT). counted: leaving the page already counted this save in behindN.
+  const saveBehind = async (op, counted) => {
+    const body = { op }
+    if (!counted) behindN.current += 1
+    let note = null
+    try {
+      const pv = await ctx.rest('/goals/preview', { method: 'POST', body: { target_profile: TARGET, ...body } })
+      if (onePress('goals', body, onePressList) && previewPlainOk(pv, 'goals')) {
+        await ctx.rest('/goals/commit', { method: 'POST', body: { target_profile: TARGET, intent: pv.intent, digest: pv.digest, base_revision: pv.base_revision, ...body } })
+        note = { saved: true, op }
+      } else note = { saved: false, op, code: previewUsable5(pv) ? 'needs_your_yes' : pv && bStr(pv.code) ? pv.code : null }
+    } catch (err) { note = { saved: false, op, code: parseRestError(err).code || null } }
+    behindN.current -= 1
+    leave(note)
+    if (live.current) { setBehind(null); if (note.saved) await reload() }
+    return note.saved
+  }
+  // What Goals shows of a save that was finished, or could not be, while the page was left. The typed text is drawn as text.
+  const leftBox = () => e('div', { className: 'rc-msg rc-b-msg', 'data-tone': left.saved ? 'ok' : 'bad', role: left.saved ? 'status' : 'alert', 'data-rc': 'goal-left', 'data-saved': String(left.saved), 'data-code': left.code || undefined },
+    e('span', null, left.saved ? 'You left this page while Ruby was reading your goal, so Ruby saved it as you typed it.'
+      : left.code === 'not_chosen' ? 'Not saved. You left this page before you chose what to do with your goal. What you typed is kept here.'
+      : `Not saved. You left this page while Ruby was reading your goal. ${left.code === 'needs_your_yes' ? 'Ruby needs your yes before she saves this change.' : V5_CODE_TEXT[left.code] || B_REFUSED} What you typed is kept here.`),
+    goalTyped(left.op) ? e('p', { 'data-rc': 'goal-left-typed' }, 'What you typed: ', goalTyped(left.op)) : null,
+    e('div', { className: 'rc-row' }, e('button', { type: 'button', 'data-rc': 'goal-left-close', onClick: () => leave(null) }, 'Close')))
+  const behindBox = () => e('div', { className: 'rc-msg rc-b-msg', 'data-tone': 'info', role: 'status', 'data-rc': 'goal-behind' },
+    'Ruby is still reading the goal you typed before you left the Goals page. It will be saved as you typed it', goalTyped(behind) ? `: ${goalTyped(behind)}.` : '.', ' Other changes here wait until then.')
+  const checkRef = useFocusOnOpen(check ? `check|${check.at}|${check.c.verdict}` : null)
+  const checkBox = () => {
+    const { c } = check
+    const over = c.verdict === 'rewrite' ? { title: c.title, ...(c.target ? { target: c.target } : {}) } : {}
+    // Every button closes the box. Saving goes through the same preview and commit as any other goal change.
+    const save = (o) => { const s = check; setCheck(null); if (o) s.fill(o); return run('goals', s.body(o || {}), s.at, B_ASK.check, s.onSaved) }
+    const edit = (o) => { const s = check; setCheck(null); if (o) s.fill(o) }
+    const off = busy || !!stale
+    return e('div', { className: 'rc-confirm', role: 'group', 'aria-label': 'Ruby read your goal', 'data-rc': 'goal-check', 'data-verdict': c.verdict, 'data-tone': 'info', tabIndex: -1, ref: checkRef },
+      c.verdict === 'rewrite'
+        ? e('p', { 'data-rc': 'goal-check-wording' }, e('span', { className: 'rc-confirm-title' }, 'Clearer wording: '), c.title, c.target ? ` (finish by ${c.target})` : '')
+        : e('ul', { className: 'rc-list', 'data-rc': 'goal-check-questions' }, ...c.questions.map((q, i) => e('li', { key: String(i) }, q))),
+      e('p', { className: 'rc-muted' }, c.verdict === 'rewrite' ? 'Ruby read your goal once. Nothing is saved until you choose.' : 'Ruby read your goal once and has a question. Nothing is saved until you choose.'),
+      c.verdict === 'rewrite'
+        ? e('div', { className: 'rc-row' },
+          e('button', { type: 'button', 'data-kind': 'primary', 'data-rc': 'goal-check-use', disabled: off, onClick: () => save(over) }, 'Use this'),
+          e('button', { type: 'button', 'data-rc': 'goal-check-edit', disabled: busy, onClick: () => edit(over) }, 'Edit'),
+          e('button', { type: 'button', 'data-rc': 'goal-check-keep', disabled: off, onClick: () => save(null) }, 'Keep mine'))
+        : e('div', { className: 'rc-row' },
+          e('button', { type: 'button', 'data-kind': 'primary', 'data-rc': 'goal-check-edit', disabled: busy, onClick: () => edit(null) }, 'Edit my goal'),
+          e('button', { type: 'button', 'data-rc': 'goal-check-keep', disabled: off, onClick: () => save(null) }, 'Save as it is')))
   }
   const boxRef = useFocusOnOpen(confirm ? `${confirm.at}|${confirm.pv.intent}` : null)
   const confirmBox = () => uiConfirm({ label: confirm.ask.title, title: confirm.ask.title, lines: confirm.pv.effects, tone: confirm.ask.danger ? 'bad' : 'warn',
@@ -3564,8 +3707,8 @@ export function V5Panel({ ctx, tab, desc, st, stale = null, reload, onePressList
     danger: !!confirm.ask.danger, boxRef, name: confirm.kind === 'goals' ? confirm.body.op.op : confirm.kind })
   // What belongs at a control: its open confirm, else the last message about it. any() is for a place that stands in
   // when the control itself is not on screen (a goal that was closed or could not be read).
-  const slot = (at) => (confirm && confirm.at === at ? confirmBox() : msg && msg.at === at ? bNote(msg) : null)
-  const any = () => (confirm ? confirmBox() : msg && msg.at != null ? bNote(msg) : null)
+  const slot = (at) => (confirm && confirm.at === at ? confirmBox() : check && check.at === at ? checkBox() : msg && msg.at === at ? bNote(msg) : null)
+  const any = () => (confirm ? confirmBox() : check ? checkBox() : msg && msg.at != null ? bNote(msg) : null)
   const staleBox = stale ? e('div', { className: 'rc-msg rc-b-msg', 'data-tone': 'warn', role: 'alert', 'data-rc': 'stale', 'data-code': String(stale) },
     'Ruby Controls could not refresh from Ruby. What you see may be out of date; your unsaved text is kept, and saving is paused until Ruby answers again.',
     e('details', { className: 'rc-b-more' }, e('summary', null, 'Technical details'), e('p', { className: 'rc-muted' }, `Ruby\u2019s code: ${stale}`))) : null
@@ -3573,11 +3716,14 @@ export function V5Panel({ ctx, tab, desc, st, stale = null, reload, onePressList
   const wrap = (label, ...kids) => e('div', { className: 'rc', role: 'region', 'aria-label': label },
     staleBox, msg && msg.at == null ? bNote(msg) : null, ...kids)
 
-  const locked = busy || !!confirm || !!stale
-  if (tab === 'goals') return wrap('Ruby Goals', e(GoalsTab, { desc, g: st.goals, open, detail, busy: locked, showGoal, run, slot, any }))
+  const locked = busy || !!confirm || !!check || !!stale || !!behind
+  // A new goal that could not be saved behind his back goes back into the form it was typed in.
+  const restore = left && !left.saved && left.op.op === 'create' ? left.op : null
+  if (tab === 'goals') return wrap('Ruby Goals', behind ? behindBox() : null, left ? leftBox() : null,
+    e(GoalsTab, { desc, g: st.goals, open, detail, busy: locked, showGoal, run, saveGoal, slot, any, restore }))
   if (tab === 'ideas') return wrap('Ruby Routines', e(IdeasTab, { ctx, ideas: st.ideas, setup, setSetup, reload, stale, onePressList }))
   // frozen: Ruby is checking or saving, or a confirm is open. The notes editor cannot change under any of them.
-  if (tab === 'steering') return wrap('What Ruby should bring up', e(SteeringTab, { desc, s: st.steering, busy: locked, frozen: busy || !!confirm, stale: !!stale, run, slot, saved }))
+  if (tab === 'steering') return wrap('What Ruby should bring up', behind ? behindBox() : null, e(SteeringTab, { desc, s: st.steering, busy: locked, frozen: busy || !!confirm, stale: !!stale, run, slot, saved }))
   return wrap('Is everything working', e(ActivityTab, { a: st.activity }))
 }
 
@@ -3599,16 +3745,25 @@ const bComposing = (ev) => !!(ev.isComposing || (ev.nativeEvent && ev.nativeEven
 const bEnter = (fn) => (ev) => { if (ev.key === 'Enter' && !bComposing(ev)) { ev.preventDefault(); fn() } }
 const B_NEW_GOAL = { title: '', category: 'health', why: '', target: '', parent: '' }
 
-function GoalsTab({ desc, g, open, detail, busy, showGoal, run, slot, any }) {
+function GoalsTab({ desc, g, open, detail, busy, showGoal, run, saveGoal, slot, any, restore = null }) {
   const [c, setC, cb] = useForm(B_NEW_GOAL)
   const [adding, setAdding] = useState(false)
+  // restore: a new goal typed here that was not saved while the page was left. It goes back into the form, unless
+  // something else is being typed there now (then the note above the form still shows it).
+  useEffect(() => {
+    if (!restore) return
+    setC((x) => (x.title.trim() ? x : { ...B_NEW_GOAL, ...Object.fromEntries(Object.keys(B_NEW_GOAL).filter((k) => bStr(restore[k])).map((k) => [k, restore[k]])) }))
+    setAdding(true)
+  }, [restore])
   if (!g || !g.ok) return bUnread('your goals', g && g.code)
   const cats = desc.goals.categories
   const ro = !g.writable
   const tops = g.goals.filter((x) => !x.parent && x.status === 'active')
   const titles = Object.fromEntries(g.goals.map((x) => [x.slug, x.title]))
   const canAdd = !busy && !ro && !!c.title.trim()
-  const add = () => { if (canAdd) run('goals', opBody('create', c), 'top', B_ASK.check, () => { setC(B_NEW_GOAL); setAdding(false) }) }
+  // With Ruby's goal check off, saveGoal is run('goals', opBody('create', c), 'top', ...) and nothing else.
+  const add = () => { if (canAdd) saveGoal({ fields: { title: c.title, target: c.target, why: c.why }, body: (o) => opBody('create', { ...c, ...o }), at: 'top',
+    onSaved: () => { setC(B_NEW_GOAL); setAdding(false) }, fill: (o) => setC((x) => ({ ...x, ...o })) }) }
   const ready = !!(open && detail && !detail.error && g.goals.some((x) => x.slug === open))
   return e('div', { className: 'rc-grid' },
     ro ? e('div', { className: 'rc-msg rc-b-msg rc-span', 'data-tone': 'warn', 'data-rc': 'goals-readonly', 'data-code': g.switch === 'off' ? undefined : String(g.switch) }, g.switch === 'off'
@@ -3642,12 +3797,13 @@ function GoalsTab({ desc, g, open, detail, busy, showGoal, run, slot, any }) {
             e('span', { className: 'rc-mark' }, sectionIcon(done ? 'completed' : x.category)),
             e('span', { className: 'rc-b-goal-id' }, e('strong', null, `${x.parent ? '\u21b3 ' : ''}${x.title}`), e('span', { className: 'rc-muted' }, goalLine(x))),
             uiPill(done ? 'Done' : MOMENTUM_LABEL[x.momentum] || bCap(x.momentum), { tone: done ? 'ok' : MOMENTUM_TONE[x.momentum] || 'none' })),
-          on ? e('div', { className: 'rc-b-goal-body' }, e(GoalDetail, { key: x.slug, desc, d: detail, ro, busy, run, slot, titles })) : null)
+          on ? e('div', { className: 'rc-b-goal-body' }, e(GoalDetail, { key: x.slug, desc, d: detail, ro, busy, run, saveGoal, slot, titles })) : null)
       }),
-      e('details', { className: 'rc-b-more' }, e('summary', null, 'How goals are kept'), e('p', { className: 'rc-muted' }, desc.mechanism.goals))))
+      e('details', { className: 'rc-b-more' }, e('summary', null, 'How goals are kept'), e('p', { className: 'rc-muted' }, desc.mechanism.goals),
+        g.check === 'on' ? e('p', { className: 'rc-muted', 'data-rc': 'goal-check-on' }, 'Goal check is on: when you add a goal or change its name or date, Ruby reads it once and may suggest a clearer wording or ask up to two questions. You choose. When the model is busy this can take up to a minute, and then the goal is saved as you typed it; the same if you leave this page while Ruby is reading. It is turned off in a terminal with \u201crubyctl.py goals help check off\u201d.') : null)))
 }
 
-function GoalDetail({ desc, d, ro, busy, run, slot, titles }) {
+function GoalDetail({ desc, d, ro, busy, run, saveGoal, slot, titles }) {
   const [f, setF] = useState({})   // edits not sent yet, by field; a field that was not touched shows Ruby's value
   const [p, setP, pb] = useForm({ text: '', note: '', mtitle: '', mdue: '' })
   if (!d) return e('p', { className: 'rc-muted' }, 'Loading goal\u2026')
@@ -3699,8 +3855,11 @@ function GoalDetail({ desc, d, ro, busy, run, slot, titles }) {
         e('label', { htmlFor: 'rc-e-why' }, 'Why it matters'), e('input', { id: 'rc-e-why', maxLength: desc.goals.why_max, ...fb('why') }),
         e('label', { htmlFor: 'rc-e-target' }, 'Finish by'), e('input', { id: 'rc-e-target', type: 'date', ...fb('target') }),
         e('label', { htmlFor: 'rc-e-cat' }, 'About'), e('select', { id: 'rc-e-cat', ...fb('category') }, ...desc.goals.categories.map((k) => e('option', { key: k, value: k }, bCap(k))))),
+      // Ruby's goal check reads the goal only when its name or date changed; her wording replaces only what differs.
       e('button', { type: 'button', 'data-rc': 'goal-save', disabled: off || !Object.keys(changed).length,
-        onClick: () => run('goals', opBody('update', { goal, ...changed }), at('edit'), B_ASK.check, () => setF({})) }, 'Save changes to this goal'),
+        onClick: () => saveGoal({ fields: 'title' in changed || 'target' in changed ? { title: fb('title').value, target: fb('target').value, why: fb('why').value } : null,
+          body: (o) => opBody('update', { goal, ...Object.fromEntries(Object.entries({ ...changed, ...o }).filter(([k, v]) => v !== cur[k])) }),
+          at: at('edit'), onSaved: () => setF({}), fill: (o) => setF((x) => ({ ...x, ...o })) }) }, 'Save changes to this goal'),
       slot(at('edit'))),
     e('details', { className: 'rc-b-more', 'data-rc': 'goal-notes' }, e('summary', null, 'Notes'),
       d.notes_changed_outside ? e('p', { className: 'rc-muted' }, 'These notes were edited outside Ruby.') : null,
@@ -5187,7 +5346,191 @@ export function nightOffersHint(p, on, practice = false) {
 const NIGHT_HELD = {
   work: 'Ruby held back an idea at a recent check. She also looked at work items that night, so its ideas go by iMessage only, and your messages don\u2019t go by iMessage.',
   source: 'Ruby held back an idea at a recent check, because she couldn\u2019t read one of your connected sources. She tries again at her next check.' }
-function NightIdeas({ night, stale = false }) {
+// ---- About your goals (Ruby's "goal help"): a short list inside the Overnight ideas card, read with GET /goal-notes.
+// A fact row is the plain sentence Ruby's code wrote about one goal, with Useful / Not useful. An offer row is Ruby's
+// code-written offer of one piece of legwork, with a box for each thing only the user can supply, "Yes, write the
+// brief" and "No thanks". The yes is preview -> commit with Ruby's nonce, as a goal change is; then the brief is shown
+// with "Copy brief" for the user to paste into the main assistant. Ruby starts nothing. When a result file is in, it is
+// drawn as a table under the offer. Everything Ruby or a result file supplies is drawn as text (React text nodes), never
+// as HTML. Both parts are off until switched on with rubyctl; while they are off the read lists nothing and nothing is drawn.
+const GOAL_NOTES_MAX = 20
+const GOAL_RESULT_ROWS = 200
+const GOAL_RESULT_COLUMNS = 8
+const GOAL_ANSWER_MAX = 200
+const GOAL_OFFER_STATES = ['offered', 'accepted', 'brief_ready', 'result_in']
+const goalOfferId = (v) => typeof v === 'string' && /^of[0-9a-f]{12}$/.test(v)
+const goalSaid = (o) => o.state === 'brief_ready' || o.state === 'result_in'   // the user already said yes: only then is there a brief
+// What the page may show of GET /goal-notes: the facts and offers of a part Ruby reports as on, or null when there is nothing.
+export function goalNotes(r) {
+  if (!r || r.ok !== true || !r.on || !Array.isArray(r.facts) || !Array.isArray(r.offers)) return null
+  const facts = r.on.fact !== true ? [] : r.facts.filter((f) => !!f && Number.isInteger(f.id) && f.id > 0 && bStr(f.text)).slice(0, GOAL_NOTES_MAX)
+    .map((f) => ({ id: f.id, text: f.text, title: bStr(f.title) ? f.title : null }))
+  const offers = r.on.offers !== true ? [] : r.offers.filter((o) => !!o && goalOfferId(o.id) && bStr(o.text) && GOAL_OFFER_STATES.includes(o.state) && Array.isArray(o.needs) && o.needs.length <= 2 && o.needs.every(bStr)).slice(0, GOAL_NOTES_MAX)
+    .map((o) => ({ id: o.id, text: o.text, goal: bStr(o.goal) ? o.goal : null, state: o.state, needs: o.needs, result_file: o.result_file === true }))
+  return facts.length || offers.length ? { facts, offers } : null
+}
+// The table the page may draw of GET /goal-offers/result: at most 200 rows and 8 columns, every cell a string; else null.
+export function goalResult(r) {
+  if (!r || r.ok !== true || !Array.isArray(r.columns) || !Array.isArray(r.rows)) return null
+  if (!r.columns.length || r.columns.length > GOAL_RESULT_COLUMNS || r.rows.length > GOAL_RESULT_ROWS) return null
+  return [r.columns, ...r.rows].every((row) => Array.isArray(row) && row.length === r.columns.length && row.every((c) => typeof c === 'string')) ? { columns: r.columns, rows: r.rows } : null
+}
+// Home's count: facts not answered yet, offers waiting for a yes or no, and results that came in and were not opened yet.
+export const goalNotesCount = (v) => (v ? v.facts.length + v.offers.filter((o) => o.state === 'offered' || (o.state === 'brief_ready' && o.result_file)).length : 0)
+const GOAL_FAILED = { goal_help_off: 'This was switched off in Ruby, so nothing was saved.', not_found: 'Ruby no longer has this, so nothing was saved.', expired: 'This offer has expired.', wrong_state: 'Ruby already has another answer for this offer.',
+  needs_missing: 'Fill in every box first.', needs_mismatch: 'Fill in every box first.', needs_refused: 'Ruby can\u2019t put that in a brief. Leave out anything like a password or a code.', work_content: 'Ruby can\u2019t put a protected work item in a brief.', goal_gone: 'The goal this offer was for is closed.',
+  write_failed: 'Ruby couldn\u2019t write the brief. Try again.' }
+const GOAL_RESULT_FAILED = { result_too_large: 'it is larger than 256 KB', result_too_long: 'it has more than 200 rows', result_too_wide: 'it has more than 8 columns', result_formula: 'a cell looks like a spreadsheet formula', result_binary: 'it is not plain text', result_bad_csv: 'it is not a plain CSV file', result_empty: 'it is empty', result_invalid: 'it is not a plain table' }
+const goalFailed = (code) => GOAL_FAILED[code] || 'Ruby didn\u2019t confirm that. Try again.'
+// The list's own read and writes, kept by the root so Home can count. A failed read keeps the last good one, marked stale.
+function useGoalNotes({ ctx, on, profile }) {
+  const [st, setSt] = useState(null)   // { v, stale }
+  const [said, setSaid] = useState({})   // rows answered on this visit, by row key: they stay on the card, with the answer, until the card is left
+  const seq = useRef(0)
+  const run = useRef({ at: 0, reading: 0, stale: false })
+  const keep = useCallback((key, row, answer) => setSaid((m) => ({ ...m, [key]: { ...row, answer } })), [])
+  const forget = useCallback(() => setSaid((m) => (Object.keys(m).length ? {} : m)), [])
+  const load = useCallback(async (poll = false) => {
+    const r0 = run.current
+    if (host.state.profile.get() !== TARGET || (poll && (r0.reading === seq.current || (!r0.stale && Date.now() - r0.at < NIGHT_MS)))) return
+    const n = ++seq.current
+    r0.reading = n; r0.at = Date.now()
+    try {
+      const v = goalNotes(await ctx.rest('/goal-notes'))
+      if (n !== seq.current) return
+      r0.stale = false
+      setSt(v ? { v, stale: false } : null)
+    } catch (_e) {
+      if (n !== seq.current) return
+      const x = parseRestError(_e)   // an older Ruby or an older Controls backend has no such read: nothing is drawn, and it is not asked for again at every poll
+      const gone = x.status === 404 || x.status === 501 || x.code === 'contract_mismatch'
+      r0.stale = !gone
+      setSt((cur) => (cur && !gone ? { ...cur, stale: true } : null))
+    } finally { if (r0.reading === n) r0.reading = 0 }
+  }, [ctx])
+  useEffect(() => {
+    seq.current += 1; run.current = { at: 0, reading: 0, stale: false }; setSt(null); setSaid({})
+    if (on) load()
+  }, [on, profile, load])
+  // One request to Ruby; { code } when she refused or did not confirm, else her answer.
+  const ask = useCallback(async (path, body, good) => {
+    try {
+      const r = await ctx.rest(path, body === undefined ? {} : { method: 'POST', body: { target_profile: TARGET, ...body } })
+      return r && r.ok === true && good(r) ? { r } : { code: 'unconfirmed' }
+    } catch (err) { return { code: parseRestError(err).code || 'unconfirmed' } }
+  }, [ctx])
+  const review = useCallback((id, useful) => ask('/goal-notes/review', { id, useful }, (r) => r.saved === true && r.id === id && r.useful === useful), [ask])
+  const decline = useCallback((id) => ask('/goal-offers/decline', { id }, (r) => r.saved === true && r.id === id && r.state === 'declined'), [ask])
+  // The yes: Ruby previews exactly this offer and these answers, and the commit carries her nonce and digest back.
+  const accept = useCallback(async (id, needs) => {
+    const pv = await ask('/goal-offers/preview', { id, needs }, (r) => bStr(r.intent) && bStr(r.digest))
+    if (pv.code) return pv
+    return ask('/goal-offers/accept', { id, needs, digest: pv.r.digest, intent: pv.r.intent }, (r) => r.saved === true && r.id === id && bStr(r.brief))
+  }, [ask])
+  const brief = useCallback((id) => ask(`/goal-offers/brief?id=${encodeURIComponent(id)}`, undefined, (r) => r.id === id && bStr(r.brief)), [ask])
+  const result = useCallback((id) => ask(`/goal-offers/result?id=${encodeURIComponent(id)}`, undefined, (r) => r.id === id), [ask])
+  const copy = useCallback(async (text) => {
+    try {
+      if (ctx.os && typeof ctx.os.writeClipboard === 'function') return (await ctx.os.writeClipboard(text)) === true
+      if (typeof navigator !== 'undefined' && navigator.clipboard && typeof navigator.clipboard.writeText === 'function') { await navigator.clipboard.writeText(text); return true }
+    } catch (_e) { /* told below: select and copy by hand */ }
+    return false
+  }, [ctx])
+  const v = st && st.v
+  return { v, stale: !!(st && st.stale), shown: !!v || Object.keys(said).length > 0, said, keep, forget, load, review, decline, accept, brief, result, copy }
+}
+const GOAL_NONE = Object.freeze({ facts: [], offers: [] })
+function GoalNotes({ about, locked = false }) {
+  const [typed, setTyped] = useState({})     // { offer id: { need: text } }
+  const [briefs, setBriefs] = useState({})   // { offer id: the brief Ruby returned } - only ever after a yes
+  const [tables, setTables] = useState({})   // { offer id: { table } | { code } }
+  const [wrong, setWrong] = useState({})     // { row key: what went wrong }
+  const [copied, setCopied] = useState(null) // { id, ok }
+  const [busy, setBusy] = useState(null)
+  const live = useRef(true)
+  const flight = useRef(false)
+  const asked = useRef({})                   // result files already asked for, by offer id and state
+  const { said, keep, forget, result: readResult } = about
+  useEffect(() => { live.current = true; return () => { live.current = false; forget() } }, [forget])
+  const v = about.v || GOAL_NONE
+  // A result file that is in is read once per state, and drawn under its offer.
+  useEffect(() => {
+    for (const o of v.offers) {
+      if (!(o.state === 'result_in' || (o.state === 'brief_ready' && o.result_file)) || asked.current[o.id] === o.state) continue
+      asked.current[o.id] = o.state
+      readResult(o.id).then((got) => {
+        if (!live.current) return
+        const table = got.r ? goalResult(got.r) : null
+        setTables((m) => ({ ...m, [o.id]: table ? { table } : { code: got.code || 'result_invalid' } }))
+      })
+    }
+  }, [v, readResult])
+  const act = async (key, call, done) => {
+    if (flight.current || locked) return
+    flight.current = true; setBusy(key); setWrong((m) => ({ ...m, [key]: null }))
+    const got = await call()
+    flight.current = false
+    if (!live.current) return
+    if (got.code) setWrong((m) => ({ ...m, [key]: goalFailed(got.code) }))
+    else done(got.r)
+    setBusy(null)
+    about.load()
+  }
+  const off = locked || busy !== null
+  const failed = (key) => (wrong[key] ? e('div', { className: 'rc-msg rc-b-msg', 'data-tone': 'warn', role: 'alert', 'data-rc': 'goal-failed' }, wrong[key]) : null)
+  const mine = Object.entries(said)
+  const facts = [...v.facts.filter((f) => !said[`f${f.id}`]), ...mine.filter(([k]) => k.startsWith('f')).map(([, r]) => r)].sort((a, b) => a.id - b.id)
+  const offers = [...v.offers.filter((o) => said[o.id] === undefined), ...mine.filter(([k]) => !k.startsWith('f')).map(([, r]) => r)]
+  const factRow = (f) => {
+    const key = `f${f.id}`
+    const say = `rc-goal-fact-${f.id}`
+    const answer = (useful, text) => e('button', { type: 'button', 'data-answer': useful ? 'useful' : 'not_useful', 'aria-describedby': say, disabled: off, onClick: () => act(key, () => about.review(f.id, useful), () => keep(key, f, useful ? 'useful' : 'not_useful')) }, text)
+    return e('div', { key, className: 'rc-goal-note', role: 'group', 'aria-labelledby': say, 'data-goal-fact': f.id },
+      e('p', { className: 'rc-goal-said', id: say }, f.text),
+      f.title ? e('p', { className: 'rc-muted' }, `About your goal \u201c${f.title}\u201d`) : null,
+      failed(key),
+      f.answer ? e('p', { role: 'status' }, f.answer === 'useful' ? 'You said: useful' : 'You said: not useful')
+        : e('div', { className: 'rc-row' }, answer(true, 'Useful'), answer(false, 'Not useful')))
+  }
+  const offerRow = (o) => {
+    const say = `rc-goal-offer-${o.id}`
+    const mineTyped = typed[o.id] || {}
+    const needs = Object.fromEntries(o.needs.map((n) => [n, (mineTyped[n] || '').trim()]))
+    const ready = o.needs.every((n) => needs[n] !== '')
+    const brief = goalSaid(o) || o.answer === 'yes' ? briefs[o.id] : undefined   // never before the yes
+    const tb = tables[o.id]
+    const open = !o.answer && !goalSaid(o)
+    return e('div', { key: o.id, className: 'rc-goal-note', role: 'group', 'aria-labelledby': say, 'data-goal-offer': o.id, 'data-state': o.answer === 'yes' ? 'brief_ready' : o.state },
+      e('p', { className: 'rc-goal-said', id: say }, o.text),
+      o.goal ? e('p', { className: 'rc-muted' }, `For your goal \u201c${o.goal}\u201d`) : null,
+      ...(open ? o.needs.map((n, i) => e('label', { key: `need${i}` }, e('span', null, n),
+        e('input', { type: 'text', 'data-need': i, maxLength: GOAL_ANSWER_MAX, value: mineTyped[n] || '', disabled: off, onChange: (ev) => { const text = ev.target.value; setTyped((m) => ({ ...m, [o.id]: { ...(m[o.id] || {}), [n]: text } })) } }))) : []),
+      failed(o.id),
+      open ? e('div', { className: 'rc-row' },
+        e('button', { type: 'button', 'data-rc': 'goal-offer-yes', 'aria-describedby': say, disabled: off || !ready, onClick: () => act(o.id, () => about.accept(o.id, needs), (r) => { setBriefs((m) => ({ ...m, [o.id]: r.brief })); keep(o.id, o, 'yes') }) }, 'Yes, write the brief'),
+        e('button', { type: 'button', 'data-rc': 'goal-offer-no', 'aria-describedby': say, disabled: off, onClick: () => act(o.id, () => about.decline(o.id), () => keep(o.id, o, 'no')) }, 'No thanks')) : null,
+      o.answer === 'no' ? e('p', { role: 'status' }, 'You said: no thanks. Nothing was started.') : null,
+      !open && o.answer !== 'no' && brief === undefined ? e('div', { className: 'rc-row' },
+        e('button', { type: 'button', 'data-rc': 'goal-brief-show', 'aria-describedby': say, disabled: off, onClick: () => act(o.id, () => about.brief(o.id), (r) => setBriefs((m) => ({ ...m, [o.id]: r.brief }))) }, 'Show the brief')) : null,
+      brief !== undefined ? e('div', { className: 'rc-goal-brief', 'data-rc': 'goal-brief' },
+        e('textarea', { readOnly: true, rows: 14, value: brief, 'aria-label': 'The brief for your main assistant' }),
+        e('div', { className: 'rc-row' },
+          e('button', { type: 'button', 'data-rc': 'goal-brief-copy', onClick: async () => { const ok = await about.copy(brief); if (live.current) setCopied({ id: o.id, ok }) } }, 'Copy brief'),
+          copied && copied.id === o.id ? e('span', { role: 'status' }, copied.ok ? 'Copied.' : 'Couldn\u2019t copy it. Select the text in the box and copy it yourself.') : null),
+        e('p', null, 'Paste this brief into your main assistant. Ruby starts nothing herself; when the result file is in, it shows here as a table. The brief holds your goal\u2019s title and what you typed, so an assistant that uses a cloud model sends those there.')) : null,
+      tb && tb.table ? e('div', { className: 'rc-cq-scroll rc-goal-result', 'data-rc': 'goal-result' }, e('table', { className: 'rc-table' },
+        e('thead', null, e('tr', null, ...tb.table.columns.map((c, i) => e('th', { key: String(i), scope: 'col' }, c)))),
+        e('tbody', null, ...tb.table.rows.map((row, i) => e('tr', { key: String(i) }, ...row.map((c, j) => e('td', { key: String(j) }, c)))))),
+        e('p', { className: 'rc-muted' }, `${tb.table.rows.length} ${tb.table.rows.length === 1 ? 'row' : 'rows'}, shown as plain text exactly as the file has them.`)) : null,
+      tb && tb.code && tb.code !== 'no_result' ? e('p', { 'data-rc': 'goal-result-refused' }, `A result file is there, but Ruby Controls doesn\u2019t show it${GOAL_RESULT_FAILED[tb.code] ? `: ${GOAL_RESULT_FAILED[tb.code]}` : ''}.`) : null)
+  }
+  return e('div', { 'data-rc': 'goal-notes', role: 'group', 'aria-labelledby': 'rc-goal-notes-h' },
+    e('h3', { id: 'rc-goal-notes-h' }, 'About your goals'),
+    e('p', { className: 'rc-muted' }, 'A fact is arithmetic on your own numbers and dates. An offer is one piece of legwork your main assistant could do: nothing starts unless you say yes, and Ruby starts nothing herself.'),
+    locked ? e('div', { className: 'rc-msg rc-b-msg', 'data-tone': 'warn', role: 'alert', 'data-rc': 'goal-notes-stale' }, 'Ruby Controls could not refresh from Ruby, so answers can\u2019t be saved until Ruby answers again.') : null,
+    ...facts.map(factRow), ...offers.map(offerRow))
+}
+function NightIdeas({ night, stale = false, about = null }) {
   const [flipped, setFlipped] = useState({})   // the last press of the switch: { wrong } when it did not work
   const [kept, setKept] = useState({})       // rows pressed on this visit stay, with their answer or what went wrong
   const [change, setChange] = useState(null)
@@ -5209,7 +5552,9 @@ function NightIdeas({ night, stale = false }) {
   if (night.p) last.current = night.p
   const off = !night.p
   const p = night.p || (Object.values(kept).some((k) => k.failed) ? last.current : null)   // turned off: what went wrong stays readable
-  if (!p) return null
+  // "About your goals" (goal help): drawn only when Ruby reports a fact or an offer. Without the overnight pass the card holds that list alone.
+  const goalList = about && about.shown ? e(GoalNotes, { key: 'goal-notes', about, locked: !!stale || about.stale }) : null
+  if (!p) return goalList ? e('div', { className: 'rc', role: 'region', 'aria-label': 'Overnight ideas' }, e('section', { className: 'rc-card', 'data-rc': 'night' }, e('h2', null, 'Overnight ideas'), goalList)) : null
   const press = async (i, answer) => {
     if (flight.current || locked || night.saving) return
     flight.current = true
@@ -5263,6 +5608,7 @@ function NightIdeas({ night, stale = false }) {
     intro ? e('p', { 'data-rc': 'night-intro' }, intro) : null,
     locked && !off ? e('div', { className: 'rc-msg rc-b-msg', 'data-tone': 'warn', role: 'alert', 'data-rc': 'night-stale' }, 'Ruby Controls could not refresh from Ruby, so answers can\u2019t be saved until Ruby answers again.') : null,
     ...rows.map(row),
+    goalList,
     p.met ? (offers ? null : e('p', null, 'Nothing changes by itself. Ruby still sends none of these. Sending needs a newer version of Ruby.')) : p.reviewed || rows.length ? e(React.Fragment, null,
       e('h3', null, 'Your reviews so far'),
       e('div', { className: 'rc-night-bar', 'aria-hidden': true }, e('i', { style: { width: `${Math.min(100, (100 * p.reviewed) / p.bar.reviews)}%` } })),

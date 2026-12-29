@@ -73,7 +73,7 @@ from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
 
 PLUGIN = "ruby-controls"
-VERSION = "0.13.0"
+VERSION = "0.14.0"
 TARGET_PROFILE = "ruby"
 CONTRACT_SHA256 = "7dba94251eb79c33b64de85c9c7dba54f56924c51529f4368aee613f52fe17e1"
 CONTRACT_V2_SHA256 = "6e9b545151059e375b4d131c5a5f4a2471de33e4deb633dc30fd58102920378c"
@@ -331,8 +331,10 @@ def _child_options() -> dict:
     return {"text": True}
 
 
-def _ruby(home: Path, cmd: str, payload: dict | None = None, script_name: str = "ruby_controls.py") -> dict:
-    """Run Ruby's own entry for this profile; fixed codes only on failure."""
+def _ruby(home: Path, cmd: str, payload: dict | None = None, script_name: str = "ruby_controls.py",
+          timeout_s: float | None = None) -> dict:
+    """Run Ruby's own entry for this profile; fixed codes only on failure. ``timeout_s``: only the goal check, which
+    may wait for Ruby's local model, names its own limit; every other call keeps ``RUBY_TIMEOUT_S``."""
     script = home / "scripts" / script_name
     env = _child_env(home)
     if env is None:
@@ -343,7 +345,7 @@ def _ruby(home: Path, cmd: str, payload: dict | None = None, script_name: str = 
         env.update(_hermes_agent_dir())
     try:
         p = subprocess.run(_child_argv(script, cmd), input=json.dumps(payload or {}), capture_output=True,
-                           env=env, timeout=RUBY_TIMEOUT_S, cwd=str(home), **_child_options())
+                           env=env, timeout=timeout_s or RUBY_TIMEOUT_S, cwd=str(home), **_child_options())
     except (OSError, ValueError, subprocess.SubprocessError):
         return {"ok": False, "code": "ruby_unavailable"}
     if p.returncode != 0:
@@ -894,6 +896,39 @@ async def goals_commit(request: Request):
     return await _v5_commit("goals", request)
 
 
+# ---------- goal help: the goal check at entry ----------
+# Asked by the Goals page before "Add goal" / "Save changes" while Ruby's switch (workspace/controls/goal_help.json,
+# set with `rubyctl goals help check on`) is on. A separate Ruby entry, because it may call Ruby's local model once
+# and so has its own time limit; the v5 bridge calls no model. It saves nothing: the save is still preview -> commit.
+GOAL_CHECK_SCRIPT = "ruby_goal_check.py"
+GOAL_CHECK_TIMEOUT_S = 60.0
+GOAL_CHECK_FIELDS = ("title", "target", "why")
+STATUS.update({"needs_goal_check": 501})
+
+
+@router.post("/goals/check")
+async def goals_check(request: Request):
+    """Ruby reads one typed goal once: ``check`` is ``null`` (nothing to show: save as usual), a clearer wording
+    (``verdict`` ``rewrite``) or one or two questions (``verdict`` ``ask``). The page offers it; nothing is saved."""
+    doc, scope, fail = await _v5_scoped(request)
+    if fail:
+        return fail
+    if set(doc) - {"target_profile", *GOAL_CHECK_FIELDS}:
+        return _fail("invalid:field")
+    try:
+        if not _single_file(scope["home"] / "scripts" / GOAL_CHECK_SCRIPT):
+            return _fail("unsafe_path")
+    except FileNotFoundError:
+        return _fail("needs_goal_check")
+    except OSError:
+        return _fail("unsafe_path")
+    payload = {k: doc[k] for k in GOAL_CHECK_FIELDS if doc.get(k) not in (None, "")}
+    res = await run_in_threadpool(_ruby, scope["home"], "check", payload, GOAL_CHECK_SCRIPT, GOAL_CHECK_TIMEOUT_S)
+    if not res.get("ok"):
+        return _v5_fail(res)
+    return {"ok": True, "check": res["check"] if isinstance(res.get("check"), dict) else None}
+
+
 @router.post("/steering/preview")
 async def steering_preview(request: Request):
     return await _v5_preview("steering", request)
@@ -987,6 +1022,147 @@ async def prep_offers(request: Request):
         return _fail("invalid:field")
     res = await run_in_threadpool(_prep_call, scope["home"], "prep_offers", {"on": doc["on"]})
     return res if res.get("ok") else _v5_fail(res)
+
+
+# ---------- goal help: "About your goals" (one fact about a goal, offers of legwork) ----------
+# New routes beside the review of the overnight ideas; ``/v5/state`` and ``/prep/state`` are untouched. Ruby's v5
+# entry answers all of them without calling a model. The two switches live in Ruby's own
+# ``workspace/controls/goal_help.json`` (set only with ``rubyctl goals help fact|offers on|off``); Controls shows what
+# Ruby reports and sets nothing. While a switch is off, Ruby answers its routes with ``goal_help_off`` and no data.
+# A yes to an offer makes Ruby write a file (the brief), so it is preview -> nonce -> commit like a goal change, with
+# its own ``kind`` in the binding: a goals or steering nonce can never say yes to an offer, nor the other way round.
+# Nothing here starts, sends or schedules anything: the user pastes the brief into the main assistant.
+GOAL_OFFER_ID_RE = re.compile(r"of[0-9a-f]{12}")
+GOAL_RESULT_ROWS, GOAL_RESULT_COLUMNS = 200, 8     # the result table's caps (Ruby's own; refused here beyond them)
+STATUS.update({"needs_goal_notes": 501, "goal_help_off": 409, "no_result": 404, "result_invalid": 502})
+
+
+def _goal_call(home: Path, cmd: str, payload: dict | None = None) -> dict:
+    drift = _v5_drift(home)
+    if drift:
+        return drift
+    res = _v5(home, cmd, payload)
+    if res.get("code") == "unknown_command":   # a Ruby from before goal help
+        return {"ok": False, "code": "needs_goal_notes"}
+    return res
+
+
+def _goal_offer_id_ok(value) -> bool:
+    return isinstance(value, str) and GOAL_OFFER_ID_RE.fullmatch(value) is not None
+
+
+def _goal_offer_binding(scope: dict, doc: dict, digest) -> dict:
+    return {"kind": "goal_offer", "home": str(scope["home"]), "target": TARGET_PROFILE, "base": doc.get("id"),
+            "digest": digest}
+
+
+@router.get("/goal-notes")
+async def goal_notes():
+    """The open facts about goals and the offers of legwork, together. Its own read: ``/v5/state`` never waits on it."""
+    scope = _scope()
+    bad = _target_ok(scope, {"target_profile": TARGET_PROFILE}) or _v5_script_ok(scope["home"])
+    if bad:
+        return _fail(bad)
+    res = await run_in_threadpool(_goal_call, scope["home"], "goal_notes")
+    if not res.get("ok"):
+        return _v5_fail(res)
+    on = res.get("on") if isinstance(res.get("on"), dict) else {}
+    return {"ok": True, "on": {"fact": on.get("fact") is True, "offers": on.get("offers") is True},
+            "facts": res.get("facts") if on.get("fact") is True and isinstance(res.get("facts"), list) else [],
+            "offers": res.get("offers") if on.get("offers") is True and isinstance(res.get("offers"), list) else []}
+
+
+@router.post("/goal-notes/review")
+async def goal_notes_review(request: Request):
+    """Keep whether one fact was useful. Sends nothing and turns nothing on."""
+    doc, scope, fail = await _v5_scoped(request)
+    if fail:
+        return fail
+    if set(doc) != {"target_profile", "id", "useful"}:
+        return _fail("invalid:field")
+    res = await run_in_threadpool(_goal_call, scope["home"], "goal_notes_review", {"id": doc["id"], "useful": doc["useful"]})
+    return res if res.get("ok") else _v5_fail(res)
+
+
+@router.post("/goal-offers/decline")
+async def goal_offers_decline(request: Request):
+    """"No thanks" to one offer. Nothing is deleted."""
+    doc, scope, fail = await _v5_scoped(request)
+    if fail:
+        return fail
+    if set(doc) != {"target_profile", "id"} or not _goal_offer_id_ok(doc["id"]):
+        return _fail("invalid:field")
+    res = await run_in_threadpool(_goal_call, scope["home"], "goal_offers_decline", {"id": doc["id"]})
+    return res if res.get("ok") else _v5_fail(res)
+
+
+@router.post("/goal-offers/preview")
+async def goal_offers_preview(request: Request):
+    """What a yes to this offer, with these answers, would do. Writes nothing; mints the nonce the yes must carry."""
+    doc, scope, fail = await _v5_scoped(request)
+    if fail:
+        return fail
+    if set(doc) != {"target_profile", "id", "needs"} or not _goal_offer_id_ok(doc["id"]):
+        return _fail("invalid:field")
+    res = await run_in_threadpool(_goal_call, scope["home"], "goal_offers_preview", {"id": doc["id"], "needs": doc["needs"]})
+    if not res.get("ok"):
+        return _v5_fail(res)
+    nonce = _mint(_goal_offer_binding(scope, doc, res["digest"]))
+    return {"ok": True, "kind": "goal_offer", "intent": nonce, "expires_in_s": INTENT_TTL_S, "digest": res["digest"],
+            "normalized": res["normalized"], "effects": res["effects"], "target_profile": TARGET_PROFILE}
+
+
+@router.post("/goal-offers/accept")
+async def goal_offers_accept(request: Request):
+    """The yes: exactly the previewed offer and answers, with the preview's nonce and digest. Ruby writes the brief
+    and returns it. Nothing is started."""
+    doc, scope, fail = await _v5_scoped(request)
+    if fail:
+        return fail
+    drift = await run_in_threadpool(_v5_drift, scope["home"])
+    why = _redeem(doc.get("intent"), _goal_offer_binding(scope, doc, doc.get("digest")))
+    if drift:   # the nonce is consumed either way
+        return _v5_fail(drift)
+    if why:
+        return _fail(why)
+    if set(doc) != {"target_profile", "id", "needs", "digest", "intent"} or not _goal_offer_id_ok(doc["id"]):
+        return _fail("invalid:field")
+    res = await run_in_threadpool(_goal_call, scope["home"], "goal_offers_accept",
+                                  {"id": doc["id"], "needs": doc["needs"], "digest": doc["digest"]})
+    return res if res.get("ok") else _v5_fail(res)
+
+
+async def _goal_offer_read(cmd: str, offer_id: str):
+    scope = _scope()
+    bad = _target_ok(scope, {"target_profile": TARGET_PROFILE}) or _v5_script_ok(scope["home"])
+    if bad:
+        return None, _fail(bad)
+    if not _goal_offer_id_ok(offer_id):
+        return None, _fail("invalid:field")
+    res = await run_in_threadpool(_goal_call, scope["home"], cmd, {"id": offer_id})
+    return (res, None) if res.get("ok") else (None, _v5_fail(res))
+
+
+@router.get("/goal-offers/brief")
+async def goal_offers_brief(id: str = ""):  # noqa: A002 - the query parameter's name
+    """The brief of an offer the user already said yes to; Ruby refuses any other."""
+    res, fail = await _goal_offer_read("goal_offers_brief", id)
+    return fail or res
+
+
+@router.get("/goal-offers/result")
+async def goal_offers_result(id: str = ""):  # noqa: A002 - the query parameter's name
+    """The result file of one offer as rows of plain text. Ruby accepts only a small plain CSV; the caps are checked
+    again here, and every cell must be a string. No cell goes to a model."""
+    res, fail = await _goal_offer_read("goal_offers_result", id)
+    if fail:
+        return fail
+    columns, rows = res.get("columns"), res.get("rows")
+    if not isinstance(columns, list) or not isinstance(rows, list) or len(columns) > GOAL_RESULT_COLUMNS \
+            or len(rows) > GOAL_RESULT_ROWS or any(not isinstance(r, list) or len(r) != len(columns) for r in rows) \
+            or not all(isinstance(c, str) for r in (columns, *rows) for c in r):
+        return _fail("result_invalid")
+    return res
 
 
 # ---------- #45: optional calendar profile (separate pinned addendum) ----------
@@ -2254,7 +2430,7 @@ PROVIDER_ENDPOINT_MAX = 300
 # Ruby's provider_setup service and its whole static import closure (model_binding for the model permission check).
 # Regenerate after any change to one of these files in Ruby core: sha256 of each file, exactly as committed (LF).
 PROVIDER_TRUST = {
-    "ruby/__init__.py": "4fe555382b305d1809da4877137bfb854856f639d112189fb1854bc15057c8b4",
+    "ruby/__init__.py": "9bf18a4681081d3fdb322e0a276b43b411901145440fd2eccf3429d97ead1249",
     "ruby/almanac_setup.py": "d23d4d086eb0404db790f1c8b68032e042d461548f145f8082453583fabe32c0",
     "ruby/collectors/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
     "ruby/collectors/almanac.py": "95b1191399f86fc3cdd3a3eab4480ea24b3bf5183986eb53e97cbe2a4ffe9308",
@@ -2594,7 +2770,7 @@ HOST_ENTRY = "ruby/hermes_host.py"
 # The module-level import closure of ``ruby.hermes_host`` at the reviewed core (sha256 of each file, LF). Regenerate
 # with every Ruby core change to one of these files, together with ``PROVIDER_TRUST``.
 HOST_TRUST = {
-    "ruby/__init__.py": "4fe555382b305d1809da4877137bfb854856f639d112189fb1854bc15057c8b4",
+    "ruby/__init__.py": "9bf18a4681081d3fdb322e0a276b43b411901145440fd2eccf3429d97ead1249",
     "ruby/collectors/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
     "ruby/collectors/base.py": "d42bba4ed4b08767e875214a4468fd1af7169d89af96f8e56ff6b46620ce3ce7",
     "ruby/collectors/config.py": "9d28f896befbc6ee5cf43449a777e3e293905c82d9bd89ea04a53d26ced3ea46",
@@ -3230,7 +3406,7 @@ NOTICES_TRUST: dict[str, str] = {
     "ruby/schedule_evidence.py": "7ea8547a0b907bc9b844e91505d8f801a6e4605ff9a34c44c80185c228abc9a1",
     "ruby/am_dates.py": "54fa05b47600196d564fcd3dcc884c7abe49dc3382772fdc20255a8afb3d6247",
     "ruby/am_reconcile.py": "d7d8dfae5ac83f9a746fc6e91bafc71a213fc11532413aa38265d80ea726d26a",
-    "ruby/__init__.py": "4fe555382b305d1809da4877137bfb854856f639d112189fb1854bc15057c8b4",
+    "ruby/__init__.py": "9bf18a4681081d3fdb322e0a276b43b411901145440fd2eccf3429d97ead1249",
     "ruby/acting.py": "f8cda8d78c7cac7a350c4a1c57fbe4cb563d52fb391413a3e216ed3e7cdc3fb6",
     "ruby/actions.py": "4916310c84cad1c62d49f6b2f07580b8a5626f3051600058e834ad3237e5e2c4",
     "ruby/asks.py": "16f25ca535fa17d221a05f427ea0722f8734868bf96204eb5cd1d81cdabcd775",
@@ -3757,7 +3933,7 @@ async def output_feedback(request: Request):
 
 # Offline developer preview. Independent snapshots: never load the other engine.
 PERSONAL_PREVIEW_TRUST = {
-    "ruby/__init__.py": "4fe555382b305d1809da4877137bfb854856f639d112189fb1854bc15057c8b4",
+    "ruby/__init__.py": "9bf18a4681081d3fdb322e0a276b43b411901145440fd2eccf3429d97ead1249",
     "ruby/preview_controls.py": "7bad7a1105fc6fd938458b070ea60b247eeb0041a76e7eb88b89187512fde5ca",
     "ruby/win_io.py": "8bf300ad51c41cb7ea85ee920a349e285e6fea7ec58363e2c8c14c2c4c47fb2d",
     "ruby/missions/__init__.py": "a357ffc544ad410724c9c3879e0f3deb4328a0fc80e9979d96f80a60852ef71f",
@@ -3765,7 +3941,7 @@ PERSONAL_PREVIEW_TRUST = {
     "ruby/personal.py": "c2167e294a20265869afec53e63d5c65df1d3676a0b1ee8d6ece8944a85257b5",
 }
 COMMUNITY_PREVIEW_TRUST = {
-    "ruby/__init__.py": "4fe555382b305d1809da4877137bfb854856f639d112189fb1854bc15057c8b4",
+    "ruby/__init__.py": "9bf18a4681081d3fdb322e0a276b43b411901145440fd2eccf3429d97ead1249",
     "ruby/preview_controls.py": "7bad7a1105fc6fd938458b070ea60b247eeb0041a76e7eb88b89187512fde5ca",
     "ruby/win_io.py": "8bf300ad51c41cb7ea85ee920a349e285e6fea7ec58363e2c8c14c2c4c47fb2d",
     "ruby/missions/__init__.py": "a357ffc544ad410724c9c3879e0f3deb4328a0fc80e9979d96f80a60852ef71f",
@@ -3888,7 +4064,7 @@ async def _preview_change(doc):
 
 # Practice has its own complete stdlib-only closure. No agent imports, provider pins or mission trust fallback.
 WATCH_TRUST = {
-    "ruby/__init__.py": "4fe555382b305d1809da4877137bfb854856f639d112189fb1854bc15057c8b4",
+    "ruby/__init__.py": "9bf18a4681081d3fdb322e0a276b43b411901145440fd2eccf3429d97ead1249",
     "ruby/responsibilities.py": "09d3850afe5e4b6530bb0db3ecaaf2ddaabc0b41eb566a5298cb452237f448c3",
     "ruby/watch_health.py": "bf5d814b54af86f4c49ba782f974bf5590c4fb8d3554c85030279ab4ff35d71d",
     "ruby/watch_controls.py": "bb9ef2a5b94a5569364c42dcaded96042f1fb1b62ca7f7fc369ffe910c0c3bbf",
@@ -3977,7 +4153,7 @@ async def practice_change(request: Request):
 # Quote comparisons (Ruby's docs/design/assignments-v1.md). Its own stdlib-only closure, one process per request; Ruby
 # validates every field and keeps the state. ``assignments_unavailable`` on a POST means the outcome is not known.
 ASSIGNMENTS_TRUST = {
-    "ruby/__init__.py": "4fe555382b305d1809da4877137bfb854856f639d112189fb1854bc15057c8b4",
+    "ruby/__init__.py": "9bf18a4681081d3fdb322e0a276b43b411901145440fd2eccf3429d97ead1249",
     "ruby/assignments/__init__.py": "a35fc90af3fb56fb977378bfaad6d2a0bb6fdd544f331f185551b64c356367a4",
     "ruby/assignments/lifecycle.py": "e3831c0037f354aaf3d2fcaf19e6f85e39c2a2dc398361e3d4afcb5cea107c30",
 }
@@ -4049,7 +4225,7 @@ async def assignments_change(request: Request):
 TICKTICK_TRUST = {
     "ruby/deadline_evidence.py": "f2b88201b0a6c85b1559aec7bb1fef6d16fed3af8c7cfb0186f6a7832e784ce4",
     "ruby/schedule_evidence.py": "7ea8547a0b907bc9b844e91505d8f801a6e4605ff9a34c44c80185c228abc9a1",
-    "ruby/__init__.py": "4fe555382b305d1809da4877137bfb854856f639d112189fb1854bc15057c8b4",
+    "ruby/__init__.py": "9bf18a4681081d3fdb322e0a276b43b411901145440fd2eccf3429d97ead1249",
     "ruby/acting.py": "f8cda8d78c7cac7a350c4a1c57fbe4cb563d52fb391413a3e216ed3e7cdc3fb6",
     "ruby/actions.py": "4916310c84cad1c62d49f6b2f07580b8a5626f3051600058e834ad3237e5e2c4",
     "ruby/am_dates.py": "54fa05b47600196d564fcd3dcc884c7abe49dc3382772fdc20255a8afb3d6247",

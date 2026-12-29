@@ -31,7 +31,7 @@ ENTRIES="ruby ruby_tick.py ruby_controls.py"
 # #45 optional profile setup is shipped with Ruby; old candidates retain their original entry set.
 for F in calendarctl.py rubyctl.py scripts/ruby_calendar.py; do [ -f "$CAND/$F" ] && ENTRIES="$ENTRIES $F"; done
 if [ -n "${RC_RUBY_WORKTREE:-}" ]; then
-  for F in ruby_goals.py ruby_controls_goals.py ruby_ideas_run.py ruby_notice.py; do [ -f "$CAND/$F" ] && ENTRIES="$ENTRIES $F"; done
+  for F in ruby_goals.py ruby_controls_goals.py ruby_ideas_run.py ruby_notice.py ruby_goal_check.py; do [ -f "$CAND/$F" ] && ENTRIES="$ENTRIES $F"; done
   (cd "$CAND" && tar -cf - --exclude __pycache__ --exclude '*.pyc' $ENTRIES) | tar -xf - -C "$ROOT/profiles/ruby/scripts"
   echo "ruby entries from the candidate WORKING TREE (no git): $ENTRIES"
   for F in ruby/ideas.py ruby_controls_goals.py ruby_ideas_run.py; do
@@ -44,6 +44,7 @@ else
     git -C "$CAND" cat-file -e "HEAD:$F" 2>/dev/null && ENTRIES="$ENTRIES $F"
   done
   git -C "$CAND" cat-file -e "HEAD:./ruby_notice.py" 2>/dev/null && ENTRIES="$ENTRIES ruby_notice.py"
+  git -C "$CAND" cat-file -e "HEAD:./ruby_goal_check.py" 2>/dev/null && ENTRIES="$ENTRIES ruby_goal_check.py"   # goal help
   git -C "$CAND" archive HEAD $ENTRIES | tar -xf - -C "$ROOT/profiles/ruby/scripts"
   if [ -n "${RC_V5_WORKTREE:-}" ] && [ -f "$CAND/ruby_controls_goals.py" ]; then   # opt-in: the uncommitted v5 bridge
     cp "$CAND/ruby_controls_goals.py" "$ROOT/profiles/ruby/scripts/"

@@ -14,9 +14,9 @@ Ruby hasn’t paid the bill. It’s telling you what needs attention. A new inst
 
 **Tried Ruby?** [Leave quick feedback](https://github.com/AtlasOmnia/ruby-for-hermes/issues/new?template=1-quick-feedback.yml). It takes about a minute, every field is optional, and good or bad both help.
 
-**Current version: Beta 13 source preview.** Use Ruby and feedback plugin 0.23.0 with Controls 0.13.0, all from [`main`](https://github.com/AtlasOmnia/ruby-for-hermes/archive/refs/heads/main.zip). The files under Releases are older and no longer get fixes. [What changed in each version](CHANGELOG.md)
+**Current version: Beta 14 source preview.** Use Ruby and feedback plugin 0.24.0 with Controls 0.14.0, all from [`main`](https://github.com/AtlasOmnia/ruby-for-hermes/archive/refs/heads/main.zip). The files under Releases are older and no longer get fixes. [What changed in each version](CHANGELOG.md)
 
-**New in Beta 13:** “Not yet” answers a question without becoming a lasting fact. “Done with the first part” no longer closes a commitment. [How replies work](docs/USER-GUIDE.md#reply-memory) · [How to update](docs/USER-GUIDE.md#beta-13-changes).
+**New in Beta 14:** Goal help, in three optional parts that stay off until you turn each one on: a check when you add or edit a goal, one fact about a goal from your own numbers, and an offer of legwork that waits for your yes. Ruby starts nothing herself. [How it works](docs/USER-GUIDE.md#goals-and-routines) · [How to update](docs/USER-GUIDE.md#beta-14-changes).
 
 <a name="new-in-beta-3"></a>
 

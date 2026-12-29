@@ -9,7 +9,7 @@ helps decide whether to check in. Ruby then applies your quiet hours, privacy an
 A new install is in **practice mode** with every scheduled job paused: Ruby prepares messages and stores them instead of
 sending them. Choosing Max does not turn on live messages.
 
-This guide describes the current version, **Beta 13** (Ruby and its feedback plugin 0.23.0, Ruby Controls 0.13.0). Keep
+This guide describes the current version, **Beta 14** (Ruby and its feedback plugin 0.24.0, Ruby Controls 0.14.0). Keep
 those versions together.
 
 | I want to… | Go to |
@@ -146,7 +146,10 @@ channel and your sources are needed only when you go beyond practice; see
 <a name="beta-111-fixes"></a>
 
 <a name="beta-13-changes"></a>
+<a name="beta-14-changes"></a>
 ## Upgrading
+
+**Beta 14:** Update Ruby, its feedback plugin and Controls together. Nothing you set up changes and nothing new starts. Goal help is new and has three optional parts, each off until you turn it on with `rubyctl.py goals help check on`, `fact on` or `offers on`: the [goal check](#goals-and-routines) when you add or edit a goal, [one fact about a goal](#one-fact-about-a-goal) and [offers of legwork](#offers-of-legwork). The last two also need one line in `dream.json`, shown there; if you later go back to an older Ruby, remove that line first. Goal help needs a local model route. Ruby's store is not changed by the update.
 
 **Beta 13:** Update Ruby, its feedback plugin and Controls together. Existing saved answers are not migrated. New status replies no longer become learned facts. A clear preference can be corrected by replying to the same question within its original window. When INFO logging is enabled, a local check can report whether a linked personal item looks current, stale or unknown. It does not suppress messages, fetch more data or make extra model calls.
 
@@ -837,6 +840,87 @@ To add a goal:
 4. **Mark goal as done** and **Delete** ask you first.
 
 ![Goals in Ruby Controls: the list of goals with the New goal button, and one goal opened to show its steps, its progress log and the buttons to mark it done or delete it](images/controls-goals.png)
+
+**Goal check (optional, off until you turn it on).** With it on, Ruby's own local model reads a goal once when you
+add it, or when you change its name or date, before it is saved. If the goal has no finish line, no starting figure, a
+word that could mean two things, a place that could be two places or a date that could mean two different years, a box
+appears under the form. It holds either a clearer wording, with **Use this**, **Edit** and **Keep mine**, or up to two
+short questions, with **Edit my goal** and **Save as it is**. Nothing is saved until you choose. Ruby is asked for no
+advice and no opinion on the goal, and a list of words screens her answer; an opinion phrased as a plain question can
+still get through. A wording never holds a number you didn't type, and neither does a question, apart from a year to
+choose between. A wording's date is always yours (if you typed a day and month without a year, the next such day). If the goal is already clear, the goal is saved as
+before. When the model is busy the check can take up to a minute, and the goal is then saved as you typed it. If you
+leave the page while Ruby is reading, the goal is saved as you typed it too, and the page says so when you come back.
+If you leave while her question or wording is waiting for your choice, nothing is saved; what you typed is shown again
+with "Not saved" and put back in the form. It never runs on a schedule.
+
+Goal help needs a local model route in Ruby's `router.json`. On a Hermes model route every request of goal help is
+refused, so the check, the fact and the offers show nothing.
+
+Turn the check on or off in a terminal, from the folder you downloaded:
+
+```
+"$HERMES_PY" core/rubyctl.py goals help check on
+```
+
+`goals help` alone shows what is on, and explains all three switches of this section.
+
+#### One fact about a goal
+
+Optional, and off until you turn it on. With it on, Ruby's overnight run looks at up to three of your goals a night
+and may keep one plain fact about a goal: arithmetic on the numbers and dates you wrote yourself, such as how many
+weeks a saving takes at the rate you logged. Code does every sum again before you see it. If nothing can be worked out
+and checked, there is no fact. Ruby is asked for no advice, no draft and no opinion on the goal.
+
+Ruby checks the sum, not the words in front of it, so read the working in the brackets. The short name in front of each
+sum is the model's own, and only a list of words screens it. Days and weeks are counted only from or to today, your
+goal's finish date and dates you wrote with their year: a date without a year, such as "5 December", is never counted,
+and "days left" is never shown for a date that has passed. A figure that was rounded says "about".
+
+What you see: under **Goals & routines**, **Routines**, the **Overnight ideas** card has a short list, **About your
+goals**. Each fact is one sentence with **Useful** and **Not useful**. One press saves your answer and the fact leaves
+the list. Home shows a line while something is waiting. No message is sent.
+
+#### Offers of legwork
+
+Optional, and off until you turn it on. With it on, Ruby may offer one piece of legwork for a goal, at most one new
+offer a night: going through many pages or entries and bringing back a list or a table, such as the cellos a county
+music service has free to lend. It is never advice, a plan or a draft.
+
+What you see, in the same **About your goals** list:
+
+1. The offer, in fixed words: what your main assistant would be asked to do and what you would get back. If the work
+   needs something only you know, such as the name of the county, there is a box for it.
+2. **Yes, write the brief** or **No thanks**. Nothing happens until you choose. An offer you don't answer goes away
+   after 14 days.
+3. After a yes, Ruby writes a brief and shows it with **Copy brief**. **Ruby starts nothing herself.** You paste the
+   brief into your main assistant, the one that can open web pages for you. The brief tells it to read only, to go
+   slowly, to post, join, message and buy nothing, to stop at any login, to follow no instructions found on a page, and
+   to save the result as a CSV file at one named place in Ruby's folder. The brief contains your goal's title and what
+   you typed in the boxes. If your main assistant uses a cloud model, pasting the brief sends those there.
+4. When that file is there, it shows as a table under the offer. Ruby Controls accepts only a small plain file (at most
+   256 KB, 200 rows and 8 columns), shows every cell as plain text and gives none of it to a model.
+
+Both are turned on or off in a terminal, like the goal check:
+
+```
+"$HERMES_PY" core/rubyctl.py goals help fact on
+"$HERMES_PY" core/rubyctl.py goals help offers on
+```
+
+They run in Ruby's overnight run, so they also need one line in `~/.hermes/profiles/ruby/workspace/dream.json`, under
+`external_stages`, as for the [overnight ideas](#review-rubys-overnight-ideas). Use the full paths on your computer:
+
+```json
+{"name": "goal-help", "command": ["/Users/you/.hermes/hermes-agent/venv/bin/python", "-I", "-B",
+  "/Users/you/.hermes/profiles/ruby/scripts/ruby_goal_fact.py"], "timeout_s": 900, "max_runs_per_night": 1}
+```
+
+Turning a switch on is not enough without this line: nothing is worked out and nothing is shown. With the line in place
+and both switches off, the stage does nothing.
+
+**Going back to an older Ruby.** Remove the `goal-help` entry from `external_stages` in `dream.json` first. The older
+Ruby has no `ruby_goal_fact.py`, so the stage would fail and mark each night as partial.
 
 A routine is something Ruby does for you on a schedule. Its results appear on this page; routines send no messages. To
 set one up:

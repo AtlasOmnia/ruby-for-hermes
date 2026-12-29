@@ -41,6 +41,8 @@ Run with Hermes' own Python so the supported cron store API (file-locked, same a
                  |complete|delete [options as ruby_goals.py] | import [--apply]   (Goals Slice 1; P0 import dry run by
                  default) [--json] [--data-dir DIR]
   ~/.hermes/hermes-agent/venv/bin/python rubyctl.py goals on|off   (let goals be added and changed; off keeps them readable)
+  ~/.hermes/hermes-agent/venv/bin/python rubyctl.py goals help [status] | check|fact|offers on|off   (goal help: three
+                 optional additions, all off until turned on; `goals help` alone shows which are on)
   ~/.hermes/hermes-agent/venv/bin/python rubyctl.py notes status|on|off   (whether Ruby's check-ins and daily messages use
                  the "What Ruby should bring up" notes). A brand-new install starts with both on; upgrade changes neither
 
@@ -291,6 +293,8 @@ def sources() -> dict[str, Path]:
            "ruby_handling.py": REPO / "ruby_handling.py",  # tick focus: handling markers (Ruby's chat agent)
            "ruby_goals.py": REPO / "ruby_goals.py",  # Goals Slice 1: the chat agent's goal entry
            "ruby_controls_goals.py": REPO / "ruby_controls_goals.py",  # Controls v5: Goals/Ideas/Steering bridge
+           "ruby_goal_check.py": REPO / "ruby_goal_check.py",  # goal help: the goal check at entry (Controls route only)
+           "ruby_goal_fact.py": REPO / "ruby_goal_fact.py",  # goal help: one fact and offers (dream external stage)
            "ruby_ideas_run.py": REPO / "ruby_ideas_run.py",  # Ideas engine v1: fixed no-agent routine runner
            "ruby_anticipate.py": REPO / "ruby_anticipate.py",  # P1: anticipation pass (dream external stage, log only)
            "ruby_missions.py": REPO / "ruby_missions.py",  # Beta 5: fixed entry of the optional mission job
@@ -3526,6 +3530,72 @@ def _guidance_cmd(data: Path, kind: str, verb: str, as_json: bool) -> int:
     return 0 if code is None else 2
 
 
+GOAL_HELP_SAYS = {
+    "check": "when you type or rename a goal in Ruby Controls, Ruby reads it once and may suggest a clearer wording "
+             "or ask up to two questions. When the model is busy this can take up to a minute, and the goal is then "
+             "saved as you typed it",
+    "fact": "on the overnight run, at most one plain fact about a goal (arithmetic on your own numbers and dates), "
+            "shown in Ruby Controls under Overnight ideas. Ruby checks the sum, not the words in front of it, so read "
+            "the working in the brackets",
+    "offers": "on the overnight run, Ruby may offer one piece of legwork for a goal, shown in Ruby Controls; on your "
+              "yes she writes a brief for you to paste into your main assistant, and starts nothing herself. The brief "
+              "holds the goal's title and what you typed, so pasting it into an assistant that uses a cloud model "
+              "sends those there",
+}
+# Said whenever fact or offers is turned on, and by ``goals help`` alone: the switch is not all it takes.
+GOAL_HELP_STAGE = ("fact and offers also need the overnight stage line in dream.json: copy the goal-help entry of "
+                   "core/config/dream.example.json into external_stages with your own full paths (docs/USER-GUIDE.md, "
+                   "\"Offers of legwork\"). Without that line nothing is worked out and nothing is shown.")
+GOAL_HELP_MORE = (
+    "Turn one on or off: rubyctl.py goals help check|fact|offers on|off. All three are off until you turn them on.",
+    GOAL_HELP_STAGE,
+    "Goal help needs a local model route (router.json). On a Hermes model route every request is refused, so nothing "
+    "is ever shown.",
+    "Going back to an older Ruby: remove the goal-help line from dream.json first. The older Ruby has no "
+    "ruby_goal_fact.py, and the missing script would mark each night partial.",
+)
+
+
+def _goal_help_cmd(data: Path, args: list[str], as_json: bool) -> int:
+    """``goals help [status]`` and ``goals help check|fact|offers on|off``: the one settings file
+    ``controls/goal_help.json`` (``ruby.goal_help``), nothing else. Absent or invalid = all off."""
+    from ruby import controls, goal_help, store
+    usage = "usage: rubyctl.py goals help [status] | check|fact|offers on|off [--json] [--data-dir DIR]"
+    setting = len(args) == 2 and args[0] in goal_help.KEYS and args[1] in goal_help.MODES
+    if not setting and args not in ([], ["status"]):
+        print(usage)
+        return 2
+    code = None
+    if not (data / "manifest.json").is_file():
+        code = "not_installed"
+    elif setting:
+        try:
+            store._private(data)
+            goal_help.save(data, args[0], args[1] == "on")
+        except controls.ControlsError as exc:
+            code = exc.code
+        except OSError:
+            code = "write_failed"
+    if code is not None:
+        print(json.dumps({"ok": False, "code": code}, sort_keys=True) if as_json else f"REFUSED: {code}")
+        return 2
+    state = goal_help.load(data)
+    if as_json:
+        print(json.dumps({"ok": True, "goal_help": state}, sort_keys=True))
+        return 0
+    print("Goal help: " + ", ".join(f"{k} {'on' if state[k] else 'off'}" for k in goal_help.KEYS))
+    if setting:
+        print(f"{args[0]} is {args[1]}: {GOAL_HELP_SAYS[args[0]]}." if args[1] == "on"
+              else f"{args[0]} is off.")
+        if args[1] == "on" and args[0] in ("fact", "offers"):
+            print(GOAL_HELP_STAGE)
+    else:   # ``goals help`` alone explains all three switches
+        for k in goal_help.KEYS:
+            print(f"  {k} ({'on' if state[k] else 'off'}): {GOAL_HELP_SAYS[k]}.")
+        print("\n".join(GOAL_HELP_MORE))
+    return 0
+
+
 def goals_cmd(argv: list[str], kind: str = "goals") -> int:
     """Goals Slice 1 for the operator: the same verbs as ``ruby_goals.py`` (actor ``controls``: the human, so every
     write is ``told``) plus ``import [--apply]`` of P0 goal folders (dry run by default). Never creates or migrates the
@@ -3556,6 +3626,8 @@ def goals_cmd(argv: list[str], kind: str = "goals") -> int:
     data = Path(opts["--data-dir"]).expanduser() if opts["--data-dir"] else paths(home)["data"]
     if len(rest) == 1 and rest[0] in (("on", "off") if kind == "goals" else ("status", "on", "off")):
         return _guidance_cmd(data, kind, rest[0], as_json)
+    if kind == "goals" and rest[:1] == ["help"]:   # goal help: its own switch file; no goal verb is named "help"
+        return _goal_help_cmd(data, rest[1:], as_json)
     if kind == "notes":
         print("usage: rubyctl.py notes status|on|off [--json] [--data-dir DIR]")
         return 2
