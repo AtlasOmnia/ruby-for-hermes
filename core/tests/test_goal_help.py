@@ -92,9 +92,14 @@ def test_rubyctl_switch_and_status_line(tmp_path, capsys):
     assert "clearer wording" in lines[1] and "one plain fact" in lines[2] and "starts nothing herself" in lines[3]
     assert "up to a minute" in lines[1] and "saved as you typed it" in lines[1]
     assert "Ruby checks the sum, not the words in front of it, so read the working in the brackets." in lines[2]
-    assert "the goal's title and what you typed" in lines[3] and "cloud model" in lines[3]
+    # everything a brief holds is named, not only the title: the model-written task and the result path are in it too
+    assert ("the goal's title, the task, the column names and the box labels in Ruby's words (which can repeat details "
+            "you wrote under that goal)") in lines[3]
+    assert "what you typed" in lines[3] and "your computer user name" in lines[3]
+    assert "cloud model sends all of that there" in lines[3]
     assert "goals help check|fact|offers on|off" in lines[4]
     assert "overnight stage line in dream.json" in lines[5] and "core/config/dream.example.json" in lines[5]
+    assert "one goal-help entry in external_stages" in lines[5] and "If there is none yet, copy it" in lines[5]   # never a second
     assert "local model route" in lines[6] and "Hermes model route" in lines[6]
     assert "older Ruby" in lines[7] and "remove the goal-help line from dream.json" in lines[7] and len(lines) == 8
     assert ctl(tmp_path, "status", capsys=capsys)[1] == out

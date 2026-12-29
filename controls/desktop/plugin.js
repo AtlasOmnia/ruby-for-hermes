@@ -5517,7 +5517,7 @@ function GoalNotes({ about, locked = false }) {
         e('div', { className: 'rc-row' },
           e('button', { type: 'button', 'data-rc': 'goal-brief-copy', onClick: async () => { const ok = await about.copy(brief); if (live.current) setCopied({ id: o.id, ok }) } }, 'Copy brief'),
           copied && copied.id === o.id ? e('span', { role: 'status' }, copied.ok ? 'Copied.' : 'Couldn\u2019t copy it. Select the text in the box and copy it yourself.') : null),
-        e('p', null, 'Paste this brief into your main assistant. Ruby starts nothing herself; when the result file is in, it shows here as a table. The brief holds your goal\u2019s title and what you typed, so an assistant that uses a cloud model sends those there.')) : null,
+        e('p', null, 'Paste this brief into your main assistant. Ruby starts nothing herself; when the result file is in, it shows here as a table. The brief holds your goal\u2019s title, the task, the column names and the box labels in Ruby\u2019s words (which can repeat details you wrote under that goal), what you typed and a folder path that usually includes your computer user name. An assistant that uses a cloud model sends all of that there, so read it before you paste it.')) : null,
       tb && tb.table ? e('div', { className: 'rc-cq-scroll rc-goal-result', 'data-rc': 'goal-result' }, e('table', { className: 'rc-table' },
         e('thead', null, e('tr', null, ...tb.table.columns.map((c, i) => e('th', { key: String(i), scope: 'col' }, c)))),
         e('tbody', null, ...tb.table.rows.map((row, i) => e('tr', { key: String(i) }, ...row.map((c, j) => e('td', { key: String(j) }, c)))))),

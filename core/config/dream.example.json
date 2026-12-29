@@ -1,6 +1,6 @@
 {
   "schema": "ruby-dream/v1",
-  "_comment": "Optional. Every key has a built-in default; with no dream.json the dream cycle runs with exactly these values and no external stages. Copy to the data dir as dream.json only to change something. The goal-help stage is Ruby's optional goal help (one plain fact about a goal, offers of legwork): it does nothing until `rubyctl goals help fact on` or `offers on`. Put your own full paths in it, or remove the entry. Going back to an older Ruby: remove the goal-help entry from external_stages first, because the older Ruby has no ruby_goal_fact.py and the missing script would mark each night partial.",
+  "_comment": "Optional. Every key has a built-in default; with no dream.json the dream cycle runs with exactly these values and no external stages. Copy to the data dir as dream.json only to change something. The goal-help stage is Ruby's optional goal help (one plain fact about a goal, offers of legwork): it does nothing until `rubyctl goals help fact on` or `offers on`. Put your own full paths in it, or remove the entry: left as it is, the made-up paths fail and mark each night partial. Going back to an older Ruby: remove the goal-help entry from external_stages first, because the older Ruby has no ruby_goal_fact.py and the missing script would mark each night partial.",
   "enabled": true,
   "window": {"start": "23:30", "end": "07:00"},
   "start_wait_s": 1500,

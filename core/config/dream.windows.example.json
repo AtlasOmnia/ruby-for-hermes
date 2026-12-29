@@ -1,6 +1,6 @@
 {
   "schema": "ruby-dream/v1",
-  "_comment": "Windows copy of dream.example.json: identical except that an external stage command must start with a drive-absolute path (C:\\...), not a POSIX one such as /usr/bin/env. Optional. Every key has a built-in default; with no dream.json the dream cycle runs with exactly these values and no external stages. Copy to the data dir as dream.json only to change something. The goal-help stage is Ruby's optional goal help: it does nothing until `rubyctl goals help fact on` or `offers on`. Put your own full paths in it, or remove the entry. Going back to an older Ruby: remove the goal-help entry first, or the missing script would mark each night partial.",
+  "_comment": "Windows copy of dream.example.json: identical except that an external stage command must start with a drive-absolute path (C:\\...), not a POSIX one such as /usr/bin/env. Optional. Every key has a built-in default; with no dream.json the dream cycle runs with exactly these values and no external stages. Copy to the data dir as dream.json only to change something. The goal-help stage is Ruby's optional goal help: it does nothing until `rubyctl goals help fact on` or `offers on`. Put your own full paths in it, or remove the entry: left as it is, the made-up paths fail and mark each night partial. Going back to an older Ruby: remove the goal-help entry first, or the missing script would mark each night partial.",
   "enabled": true,
   "window": {"start": "23:30", "end": "07:00"},
   "start_wait_s": 1500,

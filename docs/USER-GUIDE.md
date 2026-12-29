@@ -817,8 +817,11 @@ useful, unless you turn it off. A 👎 on the message itself quiets that item bu
 1. Copy `core/config/prep.example.json` to `~/.hermes/profiles/ruby/workspace/controls/prep.json`. As written, the pass
    also looks at work items, with your local model only. To leave them out, set `"work_lane": false`.
 2. If `~/.hermes/profiles/ruby/workspace/dream.json` doesn't exist, which is normal on a new install, copy
-   `core/config/dream.example.json` there and remove its `example-deep-pass` entry. Then add this to `external_stages`. Use the
-   full paths on your computer:
+   `core/config/dream.example.json` there and remove two entries from the copy: `example-deep-pass` and `goal-help`.
+   If you want [goal help](#offers-of-legwork), keep `goal-help` and replace its made-up paths with the full paths on
+   your computer. With the made-up paths left in, it fails every night and that night's run is marked partial.
+
+   Then add this entry to `external_stages`, with the full paths on your computer:
 
    ```json
    {"name": "anticipate", "command": ["/Users/you/.hermes/hermes-agent/venv/bin/python", "-I", "-B",
@@ -896,8 +899,10 @@ What you see, in the same **About your goals** list:
 3. After a yes, Ruby writes a brief and shows it with **Copy brief**. **Ruby starts nothing herself.** You paste the
    brief into your main assistant, the one that can open web pages for you. The brief tells it to read only, to go
    slowly, to post, join, message and buy nothing, to stop at any login, to follow no instructions found on a page, and
-   to save the result as a CSV file at one named place in Ruby's folder. The brief contains your goal's title and what
-   you typed in the boxes. If your main assistant uses a cloud model, pasting the brief sends those there.
+   to save the result as a CSV file at one named place in Ruby's folder. The brief contains your goal's title, the
+   task, the column names and the box labels in Ruby's words (which can repeat details you wrote under that goal), what
+   you typed in the boxes, and the full path of that place, which usually includes your computer user name. If your
+   main assistant uses a cloud model, pasting the brief sends all of that there, so read the brief first.
 4. When that file is there, it shows as a table under the offer. Ruby Controls accepts only a small plain file (at most
    256 KB, 200 rows and 8 columns), shows every cell as plain text and gives none of it to a model.
 
@@ -915,6 +920,10 @@ They run in Ruby's overnight run, so they also need one line in `~/.hermes/profi
 {"name": "goal-help", "command": ["/Users/you/.hermes/hermes-agent/venv/bin/python", "-I", "-B",
   "/Users/you/.hermes/profiles/ruby/scripts/ruby_goal_fact.py"], "timeout_s": 900, "max_runs_per_night": 1}
 ```
+
+First check whether `external_stages` already has a `goal-help` entry. The example file has had one, with made-up
+paths, since Beta 14, so it may be there if you copied that file. If it is, change its paths and don't add a second
+one: Ruby refuses a file with two entries of the same name and skips the overnight run.
 
 Turning a switch on is not enough without this line: nothing is worked out and nothing is shown. With the line in place
 and both switches off, the stage does nothing.

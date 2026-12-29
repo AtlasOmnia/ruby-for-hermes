@@ -198,6 +198,9 @@ test('an offer row: one box per need, the yes waits for them, then preview and a
   assert.equal(hook(done, 'goal-brief').querySelector('textarea').readOnly, true)
   assert.equal(done.querySelectorAll('b').length, 0, 'the brief is text')
   assert.match(hook(done, 'goal-brief').textContent, /Paste this brief into your main assistant\. Ruby starts nothing herself/)
+  // everything the brief holds is named, not only the title: the model-written task and the result path are in it too
+  assert.match(hook(done, 'goal-brief').textContent, /The brief holds your goal\u2019s title, the task, the column names and the box labels in Ruby\u2019s words \(which can repeat details you wrote under that goal\), what you typed and a folder path that usually includes your computer user name\./)
+  assert.match(hook(done, 'goal-brief').textContent, /sends all of that there, so read it before you paste it\./)
   assert.ok(!hook(done, 'goal-offer-yes') && !hook(done, 'goal-offer-no') && !done.querySelector('input'))
   assert.deepEqual(ctx.box.copied, [])
   await click(hook(done, 'goal-brief-copy'))

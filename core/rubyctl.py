@@ -3539,13 +3539,15 @@ GOAL_HELP_SAYS = {
             "the working in the brackets",
     "offers": "on the overnight run, Ruby may offer one piece of legwork for a goal, shown in Ruby Controls; on your "
               "yes she writes a brief for you to paste into your main assistant, and starts nothing herself. The brief "
-              "holds the goal's title and what you typed, so pasting it into an assistant that uses a cloud model "
-              "sends those there",
+              "holds the goal's title, the task, the column names and the box labels in Ruby's words (which can repeat "
+              "details you wrote under that goal), what you typed and a folder path that usually includes your computer "
+              "user name, so pasting it into an assistant that uses a cloud model sends all of that there",
 }
 # Said whenever fact or offers is turned on, and by ``goals help`` alone: the switch is not all it takes.
-GOAL_HELP_STAGE = ("fact and offers also need the overnight stage line in dream.json: copy the goal-help entry of "
-                   "core/config/dream.example.json into external_stages with your own full paths (docs/USER-GUIDE.md, "
-                   "\"Offers of legwork\"). Without that line nothing is worked out and nothing is shown.")
+GOAL_HELP_STAGE = ("fact and offers also need the overnight stage line in dream.json: one goal-help entry in "
+                   "external_stages, with your own full paths. If there is none yet, copy it from "
+                   "core/config/dream.example.json (docs/USER-GUIDE.md, \"Offers of legwork\"). Without that line "
+                   "nothing is worked out and nothing is shown.")
 GOAL_HELP_MORE = (
     "Turn one on or off: rubyctl.py goals help check|fact|offers on|off. All three are off until you turn them on.",
     GOAL_HELP_STAGE,

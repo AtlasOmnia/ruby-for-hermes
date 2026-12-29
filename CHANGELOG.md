@@ -14,8 +14,9 @@ Use Ruby and the feedback plugin 0.24.0 with Controls 0.14.0. [Update instructio
   - A fact counts only from or to today, your goal’s finish date and dates you wrote with their year. A date without a year is never counted.
   - The goal check can take up to a minute when the model is busy. The goal is then saved as you typed it, also if you leave the page meanwhile.
   - Goal help needs a local model route. On a Hermes model route every request is refused, so nothing is shown.
-  - The brief contains your goal’s title and what you typed. If you paste it into an assistant that uses a cloud model, those are sent there.
+  - The brief contains your goal’s title, the task, the column names and the box labels in Ruby’s words (which can repeat details you wrote under that goal), what you typed, and a folder path that usually includes your computer user name. If you paste it into an assistant that uses a cloud model, all of that is sent there, so read the brief first.
   - Going back to an older Ruby: remove the goal-help line from `dream.json` first, or the missing script marks each night partial.
+- Corrected on 29 December 2026, wording only: the guide, this list, `rubyctl goals help` and Ruby Controls first named only your goal’s title and what you typed as the contents of a brief. The guide now also says what a new install should do with the `goal-help` entry in the example `dream.json`, and the example files say what happens if it is left as it is. `rubyctl goals help` now says to add that entry only if there is none yet. Nothing Ruby does has changed, and the version numbers stay the same.
 
 ## Beta 13 source preview — replies and commitments
 
