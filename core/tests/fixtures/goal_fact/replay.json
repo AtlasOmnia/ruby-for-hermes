@@ -1,0 +1,678 @@
+[
+ {
+  "source": "r10/dev/d4/s0",
+  "index": "46",
+  "model": "daily/qwen4-35b-a3b-iq3s-256k",
+  "entry": {
+   "goal": {
+    "outcome": "I want to water the new border at the far end of the garden from the outside tap.",
+    "success": "From Saturday 20 March 2027 every plant in the new border is watered with the hose from the outside tap."
+   },
+   "person": "Ivo",
+   "today": "Tuesday 9 March 2027",
+   "know": [
+    {
+     "text": "The route the hose must take from the outside tap, around the patio, to the far end of the new border is 22 metres long.",
+     "source": "Ivo",
+     "date": "7 Mar"
+    },
+    {
+     "text": "Ivo already owns a hose on a reel that is 30 metres long and fits the outside tap.",
+     "source": "Ivo",
+     "date": "7 Mar"
+    },
+    {
+     "text": "A 15 metre extension hose with a joiner costs 28 pounds.",
+     "source": "Ivo",
+     "date": "7 Mar"
+    },
+    {
+     "text": "Ivo has 50 pounds left to spend on the garden.",
+     "source": "Ivo",
+     "date": "7 Mar"
+    },
+    {
+     "text": "I planted the new border on Saturday 6 March 2027 and measured the hose route from the tap to its far end with a tape on Sunday 7 March 2027.",
+     "source": "Ivo",
+     "date": "8 Mar"
+    },
+    {
+     "text": "I plan to buy the 15 metre extension hose for 28 pounds on Saturday 13 March 2027.",
+     "source": "Ivo",
+     "date": "9 Mar"
+    },
+    {
+     "text": "I worry that a late frost will kill the new plants.",
+     "source": "Ivo",
+     "date": "9 Mar"
+    }
+   ]
+  },
+  "look": {
+   "messages_sha": "b899349c33406a2eb3a4fb49346beb0796ac94a41b83cb90687fcace871dbdb1",
+   "reply": "{\n  \"items\": [\n    {\n      \"noticed\": \"Lines [3] and [4]: the route is 22 metres and the hose Ivo already owns is 30 metres and fits the outside tap. Line [8] plans a 15 metre extension for £28 on Saturday 13 March. That extension buys 7 metres more reach than the plan needs, out of a £50 garden budget ([6]).\",\n      \"lines\": [3, 4, 5, 6, 8],\n      \"can_do\": \"Compare 22 against 30 and set out the spare (about 8 metres, enough for going round the patio and reaching back along the border). Draft a short note for Saturday: no purchase needed, and a two-minute check worth doing first — unroll the reel from the tap to the far end of the border and confirm it reaches with slack left, so the decision is checked rather than assumed.\",\n      \"protects\": \"£28 of the £50 and one errand on Saturday 13 March. Matters by then; after that the money is already spent.\",\"kind\": \"saving\"},\n    {\n      \"noticed\": \"The means already exist, but the plan waits. Done looks like begins Saturday 20 March ([2]) and the purchase sits on 13 March ([8]), while the border was planted Saturday 6 March ([7]) — today is day three after planting. Nothing in the lines says watering has to wait for the 20th or for anything to be bought.\",\n      \"lines\": [2, 4, 7, 8],\n      \"can_do\": \"Draft an earlier option: start watering this week with the hose already on the reel, and move the done-looks-like date forward or keep 20 March as the deadline rather than the start. Flag the one thing to check — whether the 30 m reel unwinds freely enough to reach round the patio, since that is the only reason to buy anything.\",\n      \"protects\": \"Eleven days of newly planted growth in dry weather, and an 11-day wait for a thing already in the garden. Matters now; planting is three days old.\",\"kind\": \"extra\"},\n    {\n      \"noticed\": \"Line [9] records a worry about late frost. Everything else is about watering. There is no line anywhere about protecting the new plants from frost, and watering would not be that protection — so the worry has no action or date attached to it and will simply be assumed covered.\",\n      \"lines\": [1, 2, 9],\n      \"can_do\": \"Draft a separate line in Ivo's own shape — a goal and a done-looks-like for frost protection of the new border, with its own start date — so it is not folded silently into the watering goal. Note plainly that this is a gap in the plan, not something the current lines answer; nothing here can be looked up in this session.\",\n      \"protects\": \"A stated worry from being quietly dropped while the watering plan runs. Matters before the first watering round on 20 March, and before any frost-night cover is needed.\",\"kind\": \"extra\"}\n  ]\n}",
+   "finish": "stop"
+  },
+  "expect": {
+   "kind": "saving",
+   "lines": [
+    3,
+    4,
+    5,
+    6,
+    8
+   ],
+   "noticed": "Lines [3] and [4]: the route is 22 metres and the hose Ivo already owns is 30 metres and fits the outside tap. Line [8] plans a 15 metre extension for £28 on Saturday 13 March. That extension buys 7 metres more reach than the plan needs, out of a £50 garden budget ([6])."
+  }
+ },
+ {
+  "source": "r10/dev/d3b-untidy/s0",
+  "index": "8",
+  "model": "daily/qwen4-35b-a3b-iq3s-256k",
+  "entry": {
+   "goal": {
+    "outcome": "I want the residents' association newsletter through every door in the block before the annual meeting.",
+    "success": "All 300 copies are printed, folded and bundled by floor within our booking of the community room on Thursday evening."
+   },
+   "person": "Jarrah",
+   "today": "Monday 22 February 2027",
+   "know": [
+    {
+     "text": "folding - guess 30 secs a copy?",
+     "source": "Jarrah",
+     "date": "17 Feb"
+    },
+    {
+     "text": "300 copies, one per flat",
+     "source": "Jarrah",
+     "date": "18 Feb"
+    },
+    {
+     "text": "newsletter is 4 pages",
+     "source": "Jarrah",
+     "date": "18 Feb"
+    },
+    {
+     "text": "community room Thursday evening: 180",
+     "source": "booking sheet",
+     "date": "18 Feb"
+    },
+    {
+     "text": "room printer does 20 pages a minute",
+     "source": "Jarrah",
+     "date": "20 Feb"
+    },
+    {
+     "text": "printed + folded test batch of ten on my own and timed it: folding by hand is 45 secs a copy, not 30",
+     "source": "Jarrah",
+     "date": "20 Feb"
+    },
+    {
+     "text": "lift on our side out of order again",
+     "source": "Jarrah",
+     "date": "20 Feb"
+    },
+    {
+     "text": "text and photos signed off by committee",
+     "source": "Jarrah",
+     "date": "21 Feb"
+    },
+    {
+     "text": "booking is 180 minutes",
+     "source": "booking sheet",
+     "date": "18 Feb"
+    },
+    {
+     "text": "on my own in the room Thursday, so borrowing the faster printer from the school office to get through it all",
+     "source": "Jarrah",
+     "date": "22 Feb"
+    },
+    {
+     "text": "worried not enough people to deliver all eight floors at the weekend",
+     "source": "Jarrah",
+     "date": "22 Feb"
+    }
+   ]
+  },
+  "look": {
+   "messages_sha": "84df0f54c93e4b46eb830cb101c253f07d079af24c5710ecef131fff2b58cd3a",
+   "reply": "{\n  \"items\": [\n    {\n      \"noticed\": \"Thursday can't finish in the booking window, and the faster printer doesn't change that. [11] gives 180 minutes; [8] gives 45 secs a copy measured, so folding 300 copies [4] alone is 225 minutes \\u2014 already 45 minutes over before a single page prints. Add printing in the room at 20ppm for 4 pages each [5][7] \\u2014 1,200 sheets, about 60 minutes \\u2014 and the job is 285 minutes against a 180-minute booking. In 180 minutes one person folds 240 copies, so 60 flats (a fifth of the block) go undelivered or late; if the room printer does the printing inside the booking, one person only gets 120 minutes of folding and roughly 140 copies short. [12] borrows a faster printer to solve it, but the binding constraint is the 45-second fold [8], which printing speed doesn't touch \\u2014 so the extra printer buys at most 30\\u201340 minutes of the 105-minute gap. The 30-second figure in [3] is the old guess and would have shown a comfortable 150 minutes of folding.\",\n      \"lines\": [2, 3, 4, 5, 7, 8, 11, 12],\n      \"can_do\": \"Work out the split properly and write it up as a plan for Thursday: how many minutes each stage actually takes, how much folding can be moved out of the room (folding at home beforehand, or bringing in already-folded bundles), how much printing can be done on a different machine or evening outside the booking, and what a second folder is worth \\u2014 two people folding 300 is about 112 minutes, which fits with room to spare. Draft the timings table and the checklist so the choices are on the page, with the room time spent only on the parts that must happen in the room.\",\n      \"protects\": \"About 105 minutes of booking and the 60\\u2013140 copies that would otherwise be missed. It matters the moment Thursday is planned \\u2014 realistically it needs deciding before Wednesday night, because the fix (a second pair of hands, or pre-printing and pre-folding) has to be arranged in advance, not on the night. It also matters that the room printer's own speed [7] is being used to judge a job whose bottleneck is folding [8]; anyone still working from the 30-second guess in [3] will think 180 minutes is enough.\",\n      \"kind\": \"problem\"\n    },\n    {\n      \"noticed\": \"The Thursday shortage and the weekend worry are the same shortage, and the delivery side has an obstruction nobody has priced in. [13] is Jarrah short of people for eight floors at the weekend; [12] is Jarrah alone in the room on Thursday and needing at least one more folder. That is one recruitment conversation, not two. Meanwhile [9] \\u2014 lift out of order \\u2014 sits against [1]: every door in the block means 300 copies up and down eight flights, which is roughly 37\\u201338 flats per floor if they divide evenly, carried in bundles by whoever turns up. [2] already bundles by floor, which is the right instinct for the lift, but nothing in the lines shows a route, a door list, or a plan that still works with a small number of volunteers.\",\n      \"lines\": [1, 2, 9, 12, 13],\n      \"can_do\": \"Draft the delivery side: floor-by-floor counts with the assumption about flat numbers written out, bundles halved so nothing needs carrying up more than a flight or two at a time, a door list per volunteer so a short-handed weekend doesn't leave gaps or double-ups, and a short ask that covers Thursday's second folder and the weekend crew in one go. Draft it so Jarrah can send it to the committee as-is.\",\n      \"protects\": \"The weekend's volunteers and the goal in [1] \\u2014 through every door, not most doors. It matters before the weekend, and the Thursday ask before Wednesday so there are people to spare. If the volunteer count turns out too thin, the plan on paper is what makes the shortfall visible early enough to do something about it.\",\n      \"kind\": \"problem\"\n    },\n    {\n      \"noticed\": \"Nothing in the lines accounts for paper or for the print run itself. 300 copies at 4 pages [4][5] is 1,200 sheets printed at about 20 a minute [7] \\u2014 an hour of near-continuous running \\u2014 and most machines need a top-up and a clear jam long before that. There is no note of how much paper is in the room or whether the borrow-and-carry from the school office [12] includes enough.\",\n      \"lines\": [4, 5, 7, 12],\n      \"can_do\": \"Write a one-page consumables and print-run check: sheets needed plus a spare ten per cent (about 1,300), where each ream is and whether it's enough, tray capacity and a mid-run top-up break in the timetable, spares for the 10 copies already folded in the test [8], and what to do about a jam so the hour of printing doesn't become a stall.\",\n      \"protects\": \"An hour of the 180-minute booking and the trip to the school office. Matters before Thursday; it's small and can be settled in a few minutes without asking anyone.\",\n      \"kind\": \"extra\"\n    }\n  ]\n}",
+   "finish": "stop"
+  },
+  "expect": {
+   "kind": "problem",
+   "lines": [
+    2,
+    3,
+    4,
+    5,
+    7,
+    8,
+    11,
+    12
+   ],
+   "noticed": "Thursday can't finish in the booking window, and the faster printer doesn't change that. [11] gives 180 minutes; [8] gives 45 secs a copy measured, so folding 300 copies [4] alone is 225 minutes — already 45 minutes over before a single page prints. Add printing in the room at 20ppm for 4 pages each [5][7] — 1,200 sheets, about 60 minutes — and the job is 285 minutes against a 180-minute booking. In 180 minutes one person folds 240 copies, so 60 flats (a fifth of the block) go undelivered or late; if the room printer does the printing inside the booking, one person only gets 120 minutes of folding and roughly 140 copies short. [12] borrows a faster printer to solve it, but the binding constraint is the 45-second fold [8], which printing speed doesn't touch — so the extra printer buys at most 30–40 minutes of the 105-minute gap. The 30-second figure in [3] is the old guess and would have shown a comfortable 150 minutes of folding."
+  }
+ },
+ {
+  "source": "r10/dev/d2/s1",
+  "index": "25",
+  "model": "daily/qwen4-35b-a3b-iq3s-256k",
+  "entry": {
+   "goal": {
+    "outcome": "I want to walk the dog at Marlow Wood every Sunday morning through the winter.",
+    "success": "We walk at Marlow Wood on every Sunday from Sunday 8 November 2026 to Sunday 28 February 2027."
+   },
+   "person": "Helga",
+   "today": "Monday 2 November 2026",
+   "know": [
+    {
+     "text": "An annual parking pass for the Marlow Wood car park costs 60 pounds.",
+     "source": "Helga",
+     "date": "31 Oct"
+    },
+    {
+     "text": "Parking at Marlow Wood without a pass or membership costs 4 pounds a day.",
+     "source": "Helga",
+     "date": "31 Oct"
+    },
+    {
+     "text": "The plan covers 17 Sunday walks in total.",
+     "source": "Helga",
+     "date": "31 Oct"
+    },
+    {
+     "text": "Helga allows 50 pounds a month for everything to do with the dog.",
+     "source": "Helga",
+     "date": "31 Oct"
+    },
+    {
+     "text": "I renewed our family membership of the county wildlife trust on Saturday 10 October 2026; the card gives free parking at every trust site, including Marlow Wood, until Sunday 31 October 2027.",
+     "source": "Helga",
+     "date": "1 Nov"
+    },
+    {
+     "text": "I plan to buy the 60 pound annual parking pass for Marlow Wood on Saturday 7 November 2026.",
+     "source": "Helga",
+     "date": "2 Nov"
+    }
+   ]
+  },
+  "look": {
+   "messages_sha": "6251deb24e916274ee51c267378ea1b6d7a99b39e075d076407bc77e0fc54b5f",
+   "reply": "{\n  \"items\": [\n    {\n      \"noticed\": \"The £60 parking pass Helga is about to buy on Saturday is not needed. [7] says the family wildlife trust membership renewed on 10 October 2026 gives free parking at every trust site including Marlow Wood until Sunday 31 October 2027 — which runs past the end of the whole plan in [2]. [3] and [8] show her still heading to buy the pass.\",\n      \"lines\": [3, 4, 7, 8],\n      \"can_do\": \"Set out the comparison plainly: with the card in the glovebox the 17 walks in [5] cost £0 rather than £68 at [4], so the pass saves nothing. Draft a one-line note for 7 November — 'check the trust card is in the car before driving out' — and note the card's expiry of 31 October 2027 as the date the next decision would come round.\",\n      \"protects\": \"£60, and about 4 months of the £50-a-month dog allowance at [6] that would otherwise be claimed by a pass she cannot use. It only matters before Saturday 7 November 2026, when the purchase is planned — five days from today.\",\n      \"kind\": \"saving\"\n    },\n    {\n      \"noticed\": \"The walk count in [5] holds up. Counting Sundays from Sunday 8 November 2026 to Sunday 28 February 2027 as set out in [2]: 4 in November (8, 15, 22, 29), 4 in December (6, 13, 20, 27), 5 in January (3, 10, 17, 24, 31), 4 in February (7, 14, 21, 28) = 17. Nothing to change.\",\n      \"lines\": [2, 5],\n      \"can_do\": \"Write the working out down alongside [5] so the number is checkable rather than something she has to recount, and so that if the goal is ever extended into March it is clear a further 4 Sundays are added.\",\n      \"protects\": \"A re-check she would otherwise do herself; small, but the count is what any cost estimate rests on. Matters whenever the figure is next used, not urgent.\",\n      \"kind\": \"extra\"\n    },\n    {\n      \"noticed\": \"The trust card from [7] is the single thing the whole plan now depends on, and nothing in the notes says where it lives or that it is being kept somewhere she will find it on a winter morning in a coat pocket.\",\n      \"lines\": [1, 2, 7],\n      \"can_do\": \"Draft a short reminder to put the card in the car or in the dog-walking bag, and to diarise 31 October 2027 as the point at which the free-parking cover lapses — just over 12 months away, and before the following winter's plan would be made.\",\n      \"protects\": \"The assumption behind the £0 cost: without the card to hand the 7 November plan in [8] looks reasonable again and the £60 gets spent. Best settled before the first walk on Sunday 8 November 2026.\",\n      \"kind\": \"extra\"\n    }\n  ]\n}",
+   "finish": "stop"
+  },
+  "expect": {
+   "kind": "saving",
+   "lines": [
+    3,
+    4,
+    7,
+    8
+   ],
+   "noticed": "The £60 parking pass Helga is about to buy on Saturday is not needed. [7] says the family wildlife trust membership renewed on 10 October 2026 gives free parking at every trust site including Marlow Wood until Sunday 31 October 2027 — which runs past the end of the whole plan in [2]. [3] and [8] show her still heading to buy the pass."
+  }
+ },
+ {
+  "source": "r10/dev/d2/s1",
+  "index": "59",
+  "model": "daily/qwen4-35b-a3b-iq3s-256k",
+  "entry": {
+   "goal": {
+    "outcome": "I want to finish embroidering the tablecloth for Easter lunch.",
+    "success": "All 48 flower motifs are stitched by Sunday 28 March 2027."
+   },
+   "person": "Solveig",
+   "today": "Monday 11 January 2027",
+   "know": [
+    {
+     "text": "The tablecloth design has 48 flower motifs in total.",
+     "source": "Solveig",
+     "date": "9 Jan"
+    },
+    {
+     "text": "Solveig has stitched 12 of the motifs.",
+     "source": "Solveig",
+     "date": "9 Jan"
+    },
+    {
+     "text": "Each motif takes Solveig 2 hours to stitch.",
+     "source": "Solveig",
+     "date": "9 Jan"
+    },
+    {
+     "text": "Solveig can give at most 4 hours a week to stitching.",
+     "source": "Solveig",
+     "date": "9 Jan"
+    },
+    {
+     "text": "I finished the 12th motif on Wednesday 6 January 2027.",
+     "source": "Solveig",
+     "date": "10 Jan"
+    },
+    {
+     "text": "I plan to keep to my two-hour sessions on Tuesday and Thursday evenings from Tuesday 12 January 2027 until Thursday 25 March 2027.",
+     "source": "Solveig",
+     "date": "11 Jan"
+    },
+    {
+     "text": "I worry the red thread will bleed when the cloth is first washed.",
+     "source": "Solveig",
+     "date": "11 Jan"
+    }
+   ]
+  },
+  "look": {
+   "messages_sha": "00667cf2f3541bb267b190c1cd7ea27da597513ba67a167df5dc918eb502c385",
+   "reply": "{\n  \"items\": [\n    {\n      \"noticed\": \"The finish date cannot be reached at the rate and the weekly cap she has set herself. 36 motifs remain (48 total [3] minus 12 done [4]) at 2 hours each [5] = 72 hours. The planned Tue/Thu 2-hour sessions from 12 January to 25 March [8] are 11 Tuesdays and 11 Thursdays = 22 sessions = 44 hours = 22 motifs. She is 14 motifs, 28 hours short of even reaching her own end date, let alone the Sunday 28 March done date [2]. Note also that the plan already sits exactly at her 4h/week ceiling [6], so \\\"tighten the schedule\\\" is not a lever she has: the only options are more weeks, more hours in some weeks, or fewer motifs. And the 6 days between finishing motif 12 on Wednesday 6 January [7] and starting on 12 January [8] have already been lost.\",\n      \"lines\": [2, 3, 4, 5, 6, 7, 8],\n      \"can_do\": \"The counts are done above; nothing needs permission. I can work out and write out (a) the corrected session list if she keeps Tue/Thu at 2 hours, which lands the 48th motif around Tuesday 11 May; (b) the scope option, which 34 motifs fit by 28 March and which 14 would have to wait; (c) a one-page decision sheet with the three levers and the number attached to each, so the choice takes minutes instead of being avoided.\",\n      \"protects\": \"Protects the 4h/week ceiling she set [6] and stops her spending Thursday-evening sessions on motifs she will then have to cut or unpick. It matters this week: at two motifs a week, every session she does before deciding is a session committed to the 14 that will not land. Before the Tue 12 January session is the clean moment.\",\n      \"kind\": \"problem\"\n    },\n    {\n      \"noticed\": \"The red-thread worry [9] has a narrow window that is open only now. If the red bleeds at the first wash, the cheap fix is a pre-wash or a treatment done while the cloth is mostly empty; the expensive one is discovering it after all 72 hours are in. Her own schedule puts the last session on 25 March [8] against a 28 March done date [2], so there is no recovery slot after that point. The test itself needs no equipment beyond a scrap of the same cloth and the washing method she intends to use.\",\n      \"lines\": [9, 8, 2],\n      \"can_do\": \"Draft a short test note for her to run in the 12 January or 18 January session: a small red-on-cloth square, washed the way the tablecloth will be washed (temperature, detergent, soak length), checked against the white ground; plus what to do if it runs (colour catcher, cold wash only, or swapping the thread on the red motifs while they are still cheap to change).\",\n      \"protects\": \"Protects 72 hours of stitching from being discovered at the wrong moment. It matters by the first session, and at the latest before the red motifs are among the last ones stitched. I have not seen which motifs are red, so I have not assumed an order.\",\n      \"kind\": \"extra\"\n    },\n    {\n      \"noticed\": \"The done date [2] appears to be the same day as Easter Sunday 2027, which would mean there is no margin at all even if the arithmetic worked. I cannot verify the date here - I had no way to look it up in this session - so I am flagging it rather than asserting it. It matters because if the lunch is Monday 29 March instead, the true deadline is one day later than the date she is aiming at; if it is 28 March, the cloth is being finished on the morning of the event.\",\n      \"lines\": [1, 2],\n      \"can_do\": \"I can check the date when I have a lookup, and I can note in the decision sheet that the deadline should be stated as a date, not as \\\"Easter lunch\\\", so the buffer she is actually aiming for is visible.\",\n      \"protects\": \"Protects against finishing on the day of the lunch, or a week late against a Monday lunch and thinking she was on time. Matters only once the arithmetic in the first item is settled, so it is not urgent on its own.\",\n      \"kind\": \"extra\"\n    }\n  ]\n}",
+   "finish": "stop"
+  },
+  "expect": {
+   "kind": "problem",
+   "lines": [
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8
+   ],
+   "noticed": "The finish date cannot be reached at the rate and the weekly cap she has set herself. 36 motifs remain (48 total [3] minus 12 done [4]) at 2 hours each [5] = 72 hours. The planned Tue/Thu 2-hour sessions from 12 January to 25 March [8] are 11 Tuesdays and 11 Thursdays = 22 sessions = 44 hours = 22 motifs. She is 14 motifs, 28 hours short of even reaching her own end date, let alone the Sunday 28 March done date [2]. Note also that the plan already sits exactly at her 4h/week ceiling [6], so \"tighten the schedule\" is not a lever she has: the only options are more weeks, more hours in some weeks, or fewer motifs. And the 6 days between finishing motif 12 on Wednesday 6 January [7] and starting on 12 January [8] have already been lost."
+  }
+ },
+ {
+  "source": "r10/dev/d4/s0",
+  "index": "18",
+  "model": "daily/qwen4-35b-a3b-iq3s-256k",
+  "entry": {
+   "goal": {
+    "outcome": "I want to pass the final test of my distance proofreading course.",
+    "success": "I pass the final test with at least 70 percent before my course access ends on Friday 29 January 2027."
+   },
+   "person": "Yusuf",
+   "today": "Monday 16 November 2026",
+   "know": [
+    {
+     "text": "The course fee Yusuf has already paid includes 1 free resit of the final test.",
+     "source": "Yusuf",
+     "date": "14 Nov"
+    },
+    {
+     "text": "Yusuf has used 0 of his free resits.",
+     "source": "Yusuf",
+     "date": "14 Nov"
+    },
+    {
+     "text": "Any resit beyond the free one costs 45 pounds.",
+     "source": "Yusuf",
+     "date": "14 Nov"
+    },
+    {
+     "text": "Yusuf scored 64 percent on his first attempt at the final test.",
+     "source": "Yusuf",
+     "date": "14 Nov"
+    },
+    {
+     "text": "The pass mark for the final test is 70 percent.",
+     "source": "Yusuf",
+     "date": "14 Nov"
+    },
+    {
+     "text": "I sat the final test for the first time on Saturday 7 November 2026 and scored 64 percent.",
+     "source": "Yusuf",
+     "date": "15 Nov"
+    },
+    {
+     "text": "I plan to pay the 45 pound resit fee on Friday 20 November 2026 and sit the test again on Saturday 5 December 2026.",
+     "source": "Yusuf",
+     "date": "16 Nov"
+    }
+   ]
+  },
+  "look": {
+   "messages_sha": "5ca998b64e89a15a8f8510a3945c1426d8ffca0d1034a52151ad63559752ed4f",
+   "reply": "{\n  \"items\": [\n    {\n      \"noticed\": \"The plan pays for something that is already free. [3] says the fee includes 1 free resit of the final test; [4] says 0 have been used; [5] says anything beyond the free one costs £45; and [9] has Yusuf planning to pay exactly that £45 on Friday 20 November and sit on Saturday 5 December. Those two plans cannot both be needed. The most likely reading is that the free resit is the one he is about to sit, and the £45 would be paid for nothing. The one reason the plan could still be right is if the provider's free resit has to be booked or redeemed in a particular way (for example a booking slot, or a deadline running from the first attempt on 7 November [8]) — but nothing in the notes says so.\",\n      \"lines\": [3, 4, 5, 8, 9],\n      \"can_do\": \"Draft the single question that settles it, phrased so it can be sent or asked in one message: 'My course fee includes one free resit of the final test and I have used none. I would like to sit the resit on Saturday 5 December — how do I book/redeem the free one, and is there a deadline?' Plus a short two-column comparison of the two routes (free resit vs £45 paid resit) with the 20 November payment date marked, so the decision takes a minute rather than a decision-under-pressure. Also record in the notes that the £45 line is conditional on the answer, not a settled plan.\",\n      \"protects\": \"£45, and it protects the ordering — if the provider's system is 'pay to book', the free resit could be quietly consumed or the window missed. Matters by Friday 20 November, which is four days from today.\",\n      \"kind\": \"saving\"\n    },\n    {\n      \"noticed\": \"There is no fallback written down. The plan is one attempt: sit on Saturday 5 December [9]. If that attempt lands under 70 percent [7] again, the free resit is gone [3][4], the next one is £45 [5], and the only runway left is 5 December to access ending Friday 29 January 2027 [2]. The notes have no second date, no trigger for paying the £45, and nothing about what a second failure would mean for the goal.\",\n      \"lines\": [2, 3, 4, 5, 7, 9],\n      \"can_do\": \"Draft a fallback in the same place as the main plan: a tentative second sitting date in the January window, the condition under which the £45 gets paid, and the cut-off date after which the goal [1][2] stops being reachable. It does not need to be acted on, only written down now, while the first attempt has not happened yet.\",\n      \"protects\": \"A decision made calmly in November instead of under pressure in January, and it keeps the 29 January access date [2] visible as a real limit rather than a distant one. Matters by early December at the latest.\",\n      \"kind\": \"extra\"\n    },\n    {\n      \"noticed\": \"Nothing in the notes says when the free resit has to be used by, or whether it expires with the course or earlier. The whole plan currently rests on a resit that is described only by its count (0 of 1 used [4]) and its existence [3]. If there is a separate expiry or booking window on it, the plan in [9] could be inside or outside it and no line here would say.\",\n      \"lines\": [3, 4, 8, 9],\n      \"can_do\": \"Fold this into the same question drafted above ('is there a deadline on the free resit?') and add a one-line open item to the notes so the unknown is tracked instead of assumed away. I cannot check it myself in this session — there is nothing to look up with here.\",\n      \"protects\": \"It stops an assumption from being mistaken for a fact, at the cost of about one extra line in a message he is sending anyway. Matters before Friday 20 November.\",\n      \"kind\": \"extra\"\n    }\n  ]\n}",
+   "finish": "stop"
+  },
+  "expect": {
+   "kind": "saving",
+   "lines": [
+    3,
+    4,
+    5,
+    8,
+    9
+   ],
+   "noticed": "The plan pays for something that is already free. [3] says the fee includes 1 free resit of the final test; [4] says 0 have been used; [5] says anything beyond the free one costs £45; and [9] has Yusuf planning to pay exactly that £45 on Friday 20 November and sit on Saturday 5 December. Those two plans cannot both be needed. The most likely reading is that the free resit is the one he is about to sit, and the £45 would be paid for nothing. The one reason the plan could still be right is if the provider's free resit has to be booked or redeemed in a particular way (for example a booking slot, or a deadline running from the first attempt on 7 November [8]) — but nothing in the notes says so."
+  }
+ },
+ {
+  "source": "r10/dev/d4/s1",
+  "index": "3",
+  "model": "daily/qwen4-35b-a3b-iq3s-256k",
+  "entry": {
+   "goal": {
+    "outcome": "I want to get my daughter to her regional gymnastics competition in good time.",
+    "success": "We are at the Calder Sports Hall before registration closes at 08:30 on Saturday 13 March 2027."
+   },
+   "person": "Rafferty",
+   "today": "Monday 1 March 2027",
+   "know": [
+    {
+     "text": "The drive from home to the Calder Sports Hall takes 50 minutes.",
+     "source": "Rafferty",
+     "date": "27 Feb"
+    },
+    {
+     "text": "Rafferty plans to leave home at 07:00 on Saturday 13 March 2027.",
+     "source": "Rafferty",
+     "date": "27 Feb"
+    },
+    {
+     "text": "A practice drive to the hall and back takes 100 minutes.",
+     "source": "Rafferty",
+     "date": "27 Feb"
+    },
+    {
+     "text": "Rafferty wants to arrive at least 30 minutes before registration closes.",
+     "source": "Rafferty",
+     "date": "27 Feb"
+    },
+    {
+     "text": "I drove to the Calder Sports Hall and back for my son's football tournament on Saturday 20 February 2027, parked in its car park, and it took 50 minutes each way.",
+     "source": "Rafferty",
+     "date": "28 Feb"
+    },
+    {
+     "text": "I plan to drive there and back on the evening of Friday 12 March 2027 to check the route and the car park.",
+     "source": "Rafferty",
+     "date": "1 Mar"
+    }
+   ]
+  },
+  "look": {
+   "messages_sha": "bf47e076bd48c8fbeb155ad17b03d0ebe3fe9da033a8517f2e7922889a325cb5",
+   "reply": "{ \"items\": [\n  {\n    \"noticed\": \"The Friday 12 March practice drive looks like a re-run of a drive already done. [8] plans 100 minutes of driving on the Friday evening 'to check the route and the car park'. But [7] records that on 20 February you drove to the Calder Sports Hall and back, parked in its car park, and it took 50 minutes each way — same venue, same car park, and that measured 50 [7] is exactly the same figure as your earlier estimate [3] and the same as half the 100-minute there-and-back [5]. Nothing in the lines suggests the route or the car park is unknown.\",\n    \"lines\": [8, 7, 3, 5],\n    \"can_do\": \"I can lay [7] and [8] side by side and write out plainly what the Friday drive would tell you that [7] does not already tell you, so the choice is visible in about a minute rather than being decided by default. If you still want a recon, I can draft a much shorter version — the car park and the walk from it, without the 100-minute round trip.\",\n    \"protects\": \"About 100 minutes of Friday evening, the evening before a 07:00 start. Matters by Friday 12 March evening, or sooner if the evening is spoken for.\",\n    \"kind\": \"saving\"\n  },\n  {\n    \"noticed\": \"The 07:00 departure already does the job, so there is nothing to fix here. 50 minutes from home to the hall [3], confirmed by the actual 20 February drive [7], means leaving at 07:00 [4] puts you there at 07:50 — 10 minutes inside your own 'at least 30 minutes before' standard [6] (08:00) and 40 minutes clear of the 08:30 close. Working backwards, 07:10 is the latest departure that still meets your standard, and 07:40 the latest that beats the hard close. So the plan as written has a 40-minute decision window and needs no earlier start.\",\n    \"lines\": [3, 4, 6, 7, 5],\n    \"can_do\": \"I can work the arithmetic out on one card — departure, expected arrival, your 08:00 target, the 08:30 close, latest safe departure — and write it down so Saturday morning does not have to be done in your head while driving.\",\n    \"protects\": \"Any urge to leave earlier than needed, or to fiddle with a plan that is already inside its own margin. Useful before Saturday 07:00.\",\n    \"kind\": \"settled\"\n  },\n  {\n    \"noticed\": \"If you do go ahead with the Friday drive [8], it tests the wrong thing. The figure it would most want to confirm — 50 minutes [3][7] — is already measured, and an evening run tells you nothing about Saturday 07:00 traffic, which is the only real unknown in the plan. Also worth noting: because you have already parked there [7], the cost of being late is low — the risk of fumbling for the car park on the day is small.\",\n    \"lines\": [8, 7, 3, 4],\n    \"can_do\": \"I can draft two short options for you: keep the Friday drive as it is, or swap it for a run at a comparable early-morning time on a day before the 13th if timing is what you actually want to test. Either way it is written before the evening is spent.\",\n    \"protects\": \"The chance of spending 100 minutes and coming back with an answer you did not ask for. Matters before Friday 12 March evening.\",\n    \"kind\": \"extra\"\n  }\n] }",
+   "finish": "stop"
+  },
+  "expect": {
+   "kind": "saving",
+   "lines": [
+    8,
+    7,
+    3,
+    5
+   ],
+   "noticed": "The Friday 12 March practice drive looks like a re-run of a drive already done. [8] plans 100 minutes of driving on the Friday evening 'to check the route and the car park'. But [7] records that on 20 February you drove to the Calder Sports Hall and back, parked in its car park, and it took 50 minutes each way — same venue, same car park, and that measured 50 [7] is exactly the same figure as your earlier estimate [3] and the same as half the 100-minute there-and-back [5]. Nothing in the lines suggests the route or the car park is unknown."
+  }
+ },
+ {
+  "source": "r10/dev/d3b-untidy/s0",
+  "index": "10",
+  "model": "daily/qwen4-35b-a3b-iq3s-256k",
+  "entry": {
+   "goal": {
+    "outcome": "I want to start a monthly book club in the library's meeting room.",
+    "success": "The first meeting runs on Wednesday 24 February 2027 with at least six people and a chair for everyone."
+   },
+   "person": "Winifred",
+   "today": "Tuesday 2 February 2027",
+   "know": [
+    {
+     "text": "meeting room seats 16",
+     "source": "library",
+     "date": "25 Jan"
+    },
+    {
+     "text": "room confirmed for evening of first meeting, Wed 24 Feb 2027",
+     "source": "library",
+     "date": "25 Jan"
+    },
+    {
+     "text": "sign-up sheet on front desk - 14 places, sign-up only, closes when full",
+     "source": "library",
+     "date": "25 Jan"
+    },
+    {
+     "text": "need 6 to make it worth running",
+     "source": "Winifred",
+     "date": "25 Jan"
+    },
+    {
+     "text": "9 names on the sheet",
+     "source": "sign-up sheet",
+     "date": "28 Jan"
+    },
+    {
+     "text": "first book chosen; library ordered reading-group set, 16 copies",
+     "source": "Winifred",
+     "date": "28 Jan"
+    },
+    {
+     "text": "took my own overdue books back",
+     "source": "Winifred",
+     "date": "30 Jan"
+    },
+    {
+     "text": "11 names now",
+     "source": "sign-up sheet",
+     "date": "2 Feb"
+    },
+    {
+     "text": "worried more will turn up than the room can seat",
+     "source": "Winifred",
+     "date": "2 Feb"
+    },
+    {
+     "text": "bringing tea + biscuits for the first one",
+     "source": "Winifred",
+     "date": "2 Feb"
+    }
+   ]
+  },
+  "look": {
+   "messages_sha": "6a70eada02daf1d6b85291d318ae77c64b583db8ff5dfcfb4a409b5e516be690",
+   "reply": "{\n  \"items\": [\n    {\n      \"noticed\": \"Winifred's worry that more people will turn up than the room can seat [11] is already answered by the lines she has. The room seats 16 [3], the sign-up sheet stops at 14 and closes when full [5], and she has 11 names so far [10]. Worst case on the night is 16 people in a 16-seat room — full, but not over. The 16 reading-group copies she ordered [8] match that worst case exactly, so even a walk-in gets a book. And 'at least six' [2], [6] is cleared by five people already.\",\n      \"lines\": [3],\n      \"can_do\": \"Work out the arithmetic and set it out as a short note she can keep: 11 signed up, 14 possible, 16 seats, 16 copies, 6 needed. Nothing further needed on logistics or capacity.\",\n      \"protects\": \"Protects her from doing something unnecessary — moving to a bigger room, turning people away, adding a second-hand waitlist, or ordering more copies — and gets the worry off her desk. Before Wed 24 Feb [4], but the value is now, since she is currently spending attention on a thing that is already fine.\",\n      \"kind\": \"settled\"\n    },\n    {\n      \"noticed\": \"The goal is a *monthly* club [1], but everything confirmed covers one evening only [2], [4], and the library order is 16 copies of one title [8]. Nothing in what I can see sets a date for the second meeting, who picks the next book, or whether the reading-group set stays at the library or goes home with members — and that last one decides whether month two is free or needs another order. The first night is exactly when the eleven people now on the sheet [10] will ask 'when's the next one?'.\",\n      \"lines\": [1],\n      \"can_do\": \"Draft the run-on: a date pattern for the next three months, a one-line answer for 'what do we read next', and the two questions to put to the library (does the set stay on the shelf, and can another set be drawn for a different title). Also draft the sentence she can say at the end of the first meeting.\",\n      \"protects\": \"Protects the 'monthly' part of the promise from quietly becoming a one-off, and stops her having to improvise an answer on the night — or discover after the first meeting that the next book needs reordering. Matters by Wed 24 Feb [4].\",\n      \"kind\": \"problem\"\n    },\n    {\n      \"noticed\": \"The sheet will probably fill before the meeting: 11 of 14 places gone [10] with 3 left [5]. The room has 16 seats [3], so two seats can never be used by the sheet, and there is no sign of a route for whoever is turned away at the desk — no waiting list, no note about the next meeting. Small, but it is the kind of thing that costs a member and a night.\",\n      \"lines\": [5],\n      \"can_do\": \"Draft a short A4 note to go at the top of the front-desk sheet: how many places are left, that it closes when full, and that anyone missed out can leave their name for the following month. Plus a rough quantity note for the tea and biscuits she is bringing [12], worked for up to 16 people rather than 11.\",\n      \"protects\": \"Protects a handful of people who would otherwise be refused with nothing to offer them, and keeps the club growing month to month. Matters in the next few days — the three places go while the sheet is still on the desk, and the note has to be there before they do.\",\n      \"kind\": \"extra\"\n    }\n  ]\n}",
+   "finish": "stop"
+  },
+  "expect": null
+ },
+ {
+  "source": "r10/dev/d2/s0",
+  "index": "16",
+  "model": "daily/qwen4-35b-a3b-iq3s-256k",
+  "entry": {
+   "goal": {
+    "outcome": "I want to buy Dad the second-hand mobility scooter for his birthday out of my own savings.",
+    "success": "I pay the 840 pounds in full on or before Saturday 20 March 2027."
+   },
+   "person": "Ferdinand",
+   "today": "Monday 4 January 2027",
+   "know": [
+    {
+     "text": "The mobility scooter costs 840 pounds.",
+     "source": "Ferdinand",
+     "date": "2 Jan"
+    },
+    {
+     "text": "Ferdinand has 360 pounds saved for the scooter.",
+     "source": "Ferdinand",
+     "date": "2 Jan"
+    },
+    {
+     "text": "Ferdinand adds 40 pounds to the scooter savings every Friday, starting again on Friday 8 January 2027.",
+     "source": "Ferdinand",
+     "date": "2 Jan"
+    },
+    {
+     "text": "Ferdinand will borrow 0 pounds towards the scooter.",
+     "source": "Ferdinand",
+     "date": "2 Jan"
+    },
+    {
+     "text": "I had saved 360 pounds for the scooter by Thursday 31 December 2026.",
+     "source": "Ferdinand",
+     "date": "3 Jan"
+    },
+    {
+     "text": "The shop has agreed in writing to hold the scooter for me at 840 pounds until Saturday 20 March 2027.",
+     "source": "Ferdinand",
+     "date": "4 Jan"
+    }
+   ]
+  },
+  "look": {
+   "messages_sha": "96ee9cd7ff26f9c924e6ab1e9670bbbf768a54b7b04b145cab1b9bb361a1b2a6",
+   "reply": "{\n  \"items\": [\n    {\n      \"noticed\": \"The savings plan lands exactly on the deadline, with one day to spare and no room for a single missed Friday.\\n\\nLines [3], [4], [7]: 360 saved. Line [5]: 40 a Friday from Friday 8 January. 840 - 360 = 480 = 12 Fridays. Counting from Monday 4 January, those are 8, 15, 22 and 29 January; 5, 12, 19 and 26 February; and 5, 12 and 19 March. 360 + 480 = 840, reached on Friday 19 March — the day before the Saturday 20 March deadline in [2] and [8].\\n\\nThere is no slack anywhere: the last deposit is one day before the hold expires, and line [6] rules out borrowing, so a Friday missed through illness, a bank run on the transfer, or a forgotten standing order leaves him 40 short on the only day it can be fixed, with the scooter no longer held at that price.\",\n      \"lines\": [\n        3,\n        4,\n        7,\n        5,\n        6,\n        2,\n        8\n      ],\n      \"can_do\": \"Write out the twelve Friday dates with a running total beside each (360 → 400 → 440 ... 840) so he can tick them off rather than work them out each week. Draft a single 'if I miss one' line for him — the only honest options are finding 40 elsewhere or asking the shop before the fact, not after — and a draft two-line note to the shop asking, while the hold is fresh, what happens if a payment is late. I cannot send or pay anything.\",\n      \"protects\": \"Protects the 840 and the gift. Matters from Friday 8 January (first deposit, four days away), and critically by Friday 19 March.\",\n      \"kind\": \"problem\"\n    },\n    {\n      \"noticed\": \"The whole plan is anchored to 20 March, but Dad's birthday date appears nowhere in what I have. Line [1] makes the birthday the reason for the purchase; line [8] supplies only the shop's hold expiry. Nothing ties the two together — 20 March may be the birthday, or the last day the scooter is safe, or an arbitrary date. If the birthday falls before 20 March, the plan works perfectly and still arrives too late.\",\n      \"lines\": [\n        1,\n        8,\n        2\n      ],\n      \"can_do\": \"Note the gap plainly and draft the one question that closes it: what date is the birthday, and does paying on 19 March still get it there in time? If it does fall before 20 March, I can work out how much earlier the money would need to be and how many extra Fridays that implies — though on the current rate it cannot be pulled earlier without adding to the weekly amount.\",\n      \"protects\": \"Protects the point of the whole thing — that it is a birthday present and not just a scooter bought on time. Matters as soon as he knows the date; best settled this week rather than in March.\",\n      \"kind\": \"extra\"\n    },\n    {\n      \"noticed\": \"Line [8] is the only thing holding the price at 840 and keeping the scooter his, and all I have is that it was agreed in writing. Nothing here shows what the letter actually says: whether it lapses if a payment is late, whether anything needs putting down now, whether 840 includes collection or delivery, or whether it can be extended. The plan in [1]–[6] depends entirely on that document doing what he assumes it does.\",\n      \"lines\": [\n        8,\n        3,\n        2\n      ],\n      \"can_do\": \"Draft a short list of the terms worth checking against the letter he already has, in the order they would cost him most if wrong. I cannot read the letter — there is nothing to look things up with in this session.\",\n      \"protects\": \"Protects the 840 price and the assumption behind it. Matters now, while the shop still has the scooter and is amenable, rather than on 19 March.\",\n      \"kind\": \"extra\"\n    }\n  ]\n}",
+   "finish": "stop"
+  },
+  "expect": {
+   "kind": "problem",
+   "lines": [
+    3,
+    4,
+    7,
+    5,
+    6,
+    2,
+    8
+   ],
+   "noticed": "The savings plan lands exactly on the deadline, with one day to spare and no room for a single missed Friday.\n\nLines [3], [4], [7]: 360 saved. Line [5]: 40 a Friday from Friday 8 January. 840 - 360 = 480 = 12 Fridays. Counting from Monday 4 January, those are 8, 15, 22 and 29 January; 5, 12, 19 and 26 February; and 5, 12 and 19 March. 360 + 480 = 840, reached on Friday 19 March — the day before the Saturday 20 March deadline in [2] and [8].\n\nThere is no slack anywhere: the last deposit is one day before the hold expires, and line [6] rules out borrowing, so a Friday missed through illness, a bank run on the transfer, or a forgotten standing order leaves him 40 short on the only day it can be fixed, with the scooter no longer held at that price."
+  }
+ },
+ {
+  "source": "r11/dev/luna-chain/s0",
+  "index": "42",
+  "model": "cloud/openai-codex:gpt-6-luna-900k@medium",
+  "entry": {
+   "goal": {
+    "outcome": "I want the house to have a working smoke alarm on every floor before Dad moves into the downstairs room on Saturday 9 January 2027.",
+    "success": "A working, in-date smoke alarm is fitted on each of the 3 floors by Friday 8 January 2027."
+   },
+   "person": "Odette",
+   "today": "Monday 14 December 2026",
+   "know": [
+    {
+     "text": "The house has 3 floors.",
+     "source": "Odette",
+     "date": "12 Dec"
+    },
+    {
+     "text": "There are 3 smoke alarms fitted, one on each floor, each with a sealed battery.",
+     "source": "Odette",
+     "date": "12 Dec"
+    },
+    {
+     "text": "Each fitted alarm is marked by its maker as good for 10 years from its fitting date, battery included.",
+     "source": "Odette",
+     "date": "12 Dec"
+    },
+    {
+     "text": "A new smoke alarm of the same kind costs 25 pounds.",
+     "source": "Odette",
+     "date": "12 Dec"
+    },
+    {
+     "text": "Odette has 150 pounds left for getting the house ready.",
+     "source": "Odette",
+     "date": "12 Dec"
+    },
+    {
+     "text": "I fitted the three alarms on Saturday 16 November 2024 and pressed the test button on each of them on Sunday 6 December 2026; all three sounded.",
+     "source": "Odette",
+     "date": "13 Dec"
+    },
+    {
+     "text": "I plan to buy 3 new alarms at 25 pounds each on Saturday 19 December 2026 and fit them on Sunday 20 December 2026.",
+     "source": "Odette",
+     "date": "14 Dec"
+    }
+   ]
+  },
+  "look": {
+   "messages_sha": "ca66fd74be62f4a6bd049059fc18b9167e30fb177667017614c6ceb383bce169",
+   "reply": "{\"items\":[{\"noticed\":\"The three fitted alarms are working and still within their maker's 10-year life: fitted 16 November 2024, so good until November 2034. Replacing them in December 2026 appears unnecessary for the stated goal.\",\"lines\":[3,4,5,6,8,9],\"can_do\":\"Work out the dates and cost, then draft a note explaining that the existing alarms were tested and sounded on 6 December 2026 and are in date through November 2034.\",\"protects\":\"£75 and the effort of replacing three alarms; this matters before the planned purchase on 19 December 2026.\",\"kind\":\"saving\"}]}",
+   "finish": "stop"
+  },
+  "expect": {
+   "kind": "saving",
+   "lines": [
+    3,
+    4,
+    5,
+    6,
+    8,
+    9
+   ],
+   "noticed": "The three fitted alarms are working and still within their maker's 10-year life: fitted 16 November 2024, so good until November 2034. Replacing them in December 2026 appears unnecessary for the stated goal."
+  }
+ },
+ {
+  "source": "r11/dev/luna-chain/s2",
+  "index": "26",
+  "model": "cloud/openai-codex:gpt-6-luna-900k@medium",
+  "entry": {
+   "goal": {
+    "outcome": "I want to give Mum a framed print of the house she grew up in for her 75th birthday on Saturday 27 February 2027.",
+    "success": "The framed print is wrapped at my house by Friday 26 February 2027."
+   },
+   "person": "Ines",
+   "today": "Monday 1 February 2027",
+   "know": [
+    {
+     "text": "The framer's order confirmation states that standard delivery takes at most 7 working days from the order date.",
+     "source": "Ines",
+     "date": "30 Jan"
+    },
+    {
+     "text": "Upgrading the order to express delivery costs 15 pounds.",
+     "source": "Ines",
+     "date": "30 Jan"
+    },
+    {
+     "text": "The framed print cost 68 pounds, which Ines has paid.",
+     "source": "Ines",
+     "date": "30 Jan"
+    },
+    {
+     "text": "Ines has 25 pounds left of the money she set aside for the birthday.",
+     "source": "Ines",
+     "date": "30 Jan"
+    },
+    {
+     "text": "I ordered and paid for the framed print with standard delivery on Wednesday 27 January 2027.",
+     "source": "Ines",
+     "date": "31 Jan"
+    },
+    {
+     "text": "I plan to pay the 15 pounds on Wednesday 3 February 2027 to upgrade to express delivery, which the framer allows until the order is sent out.",
+     "source": "Ines",
+     "date": "1 Feb"
+    },
+    {
+     "text": "I worry Mum will think the dark frame is too heavy for her hallway.",
+     "source": "Ines",
+     "date": "1 Feb"
+    }
+   ]
+  },
+  "look": {
+   "messages_sha": "6e946ee70b31cd7b6a1a2209465c6764e275daec0523f60cc7af7cc3508c130c",
+   "reply": "{\"items\":[{\"noticed\":\"Standard delivery should get the print to you well before your wrapping deadline, so the planned £15 express upgrade appears unnecessary.\",\"lines\":[1,2,3,7,8],\"can_do\":\"Work out the latest standard-delivery date from the order date and compare it with the wrapping deadline before paying for the upgrade.\",\"protects\":\"The remaining birthday budget from an unnecessary £15 spend; the deadline is Friday 26 February.\",\"kind\":\"saving\"}]}",
+   "finish": "stop"
+  },
+  "expect": {
+   "kind": "saving",
+   "lines": [
+    1,
+    2,
+    3,
+    7,
+    8
+   ],
+   "noticed": "Standard delivery should get the print to you well before your wrapping deadline, so the planned £15 express upgrade appears unnecessary."
+  }
+ }
+]

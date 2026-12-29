@@ -1,6 +1,6 @@
 {
   "schema": "ruby-dream/v1",
-  "_comment": "Windows copy of dream.example.json: identical except that an external stage command must start with a drive-absolute path (C:\\...), not a POSIX one such as /usr/bin/env. Optional. Every key has a built-in default; with no dream.json the dream cycle runs with exactly these values and no external stages. Copy to the data dir as dream.json only to change something.",
+  "_comment": "Windows copy of dream.example.json: identical except that an external stage command must start with a drive-absolute path (C:\\...), not a POSIX one such as /usr/bin/env. Optional. Every key has a built-in default; with no dream.json the dream cycle runs with exactly these values and no external stages. Copy to the data dir as dream.json only to change something. The goal-help stage is Ruby's optional goal help: it does nothing until `rubyctl goals help fact on` or `offers on`. Put your own full paths in it, or remove the entry. Going back to an older Ruby: remove the goal-help entry first, or the missing script would mark each night partial.",
   "enabled": true,
   "window": {"start": "23:30", "end": "07:00"},
   "start_wait_s": 1500,
@@ -21,6 +21,7 @@
   "prepare": {"queue_size": 50, "usefulness_days": 14},
   "observe": {"max_snapshots": 2000, "grace_days": 1, "sweep_min": 10, "forget_days": 90},
   "external_stages": [
-    {"name": "example-deep-pass", "command": ["C:\\Windows\\System32\\cmd.exe", "/d", "/c", "exit 0"], "timeout_s": 1800, "max_runs_per_night": 1}
+    {"name": "example-deep-pass", "command": ["C:\\Windows\\System32\\cmd.exe", "/d", "/c", "exit 0"], "timeout_s": 1800, "max_runs_per_night": 1},
+    {"name": "goal-help", "command": ["C:\\Users\\you\\AppData\\Local\\hermes\\hermes-agent\\venv\\Scripts\\python.exe", "-I", "-B", "C:\\Users\\you\\AppData\\Local\\hermes\\profiles\\ruby\\scripts\\ruby_goal_fact.py"], "timeout_s": 900, "max_runs_per_night": 1}
   ]
 }

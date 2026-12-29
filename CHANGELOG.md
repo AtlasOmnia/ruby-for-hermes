@@ -3,6 +3,20 @@
 All notable changes to Ruby for Hermes are listed here. Releases cover both components in this repository; each
 component also keeps its own version.
 
+## Beta 14 source preview — goal help
+
+Use Ruby and the feedback plugin 0.24.0 with Controls 0.14.0. [Update instructions](docs/USER-GUIDE.md#beta-14-changes).
+
+- Goal help (all three parts off until switched on with `rubyctl goals help ... on`): a goal check when you add or edit a goal (up to two short questions or a clearer wording; never on a run); one fact about a goal from your own numbers, with the sum recomputed by code and no advice; an offer of legwork that waits for your yes and gives you a brief to paste into your main assistant, with the result shown as a table. Ruby starts nothing herself.
+- The fact and the offer are worked out in Ruby’s overnight run and shown in Ruby Controls under **Overnight ideas**. Turning them on is not enough: they also need one more `external_stages` line in `dream.json`; [the guide shows it](docs/USER-GUIDE.md#offers-of-legwork). No message is sent, and nothing you already set up changes.
+- What to know before you turn a part on:
+  - Ruby checks the sum, not the words in front of it, so read the working in the brackets. The short name in front of each sum is the model’s, and a word list is all that screens it.
+  - A fact counts only from or to today, your goal’s finish date and dates you wrote with their year. A date without a year is never counted.
+  - The goal check can take up to a minute when the model is busy. The goal is then saved as you typed it, also if you leave the page meanwhile.
+  - Goal help needs a local model route. On a Hermes model route every request is refused, so nothing is shown.
+  - The brief contains your goal’s title and what you typed. If you paste it into an assistant that uses a cloud model, those are sent there.
+  - Going back to an older Ruby: remove the goal-help line from `dream.json` first, or the missing script marks each night partial.
+
 ## Beta 13 source preview — replies and commitments
 
 Use Ruby and the feedback plugin 0.23.0 with Controls 0.13.0. [Update instructions](docs/USER-GUIDE.md#beta-13-changes).

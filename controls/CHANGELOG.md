@@ -1,5 +1,12 @@
 # Changelog
 
+## Beta 14 source preview (0.14.0)
+
+- **Goals & routines → Goals**: while Ruby's goal check is on, **Add goal** and **Save changes to this goal** first show up to two short questions or a clearer wording; nothing is saved until you choose. Route `POST /goals/check`.
+- **Goals & routines → Routines → Overnight ideas → About your goals**: one fact about a goal with **Useful** / **Not useful**; an offer of legwork with a box for what only you can supply, **Yes, write the brief** / **No thanks**, the brief with **Copy brief**, and the result as a table of plain text. Home counts what waits. Routes `GET /goal-notes`, `POST /goal-notes/review`, `POST /goal-offers/decline`, `POST /goal-offers/preview`, `POST /goal-offers/accept`, `GET /goal-offers/brief`, `GET /goal-offers/result`.
+- While the goal check is on and Ruby is still reading (up to a minute on a busy model), leaving **Goals** keeps what you typed: the goal is saved as you typed it, and the page says so when you come back. If Ruby would not save it without you, or her question was still waiting for your choice, what you typed is shown again with "Not saved" and put back in the form.
+- All three parts are off until switched on in Ruby with `rubyctl goals help ... on`; Controls sets none of them, and with all off every page is as before. Updates the trusted Ruby files for Ruby 0.24.0. Use matching versions when upgrading.
+
 ## Beta 13 source preview (0.13.0)
 
 - Updates the trusted Ruby files for Ruby 0.23.0. No new settings or permissions. Use matching versions when upgrading.

@@ -180,6 +180,13 @@ def _goal_notes(base, _mp):
     return lambda n: goals._write_notes(target, f"page {n}\n"), target, target
 
 
+def _goal_help(base, _mp):
+    from ruby import goal_help
+    target = goal_help.path(base)
+    target.parent.mkdir(mode=0o700)
+    return lambda n: goal_help.save(base, "fact", bool(n % 2)), target, target
+
+
 def _google_state(base, _mp):
     target = base / google_brief.STATE_NAME
     return lambda n: google_brief._write_state(base, {"n": n}), target, target
@@ -255,7 +262,7 @@ def _sim_store(base, _mp):
     return write, base / "sim" / "world.json", base / "sim" / "world.json"
 
 
-WRITERS = [_hands_config, _bench, _goal_notes, _google_state, _relay, _firewall, _void_grant, _stop_seen, _receipt,
+WRITERS = [_hands_config, _bench, _goal_notes, _goal_help, _google_state, _relay, _firewall, _void_grant, _stop_seen, _receipt,
            _response, _finish, _lookup_work, _sim_store]
 MOVES = (_void_grant, _finish)                                 # move a finished file: there is no older target
 KEEPS_TEMP = (_bench, _firewall, _stop_seen, _lookup_work)     # never removed their temp file after a failed rename

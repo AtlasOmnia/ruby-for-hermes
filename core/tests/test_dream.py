@@ -1051,7 +1051,10 @@ def test_example_config_parses():
     defaults = dream.parse_config({})
     assert {k: v for k, v in cfg.items() if k != "external_stages"} == \
         {k: v for k, v in defaults.items() if k != "external_stages"}
-    assert [e["name"] for e in cfg["external_stages"]] == ["example-deep-pass"]
+    assert [e["name"] for e in cfg["external_stages"]] == ["example-deep-pass", "goal-help"]
+    goal_help = cfg["external_stages"][1]       # Ruby's optional goal help: its own entry script, about 15 minutes
+    assert goal_help["command"][-1].replace("\\", "/").endswith("/scripts/ruby_goal_fact.py")
+    assert goal_help["timeout_s"] == 900
 
 
 def test_windows_example_config_differs_only_in_its_absolute_command():

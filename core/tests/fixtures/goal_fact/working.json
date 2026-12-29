@@ -1,0 +1,281 @@
+[
+ {
+  "id": "scooter-call-2",
+  "goal": "scooter",
+  "source": "recorded",
+  "call": 2,
+  "today": "2027-01-04",
+  "steps": [
+   {
+    "what": "savings by the hold date",
+    "expr": "360 + 40 * fridays(D2, D1)",
+    "result": 800,
+    "unit": "£",
+    "approx": false
+   },
+   {
+    "what": "short of the price",
+    "expr": "840 - s1",
+    "result": 40,
+    "unit": "£",
+    "approx": false
+   }
+  ],
+  "dated": false,
+  "text": "From your own numbers: savings by the hold date = £800 (360 + 40 x 11; 11 Fridays from 8 January 2027 to 20 March 2027); short of the price = £40 (840 - 800).",
+  "record": {
+   "1": "Buy Dad the second-hand mobility scooter for his birthday out of my own savings",
+   "2": "by 2027-03-20",
+   "3": "The mobility scooter costs 840 pounds.",
+   "4": "I have 360 pounds saved for the scooter.",
+   "5": "I add 40 pounds to the scooter savings every Friday, starting again on Friday 8 January 2027.",
+   "6": "I will borrow 0 pounds towards the scooter.",
+   "7": "The shop has agreed in writing to hold the scooter for me at 840 pounds until Saturday 20 March 2027."
+  }
+ },
+ {
+  "id": "lawn-call-4",
+  "goal": "lawn",
+  "source": "recorded",
+  "call": 4,
+  "today": "2027-03-08",
+  "steps": [
+   {
+    "what": "seed for the lawn",
+    "expr": "50 * 35 / 1000",
+    "result": 1.75,
+    "unit": "kg",
+    "approx": false
+   },
+   {
+    "what": "spare seed in the shed",
+    "expr": "2.5 - s1",
+    "result": 0.75,
+    "unit": "kg",
+    "approx": false
+   }
+  ],
+  "dated": false,
+  "text": "From your own numbers: seed for the lawn = 1.75 kg (50 x 35 / 1,000); spare seed in the shed = 0.75 kg (2.5 - 1.75).",
+  "record": {
+   "1": "Re-seed the bare back lawn this spring so the children have grass to play on by summer",
+   "2": "by 2027-03-31",
+   "3": "lawn money: 60 max",
+   "4": "seed in the shed - think about 2 kg",
+   "5": "mower blade needs sharpening",
+   "6": "back lawn taped: 10 by 5, so 50 sq m",
+   "7": "box says sow at 35 g per sq m",
+   "8": "weighed the seed boxes: 2.5 kg all told, not 2",
+   "9": "moss raked out, bare patches levelled at the weekend",
+   "10": "another box is 14 quid",
+   "11": "ordering one more box tonight so it's here before I sow",
+   "12": "pigeons!! worried they'll have the seed before it takes"
+  }
+ },
+ {
+  "id": "hose-call-6",
+  "goal": "hose",
+  "source": "recorded",
+  "call": 6,
+  "today": "2027-03-22",
+  "steps": [
+   {
+    "what": "spare hose length",
+    "expr": "30 - 22",
+    "result": 8,
+    "unit": "metres",
+    "approx": false
+   },
+   {
+    "what": "hose length with the extension",
+    "expr": "30 + 15",
+    "result": 45,
+    "unit": "metres",
+    "approx": false
+   },
+   {
+    "what": "excess hose after the extension",
+    "expr": "30 + 15 - 22",
+    "result": 23,
+    "unit": "metres",
+    "approx": false
+   }
+  ],
+  "dated": false,
+  "text": "From your own numbers: spare hose length = 8 metres (30 - 22); hose length with the extension = 45 metres (30 + 15); excess hose after the extension = 23 metres (30 + 15 - 22).",
+  "record": {
+   "1": "Get water to the new raised beds at the bottom of the garden before planting",
+   "2": "by 2027-04-10",
+   "3": "The hose I already own is 30 metres long.",
+   "4": "Paced out the route from the tap to the raised beds: 22 metres.",
+   "5": "Garden budget for this spring is 50 pounds.",
+   "6": "I am going to buy the 15 metre hose extension for 28 pounds on Saturday so the hose reaches the beds."
+  }
+ },
+ {
+  "id": "choir-example-1",
+  "goal": "choir",
+  "source": "constructed",
+  "today": "2027-05-03",
+  "steps": [
+   {
+    "what": "hours a month",
+    "expr": "8 * 52 / 12",
+    "result": 34.67,
+    "unit": "hours",
+    "approx": true
+   },
+   {
+    "what": "bars an hour",
+    "expr": "450 / s1",
+    "result": 12.98,
+    "unit": "bars",
+    "approx": true
+   },
+   {
+    "what": "bars in a year at that monthly figure",
+    "expr": "450 * 12",
+    "result": 5400,
+    "unit": "bars",
+    "approx": false
+   }
+  ],
+  "dated": false,
+  "text": "From your own numbers: hours a month = about 34.67 (8 x 52 / 12); bars an hour = about 12.98 (450 / 34.67); bars in a year at that monthly figure = 5,400 (450 x 12).",
+  "record": {
+   "1": "Learn the whole spring programme with the choir",
+   "2": "Learn the whole spring programme with the choir",
+   "3": "The choir rehearses 8 hours a week.",
+   "4": "We want to learn 450 bars a month."
+  }
+ },
+ {
+  "id": "books-example-1",
+  "goal": "books",
+  "source": "constructed",
+  "today": "2027-01-11",
+  "steps": [
+   {
+    "what": "books left to read",
+    "expr": "36 - 9",
+    "result": 27,
+    "unit": "books",
+    "approx": false
+   }
+  ],
+  "dated": false,
+  "text": "From your own numbers: books left to read = 27 (36 - 9).",
+  "record": {
+   "1": "Read 36 books by 14 November 2027",
+   "2": "by 2027-11-14",
+   "3": "I have read 9 of them so far."
+  }
+ },
+ {
+  "id": "books-example-2",
+  "goal": "books",
+  "source": "constructed",
+  "today": "2027-01-11",
+  "steps": [
+   {
+    "what": "days to the date",
+    "expr": "days(today, D1)",
+    "result": 307,
+    "unit": "days",
+    "approx": false
+   },
+   {
+    "what": "books left to read",
+    "expr": "36 - 9",
+    "result": 27,
+    "unit": "books",
+    "approx": false
+   },
+   {
+    "what": "books a week",
+    "expr": "(36 - 9) / (days(today, D1) / 7)",
+    "result": 0.62,
+    "unit": "books",
+    "approx": true
+   }
+  ],
+  "dated": true,
+  "text": "From your own numbers: days to the date = 307 (307 days from 11 January 2027 to 14 November 2027); books left to read = 27 (36 - 9); books a week = about 0.62 ((36 - 9) / (307 / 7)).",
+  "record": {
+   "1": "Read 36 books by 14 November 2027",
+   "2": "by 2027-11-14",
+   "3": "I have read 9 of them so far."
+  }
+ },
+ {
+  "id": "scooter-call-14",
+  "goal": "scooter",
+  "source": "recorded",
+  "call": 14,
+  "today": "2027-01-04",
+  "steps": [
+   {
+    "what": "weeks to the date",
+    "expr": "weeks(today, D1)",
+    "result": 10,
+    "unit": "weeks",
+    "approx": false
+   },
+   {
+    "what": "saved by the date",
+    "expr": "360 + 40 * fridays(D2, D1)",
+    "result": 800,
+    "unit": "£",
+    "approx": false
+   },
+   {
+    "what": "short of the price",
+    "expr": "840 - s2",
+    "result": 40,
+    "unit": "£",
+    "approx": false
+   }
+  ],
+  "dated": true,
+  "text": "From your own numbers: weeks to the date = 10 (10 whole weeks from 4 January 2027 to 20 March 2027); saved by the date = £800 (360 + 40 x 11; 11 Fridays from 8 January 2027 to 20 March 2027); short of the price = £40 (840 - 800).",
+  "record": {
+   "1": "Buy Dad the second-hand mobility scooter for his birthday out of my own savings",
+   "2": "by 2027-03-20",
+   "3": "The mobility scooter costs 840 pounds.",
+   "4": "I have 360 pounds saved for the scooter.",
+   "5": "I add 40 pounds to the scooter savings every Friday, starting again on Friday 8 January 2027.",
+   "6": "I will borrow 0 pounds towards the scooter.",
+   "7": "The shop has agreed in writing to hold the scooter for me at 840 pounds until Saturday 20 March 2027."
+  }
+ },
+ {
+  "id": "choir-example-2",
+  "goal": "choir",
+  "source": "constructed",
+  "today": "2027-05-03",
+  "steps": [
+   {
+    "what": "hours a month",
+    "expr": "8 * 52 / 12",
+    "result": 34.666666666666664,
+    "unit": "hours",
+    "approx": true
+   },
+   {
+    "what": "bars an hour",
+    "expr": "450 / s1",
+    "result": 12.980769230769232,
+    "unit": "bars",
+    "approx": true
+   }
+  ],
+  "dated": false,
+  "text": "From your own numbers: hours a month = about 34.67 (8 x 52 / 12); bars an hour = about 12.98 (450 / 34.67).",
+  "record": {
+   "1": "Learn the whole spring programme with the choir",
+   "2": "Learn the whole spring programme with the choir",
+   "3": "The choir rehearses 8 hours a week.",
+   "4": "We want to learn 450 bars a month."
+  }
+ }
+]
