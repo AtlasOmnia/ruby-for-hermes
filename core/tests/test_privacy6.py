@@ -149,7 +149,7 @@ def test_reads_on_an_absent_store_create_nothing_and_no_key_without_tombstones(w
                  ("delete", "--source", "notes", "--id", "x"), ("revoke", "--source", "notes"), ("purge",)):
         cli(ws, *argv)
     assert list(ws.iterdir()) == []
-    assert ok(ws, "status") == {"ok": True, "enabled": False, "sources": [], "items": 0}
+    assert ok(ws, "status") == {"ok": True, "enabled": False, "sources": [], "items": 0, "limit": 500}
     assert list(ws.iterdir()) == []
     _on(ws, "notes")
     imp(ws, _doc())
@@ -300,7 +300,7 @@ def _write_v1(ws, deleted, *, items=()):
 
 def test_v1_tombstones_are_rekeyed_by_a_read_and_every_deletion_still_holds(ws):
     legacy = _write_v1(ws, [("notes", "conv:42"), ("notes", "conv:43"), ("chat", "conv:42")], items=["keep"])
-    assert ok(ws, "status") == {"ok": True, "enabled": True, "sources": ["chat", "notes"], "items": 1}
+    assert ok(ws, "status") == {"ok": True, "enabled": True, "sources": ["chat", "notes"], "items": 1, "limit": 500}
     st, raw_state = state(ws), (cdir(ws) / "state.json").read_bytes()
     assert st["schema"] == "ruby-context-store/v2" and st["key_check"] is not None
     assert not any(h.encode() in raw_state for h in legacy)                    # no unkeyed digest left in the file

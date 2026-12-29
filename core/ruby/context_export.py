@@ -85,7 +85,7 @@ def to_context(raw: bytes, *, source: str, now) -> bytes:
     return json.dumps(mapped, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
 
 
-def import_conversation(state: dict, raw: bytes, *, source: str, now) -> tuple:
+def import_conversation(state: dict, raw: bytes, *, source: str, now, max_items: int = cs.MAX_ITEMS) -> tuple:
     """Store one export as a ``conversation`` item. Returns ``(result, key)`` as :func:`context_store.import_payload`.
 
     The context switch and the source allowlist are checked before the export is parsed at all.
@@ -96,4 +96,5 @@ def import_conversation(state: dict, raw: bytes, *, source: str, now) -> tuple:
         raise cs.ContextError("context_off")
     if source not in state["sources"]:
         raise cs.ContextError("source_not_allowed")
-    return cs.import_payload(state, to_context(raw, source=source, now=t), source=source, now=t)
+    return cs.import_payload(state, to_context(raw, source=source, now=t), source=source, now=t,
+                             max_items=max_items)

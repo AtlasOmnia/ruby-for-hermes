@@ -141,10 +141,11 @@ def _cleanup(store: cs.Store, now: datetime) -> int:
     return removed
 
 
-def _read(cmd: str, store: cs.Store, now: datetime, a) -> dict:
+def _read(cmd: str, store: cs.Store, now: datetime, a, ws: Path) -> dict:
     if cmd == "status":
         st = store.state
-        return {"enabled": st["enabled"], "sources": list(st["sources"]), "items": len(cs.live_items(st, now))}
+        return {"enabled": st["enabled"], "sources": list(st["sources"]), "items": len(cs.live_items(st, now)),
+                "limit": cs.item_limit(ws)}
     state = _on(store)
     if cmd == "list":
         return {"items": [_meta(k, item) for k, item in cs.live_items(state, now, a.source)]}
@@ -171,10 +172,10 @@ def run(argv: list, *, workspace: Path | None = None) -> dict:
     if cmd in ("status", "list", "preview", "suggest"):
         with cs.Store(ws) as store:                     # shared: nothing expired means nothing is written
             if not _stale(store, now):
-                return _read(cmd, store, now, a)
+                return _read(cmd, store, now, a, ws)
         with cs.Store(ws, write=True) as store:         # exclusive: reload, purge, save atomically, then answer
             _cleanup(store, now)
-            return _read(cmd, store, now, a)
+            return _read(cmd, store, now, a, ws)
 
     raw = _read_stdin() if cmd in ("import", "import-conversation") else b""
     with cs.Store(ws, create=(cmd == "enable"), write=True) as store:
@@ -210,19 +211,21 @@ def run(argv: list, *, workspace: Path | None = None) -> dict:
         if cmd == "purge":
             return {"removed": purged}
         _on(store)
+        if cmd in ("import", "import-conversation"):
+            limit = cs.item_limit(ws)
         if cmd == "allow":
             sources = cs.allow(st, a.source)
             store.save()
             return {"sources": list(sources)}
         if cmd == "import":
-            result, k = cs.import_payload(st, raw, source=a.source, now=now)
+            result, k = cs.import_payload(st, raw, source=a.source, now=now, max_items=limit)
             if result != "unchanged":
                 store.save()
             source, _, ident = k.partition("/")
             return {"result": result, "ref": k, "source": source, "id": ident}
         if cmd == "import-conversation":
             from ruby import context_export as ce  # loaded only for this command
-            result, k = ce.import_conversation(st, raw, source=a.source, now=now)
+            result, k = ce.import_conversation(st, raw, source=a.source, now=now, max_items=limit)
             if result != "unchanged":
                 store.save()
             source, _, ident = k.partition("/")

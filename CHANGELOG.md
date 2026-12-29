@@ -3,6 +3,10 @@
 All notable changes to Ruby for Hermes are listed here. Releases cover both components in this repository; each
 component also keeps its own version.
 
+## Unreleased
+
+- New: `"context_max_items"` in `judge.json` (500 to 2000, default 500) sets how many items the [context store](docs/CONTEXT.md#item-limit) takes. `context status` shows the limit. An older version treats a store above 500 items as damaged, so bring it down before going back.
+
 ## Beta 14 source preview — goal help
 
 Use Ruby and the feedback plugin 0.24.0 with Controls 0.14.0. [Update instructions](docs/USER-GUIDE.md#beta-14-changes).

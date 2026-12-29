@@ -251,7 +251,7 @@ def test_rubyctl_journey_feedback_dedup_removal(ws):
     refused(ws, "source_not_allowed", "import-conversation", "--source", "linux-export",
             stdin=_raw(_export(source="linux-export")))
     ok(ws, "revoke", "--source", "hermes-export")
-    assert ok(ws, "status") == {"ok": True, "enabled": True, "sources": [], "items": 0}
+    assert ok(ws, "status") == {"ok": True, "enabled": True, "sources": [], "items": 0, "limit": 500}
     # re-allowing after revocation starts clean: the old tombstone went with the source
     ok(ws, "allow", "--source", "hermes-export")
     assert imp(ws, _export(summary="fresh"))["result"] == "stored"
