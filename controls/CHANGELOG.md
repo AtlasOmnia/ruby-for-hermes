@@ -1,5 +1,9 @@
 # Changelog
 
+## Beta 15.3 source preview (0.15.3)
+
+- Updates the backend's trusted Ruby file digests (`mission_trust.json` and `*_TRUST`) for Ruby 0.25.3 (per-task GLiDE 9B selection in `glide_triage.py` / `judge_tick.py`). No UI layout change; use with Ruby and feedback plugin 0.25.3.
+
 ## Beta 15.2 source preview (0.15.2)
 
 - **Setup → Local GLiDE 9B triage tier:** Opt-in controls for triage mode (`Off` default / `GLiDE 9B triage`), escalation threshold (`0.15` / `0.20` / `0.30`), and fail-open behavior (`GET`/`POST /triage-mode`).

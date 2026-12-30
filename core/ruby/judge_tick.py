@@ -991,6 +991,12 @@ def _run(conn, rec: dict, snapper: "_Snap", *, cfg: dict, jcfg: dict, router, no
                     store.set_wake_state(conn, g.state, cur())
                     _finish(rec, "gated_silent", f"glide_triage:{triage_res.get('reason')}", "silent", cur())
                     return
+                sel_ref = triage_res.get("selected_ref")
+                if sel_ref and sel_ref in p.refs and p.messages:
+                    hint = (f"\n\nTRIAGE SELECTION: Local GLiDE 9B selected record {sel_ref} "
+                            f"(score={triage_res.get('p_escalate')}) as the item needing a check-in now. "
+                            f"Focus your offer on {sel_ref} unless a hard safety/privacy rule forbids it.")
+                    p.messages[-1] = {**p.messages[-1], "content": p.messages[-1]["content"] + hint}
         j = judge.judge(router, p, remaining(), offline_grace_s=grace, transport_retries=1, **route_kw, **think_kw)
         requests += 1
         r = j.result

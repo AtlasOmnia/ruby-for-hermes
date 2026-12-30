@@ -3,6 +3,13 @@
 All notable changes to Ruby for Hermes are listed here. Releases cover both components in this repository; each
 component also keeps its own version.
 
+## Beta 15.3 source preview — per-task GLiDE 9B selector
+
+Use Ruby and the feedback plugin 0.25.3 with Controls 0.15.3. Stays **off by default** unless you opt into `triage_mode`.
+
+- **Per-task GLiDE 9B selection (`core/ruby/glide_triage.py`, `core/ruby/judge_tick.py`):** Sends per-task `{ref, task, companion_task}` payloads to the local GLiDE 9B worker, short-circuits quiet checks when `best_p < threshold`, and passes the winning `selected_ref` to the main writer model when escalating (while keeping all hard privacy/safety rules intact).
+- **Ruby Controls (`0.15.3`):** Updates trusted Ruby file digests (`mission_trust.json` and `*_TRUST`) for Ruby 0.25.3.
+
 ## Beta 15.2 source preview — opt-in local GLiDE 9B triage tier
 
 Use Ruby and the feedback plugin 0.25.2 with Controls 0.15.2. Starts **off by default** so existing installations behave identically until opted in.

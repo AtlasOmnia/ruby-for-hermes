@@ -53,9 +53,10 @@ def test_glide_triage_gate_decisions_and_fail_open(tmp_path):
     low = glide_triage.evaluate(tmp_path, recs, scorer=lambda _: 0.03)
     assert low["decision"] == "silent" and low["reason"] == "glide_below_threshold"
 
-    # At/above threshold -> escalate to main model
-    high = glide_triage.evaluate(tmp_path, recs, scorer=lambda _: 0.79)
+    # At/above threshold -> escalate to main model with selected_ref
+    high = glide_triage.evaluate(tmp_path, recs, scorer=lambda items: (0.79, items[0]["ref"]))
     assert high["decision"] == "escalate" and high["reason"] == "glide_escalate"
+    assert high["selected_ref"] == "todoist:1"
 
     # Worker offline with fail_open=on -> escalates so urgent items are never lost
     def boom(_):
