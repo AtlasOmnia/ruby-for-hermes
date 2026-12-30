@@ -4185,6 +4185,68 @@ def autonomy_cmd(argv: list[str]) -> int:
     return 0
 
 
+def triage_cmd(argv: list[str]) -> int:
+    """``triage [status] | mode off|glide9_triage | threshold <0.05-0.80> | endpoint <host:port> | fail-open on|off``."""
+    from ruby import controls, triage_mode
+    usage = ("usage: rubyctl.py triage [status] | mode off|glide9_triage | threshold <0.05-0.80> | "
+             "endpoint <host:port> | fail-open on|off [--json] [--data-dir DIR]")
+    as_json = False
+    opts: dict[str, str | None] = {"--data-dir": None, "--hermes-home": None}
+    rest: list[str] = []
+    i = 0
+    while i < len(argv):
+        t = argv[i]
+        key = "--hermes-home" if t == "--home" else t
+        if t == "--json":
+            as_json = True
+        elif key in opts and i + 1 < len(argv):
+            opts[key] = argv[i + 1]
+            i += 1
+        else:
+            rest.append(t)
+        i += 1
+    home = Path(opts["--hermes-home"] or default_hermes_home()).expanduser().absolute()
+    if not opts["--data-dir"] and (refusal := _redirected_home(home)):
+        print(refusal)
+        return 2
+    home = home.resolve()
+    data = Path(opts["--data-dir"]).expanduser() if opts["--data-dir"] else paths(home)["data"]
+    key_map = {"mode": "mode", "threshold": "threshold", "endpoint": "endpoint", "fail-open": "fail_open"}
+    if rest and rest != ["status"]:
+        if len(rest) != 2 or rest[0] not in key_map:
+            print(usage)
+            return 2
+        k = key_map[rest[0]]
+        raw_val = rest[1]
+        val: object
+        if k == "threshold":
+            try:
+                val = float(raw_val)
+            except ValueError:
+                val = raw_val
+        else:
+            val = raw_val
+        if not triage_mode.valid(k, val):
+            print(usage)
+            return 2
+        try:
+            triage_mode.save(data, k, val)
+        except (ValueError, controls.ControlsError) as exc:
+            msg = str(exc)
+            if as_json:
+                print(json.dumps({"ok": False, "code": msg}, sort_keys=True))
+            else:
+                print(f"REFUSED: {msg}")
+            return 2
+    state = triage_mode.load(data)
+    if as_json:
+        print(json.dumps({"ok": True, "triage": state}, sort_keys=True))
+        return 0
+    print(f"Triage: mode {state['mode']}, threshold {state['threshold']:.2f}, "
+          f"endpoint {state['endpoint']}, fail_open {state['fail_open']}")
+    return 0
+
+
 def main() -> int:
     _safe_console()
     if sys.argv[1:2] == ["imessage"]:
@@ -4203,6 +4265,8 @@ def main() -> int:
         return adaptive_goals_cmd(sys.argv[2:])
     if sys.argv[1:2] == ["autonomy"]:
         return autonomy_cmd(sys.argv[2:])
+    if sys.argv[1:2] == ["triage"]:
+        return triage_cmd(sys.argv[2:])
     if sys.argv[1:2] == ["channels"]:
         return channels_main(sys.argv[2:])
     if sys.argv[1:2] == ["notices"]:   # W2 native notices: its own option set, the ruby profile only

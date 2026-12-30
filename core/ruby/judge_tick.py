@@ -983,6 +983,14 @@ def _run(conn, rec: dict, snapper: "_Snap", *, cfg: dict, jcfg: dict, router, no
         ctx = ctx if requests == 0 else None   # a second request never carries context
         if ctx is not None:
             route_kw["prepare"] = ctx.prepare
+        if requests == 0 and preview is None:
+            from . import glide_triage, triage_mode
+            if triage_mode.load(data)["mode"] == "glide9_triage":
+                triage_res = glide_triage.evaluate(data, list(p.refs.values()))
+                if triage_res.get("decision") == "silent":
+                    store.set_wake_state(conn, g.state, cur())
+                    _finish(rec, "gated_silent", f"glide_triage:{triage_res.get('reason')}", "silent", cur())
+                    return
         j = judge.judge(router, p, remaining(), offline_grace_s=grace, transport_retries=1, **route_kw, **think_kw)
         requests += 1
         r = j.result

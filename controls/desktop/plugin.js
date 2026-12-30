@@ -2686,7 +2686,7 @@ export function V4Board({ ctx, desc, st, reload, place = 'home', wide = true, fo
     forYouCard || accCard ? e('div', { className: 'rc-grid' }, forYouCard, accCard) : null]
     : place === 'schedule' ? [intro('When and how much', 'Set it once. Ruby follows it every day until you change it.'), ...upgradeNotes, levelCard, hoursCard, timesCard]
       : place === 'style' ? [intro('How Ruby talks to you', 'This changes Ruby\u2019s wording. It never changes how often Ruby texts.'), ...upgradeNotes, toneCard, checkinCard, !stale && e(CheckinModeCard, { key: 'checkin-mode', ctx }), followCard]
-        : place === 'setup' ? [limitsCard, permsCard, !stale && e(ResearchModeCard, { key: 'research-mode', ctx }), !stale && e(AdaptiveGoalsCard, { key: 'adaptive-goals', ctx }), !stale && e(AutonomyModeCard, { key: 'autonomy-mode', ctx }), !stale && e(NotesSetup, { key: 'notes', ctx }), !stale && e(PracticeLab, { key: labEpoch(), ctx })]
+        : place === 'setup' ? [limitsCard, permsCard, !stale && e(TriageModeCard, { key: 'triage-mode', ctx }), !stale && e(ResearchModeCard, { key: 'research-mode', ctx }), !stale && e(AdaptiveGoalsCard, { key: 'adaptive-goals', ctx }), !stale && e(AutonomyModeCard, { key: 'autonomy-mode', ctx }), !stale && e(NotesSetup, { key: 'notes', ctx }), !stale && e(PracticeLab, { key: labEpoch(), ctx })]
           : null
   const region = own ? e('div', { key: 'own', className: 'rc', 'data-wide': String(wide), role: 'region', 'aria-label': 'Ruby Controls', 'data-rc': 'settings', tabIndex: -1, ref: regionRef },
     e('div', { key: place, className: 'rc-v4', 'data-v4': 'true', 'data-place': place }, ...own)) : null
@@ -7764,6 +7764,59 @@ export function AutonomyModeCard({ ctx }) {
       onChange: (on) => update('require_risk_review', on ? 'on' : 'off'),
     }),
     (actions.length || opps.length) ? e('div', { className: 'rc-muted' }, `Recent actions: ${actions.length} · Opportunity findings: ${opps.length}`) : null,
+    note ? e('p', { className: 'rc-muted', role: 'status' }, note) : null)
+}
+
+
+// Opt-in GLiDE 9B local triage tier (off by default).
+export function TriageModeCard({ ctx }) {
+  const [state, setState] = useState(null)
+  const [busy, setBusy] = useState(false)
+  const [note, setNote] = useState('')
+  useEffect(() => {
+    let live = true
+    ctx.rest('/triage-mode').then((v) => {
+      if (live && v && v.ok && v.triage) setState(v.triage)
+    }, () => { if (live) setState(null) })
+    return () => { live = false }
+  }, [ctx])
+  if (!state) return null
+  const update = async (key, value) => {
+    setBusy(true); setNote('')
+    try {
+      const r = await ctx.rest('/triage-mode', { method: 'POST', body: { target_profile: TARGET, key, value } })
+      if (r && r.ok && r.triage) { setState(r.triage); setNote('Saved.') }
+      else setNote('Could not save that change.')
+    } catch { setNote('Could not save that change.') }
+    finally { setBusy(false) }
+  }
+  return e('section', { className: 'rc-card', 'aria-label': 'Local GLiDE 9B triage', 'data-triage-mode': state.mode },
+    e('h2', null, 'Local GLiDE 9B triage tier'),
+    e('p', { className: 'rc-sub' }, 'Opt-in fast local first-stage gate (~230 ms on RTX 5070 Ti). Short-circuits quiet checks before calling your main/cloud model.'),
+    uiOptionCards({
+      label: 'Triage mode', name: 'triage-mode', value: state.mode, columns: 2, disabled: busy,
+      options: [
+        { value: 'off', title: 'Off (default)', hint: 'Send every wake check straight to the main model.' },
+        { value: 'glide9_triage', title: 'GLiDE 9B triage', hint: 'Score locally first; escalate only when p >= threshold.' },
+      ],
+      onChange: (v) => update('mode', v),
+    }),
+    uiOptionCards({
+      label: 'Escalation threshold', name: 'triage-threshold', value: String(state.threshold), columns: 3, disabled: busy,
+      options: [
+        { value: '0.15', title: '0.15 (cautious)' },
+        { value: '0.2', title: '0.20 (recommended)' },
+        { value: '0.3', title: '0.30 (stricter)' },
+      ],
+      onChange: (v) => update('threshold', Number(v)),
+    }),
+    uiSwitchRow({
+      checked: state.fail_open === 'on', disabled: busy, name: 'triage-fail-open',
+      label: 'Fail open when worker is offline',
+      hint: 'Fall through to the main model if the local GLiDE worker is unavailable.',
+      onChange: (on) => update('fail_open', on ? 'on' : 'off'),
+    }),
+    e('p', { className: 'rc-muted' }, `Worker endpoint: ${state.endpoint}`),
     note ? e('p', { className: 'rc-muted', role: 'status' }, note) : null)
 }
 

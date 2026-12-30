@@ -3,6 +3,13 @@
 All notable changes to Ruby for Hermes are listed here. Releases cover both components in this repository; each
 component also keeps its own version.
 
+## Beta 15.2 source preview — opt-in local GLiDE 9B triage tier
+
+Use Ruby and the feedback plugin 0.25.2 with Controls 0.15.2. Starts **off by default** so existing installations behave identically until opted in.
+
+- **Local GLiDE 9B triage tier (`core/ruby/triage_mode.py`, `core/ruby/glide_triage.py`, `rubyctl triage`):** Opt-in first-stage local decision gate (`mode`: `off` default / `glide9_triage`) in `judge_tick.py` that scores visible items on a local GLiDE 9B (8-bit) worker before calling the main/cloud judge model. Short-circuits quiet checks (`p_escalate < threshold`, default `0.20`) to `gated_silent`, reducing cloud calls and false interruptions while `fail_open` (`on` by default) falls through to the main judge if the worker is unreachable.
+- **Ruby Controls (`0.15.2`):** Adds **Setup → Local GLiDE 9B triage tier** (`GET`/`POST /triage-mode`) and updates trusted Ruby file digests (`mission_trust.json` and `*_TRUST`) for Ruby 0.25.2.
+
 ## Beta 15.1 source preview — runtime loop hooks & live execution adapters
 
 Use Ruby and the feedback plugin 0.25.1 with Controls 0.15.1. All opt-in autonomy settings remain **off / strict by default**; with defaults unchanged, ticks, dreams, and replies run with zero extra collector or model calls.

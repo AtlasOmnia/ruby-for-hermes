@@ -14,7 +14,9 @@ Ruby hasn’t paid the bill. It’s telling you what needs attention. A new inst
 
 **Tried Ruby?** [Leave quick feedback](https://github.com/AtlasOmnia/ruby-for-hermes/issues/new?template=1-quick-feedback.yml). It takes about a minute, every field is optional, and good or bad both help.
 
-**Current version: Beta 15.1 source preview.** Use Ruby and feedback plugin 0.25.1 with Controls 0.15.1, all from [`main`](https://github.com/AtlasOmnia/ruby-for-hermes/archive/refs/heads/main.zip). The files under Releases are older and no longer get fixes. [What changed in each version](CHANGELOG.md)
+**Current version: Beta 15.2 source preview.** Use Ruby and feedback plugin 0.25.2 with Controls 0.15.2, all from [`main`](https://github.com/AtlasOmnia/ruby-for-hermes/archive/refs/heads/main.zip). The files under Releases are older and no longer get fixes. [What changed in each version](CHANGELOG.md)
+
+**New in Beta 15.2:** Opt-in **Local GLiDE 9B triage tier** (`controls/triage_mode.json`, `rubyctl triage`, and **Setup → Local GLiDE 9B triage tier** in Ruby Controls) — off by default. Scores visible check-in items locally (~230 ms on RTX 5070 Ti) and short-circuits quiet checks before calling your main/cloud model, with configurable threshold (default `0.20`) and `fail_open` safety fallback. [What changed](CHANGELOG.md).
 
 **New in Beta 15.1:** Wires the Beta 15 opt-in engines into Ruby's live runtime loop (`tick.py` and `dream.py`), adds inbound natural-language overload adaptation on replies (`feedback.py`), and adds live execution adapters (`autonomy_adapters.py`) for local drafts (never auto-sends), `ruby-hands` tasks/calendar dispatch with undo, and read-only browser legwork. Everything remains off by default. [What changed](CHANGELOG.md).
 

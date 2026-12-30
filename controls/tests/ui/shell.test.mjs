@@ -811,12 +811,12 @@ test('the shell asks nothing new of the backend: only reads until something is p
   // Quote comparisons: Goals reads the saved ones (GET only until something is pressed).
   // Goal help: Home and Routines read the "About your goals" list (GET only until something is pressed).
   // Phase 1: Style reads proactive check-in mode state (GET only until something is pressed).
-  const known = ['/adaptive-goals', '/autonomy-mode', '/checkin-mode', '/research-mode', '/goal-notes', '/state', '/v5/state', '/missions/state', '/providers/state', '/notices', '/practice', '/proactive/state', '/ticktick', '/prep/state', '/collectors-setup', '/notes-setup', '/dayplan/picks', '/work-channels', '/calendar/state', '/relay', '/assignments']
+  const known = ['/adaptive-goals', '/autonomy-mode', '/checkin-mode', '/research-mode', '/triage-mode', '/goal-notes', '/state', '/v5/state', '/missions/state', '/providers/state', '/notices', '/practice', '/proactive/state', '/ticktick', '/prep/state', '/collectors-setup', '/notes-setup', '/dayplan/picks', '/work-channels', '/calendar/state', '/relay', '/assignments']
   assert.deepEqual([...new Set(ctx.calls.map((c) => `${c.method} ${c.path}`))].filter((x) => !known.map((p) => `GET ${p}`).includes(x)), [])
   assert.match(SRC, /'\/state'/)
   const paths = [...new Set([...SRC.matchAll(/ctx\.rest\((?:'([^']+)'|`([^`]+)`)/g)].map((m) => m[1] || m[2]))].sort()
   assert.deepEqual(paths, ['/${kind}/commit', '/${kind}/preview', '/adaptive-goals', '/assignments', '/autonomy-mode', '/calendar/commit', '/calendar/preview', '/calendar/state', '/checkin-mode', '/collectors-setup', '/commit', '/control', '/control/intent', '/conversations/save', '/conversations/state', '/dayplan/picks', '/goal-notes', '/goals/check', '/goals/commit', '/goals/preview', '/goals/show', '/missions/commit', '/missions/intent',
-    '/missions/state', '/notes-setup', '/notices', '/output-feedback', '/practice', '/prep/offers', '/prep/review', '/prep/state', '/preview', '/proactive/commit', '/proactive/intent', '/proactive/state', '/providers/commit', '/providers/intent', '/providers/state', '/relay', '/research-mode', '/state', '/ticktick', '/v5/state', '/work-channels'])
+    '/missions/state', '/notes-setup', '/notices', '/output-feedback', '/practice', '/prep/offers', '/prep/review', '/prep/state', '/preview', '/proactive/commit', '/proactive/intent', '/proactive/state', '/providers/commit', '/providers/intent', '/providers/state', '/relay', '/research-mode', '/state', '/ticktick', '/triage-mode', '/v5/state', '/work-channels'])
 })
 
 // ---- merge wiring (parent): Home's "For you" list and its links come from what the other places already read ----
