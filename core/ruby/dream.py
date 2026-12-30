@@ -1752,8 +1752,18 @@ def _fire(conn, data: Path, cfg: dict, night: str, now: datetime, *, router, cal
 
     if not paths.hold_path(data).exists():  # Beta 15+: opt-in overnight research/scans/expiry (no-op when off)
         try:
-            from . import autonomy_loop
-            autonomy_loop.dream_step(data, now=cur())
+            from . import autonomy_loop, autonomy_mode, snapshot
+            from .collectors import config as collector_config
+            dream_records = None
+            if autonomy_mode.load(data)["opportunity_scans"] == "on":
+                try:
+                    # Always use collector_config.load() so planning firewall & disconnect holds are enforced
+                    ccfg = collector_config.load(Path(data))
+                    if ccfg is not None:
+                        dream_records = snapshot.build(ccfg, cur()).get("records")
+                except Exception:  # noqa: BLE001
+                    dream_records = None
+            autonomy_loop.dream_step(data, records=dream_records, now=cur())
         except Exception:  # noqa: BLE001 — never fails a dream run
             pass
 

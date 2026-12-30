@@ -69,12 +69,14 @@ def test_scoped_execution_gates_and_hard_safety_blocks(tmp_path):
         )
         assert blocked["ok"] is False and blocked["code"] == "risk_blocked"
 
-    # Reversible auto_draft succeeds with an undo token and can be undone
+    # Reversible auto_draft stages honestly as 'staged', executes via adapter, and can be undone
     ok = autonomy_engine.stage_action(
         tmp_path, capability="drafts", operation="email.draft",
         target_summary="Draft ISP rate inquiry", payload={"subject": "Rate review"}, reversible=True, now=NOW,
     )
-    assert ok["ok"] is True and ok["state"] == "executed" and ok["undo_token"]
+    assert ok["ok"] is True and ok["state"] == "staged"
+    ex = autonomy_engine.execute_action(tmp_path, ok["action_id"], now=NOW)
+    assert ex["ok"] is True and ex["state"] == "executed" and ex["undo_token"]
     undone = autonomy_engine.undo_action(tmp_path, ok["action_id"], now=NOW)
     assert undone["ok"] is True and undone["state"] == "undone"
 
@@ -85,7 +87,7 @@ def test_scoped_execution_gates_and_hard_safety_blocks(tmp_path):
     )
     assert irrev["ok"] is True and irrev["state"] == "awaiting_approval"
     approved = autonomy_engine.approve_action(tmp_path, irrev["action_id"], now=NOW)
-    assert approved["ok"] is True and approved["state"] == "executed"
+    assert approved["ok"] is True and approved["state"] == "staged"
 
     # Separate model risk reviewer can escalate a benign-looking action to awaiting_approval
     escalated = autonomy_engine.stage_action(

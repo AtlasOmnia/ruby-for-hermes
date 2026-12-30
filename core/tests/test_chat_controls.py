@@ -49,6 +49,11 @@ def test_setting_preview_confirm_cancel_and_expiry(tmp_path):
 
 
 def test_goal_add_list_remove_and_feedback_hook(tmp_path):
+    import json
+    from ruby import goals as ruby_goals
+    sp = ruby_goals.switch_path(tmp_path)
+    sp.parent.mkdir(parents=True, exist_ok=True)
+    sp.write_text(json.dumps({"schema": ruby_goals.SCHEMA_ID, "mode": "on"}), encoding="utf-8")
     conn = store.open_store(tmp_path)
     p = feedback.record_text_feedback(
         conn, home_chat_id="1", chat_id="1", chat_type="private", from_bot=False,

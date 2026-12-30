@@ -30,7 +30,7 @@ def test_drafts_adapter_executes_and_undoes_cleanly(tmp_path):
         payload={"to": "support@isp.example", "subject": "Renewal rate", "body": "Hi, can we review my rate?"},
         reversible=True, now=NOW,
     )
-    assert staged["ok"] is True and staged["state"] == "executed"
+    assert staged["ok"] is True and staged["state"] == "staged"
 
     ex = autonomy_engine.execute_action(tmp_path, staged["action_id"], now=NOW)
     assert ex["ok"] is True and ex["receipt"]["sent"] is False
@@ -65,7 +65,13 @@ def test_tasks_calendar_adapter_dispatches_to_hands_queue_and_enqueues_undo(tmp_
     assert (req_dir / f"{staged['action_id']}.json").is_file()
     assert Path(ex["receipt"]["artifact_path"]).is_file()
 
-    # Undo enqueues a real undo token request in ruby-hands queue
+    # Undo refuses when Hands hasn't returned an undo token yet; succeeds once Hands issues a real token
+    no_tok = autonomy_engine.undo_action(tmp_path, staged["action_id"], now=NOW)
+    assert no_tok["ok"] is False and no_tok["code"] == "no_hands_undo_token"
+    conn = store.open_store(tmp_path)
+    conn.execute("UPDATE autonomy_actions SET undo_token = ? WHERE id = ?", ("hands_tok_1234567890", staged["action_id"]))
+    conn.commit()
+    conn.close()
     undone = autonomy_engine.undo_action(tmp_path, staged["action_id"], now=NOW)
     assert undone["ok"] is True and undone["undo_receipt"]["enqueued_undo"] is not None
 

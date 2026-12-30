@@ -984,9 +984,19 @@ def _run(conn, rec: dict, snapper: "_Snap", *, cfg: dict, jcfg: dict, router, no
         if ctx is not None:
             route_kw["prepare"] = ctx.prepare
         if requests == 0 and preview is None:
-            from . import glide_triage, triage_mode
+            from . import adaptive_goals, adaptive_goals_mode, glide_triage, triage_mode
+            if adaptive_goals_mode.load(data)["mode"] != "off" and p.messages:
+                excs = adaptive_goals.active_exceptions_summary(data, now=cur())
+                if excs:
+                    lines = [f"- {ex['goal_title']}: temporary cadence '{ex['temp_cadence']}' "
+                             f"(base '{ex['base_cadence']}') through {ex['expires_on']}; restart step: {ex['restart_step']}"
+                             for ex in excs[:5]]
+                    p.messages[-1] = {
+                        **p.messages[-1],
+                        "content": p.messages[-1]["content"] + "\n\nACTIVE ROUTINE EXCEPTIONS:\n" + "\n".join(lines),
+                    }
             if triage_mode.load(data)["mode"] == "glide9_triage":
-                triage_res = glide_triage.evaluate(data, list(p.refs.values()))
+                triage_res = glide_triage.evaluate(data, list(p.refs.values()), now=cur())
                 if triage_res.get("decision") == "silent":
                     store.set_wake_state(conn, g.state, cur())
                     _finish(rec, "gated_silent", f"glide_triage:{triage_res.get('reason')}", "silent", cur())

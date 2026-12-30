@@ -37,7 +37,8 @@ DRAFTS_MODES = ("off", "ask", "auto_draft")
 TASKS_CAL_MODES = ("off", "ask", "act_with_undo")
 BROWSER_MODES = ("off", "read_only", "ask_interactive")
 TOGGLES = ("off", "on")
-SCAN_CATEGORIES = ("bills_renewals", "business_leads", "meeting_prep", "price_watch")
+SCAN_CATEGORIES = ("bills_renewals", "price_watch")
+_LEGACY_REMOVED_CATS = frozenset({"business_leads", "meeting_prep"})
 
 KEYS = ("drafts", "tasks_calendar", "browser_legwork", "opportunity_scans", "scan_categories", "require_risk_review")
 DEFAULTS = {
@@ -88,11 +89,23 @@ def load(data) -> dict:
         if not isinstance(doc, dict) or doc.get("schema") != SCHEMA or set(doc) - {"schema", *KEYS}:
             return _default()
         out = {}
+        disable_scans = False
         for k in KEYS:
             val = doc.get(k, DEFAULTS[k])
+            if k == "scan_categories" and isinstance(val, list):
+                # Gracefully drop removed legacy categories; if none survive, disable scans (never silently enable another category)
+                if all(isinstance(c, str) and (c in SCAN_CATEGORIES or c in _LEGACY_REMOVED_CATS) for c in val):
+                    filtered = [c for c in val if c in SCAN_CATEGORIES]
+                    if filtered:
+                        val = filtered
+                    else:
+                        val = list(DEFAULTS["scan_categories"])
+                        disable_scans = True
             if not valid(k, val):
                 return _default()
             out[k] = list(val) if k == "scan_categories" else val
+        if disable_scans:
+            out["opportunity_scans"] = "off"
         return out
     except Exception:  # noqa: BLE001 — unreadable switch fails closed to off
         return _default()

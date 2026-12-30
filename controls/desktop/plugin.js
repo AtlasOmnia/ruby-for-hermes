@@ -7747,10 +7747,10 @@ export function AutonomyModeCard({ ctx }) {
     uiSwitchRow({
       checked: state.opportunity_scans === 'on', disabled: busy, name: 'autonomy-scans',
       label: 'Background opportunity discovery',
-      hint: 'Investigate bill spikes, renewals, price drops, and leads before surfacing a concrete offer.',
+      hint: 'Investigate bill spikes, renewals, and price drops before surfacing a concrete offer.',
       onChange: (on) => update('opportunity_scans', on ? 'on' : 'off'),
     }),
-    ...[['bills_renewals', 'Bills & renewals'], ['price_watch', 'Price watch'], ['business_leads', 'Business leads'], ['meeting_prep', 'Meeting prep']].map(([cat, label]) =>
+    ...[['bills_renewals', 'Bills & renewals'], ['price_watch', 'Price watch']].map(([cat, label]) =>
       uiSwitchRow({
         checked: (state.scan_categories || []).includes(cat),
         disabled: busy || ((state.scan_categories || []).length <= 1 && (state.scan_categories || []).includes(cat)),
@@ -7802,10 +7802,11 @@ export function TriageModeCard({ ctx }) {
       onChange: (v) => update('mode', v),
     }),
     uiOptionCards({
-      label: 'Escalation threshold', name: 'triage-threshold', value: String(state.threshold), columns: 3, disabled: busy,
+      label: 'Escalation threshold', name: 'triage-threshold', value: String(state.threshold), columns: 4, disabled: busy,
       options: [
         { value: '0.15', title: '0.15 (cautious)' },
-        { value: '0.2', title: '0.20 (recommended)' },
+        { value: '0.2', title: '0.20 (default)' },
+        { value: '0.25', title: '0.25 (per-task)' },
         { value: '0.3', title: '0.30 (stricter)' },
       ],
       onChange: (v) => update('threshold', Number(v)),

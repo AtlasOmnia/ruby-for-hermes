@@ -108,7 +108,7 @@ def evaluate_overload(
     ts = _now(now)
     today = to_local(ts).date()
     days = max(1, min(int(requested_days), int(cfg["max_exception_days"])))
-    expires = today + timedelta(days=days)
+    expires = today + timedelta(days=max(0, days - 1))  # inclusive span of exactly `days` local dates
     temp_cadence = _lighter_cadence(base_cadence, reason)
     restart_step = (
         f"One 5-minute restart step on '{goal_title}' before returning to {base_cadence} after {expires.isoformat()}."
@@ -117,9 +117,23 @@ def evaluate_overload(
     )
     state = "active" if cfg["mode"] == "auto_adjust_temp" else "proposed"
     iso_utc = to_utc(ts).isoformat()
-    aid = _new_id(f"{iso_utc}|{goal_id}|{reason}|{expires.isoformat()}")
 
     with _db(data) as conn:
+        # Dedupe: if this goal already has an open proposed/active exception, return it cleanly
+        existing = conn.execute(
+            "SELECT * FROM goal_adaptations WHERE goal_id = ? AND state IN ('proposed','active') "
+            "ORDER BY created_at DESC LIMIT 1",
+            (int(goal_id),),
+        ).fetchone()
+        if existing is not None and date.fromisoformat(existing["expires_on"]) >= today:
+            return {
+                "ok": True, "action": "existing_temp_exception", "adaptation_id": existing["id"],
+                "state": existing["state"], "base_cadence": existing["base_cadence"],
+                "temp_cadence": existing["temp_cadence"], "restart_step": existing["restart_step"],
+                "starts_on": existing["starts_on"], "expires_on": existing["expires_on"],
+                "reason": existing["reason"],
+            }
+        aid = _new_id(f"{iso_utc}|{goal_id}|{reason}|{expires.isoformat()}")
         conn.execute(
             "INSERT INTO goal_adaptations (id, goal_id, goal_title, base_cadence, temp_cadence, restart_step, "
             "reason, state, starts_on, expires_on, created_at, updated_at) "
@@ -168,6 +182,22 @@ def active_exception(data: Path, goal_id: int, *, now: datetime | None = None) -
     return active
 
 
+def active_exceptions_summary(data: Path, *, now: datetime | None = None) -> list[dict]:
+    """Return all currently active (non-expired) temporary goal exceptions for prompt/scheduler use."""
+    if not (Path(data) / "ruby.db").exists():
+        return []
+    with _db(data) as conn:
+        gids = [r[0] for r in conn.execute(
+            "SELECT DISTINCT goal_id FROM goal_adaptations WHERE state = 'active'"
+        ).fetchall()]
+    out = []
+    for gid in gids:
+        ex = active_exception(Path(data), int(gid), now=now)
+        if ex is not None:
+            out.append(ex)
+    return out
+
+
 def _transition(data: Path, adaptation_id: str, *, allowed_from: tuple[str, ...], target: str,
                 now: datetime | None = None) -> dict:
     ts = _now(now)
@@ -187,6 +217,15 @@ def _transition(data: Path, adaptation_id: str, *, allowed_from: tuple[str, ...]
 
 
 def approve(data: Path, adaptation_id: str, *, now: datetime | None = None) -> dict:
+    ts = _now(now)
+    today = to_local(ts).date()
+    with _db(data) as conn:
+        row = conn.execute("SELECT state, expires_on FROM goal_adaptations WHERE id = ?", (adaptation_id,)).fetchone()
+        if row is not None and row["state"] == "proposed" and date.fromisoformat(row["expires_on"]) < today:
+            conn.execute("UPDATE goal_adaptations SET state = 'expired', updated_at = ? WHERE id = ?",
+                         (to_utc(ts).isoformat(), adaptation_id))
+            conn.commit()
+            return {"ok": False, "code": "proposal_expired"}
     return _transition(data, adaptation_id, allowed_from=("proposed",), target="active", now=now)
 
 

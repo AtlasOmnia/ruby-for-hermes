@@ -4070,6 +4070,15 @@ def adaptive_goals_cmd(argv: list[str]) -> int:
             if not rows:
                 print("no adaptations")
         return 0
+    if len(rest) == 2 and rest[0] in ("approve", "decline", "revert"):
+        fn = {"approve": adaptive_goals.approve, "decline": adaptive_goals.decline,
+              "revert": adaptive_goals.revert}[rest[0]]
+        res = fn(data, rest[1])
+        if as_json:
+            print(json.dumps(res, sort_keys=True))
+        else:
+            print(f"{res.get('adaptation_id', rest[1])}: {res.get('state') or res.get('code')}")
+        return 0 if res.get("ok") else 2
     key_map = {
         "mode": "mode", "max-days": "max_exception_days",
         "step-down": "allow_difficulty_step_down", "spawn-prep": "spawn_prep_work",
@@ -4150,6 +4159,14 @@ def autonomy_cmd(argv: list[str]) -> int:
             if not rows:
                 print("no opportunity findings")
         return 0
+    if len(rest) == 2 and rest[0] in ("approve", "undo"):
+        fn = autonomy_engine.approve_action if rest[0] == "approve" else autonomy_engine.undo_action
+        res = fn(data, rest[1])
+        if as_json:
+            print(json.dumps(res, sort_keys=True))
+        else:
+            print(f"{res.get('action_id', rest[1])}: {res.get('state') or res.get('code')}")
+        return 0 if res.get("ok") else 2
     key_map = {
         "drafts": "drafts", "tasks-calendar": "tasks_calendar", "browser": "browser_legwork",
         "scans": "opportunity_scans", "scan-categories": "scan_categories", "risk-review": "require_risk_review",

@@ -58,9 +58,9 @@ def test_muse_style_overload_suggest_and_auto_expiry(tmp_path):
     assert prop["state"] == "proposed"
     assert prop["temp_cadence"] == "light_check_once"
     assert prop["restart_step"] and "5-minute restart step" in prop["restart_step"]
-    # Requested 10 days capped strictly to max_exception_days=4
+    # Requested 10 days capped strictly to max_exception_days=4 (inclusive: Dec 30, 31, Jan 1, Jan 2)
     assert prop["starts_on"] == "2026-12-30"
-    assert prop["expires_on"] == "2027-01-03"
+    assert prop["expires_on"] == "2027-01-02"
     assert adaptive_goals.active_exception(tmp_path, 1, now=NOW) is None
 
     # Approving activates the temporary exception

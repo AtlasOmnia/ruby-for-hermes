@@ -1,5 +1,9 @@
 # Changelog
 
+## Beta 15.5 source preview (0.15.5)
+
+- Adds the `0.25` threshold preset to **Setup → Local GLiDE 9B triage tier** (`TriageModeCard`), removes unimplemented `"leads"` copy from `AutonomyModeCard`, and updates trusted Ruby file digests (`mission_trust.json` and `*_TRUST`) for Ruby 0.25.5 (critic-hardened autonomy, Hands v2, research caps, and upgrade safety). Use with Ruby and feedback plugin 0.25.5.
+
 ## Beta 15.4 source preview (0.15.4)
 
 - Updates the backend's trusted Ruby file digests (`mission_trust.json` and `*_TRUST`) for Ruby 0.25.4 (context store eviction #46 and verified-channel preview-confirm chat commands). No UI layout change; use with Ruby and feedback plugin 0.25.4.

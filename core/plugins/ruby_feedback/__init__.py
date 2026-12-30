@@ -342,6 +342,21 @@ def pre_gateway_dispatch(event=None, **_kwargs):
                 else None
         reply_to = getattr(event, "reply_to_message_id", None)
         if reply_to is None:
+            # Verified owner standalone preview -> confirm chat commands on home chat
+            if phone.authorized(ident, chat_id=getattr(source, "chat_id", None), user_id=uid,
+                                from_bot=bool(getattr(source, "is_bot", False))):
+                cc_mod = _pkg_module(home, "chat_controls")
+                conn = store.open_existing(home / "workspace")
+                if cc_mod is not None and conn is not None:
+                    try:
+                        cc_out = cc_mod.handle_message(home / "workspace", text, verified_owner=True,
+                                                       channel="telegram", sender_id=str(uid) if uid is not None else "",
+                                                       now=now)
+                        if isinstance(cc_out, dict) and cc_out.get("reply"):
+                            phone.confirm(conn, home, cc_out["reply"], now, TRANSPORT)
+                            return {"action": "skip", "reason": "ruby_chat_control"}
+                    finally:
+                        conn.close()
             return None
         conn = store.open_existing(home / "workspace")
         if conn is None:
@@ -367,6 +382,9 @@ def pre_gateway_dispatch(event=None, **_kwargs):
             if isinstance(out, dict) and out.get("confirm"):
                 phone.confirm(conn, home, out["confirm"], now, TRANSPORT, undo_of=out.get("undo_of"))
                 return {"action": "skip", "reason": "ruby_consent"}
+            if isinstance(out, dict) and out.get("reply"):
+                phone.confirm(conn, home, out["reply"], now, TRANSPORT)
+                return {"action": "skip", "reason": "ruby_chat_control"}
         finally:
             conn.close()
     except Exception as exc:  # noqa: BLE001 — an observer must never break inbound dispatch
@@ -452,8 +470,20 @@ def _imsg_dispatch(home: Path, event, source):
             if isinstance(out, dict) and out.get("confirm"):
                 phone.confirm(conn, home, out["confirm"], now, TRANSPORT, undo_of=out.get("undo_of"))
                 return {"action": "skip", "reason": "ruby_consent"}
+            if isinstance(out, dict) and out.get("reply"):
+                phone.confirm(conn, home, out["reply"], now, TRANSPORT)
+                return {"action": "skip", "reason": "ruby_chat_control"}
             if isinstance(out, dict):
                 return None
+        # Verified owner standalone preview -> confirm chat commands on iMessage
+        cc_mod = _pkg_module(home, "chat_controls")
+        if cc_mod is not None:
+            cc_out = cc_mod.handle_message(home / "workspace", text, verified_owner=True,
+                                           channel="imessage", sender_id=str(uid) if uid is not None else "",
+                                           now=now)
+            if isinstance(cc_out, dict) and cc_out.get("reply"):
+                phone.confirm(conn, home, cc_out["reply"], now, TRANSPORT)
+                return {"action": "skip", "reason": "ruby_chat_control"}
         if _consent_word(text):          # generic consent with no open, bound Ruby request: never an approval
             if ledger.clarify_allowed(lconn, cfg.owner, now):
                 phone.confirm(conn, home, CLARIFY, now, TRANSPORT)

@@ -3,6 +3,18 @@
 All notable changes to Ruby for Hermes are listed here. Releases cover both components in this repository; each
 component also keeps its own version.
 
+## Beta 15.5 source preview — critic-hardened autonomy, Hands v2, research caps & upgrade safety
+
+Use Ruby and the feedback plugin 0.25.5 with Controls 0.15.5.
+
+- **Hands v2 protocol & honest action lifecycle (`core/ruby/autonomy_engine.py`, `core/ruby/autonomy_adapters.py`, `core/ruby/autonomy_loop.py`, `core/rubyctl.py`):**
+  - `tasks_calendar` now builds and validates real `ruby.hands.protocol` v2 requests (`(True, "ok")`, integer priority `1–4`), requires an actual `hands/incoming` queue, records `'dispatched'` rather than `'executed'`, and refuses undo unless Hands issued a real token (`no_hands_undo_token`).
+  - Adds a trusted `approved` column (stripping caller-supplied `_`-prefixed payload keys), secret redaction (`[REDACTED:secret]`) on blocked rows, non-blocking `run_ready_actions`, `rubyctl autonomy approve|undo <id>`, atomic `BEGIN IMMEDIATE` migration from Beta 15.0–15.4 tables, and schema-independent cleanup of legacy Ruby-minted `tasks_calendar` undo tokens.
+- **Verified-channel chat commands (`core/ruby/chat_controls.py`, `core/plugins/ruby_feedback/__init__.py`, `core/ruby/feedback.py`):** Delivers `chat_controls` replies on Telegram and iMessage (including standalone verified home-chat commands), binds previews to `(channel, sender_id)` with atomic single-use claim, passes ordinary messages (unknown section/key or empty-state `confirm`/`cancel`) through as `None`, enforces `goals.load_switch(data) == "on"`, and writes via canonical `ruby.goals.create`/`delete`.
+- **Background research safety & atomic caps (`core/ruby/research_worker.py`):** Switches to valid Hermes CLI flags (`hermes chat -q ... -Q -t web`), enforces daily run & nominal spend caps (`MIN_RUN_COST_USD = 0.25`) on execution local day inside atomic `BEGIN IMMEDIATE` transactions, enforces one job per accepted offer via partial unique index with atomic pre-index upgrade deduplication preserving history and spend, scans CSV headers, dict/list/tuple rows, URLs, and reports for secrets, and rechecks `goal_offers` acceptance before execution.
+- **Overnight opportunity scans & adaptive goals (`core/ruby/dream.py`, `core/ruby/autonomy_mode.py`, `core/ruby/adaptive_goals.py`, `core/ruby/judge_tick.py`):** Uses `collectors.config.load()` in `dream.py` so planning firewall & disconnect holds are enforced; tracks bill history in `opportunity_bill_history` while skipping `due_rule == "once"` and proposed/ineligible bills; narrows `SCAN_CATEGORIES` to implemented `("bills_renewals", "price_watch")` (migrating legacy configs safely); injects `ACTIVE ROUTINE EXCEPTIONS` into `judge_tick.py`, fixes inclusive `N`-day expiry, refuses approving expired proposals, and adds `rubyctl adaptive-goals approve|decline|revert <id>`.
+- **GLiDE 9B triage hardening (`core/ruby/glide_triage.py`, `controls/desktop/plugin.js`):** Computes real relative due/start times (`due in N minutes` / `due in N days`), scrubs restricted & recognized-secret titles from `task` and `companion_task`, escalates rather than silencing when restricted or >12 overflow records are present, and adds the `0.25` threshold button to **Ruby Controls (`0.15.5`)** along with updated trusted Ruby file digests (`mission_trust.json` and `*_TRUST`).
+
 ## Beta 15.4 source preview — context store eviction (#46) & preview-confirm chat commands
 
 Use Ruby and the feedback plugin 0.25.4 with Controls 0.15.4.

@@ -91,44 +91,58 @@ def undo_draft(data: Path, action: dict) -> dict:
 
 
 def execute_tasks_calendar(data: Path, action: dict, *, now: datetime | None = None) -> dict:
-    """Dispatch a reversible tasks/calendar edit via ``ruby-hands`` queue if present, else local receipt."""
+    """Dispatch a validated Hands v2 request (``hands.protocol.build_request``) into ``ruby-hands`` incoming queue."""
+    from .hands import protocol as hproto
     op = str(action.get("operation") or "").strip().lower()
-    if op.startswith(("payment.", "commerce.", "email.send", "message.send")):
-        raise ValueError(f"tasks_calendar_refused_op:{op}")
+    if op not in hproto.ALLOWLIST:
+        raise ValueError(f"tasks_calendar_not_allowlisted:{op}")
     payload = action.get("payload") or {}
     if secrets.contains(json.dumps(payload, sort_keys=True)):
         raise ValueError("tasks_calendar_contains_secret")
 
     aid = str(action["id"])
-    ts = to_utc(_now(now)).isoformat()
-    qroot = acting.queue_root(Path(data))
-    hands_dispatched = False
-    hands_file = None
+    ts_dt = to_utc(_now(now))
+    ts = ts_dt.isoformat()
+    tasks = payload.get("tasks")
+    if not isinstance(tasks, list) or not tasks:
+        # Build a single-task entry from flat payload fields if provided
+        tid = str(payload.get("task_id") or payload.get("id") or "").strip()
+        seen = str(payload.get("seen") or ("0" * 16)).strip()
+        if op == "todoist.reschedule" and tid and payload.get("due_date"):
+            tasks = [{"id": tid, "due_date": str(payload["due_date"]), "seen": seen}]
+        elif op == "todoist.set_priority" and tid and payload.get("priority") is not None:
+            raw_p = payload["priority"]
+            p_int = int(str(raw_p).lower().lstrip("p"))
+            tasks = [{"id": tid, "priority": p_int, "seen": seen}]
+        else:
+            raise ValueError("tasks_calendar_invalid_params")
 
-    if (qroot / "incoming").is_dir() and not (qroot / "incoming").is_symlink():
-        req_doc = {
-            "schema": "ruby-hands-autonomy/v1",
-            "request_id": aid,
-            "operation": op,
-            "lane": "personal",
-            "payload": payload,
-            "undo_token": action.get("undo_token"),
-            "created_at": ts,
-        }
-        req_path = qroot / "incoming" / f"{aid}.json"
-        tmp = qroot / "incoming" / f".{aid}.json.tmp"
-        tmp.write_text(json.dumps(req_doc, sort_keys=True, indent=2), encoding="utf-8")
-        win_io.replace(tmp, req_path)
-        hands_dispatched = True
-        hands_file = str(req_path)
+    # Build and strictly validate against the real Hands v2 protocol contract
+    req_doc = hproto.build_request(
+        op, tasks, request_id=aid, why_ref=f"autonomy:{aid}",
+        origin_lane="personal", level="ask", now=ts_dt, evidence_sources=["user"],
+    )
+    ok, code = hproto.validate_request(req_doc, ts_dt)
+    if not ok:
+        raise ValueError(f"hands_protocol_invalid:{code}")
+
+    qroot = acting.queue_root(Path(data))
+    if not (qroot / "incoming").is_dir() or (qroot / "incoming").is_symlink():
+        raise ValueError("hands_queue_unavailable")
+
+    req_path = qroot / "incoming" / f"{aid}.json"
+    tmp = qroot / "incoming" / f".{aid}.json.tmp"
+    tmp.write_text(json.dumps(req_doc, sort_keys=True, indent=2), encoding="utf-8")
+    win_io.replace(tmp, req_path)
+    hands_dispatched = True
+    hands_file = str(req_path)
 
     out_dir = _safe_dir(Path(data), HANDOFFS_DIR, aid)
     receipt = {
         "adapter": "tasks_calendar",
         "action_id": aid,
         "operation": op,
-        "payload": payload,
-        "undo_token": action.get("undo_token"),
+        "hands_request": req_doc,
         "hands_dispatched": hands_dispatched,
         "hands_file": hands_file,
         "executed_at": ts,
@@ -141,6 +155,7 @@ def execute_tasks_calendar(data: Path, action: dict, *, now: datetime | None = N
 
 
 def undo_tasks_calendar(data: Path, action: dict, *, now: datetime | None = None) -> dict:
+    """Only enqueue a Hands undo when Hands actually issued a token (never mint a fake undo token)."""
     aid = str(action["id"])
     token = action.get("undo_token")
     qroot = acting.queue_root(Path(data))
@@ -160,7 +175,7 @@ def _default_browser_fetcher(query: str) -> dict:
         f"Never submit forms, log in, or perform external actions."
     )
     proc = subprocess.run(
-        [hermes_bin, "chat", "--oneshot", prompt_txt, "-t", "web", "--max-turns", "6"],
+        [hermes_bin, "chat", "-q", prompt_txt, "-Q", "-t", "web", "--max-turns", "6"],
         capture_output=True, text=True, timeout=120, check=False,
     )
     if proc.returncode != 0:

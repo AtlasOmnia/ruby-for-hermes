@@ -116,7 +116,7 @@ def tick_step(
 
     if any(amode[c] != "off" for c in ("drafts", "tasks_calendar", "browser_legwork")):
         exec_res = autonomy_engine.run_ready_actions(Path(data), now=ts, fetcher=browser_fetcher)
-        summary["actions_executed"] = len(exec_res.get("executed") or [])
+        summary["actions_executed"] = sum(1 for r in (exec_res.get("executed") or []) if r.get("ok"))
 
     return summary
 

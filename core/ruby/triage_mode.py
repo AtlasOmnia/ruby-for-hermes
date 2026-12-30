@@ -14,7 +14,7 @@
   - ``off`` (default): existing Ruby check-in path; no triage worker is contacted.
   - ``glide9_triage``: calls the local GLiDE 9B (8-bit) decision worker first (~230 ms on RTX 5070 Ti); if
     ``p_escalate < threshold``, short-circuits to silent without calling the main/cloud model.
-* ``threshold``: float ``0.05..0.80`` (default ``0.20``, benchmarked sweet spot: 18/20 accuracy, 0 unwanted sends).
+* ``threshold``: float ``0.05..0.80`` (default ``0.20``; ``0.25`` was used in the 20-case per-task panel).
 * ``endpoint``: ``host:port`` for the local/LAN GLiDE 9B worker (default ``127.0.0.1:31825``).
 * ``fail_open``: ``on`` (default — if the GLiDE worker is unavailable, fall through to the main judge so urgent
   items are never missed) or ``off``.

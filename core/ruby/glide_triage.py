@@ -1,64 +1,102 @@
 """GLiDE 9B local first-stage triage & per-task selector (opt-in, off by default).
 
 When ``controls/triage_mode.json`` sets ``mode == "glide9_triage"``, this module scores each visible item
-individually on the local GLiDE 9B (8-bit) decision worker (~230 ms/item on RTX 5070 Ti) before invoking
-the main judge model:
-- If ``best_p < threshold`` -> short-circuits to ``silent`` (0 main/cloud model calls).
-- If ``best_p >= threshold`` -> escalates to the main judge model with ``selected_ref`` so the writer
-  focuses directly on the winning task.
-- If the local worker is unreachable or times out -> respects ``fail_open`` (default ``on``: falls through
-  to the main judge so urgent reminders are never dropped).
+individually on the local GLiDE 9B (8-bit) decision worker before invoking the main judge model:
+- Computes real relative due timing (``due in N minutes`` / ``due in N days`` / ``due today`` / ``overdue``)
+  against ``now`` rather than assuming raw records carry ``minutes_until``.
+- Scrubs restricted titles (``work``, ``local_only``, ``pointer_only``, and recognized secrets) so no
+  restricted title is sent in ``companion_task`` or over HTTP.
+- Never silently drops overflow items when more than ``MAX_ITEMS`` records are visible.
+- Respects ``fail_open`` (default ``on``) if the local worker is offline or times out.
 """
 from __future__ import annotations
 
 import json
 import urllib.request
+from datetime import date, datetime
 from pathlib import Path
 
-from . import triage_mode
+from . import secrets, triage_mode
+from .schedule import to_local
 
 MAX_ITEMS = 12
 TIMEOUT_S = 8.0
 
 
-def _when_label(rec: dict) -> str:
+def _when_label(rec: dict, now: datetime | None = None) -> str:
     mins = rec.get("minutes_until")
-    if isinstance(mins, (int, float)) and 0 <= mins <= 120:
+    if isinstance(mins, (int, float)) and 0 <= mins <= 180:
         return f"due in {int(mins)} minutes"
+    due_raw = rec.get("due") or rec.get("next_due") or rec.get("start")
+    if isinstance(due_raw, str) and now is not None:
+        ref_local = to_local(now)
+        if "T" in due_raw:
+            try:
+                due_dt = datetime.fromisoformat(due_raw)
+                if due_dt.tzinfo is None:
+                    due_dt = due_dt.replace(tzinfo=ref_local.tzinfo)
+                delta_min = int(round((due_dt - ref_local).total_seconds() / 60.0))
+                if delta_min < 0:
+                    return "overdue"
+                if delta_min <= 180:
+                    return f"due in {delta_min} minutes"
+            except ValueError:
+                pass
+        try:
+            due_d = date.fromisoformat(due_raw[:10])
+            days = (due_d - ref_local.date()).days
+            if days < 0:
+                return "overdue"
+            if days == 0:
+                return "due today"
+            return f"due in {days} days"
+        except ValueError:
+            pass
     if rec.get("overdue") is True:
         return "overdue"
-    if rec.get("due") or rec.get("next_due"):
+    if due_raw:
         return "due today"
     return "open"
 
 
-def format_items(records: list[dict]) -> list[str]:
+def _is_restricted(rec: dict) -> bool:
+    return bool(rec.get("lane") == "work" or rec.get("local_only") or rec.get("pointer_only"))
+
+
+def _safe_title(rec: dict) -> str:
+    if _is_restricted(rec):
+        return "Protected item"
+    title = str(rec.get("title") or rec.get("subject") or rec.get("payee") or rec.get("ref") or "").strip()
+    if not title or secrets.contains(title):
+        return "Protected item"
+    return title[:160]
+
+
+def format_items(records: list[dict], now: datetime | None = None) -> list[str]:
     lines = []
     for n, rec in enumerate((records or [])[:MAX_ITEMS], 1):
         if not isinstance(rec, dict):
             continue
-        title = str(rec.get("title") or rec.get("subject") or rec.get("payee") or rec.get("ref") or "").strip()
-        if not title:
-            continue
-        lines.append(f"{n}. {title[:160]} ({_when_label(rec)})")
+        lines.append(f"{n}. {_safe_title(rec)} ({_when_label(rec, now)})")
     return lines
 
 
-def format_per_task(records: list[dict]) -> list[dict]:
-    """Build per-task dicts ``{ref, task, companion_task}`` for calibrated per-task GLiDE 9B selection."""
+def format_per_task(records: list[dict], now: datetime | None = None) -> list[dict]:
+    """Build privacy-scrubbed per-task dicts ``{ref, task, companion_task}`` for GLiDE 9B selection."""
     cleaned = []
     for rec in (records or [])[:MAX_ITEMS]:
         if not isinstance(rec, dict):
             continue
         ref = str(rec.get("ref") or "").strip()
-        title = str(rec.get("title") or rec.get("subject") or rec.get("payee") or ref).strip()
-        if not ref or not title:
+        if not ref:
             continue
-        cleaned.append((ref, f"{title[:160]} ({_when_label(rec)})"))
+        restricted = _is_restricted(rec)
+        cleaned.append((ref, f"{_safe_title(rec)} ({_when_label(rec, now)})", restricted))
 
     items = []
-    for i, (ref, task_str) in enumerate(cleaned):
-        others = [t for j, (_, t) in enumerate(cleaned) if j != i][:2]
+    for i, (ref, task_str, _) in enumerate(cleaned):
+        # Never leak a restricted item's title into another item's companion_task
+        others = [t for j, (_, t, restr) in enumerate(cleaned) if j != i and not restr][:2]
         companion = "; ".join(others) if others else "None"
         items.append({"ref": ref, "task": task_str, "companion_task": companion})
     return items
@@ -82,12 +120,15 @@ def _http_score(endpoint: str, items: list[dict]) -> tuple[float, str | None]:
     return float(val), best_ref
 
 
-def evaluate(data: Path, records: list[dict], *, scorer=None) -> dict:
+def evaluate(data: Path, records: list[dict], *, scorer=None, now: datetime | None = None) -> dict:
     """Return ``{'decision': 'skip'|'silent'|'escalate', 'selected_ref': str|None, ...}``."""
     cfg = triage_mode.load(data)
     if cfg["mode"] != "glide9_triage":
         return {"decision": "skip", "reason": "triage_off"}
-    items = format_per_task(records)
+    all_recs = [r for r in (records or []) if isinstance(r, dict) and str(r.get("ref") or "").strip()]
+    overflow = len(all_recs) > MAX_ITEMS
+    has_restricted = any(_is_restricted(r) for r in all_recs[:MAX_ITEMS])
+    items = format_per_task(all_recs, now=now)
     if not items:
         return {"decision": "silent", "reason": "no_items", "p_escalate": 0.0, "threshold": cfg["threshold"]}
     try:
@@ -114,6 +155,13 @@ def evaluate(data: Path, records: list[dict], *, scorer=None) -> dict:
         best_ref = None
 
     if p < cfg["threshold"]:
+        # Never silence unscored overflow or scrubbed restricted items
+        if overflow:
+            return {"decision": "escalate", "reason": "glide_overflow_escalate", "p_escalate": round(p, 4),
+                    "threshold": cfg["threshold"], "selected_ref": None}
+        if has_restricted:
+            return {"decision": "escalate", "reason": "glide_restricted_escalate", "p_escalate": round(p, 4),
+                    "threshold": cfg["threshold"], "selected_ref": None}
         return {"decision": "silent", "reason": "glide_below_threshold", "p_escalate": round(p, 4),
                 "threshold": cfg["threshold"], "selected_ref": best_ref}
     return {"decision": "escalate", "reason": "glide_escalate", "p_escalate": round(p, 4),

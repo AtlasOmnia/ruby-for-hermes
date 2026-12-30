@@ -66,11 +66,19 @@ DDL = """CREATE TABLE IF NOT EXISTS research_jobs (
 
 # Read-only screen: research jobs may gather, compare, list, and tabulate — never act externally or touch secrets.
 _FORBIDDEN_ACTION_RE = re.compile(
-    r"\b(?:post|publish|tweet|dm|message|email|text|call|reply|buy|purchase|order|checkout|pay|transfer|book|"
-    r"reserve|cancel|delete|remove|submit|fill\s+in|sign\s+in|log\s+in|login|password|passcode|otp|2fa|cvv|ssn)\b",
+    r"\b(?:"
+    r"send\s+(?:an?\s+)?(?:email|message|text|dm|sms|reply)|"
+    r"post\s+(?:[\w\s]{0,24}\s+)?(?:to|on)\b|publish\s+(?:[\w\s]{0,24}\s+)?(?:to|on)\b|tweet\b|"
+    r"buy\s+|purchase\s+|place\s+an?\s+order|checkout\b|pay\s+(?:the|my|for)\b|wire\s+transfer\b|"
+    r"book\s+(?:a|an|the|my)\s+(?:flight|hotel|table|room|trip|appointment|ticket)|"
+    r"reserve\s+(?:a|an|the)\s+|cancel\s+(?:my|the)\s+|"
+    r"(?:fill\s+(?:out|in)|submit)\s+(?:the\s+|a\s+|an\s+)?[\w\s]{0,24}\bform\b|"
+    r"sign\s+in\b|log\s+in\b|login\b|password\b|passcode\b|otp\b|2fa\b|cvv\b|ssn\b"
+    r")",
     re.I,
 )
 _FORMULA_LEAD = ("=", "+", "-", "@", "\t", "\r")
+MIN_RUN_COST_USD = 0.25  # conservative per-run floor so max_budget_usd always enforces a ceiling
 
 
 def _now(now: datetime | None = None) -> datetime:
@@ -86,6 +94,43 @@ def _db(data: Path):
     conn = store.open_store(Path(data))
     try:
         conn.execute(DDL)
+        has_idx = conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='index' AND name='research_jobs_offer_unique'"
+        ).fetchone()
+        if not has_idx:
+            # Atomic upgrade: reconcile any pre-existing duplicate offer_id rows before creating the unique index
+            # Keep one surviving row (completed > running > queued > oldest); detach losers (offer_id=NULL) to preserve spend/history
+            # and cancel any losing queued row so run_pending executes only the single surviving job.
+            conn.execute("BEGIN IMMEDIATE")
+            try:
+                dups = conn.execute(
+                    "SELECT offer_id FROM research_jobs WHERE offer_id IS NOT NULL "
+                    "GROUP BY offer_id HAVING COUNT(*) > 1"
+                ).fetchall()
+                for (oid,) in dups:
+                    rows = conn.execute(
+                        "SELECT id, state FROM research_jobs WHERE offer_id = ? "
+                        "ORDER BY CASE state WHEN 'completed' THEN 0 WHEN 'running' THEN 1 WHEN 'queued' THEN 2 ELSE 3 END, "
+                        "created_at ASC, id ASC",
+                        (oid,),
+                    ).fetchall()
+                    for loser in rows[1:]:
+                        if loser["state"] == "queued":
+                            conn.execute(
+                                "UPDATE research_jobs SET offer_id = NULL, state = 'cancelled', "
+                                "error = 'deduped_duplicate_offer' WHERE id = ?",
+                                (loser["id"],),
+                            )
+                        else:
+                            conn.execute("UPDATE research_jobs SET offer_id = NULL WHERE id = ?", (loser["id"],))
+                conn.execute(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS research_jobs_offer_unique "
+                    "ON research_jobs(offer_id) WHERE offer_id IS NOT NULL"
+                )
+                conn.execute("COMMIT")
+            except Exception:
+                conn.execute("ROLLBACK")
+                raise
         conn.commit()
         yield conn
     finally:
@@ -113,16 +158,30 @@ def _safe_cell(val) -> str:
 
 
 def _daily_usage(conn, local_day: str) -> tuple[int, float]:
+    """Count jobs whose execution local_day matches ``local_day`` (running, completed, or failed)."""
     row = conn.execute(
-        "SELECT COUNT(*), COALESCE(SUM(cost_usd), 0.0) FROM research_jobs "
-        "WHERE local_day = ? AND state IN ('running', 'completed')",
-        (local_day,),
+        "SELECT COUNT(*), COALESCE(SUM(CASE WHEN cost_usd > 0 THEN cost_usd ELSE ? END), 0.0) "
+        "FROM research_jobs "
+        "WHERE local_day = ? AND state IN ('running', 'completed', 'failed')",
+        (MIN_RUN_COST_USD, local_day),
     ).fetchone()
     return int(row[0] or 0), float(row[1] or 0.0)
 
 
 def _write_deliverables(data: Path, folder_name: str, *, columns: list[str], rows: list[dict],
                         summary: str, source_urls: list[str], report_md: str | None = None) -> Path:
+    # Scan headers, EVERY CSV cell (dict OR list/tuple rows), URLs, and summary/report for secrets
+    if any(secrets.contains(str(c)) for c in columns):
+        raise ValueError("output_contains_secret")
+    if secrets.contains(summary) or (report_md and secrets.contains(report_md)):
+        raise ValueError("output_contains_secret")
+    for r in rows[:MAX_ROWS]:
+        vals = r.values() if isinstance(r, dict) else (r if isinstance(r, (list, tuple)) else [r])
+        if any(secrets.contains(str(v)) for v in vals):
+            raise ValueError("output_contains_secret")
+    if any(secrets.contains(str(u)) for u in source_urls):
+        raise ValueError("output_contains_secret")
+
     base = Path(data) / HANDOFFS
     base.mkdir(parents=True, exist_ok=True)
     if base.is_symlink():
@@ -189,17 +248,29 @@ def enqueue(data: Path, *, topic: str, columns: list[str] | None = None, offer_i
     iso_utc = to_utc(ts).isoformat()
     jid = _new_id(f"{iso_utc}|{offer_id}|{goal_id}|{topic}")
     with _db(data) as conn:
-        runs, spent = _daily_usage(conn, local_day)
-        if runs >= cfg["daily_runs"]:
-            return {"ok": False, "code": "daily_cap_reached"}
-        if spent >= cfg["max_budget_usd"]:
-            return {"ok": False, "code": "budget_exceeded"}
-        conn.execute(
-            "INSERT INTO research_jobs (id, offer_id, goal_id, topic, columns, sources, state, local_day, created_at) "
-            "VALUES (?, ?, ?, ?, ?, ?, 'queued', ?, ?)",
-            (jid, offer_id, goal_id, topic.strip(), json.dumps(cols), json.dumps(req_sources), local_day, iso_utc),
-        )
-        conn.commit()
+        conn.execute("BEGIN IMMEDIATE")
+        try:
+            if offer_id is not None:
+                dup = conn.execute("SELECT id FROM research_jobs WHERE offer_id = ?", (offer_id,)).fetchone()
+                if dup is not None:
+                    conn.execute("ROLLBACK")
+                    return {"ok": False, "code": "offer_already_queued", "job_id": dup["id"]}
+            runs, spent = _daily_usage(conn, local_day)
+            if runs >= cfg["daily_runs"]:
+                conn.execute("ROLLBACK")
+                return {"ok": False, "code": "daily_cap_reached"}
+            if spent + MIN_RUN_COST_USD > cfg["max_budget_usd"] + 1e-9:
+                conn.execute("ROLLBACK")
+                return {"ok": False, "code": "budget_exceeded"}
+            conn.execute(
+                "INSERT INTO research_jobs (id, offer_id, goal_id, topic, columns, sources, state, local_day, created_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, 'queued', ?, ?)",
+                (jid, offer_id, goal_id, topic.strip(), json.dumps(cols), json.dumps(req_sources), local_day, iso_utc),
+            )
+            conn.execute("COMMIT")
+        except Exception:
+            conn.execute("ROLLBACK")
+            raise
     return {"ok": True, "job_id": jid, "state": "queued", "sources": req_sources}
 
 
@@ -275,10 +346,11 @@ def hermes_web_executor(job: dict, allowed_sources: list[str]) -> dict:
         f"- summary: concise plain-text summary (max 400 chars)\n"
         f"- rows: list of objects, each with exact keys {json.dumps(cols)} (max 25 rows)\n"
         f"- sources: list of full https:// URLs you verified\n"
+        f"- cost_usd: estimated USD cost as a float (or 0.25 if unknown)\n"
         f"Never invent facts or URLs. Do not attempt any external action, login, or form submission."
     )
     proc = subprocess.run(
-        [hermes_bin, "chat", "--oneshot", prompt_txt, "-t", "web", "--max-turns", "8"],
+        [hermes_bin, "chat", "-q", prompt_txt, "-Q", "-t", "web", "--max-turns", "8"],
         capture_output=True, text=True, timeout=180, check=False,
     )
     if proc.returncode != 0:
@@ -307,32 +379,60 @@ def run_job(data: Path, job_id: str, *, executor=None, now: datetime | None = No
     iso_start = to_utc(ts).isoformat()
 
     with _db(data) as conn:
-        row = conn.execute("SELECT * FROM research_jobs WHERE id = ?", (job_id,)).fetchone()
-        if row is None:
-            return {"ok": False, "code": "job_not_found"}
-        if row["state"] != "queued":
-            return {"ok": False, "code": f"invalid_state:{row['state']}"}
-        runs, spent = _daily_usage(conn, local_day)
-        if runs >= cfg["daily_runs"]:
-            return {"ok": False, "code": "daily_cap_reached"}
-        if spent >= cfg["max_budget_usd"]:
-            return {"ok": False, "code": "budget_exceeded"}
-        job_sources = json.loads(row["sources"] or "[]")
-        if any(s not in cfg["sources"] for s in job_sources):
-            return {"ok": False, "code": "source_not_allowed"}
-        job = {
-            "id": row["id"],
-            "offer_id": row["offer_id"],
-            "goal_id": row["goal_id"],
-            "topic": row["topic"],
-            "columns": json.loads(row["columns"] or "[]"),
-            "sources": job_sources,
-        }
-        conn.execute(
-            "UPDATE research_jobs SET state = 'running', started_at = ? WHERE id = ?",
-            (iso_start, job_id),
-        )
-        conn.commit()
+        # Single atomic write transaction: check caps, verify offer, and claim queued -> running
+        conn.execute("BEGIN IMMEDIATE")
+        try:
+            row = conn.execute("SELECT * FROM research_jobs WHERE id = ?", (job_id,)).fetchone()
+            if row is None:
+                conn.execute("ROLLBACK")
+                return {"ok": False, "code": "job_not_found"}
+            if row["state"] != "queued":
+                conn.execute("ROLLBACK")
+                return {"ok": False, "code": f"invalid_state:{row['state']}"}
+            runs, spent = _daily_usage(conn, local_day)
+            if runs >= cfg["daily_runs"]:
+                conn.execute("ROLLBACK")
+                return {"ok": False, "code": "daily_cap_reached"}
+            if spent + MIN_RUN_COST_USD > cfg["max_budget_usd"] + 1e-9:
+                conn.execute("ROLLBACK")
+                return {"ok": False, "code": "budget_exceeded"}
+            job_sources = json.loads(row["sources"] or "[]")
+            if any(s not in cfg["sources"] for s in job_sources):
+                conn.execute("ROLLBACK")
+                return {"ok": False, "code": "source_not_allowed"}
+            if row["offer_id"]:
+                has_offers = conn.execute(
+                    "SELECT 1 FROM sqlite_master WHERE type='table' AND name='goal_offers'"
+                ).fetchone()
+                if has_offers:
+                    orow = conn.execute("SELECT state FROM goal_offers WHERE id = ?", (row["offer_id"],)).fetchone()
+                    if orow is None or orow["state"] not in ("accepted", "brief_ready"):
+                        conn.execute(
+                            "UPDATE research_jobs SET state = 'cancelled', error = 'offer_no_longer_accepted' WHERE id = ?",
+                            (job_id,),
+                        )
+                        conn.execute("COMMIT")
+                        return {"ok": False, "code": "offer_no_longer_accepted"}
+            job = {
+                "id": row["id"],
+                "offer_id": row["offer_id"],
+                "goal_id": row["goal_id"],
+                "topic": row["topic"],
+                "columns": json.loads(row["columns"] or "[]"),
+                "sources": job_sources,
+            }
+            cur = conn.execute(
+                "UPDATE research_jobs SET state = 'running', local_day = ?, started_at = ?, cost_usd = ? "
+                "WHERE id = ? AND state = 'queued'",
+                (local_day, iso_start, MIN_RUN_COST_USD, job_id),
+            )
+            if cur.rowcount != 1:
+                conn.execute("ROLLBACK")
+                return {"ok": False, "code": "invalid_state:already_claimed"}
+            conn.execute("COMMIT")
+        except Exception:
+            conn.execute("ROLLBACK")
+            raise
 
     fn = executor or hermes_web_executor
     try:
@@ -344,7 +444,7 @@ def run_job(data: Path, job_id: str, *, executor=None, now: datetime | None = No
             raise ValueError("output_contains_secret")
         rows = res.get("rows") or []
         source_urls = res.get("sources") or []
-        cost_usd = max(0.0, float(res.get("cost_usd") or 0.0))
+        cost_usd = max(MIN_RUN_COST_USD, float(res.get("cost_usd") or 0.0))
         folder_name = job["offer_id"] or job["id"]
         out_dir = _write_deliverables(
             Path(data), folder_name, columns=job["columns"], rows=rows,

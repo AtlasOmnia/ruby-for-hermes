@@ -392,7 +392,9 @@ def _record_text_feedback(conn, *, home_chat_id, chat_id, chat_type, from_bot, r
             from . import chat_controls
             data_dir = Path(conn.execute("PRAGMA database_list").fetchone()[2]).parent
             if data_dir.is_dir():
-                cc = chat_controls.handle_message(data_dir, text, verified_owner=True, channel="home", now=now)
+                cc = chat_controls.handle_message(data_dir, text, verified_owner=True,
+                                                  channel=str(transport or "home"),
+                                                  sender_id=str(sender_id or ""), now=now)
                 if cc is not None:
                     return cc
         except Exception:  # noqa: BLE001 — never disrupt inbound feedback handling
