@@ -388,6 +388,15 @@ def _record_text_feedback(conn, *, home_chat_id, chat_id, chat_type, from_bot, r
         return None if out is None else {"target": "offer", "offer_id": out.get("offer_id"), "undo": out.get("undo"),
                                          **({"confirm": out["confirm"]} if "confirm" in out else {})}
     if _norm_reply(text) not in TOO_MUCH:
+        try:  # Verified-channel preview -> confirm settings & goals commands
+            from . import chat_controls
+            data_dir = Path(conn.execute("PRAGMA database_list").fetchone()[2]).parent
+            if data_dir.is_dir():
+                cc = chat_controls.handle_message(data_dir, text, verified_owner=True, channel="home", now=now)
+                if cc is not None:
+                    return cc
+        except Exception:  # noqa: BLE001 — never disrupt inbound feedback handling
+            pass
         try:  # Phase 3 opt-in: natural-language overload cues adapt active goals when enabled
             from . import adaptive_goals
             data_dir = Path(conn.execute("PRAGMA database_list").fetchone()[2]).parent

@@ -3,6 +3,17 @@
 All notable changes to Ruby for Hermes are listed here. Releases cover both components in this repository; each
 component also keeps its own version.
 
+## Beta 15.4 source preview — context store eviction (#46) & preview-confirm chat commands
+
+Use Ruby and the feedback plugin 0.25.4 with Controls 0.15.4.
+
+- **Context store "room for what matters" eviction (`core/ruby/context_store.py`, closes #46):** When the store reaches `context_max_items` after purging expired items, `import_payload()` now makes room deterministically without writing deletion tombstones:
+  1. Items marked `done` (first) or `not_useful` (second) yield first (oldest `observed_at` first).
+  2. If still full and the incoming item has higher priority (`commitment` > `preference` > `conversation`/`development`), evicts the oldest unprotected (`useful == 0`) lower-priority item from whichever source currently holds the most slots.
+  3. Active `useful`-marked items and active `commitment`s are protected; `store_full` still triggers when the store is genuinely full of equal-or-higher-priority active items.
+- **Verified-channel preview → confirm chat commands (`core/ruby/chat_controls.py`, `core/ruby/feedback.py`):** Allows the verified owner on a bound communication channel (Telegram, iMessage, Nous iOS app, Discord DM) to edit opt-in settings (`set checkins|research|adaptive_goals|autonomy|triage <key> <value>`) and manage goals (`add goal <title>`, `list goals`, `remove goal <id>`) through a 2-step preview (10-minute TTL) + explicit `confirm <id>` / `cancel <id>` flow. Unverified senders and invalid/forbidden values are refused.
+- **Ruby Controls (`0.15.4`):** Updates trusted Ruby file digests (`mission_trust.json` and `*_TRUST`) for Ruby 0.25.4.
+
 ## Beta 15.3 source preview — per-task GLiDE 9B selector
 
 Use Ruby and the feedback plugin 0.25.3 with Controls 0.15.3. Stays **off by default** unless you opt into `triage_mode`.

@@ -727,6 +727,62 @@ def item_limit(workspace: Path) -> int:
     return value
 
 
+_KIND_PRIORITY = {"conversation": 1, "development": 1, "preference": 2, "commitment": 3}
+
+
+def _evict_for_room(state: dict, incoming_kind: str) -> str | None:
+    """Issue #46 ("room for what matters"): evict one item when full, without writing a deletion tombstone.
+
+    Tier 1: items marked ``done`` or ``not_useful`` in feedback (``done`` first, then oldest ``observed_at``).
+    Tier 2: if still full and ``incoming_kind`` has strictly higher priority than an unprotected (``useful == 0``)
+            item, evict the oldest lowest-priority unprotected item from whichever source currently holds the most
+            slots (preventing one noisy source from starving another source's ``commitment``).
+    Returns the evicted key, or ``None`` if no item is eligible for eviction.
+    """
+    items = state["items"]
+    fb = state["feedback"]
+
+    # Tier 1: resolved ('done') or dismissed ('not_useful') items yield immediately
+    done_cands = []
+    for k, item in items.items():
+        f = fb.get(k) or {}
+        if f.get("done", 0) > 0:
+            done_cands.append((0, _when(item["observed_at"]), k))
+        elif f.get("not_useful", 0) > 0:
+            done_cands.append((1, _when(item["observed_at"]), k))
+    if done_cands:
+        done_cands.sort()
+        victim = done_cands[0][2]
+        del items[victim]
+        fb.pop(victim, None)
+        return victim
+
+    # Tier 2: higher-priority incoming item may evict an unprotected lower-priority item from the busiest source
+    in_prio = _KIND_PRIORITY.get(incoming_kind, 1)
+    source_counts: dict[str, int] = {}
+    for k in items:
+        src = k.split("/", 1)[0]
+        source_counts[src] = source_counts.get(src, 0) + 1
+
+    low_cands = []
+    for k, item in items.items():
+        f = fb.get(k) or {}
+        if f.get("useful", 0) > 0:
+            continue  # protect items the user explicitly marked useful
+        prio = _KIND_PRIORITY.get(item.get("kind", "conversation"), 1)
+        if prio < in_prio:
+            src = k.split("/", 1)[0]
+            # Prefer lowest priority, then busiest source (-count), then oldest observed_at
+            low_cands.append((prio, -source_counts.get(src, 0), _when(item["observed_at"]), k))
+    if low_cands:
+        low_cands.sort()
+        victim = low_cands[0][3]
+        del items[victim]
+        fb.pop(victim, None)
+        return victim
+    return None
+
+
 def import_payload(state: dict, raw: bytes, *, source: str, now: datetime,
                    max_items: int = MAX_ITEMS) -> tuple[str, str]:
     """Validate and store one payload. Returns ``(result, key)``; refusals raise :class:`ContextError`.
@@ -765,7 +821,8 @@ def import_payload(state: dict, raw: bytes, *, source: str, now: datetime,
     if old is not None and _when(doc["observed_at"]) < _when(old["observed_at"]):
         _fail("stale")
     if old is None and len(state["items"]) >= max_items:
-        _fail("store_full")
+        if _evict_for_room(state, doc["kind"]) is None:
+            _fail("store_full")
     state["items"][k] = {"kind": doc["kind"], "text": doc["text"], "observed_at": doc["observed_at"],
                          "expires_at": doc["expires_at"], "imported_at": t.isoformat(), "digest": digest}
     return ("replaced" if old is not None else "stored"), k

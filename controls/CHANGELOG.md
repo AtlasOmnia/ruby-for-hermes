@@ -1,5 +1,9 @@
 # Changelog
 
+## Beta 15.4 source preview (0.15.4)
+
+- Updates the backend's trusted Ruby file digests (`mission_trust.json` and `*_TRUST`) for Ruby 0.25.4 (context store eviction #46 and verified-channel preview-confirm chat commands). No UI layout change; use with Ruby and feedback plugin 0.25.4.
+
 ## Beta 15.3 source preview (0.15.3)
 
 - Updates the backend's trusted Ruby file digests (`mission_trust.json` and `*_TRUST`) for Ruby 0.25.3 (per-task GLiDE 9B selection in `glide_triage.py` / `judge_tick.py`). No UI layout change; use with Ruby and feedback plugin 0.25.3.
