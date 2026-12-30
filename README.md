@@ -14,7 +14,9 @@ Ruby hasn’t paid the bill. It’s telling you what needs attention. A new inst
 
 **Tried Ruby?** [Leave quick feedback](https://github.com/AtlasOmnia/ruby-for-hermes/issues/new?template=1-quick-feedback.yml). It takes about a minute, every field is optional, and good or bad both help.
 
-**Current version: Beta 14.1 source preview.** Use Ruby and feedback plugin 0.24.1 with Controls 0.14.1, all from [`main`](https://github.com/AtlasOmnia/ruby-for-hermes/archive/refs/heads/main.zip). The files under Releases are older and no longer get fixes. [What changed in each version](CHANGELOG.md)
+**Current version: Beta 15 source preview.** Use Ruby and feedback plugin 0.25.0 with Controls 0.15.0, all from [`main`](https://github.com/AtlasOmnia/ruby-for-hermes/archive/refs/heads/main.zip). The files under Releases are older and no longer get fixes. [What changed in each version](CHANGELOG.md)
+
+**New in Beta 15:** Four opt-in autonomy settings — all off by default until you switch each one on in Ruby Controls (or via `rubyctl`): **Model-first check-ins** (stop sentence-stripping on personal items, configurable 320/600/800-char length, optional related second item), **Background research & deliverables** (read-only research worker with daily run/spend caps that writes cited `report.md` + `result.csv` directly), **Adaptive goals & living routines** (bounded temporary routine exceptions and lighter restart steps that automatically restore your base schedule), and **Scoped execution & opportunity discovery** (per-capability permission tiers with pre-action risk review, undo ledger, and background scanners for bill spikes, renewals, and price targets). Hard privacy, work-lane, secret, and no-auto-send boundaries always stay on in code. [What changed](CHANGELOG.md).
 
 **New in Beta 14.1:** The [context store](docs/CONTEXT.md#item-limit) can take more than 500 items if you raise its limit; the default is unchanged. [How to update](docs/USER-GUIDE.md#beta-141-changes).
 

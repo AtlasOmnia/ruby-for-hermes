@@ -219,7 +219,7 @@ def check(data: dict, prompt: Prompt) -> str | None:
     text = data.get("text")
     if not isinstance(text, str) or not text.strip():
         return "missing_text"
-    if len(text) > MAX_TEXT:
+    if len(text) > getattr(prompt, "max_text", MAX_TEXT):
         return "overlength"
     if _control(text):
         return "control_chars"

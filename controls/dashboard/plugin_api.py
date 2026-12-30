@@ -73,7 +73,7 @@ from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
 
 PLUGIN = "ruby-controls"
-VERSION = "0.14.1"
+VERSION = "0.15.0"
 TARGET_PROFILE = "ruby"
 CONTRACT_SHA256 = "7dba94251eb79c33b64de85c9c7dba54f56924c51529f4368aee613f52fe17e1"
 CONTRACT_V2_SHA256 = "6e9b545151059e375b4d131c5a5f4a2471de33e4deb633dc30fd58102920378c"
@@ -2207,7 +2207,11 @@ def _caller(request) -> str | None:
                     ("GET", proactive_state), ("POST", proactive_intent), ("POST", proactive_commit),
                     ("GET", ticktick_state), ("POST", ticktick_change),
                     ("GET", collectors_state), ("POST", collectors_change),
-                    ("GET", notes_state), ("POST", notes_change))
+                    ("GET", notes_state), ("POST", notes_change),
+                    ("GET", checkin_mode_state), ("POST", checkin_mode_change),
+                    ("GET", research_mode_state), ("POST", research_mode_change),
+                    ("GET", adaptive_goals_state), ("POST", adaptive_goals_change),
+                    ("GET", autonomy_mode_state), ("POST", autonomy_mode_change))
                 or not scope.get("path", "").startswith(f"/api/plugins/{PLUGIN}/")):
             return None
         tokens = request.headers.getlist("x-hermes-session-token")
@@ -2430,7 +2434,7 @@ PROVIDER_ENDPOINT_MAX = 300
 # Ruby's provider_setup service and its whole static import closure (model_binding for the model permission check).
 # Regenerate after any change to one of these files in Ruby core: sha256 of each file, exactly as committed (LF).
 PROVIDER_TRUST = {
-    "ruby/__init__.py": "0491cbd8e348944fd32b7af087fe7889d0480db9dc3e68c79d3e445db83a5203",
+    "ruby/__init__.py": "bbca368cb438d317617e0b3f04c4160bbfd3bc60f6ce146ceeaba461a289a392",
     "ruby/almanac_setup.py": "d23d4d086eb0404db790f1c8b68032e042d461548f145f8082453583fabe32c0",
     "ruby/collectors/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
     "ruby/collectors/almanac.py": "95b1191399f86fc3cdd3a3eab4480ea24b3bf5183986eb53e97cbe2a4ffe9308",
@@ -2770,7 +2774,7 @@ HOST_ENTRY = "ruby/hermes_host.py"
 # The module-level import closure of ``ruby.hermes_host`` at the reviewed core (sha256 of each file, LF). Regenerate
 # with every Ruby core change to one of these files, together with ``PROVIDER_TRUST``.
 HOST_TRUST = {
-    "ruby/__init__.py": "0491cbd8e348944fd32b7af087fe7889d0480db9dc3e68c79d3e445db83a5203",
+    "ruby/__init__.py": "bbca368cb438d317617e0b3f04c4160bbfd3bc60f6ce146ceeaba461a289a392",
     "ruby/collectors/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
     "ruby/collectors/base.py": "d42bba4ed4b08767e875214a4468fd1af7169d89af96f8e56ff6b46620ce3ce7",
     "ruby/collectors/config.py": "9d28f896befbc6ee5cf43449a777e3e293905c82d9bd89ea04a53d26ced3ea46",
@@ -3403,10 +3407,10 @@ _NOTICE_OPAQUE = re.compile(r"[A-Za-z0-9_-]{16,128}")    # Ruby's opaque code / 
 # Regenerate with every Ruby core change to one of these files.
 NOTICES_TRUST: dict[str, str] = {
     "ruby/deadline_evidence.py": "f2b88201b0a6c85b1559aec7bb1fef6d16fed3af8c7cfb0186f6a7832e784ce4",
-    "ruby/schedule_evidence.py": "7ea8547a0b907bc9b844e91505d8f801a6e4605ff9a34c44c80185c228abc9a1",
+    "ruby/schedule_evidence.py": "2139e2a49b6b41ddd5b18c5e12063f4a8141bbd746457ac168da80406307371b",
     "ruby/am_dates.py": "54fa05b47600196d564fcd3dcc884c7abe49dc3382772fdc20255a8afb3d6247",
     "ruby/am_reconcile.py": "d7d8dfae5ac83f9a746fc6e91bafc71a213fc11532413aa38265d80ea726d26a",
-    "ruby/__init__.py": "0491cbd8e348944fd32b7af087fe7889d0480db9dc3e68c79d3e445db83a5203",
+    "ruby/__init__.py": "bbca368cb438d317617e0b3f04c4160bbfd3bc60f6ce146ceeaba461a289a392",
     "ruby/acting.py": "f8cda8d78c7cac7a350c4a1c57fbe4cb563d52fb391413a3e216ed3e7cdc3fb6",
     "ruby/actions.py": "4916310c84cad1c62d49f6b2f07580b8a5626f3051600058e834ad3237e5e2c4",
     "ruby/asks.py": "16f25ca535fa17d221a05f427ea0722f8734868bf96204eb5cd1d81cdabcd775",
@@ -3477,8 +3481,8 @@ NOTICES_TRUST: dict[str, str] = {
     "ruby/intake.py": "8039eb1dbe94a223f21b389c9e717b17b72d4534e9bbd71e15eabc447216365c",
     "ruby/intensity.py": "d971452ab9dbaf05c5f64096cab2d11181691d0c6b3263a29971f3390f33c9bb",
     "ruby/issuer.py": "e9ad80133db60ce9055f8453d4dbba80ba349ba8a9f1c09cb1908e17fee9128c",
-    "ruby/judge.py": "8e912b3c4a085da9a5a88840ec6d47e5e67acd22e49a6bbe96dd1d15e3fc27c6",
-    "ruby/judge_tick.py": "ca12409d83794d5950030ce065a29b82c22854e24b3e932834d2b40e21570b66",
+    "ruby/judge.py": "0457ff91d645610e54e4ea038f911ff680d5746a5bdbf0b729ab96592976d2bf",
+    "ruby/judge_tick.py": "6fc35e63c49ffed762fc0ce123af688e9e438e665115488f4b8f69349cce0732",
     "ruby/preview_time.py": "01c01a297151e86ea9029a283892595795d931018478e0749f3fd48db933dd34",
     "ruby/offer_text.py": "c8d920628d9e134b0cf044d3e05896edb9c778bfe340eee6fe7da99765ba5861",
     "ruby/learn.py": "01efaa3a534103d0f5ef8e04fef2006ed14308125564551604b081d75fa1a322",
@@ -3514,7 +3518,7 @@ NOTICES_TRUST: dict[str, str] = {
     "ruby/planning_outlook.py": "0b8a2af0b77da45a93fa19f2393e17da4d0db16d704b999c29a881400d045173",
     "ruby/planning_policy.py": "70529515e930f2e6e1716e9458309db0dcd2a04c9e7d15fe404d0788075693bc",
     "ruby/planning_verify.py": "3b479f8ccd20c762b664be90055b344411ac3315fef6b9c3d75134454f331834",
-    "ruby/prompt.py": "17f4db05c45f9b877946955605c9478b3fea8b6acfa55bf4e366e4ea9754c11e",
+    "ruby/prompt.py": "d3bcaf7da81a7052bbcb50a8e41262de1243a5a232402516e7901237bc62cd26",
     "ruby/provider_choices.py": "905d54282535271870297b19b9bdef5aea5853ff0037bf42f525a9a59480057c",
     "ruby/provider_runtime.py": "a04d3806e8a168295cd656f884efe95bd8abbfc3057426ed7bfb832ded7f5342",
     "ruby/provider_setup.py": "28dc6e8e0d558e21263c542f98e61d31c082cf5d00e8092fc8f9cc4aedd42c5e",
@@ -3933,7 +3937,7 @@ async def output_feedback(request: Request):
 
 # Offline developer preview. Independent snapshots: never load the other engine.
 PERSONAL_PREVIEW_TRUST = {
-    "ruby/__init__.py": "0491cbd8e348944fd32b7af087fe7889d0480db9dc3e68c79d3e445db83a5203",
+    "ruby/__init__.py": "bbca368cb438d317617e0b3f04c4160bbfd3bc60f6ce146ceeaba461a289a392",
     "ruby/preview_controls.py": "7bad7a1105fc6fd938458b070ea60b247eeb0041a76e7eb88b89187512fde5ca",
     "ruby/win_io.py": "8bf300ad51c41cb7ea85ee920a349e285e6fea7ec58363e2c8c14c2c4c47fb2d",
     "ruby/missions/__init__.py": "a357ffc544ad410724c9c3879e0f3deb4328a0fc80e9979d96f80a60852ef71f",
@@ -3941,7 +3945,7 @@ PERSONAL_PREVIEW_TRUST = {
     "ruby/personal.py": "c2167e294a20265869afec53e63d5c65df1d3676a0b1ee8d6ece8944a85257b5",
 }
 COMMUNITY_PREVIEW_TRUST = {
-    "ruby/__init__.py": "0491cbd8e348944fd32b7af087fe7889d0480db9dc3e68c79d3e445db83a5203",
+    "ruby/__init__.py": "bbca368cb438d317617e0b3f04c4160bbfd3bc60f6ce146ceeaba461a289a392",
     "ruby/preview_controls.py": "7bad7a1105fc6fd938458b070ea60b247eeb0041a76e7eb88b89187512fde5ca",
     "ruby/win_io.py": "8bf300ad51c41cb7ea85ee920a349e285e6fea7ec58363e2c8c14c2c4c47fb2d",
     "ruby/missions/__init__.py": "a357ffc544ad410724c9c3879e0f3deb4328a0fc80e9979d96f80a60852ef71f",
@@ -4064,7 +4068,7 @@ async def _preview_change(doc):
 
 # Practice has its own complete stdlib-only closure. No agent imports, provider pins or mission trust fallback.
 WATCH_TRUST = {
-    "ruby/__init__.py": "0491cbd8e348944fd32b7af087fe7889d0480db9dc3e68c79d3e445db83a5203",
+    "ruby/__init__.py": "bbca368cb438d317617e0b3f04c4160bbfd3bc60f6ce146ceeaba461a289a392",
     "ruby/responsibilities.py": "09d3850afe5e4b6530bb0db3ecaaf2ddaabc0b41eb566a5298cb452237f448c3",
     "ruby/watch_health.py": "bf5d814b54af86f4c49ba782f974bf5590c4fb8d3554c85030279ab4ff35d71d",
     "ruby/watch_controls.py": "bb9ef2a5b94a5569364c42dcaded96042f1fb1b62ca7f7fc369ffe910c0c3bbf",
@@ -4153,7 +4157,7 @@ async def practice_change(request: Request):
 # Quote comparisons (Ruby's docs/design/assignments-v1.md). Its own stdlib-only closure, one process per request; Ruby
 # validates every field and keeps the state. ``assignments_unavailable`` on a POST means the outcome is not known.
 ASSIGNMENTS_TRUST = {
-    "ruby/__init__.py": "0491cbd8e348944fd32b7af087fe7889d0480db9dc3e68c79d3e445db83a5203",
+    "ruby/__init__.py": "bbca368cb438d317617e0b3f04c4160bbfd3bc60f6ce146ceeaba461a289a392",
     "ruby/assignments/__init__.py": "a35fc90af3fb56fb977378bfaad6d2a0bb6fdd544f331f185551b64c356367a4",
     "ruby/assignments/lifecycle.py": "e3831c0037f354aaf3d2fcaf19e6f85e39c2a2dc398361e3d4afcb5cea107c30",
 }
@@ -4224,8 +4228,8 @@ async def assignments_change(request: Request):
 # of an unpinned file fails, and the page reports unavailable. Empty means unavailable.
 TICKTICK_TRUST = {
     "ruby/deadline_evidence.py": "f2b88201b0a6c85b1559aec7bb1fef6d16fed3af8c7cfb0186f6a7832e784ce4",
-    "ruby/schedule_evidence.py": "7ea8547a0b907bc9b844e91505d8f801a6e4605ff9a34c44c80185c228abc9a1",
-    "ruby/__init__.py": "0491cbd8e348944fd32b7af087fe7889d0480db9dc3e68c79d3e445db83a5203",
+    "ruby/schedule_evidence.py": "2139e2a49b6b41ddd5b18c5e12063f4a8141bbd746457ac168da80406307371b",
+    "ruby/__init__.py": "bbca368cb438d317617e0b3f04c4160bbfd3bc60f6ce146ceeaba461a289a392",
     "ruby/acting.py": "f8cda8d78c7cac7a350c4a1c57fbe4cb563d52fb391413a3e216ed3e7cdc3fb6",
     "ruby/actions.py": "4916310c84cad1c62d49f6b2f07580b8a5626f3051600058e834ad3237e5e2c4",
     "ruby/am_dates.py": "54fa05b47600196d564fcd3dcc884c7abe49dc3382772fdc20255a8afb3d6247",
@@ -4298,8 +4302,8 @@ TICKTICK_TRUST = {
     "ruby/intake.py": "8039eb1dbe94a223f21b389c9e717b17b72d4534e9bbd71e15eabc447216365c",
     "ruby/intensity.py": "d971452ab9dbaf05c5f64096cab2d11181691d0c6b3263a29971f3390f33c9bb",
     "ruby/issuer.py": "e9ad80133db60ce9055f8453d4dbba80ba349ba8a9f1c09cb1908e17fee9128c",
-    "ruby/judge.py": "8e912b3c4a085da9a5a88840ec6d47e5e67acd22e49a6bbe96dd1d15e3fc27c6",
-    "ruby/judge_tick.py": "ca12409d83794d5950030ce065a29b82c22854e24b3e932834d2b40e21570b66",
+    "ruby/judge.py": "0457ff91d645610e54e4ea038f911ff680d5746a5bdbf0b729ab96592976d2bf",
+    "ruby/judge_tick.py": "6fc35e63c49ffed762fc0ce123af688e9e438e665115488f4b8f69349cce0732",
     "ruby/learn.py": "01efaa3a534103d0f5ef8e04fef2006ed14308125564551604b081d75fa1a322",
     "ruby/learned.py": "37f2532b885f8cb8eb4f3687c028160f78c3346045a03de43c76bb2281ccf064",
     "ruby/local_chat.py": "867af4282ab8ebbd1b6cac3f6700db12dd4ad9164b54c866d63bff43d77cb2d5",
@@ -4333,7 +4337,7 @@ TICKTICK_TRUST = {
     "ruby/planning_outlook.py": "0b8a2af0b77da45a93fa19f2393e17da4d0db16d704b999c29a881400d045173",
     "ruby/planning_policy.py": "70529515e930f2e6e1716e9458309db0dcd2a04c9e7d15fe404d0788075693bc",
     "ruby/planning_verify.py": "3b479f8ccd20c762b664be90055b344411ac3315fef6b9c3d75134454f331834",
-    "ruby/prompt.py": "17f4db05c45f9b877946955605c9478b3fea8b6acfa55bf4e366e4ea9754c11e",
+    "ruby/prompt.py": "d3bcaf7da81a7052bbcb50a8e41262de1243a5a232402516e7901237bc62cd26",
     "ruby/provider_choices.py": "905d54282535271870297b19b9bdef5aea5853ff0037bf42f525a9a59480057c",
     "ruby/provider_runtime.py": "a04d3806e8a168295cd656f884efe95bd8abbfc3057426ed7bfb832ded7f5342",
     "ruby/provider_setup.py": "28dc6e8e0d558e21263c542f98e61d31c082cf5d00e8092fc8f9cc4aedd42c5e",
@@ -4735,3 +4739,296 @@ async def notes_change(request: Request):
     if req is None:
         return _fail("invalid:payload")
     return await run_in_threadpool(_notes_call, scope["home"], req)
+
+
+# Phase 1: Check-in mode (prose_mode, max_chars, multi_item) — all off/default until opted in.
+_CHECKIN_MODE_CLI = {"prose_mode": "prose-mode", "max_chars": "max-chars", "multi_item": "multi-item"}
+_CHECKIN_MODE_VALID = {
+    "prose_mode": ("strict", "model_first"),
+    "max_chars": (320, 600, 800),
+    "multi_item": ("off", "on"),
+}
+
+
+def _checkin_mode_call(home: Path, key: str | None = None, value=None):
+    script = home / "scripts" / "rubyctl.py"
+    env = _child_env(home)
+    if not script.is_file() or script.is_symlink() or env is None:
+        return _fail("checkin_mode_unavailable")
+    argv = [_child_python(), "-I", "-B", str(script), "checkins"]
+    if key is not None:
+        argv.extend([_CHECKIN_MODE_CLI[key], str(value)])
+    else:
+        argv.append("status")
+    argv.extend(["--data-dir", str(home / "workspace"), "--json"])
+    try:
+        child = subprocess.run(argv, capture_output=True, env=env, timeout=15, cwd=str(home), **_child_options())
+        if child.returncode or len(child.stdout) > 16384:
+            return _fail("checkin_mode_unavailable")
+        result = json.loads(child.stdout)
+        if not isinstance(result, dict) or not result.get("ok") or not isinstance(result.get("checkins"), dict):
+            return _fail("checkin_mode_unavailable")
+        return {"ok": True, "contract": "ruby-checkin-mode/v1", "checkins": result["checkins"],
+                "target_profile": TARGET_PROFILE}
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return _fail("checkin_mode_unavailable")
+
+
+@router.get("/checkin-mode")
+async def checkin_mode_state(request: Request):
+    scope = _scope()
+    if scope["state"] != "ruby":
+        return _fail(scope["state"])
+    if _caller(request) is None:
+        return _fail("caller_unknown")
+    return await run_in_threadpool(_checkin_mode_call, scope["home"])
+
+
+@router.post("/checkin-mode")
+async def checkin_mode_change(request: Request):
+    doc, err = await _body(request)
+    if err:
+        return _fail(err)
+    scope, fail = _mission_scoped(doc)
+    if fail:
+        return fail
+    if _caller(request) is None:
+        return _fail("caller_unknown")
+    if set(doc) != {"target_profile", "key", "value"}:
+        return _fail("invalid:payload")
+    key, value = doc.get("key"), doc.get("value")
+    if key not in _CHECKIN_MODE_VALID:
+        return _fail("invalid:payload")
+    if key == "max_chars":
+        if type(value) is not int or value not in _CHECKIN_MODE_VALID[key]:
+            return _fail("invalid:payload")
+    elif not isinstance(value, str) or value not in _CHECKIN_MODE_VALID[key]:
+        return _fail("invalid:payload")
+    return await run_in_threadpool(_checkin_mode_call, scope["home"], key, value)
+
+
+# Phase 2: Autonomous background research settings (all off by default).
+_RESEARCH_CLI = {
+    "mode": "mode", "sources": "sources", "daily_runs": "daily-runs",
+    "max_budget_usd": "max-budget", "auto_deliver": "auto-deliver",
+}
+_RESEARCH_MODES = ("off", "offer_only", "auto_prepare")
+_RESEARCH_SOURCES = ("web", "local_docs", "mail")
+_RESEARCH_DELIVER = ("off", "on")
+
+
+def _research_mode_call(home: Path, key: str | None = None, value=None):
+    script = home / "scripts" / "rubyctl.py"
+    env = _child_env(home)
+    if not script.is_file() or script.is_symlink() or env is None:
+        return _fail("research_mode_unavailable")
+    argv = [_child_python(), "-I", "-B", str(script), "research"]
+    if key is not None:
+        arg_val = ",".join(value) if key == "sources" else str(value)
+        argv.extend([_RESEARCH_CLI[key], arg_val])
+    else:
+        argv.append("status")
+    argv.extend(["--data-dir", str(home / "workspace"), "--json"])
+    try:
+        child = subprocess.run(argv, capture_output=True, env=env, timeout=15, cwd=str(home), **_child_options())
+        if child.returncode or len(child.stdout) > 65536:
+            return _fail("research_mode_unavailable")
+        result = json.loads(child.stdout)
+        if not isinstance(result, dict) or not result.get("ok") or not isinstance(result.get("research"), dict):
+            return _fail("research_mode_unavailable")
+        return {"ok": True, "contract": "ruby-research-mode/v1", "research": result["research"],
+                "jobs": result.get("jobs") or [], "target_profile": TARGET_PROFILE}
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return _fail("research_mode_unavailable")
+
+
+@router.get("/research-mode")
+async def research_mode_state(request: Request):
+    scope = _scope()
+    if scope["state"] != "ruby":
+        return _fail(scope["state"])
+    if _caller(request) is None:
+        return _fail("caller_unknown")
+    return await run_in_threadpool(_research_mode_call, scope["home"])
+
+
+@router.post("/research-mode")
+async def research_mode_change(request: Request):
+    doc, err = await _body(request)
+    if err:
+        return _fail(err)
+    scope, fail = _mission_scoped(doc)
+    if fail:
+        return fail
+    if _caller(request) is None:
+        return _fail("caller_unknown")
+    if set(doc) != {"target_profile", "key", "value"}:
+        return _fail("invalid:payload")
+    key, value = doc.get("key"), doc.get("value")
+    if key == "mode":
+        if not isinstance(value, str) or value not in _RESEARCH_MODES:
+            return _fail("invalid:payload")
+    elif key == "sources":
+        if (not isinstance(value, list) or not 1 <= len(value) <= len(_RESEARCH_SOURCES)
+                or not all(isinstance(s, str) and s in _RESEARCH_SOURCES for s in value)
+                or len(set(value)) != len(value)):
+            return _fail("invalid:payload")
+    elif key == "daily_runs":
+        if type(value) is not int or not 1 <= value <= 10:
+            return _fail("invalid:payload")
+    elif key == "max_budget_usd":
+        if type(value) is bool or not isinstance(value, (int, float)) or not 0.25 <= float(value) <= 10.0:
+            return _fail("invalid:payload")
+    elif key == "auto_deliver":
+        if not isinstance(value, str) or value not in _RESEARCH_DELIVER:
+            return _fail("invalid:payload")
+    else:
+        return _fail("invalid:payload")
+    return await run_in_threadpool(_research_mode_call, scope["home"], key, value)
+
+
+# Phase 3: Adaptive goals & living routines settings (all off by default).
+_ADAPTIVE_CLI = {
+    "mode": "mode", "max_exception_days": "max-days",
+    "allow_difficulty_step_down": "step-down", "spawn_prep_work": "spawn-prep",
+}
+_ADAPTIVE_MODES = ("off", "suggest", "auto_adjust_temp")
+_ADAPTIVE_TOGGLES = ("off", "on")
+
+
+def _adaptive_goals_call(home: Path, key: str | None = None, value=None):
+    script = home / "scripts" / "rubyctl.py"
+    env = _child_env(home)
+    if not script.is_file() or script.is_symlink() or env is None:
+        return _fail("adaptive_goals_unavailable")
+    argv = [_child_python(), "-I", "-B", str(script), "adaptive-goals"]
+    if key is not None:
+        argv.extend([_ADAPTIVE_CLI[key], str(value)])
+    else:
+        argv.append("status")
+    argv.extend(["--data-dir", str(home / "workspace"), "--json"])
+    try:
+        child = subprocess.run(argv, capture_output=True, env=env, timeout=15, cwd=str(home), **_child_options())
+        if child.returncode or len(child.stdout) > 65536:
+            return _fail("adaptive_goals_unavailable")
+        result = json.loads(child.stdout)
+        if not isinstance(result, dict) or not result.get("ok") or not isinstance(result.get("adaptive_goals"), dict):
+            return _fail("adaptive_goals_unavailable")
+        return {"ok": True, "contract": "ruby-adaptive-goals/v1", "adaptive_goals": result["adaptive_goals"],
+                "adaptations": result.get("adaptations") or [], "target_profile": TARGET_PROFILE}
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return _fail("adaptive_goals_unavailable")
+
+
+@router.get("/adaptive-goals")
+async def adaptive_goals_state(request: Request):
+    scope = _scope()
+    if scope["state"] != "ruby":
+        return _fail(scope["state"])
+    if _caller(request) is None:
+        return _fail("caller_unknown")
+    return await run_in_threadpool(_adaptive_goals_call, scope["home"])
+
+
+@router.post("/adaptive-goals")
+async def adaptive_goals_change(request: Request):
+    doc, err = await _body(request)
+    if err:
+        return _fail(err)
+    scope, fail = _mission_scoped(doc)
+    if fail:
+        return fail
+    if _caller(request) is None:
+        return _fail("caller_unknown")
+    if set(doc) != {"target_profile", "key", "value"}:
+        return _fail("invalid:payload")
+    key, value = doc.get("key"), doc.get("value")
+    if key == "mode":
+        if not isinstance(value, str) or value not in _ADAPTIVE_MODES:
+            return _fail("invalid:payload")
+    elif key == "max_exception_days":
+        if type(value) is not int or not 1 <= value <= 14:
+            return _fail("invalid:payload")
+    elif key in ("allow_difficulty_step_down", "spawn_prep_work"):
+        if not isinstance(value, str) or value not in _ADAPTIVE_TOGGLES:
+            return _fail("invalid:payload")
+    else:
+        return _fail("invalid:payload")
+    return await run_in_threadpool(_adaptive_goals_call, scope["home"], key, value)
+
+
+# Phase 4: Scoped execution & opportunity discovery settings (all off by default).
+_AUTONOMY_CLI = {
+    "drafts": "drafts", "tasks_calendar": "tasks-calendar", "browser_legwork": "browser",
+    "opportunity_scans": "scans", "scan_categories": "scan-categories", "require_risk_review": "risk-review",
+}
+_AUTONOMY_VALID = {
+    "drafts": ("off", "ask", "auto_draft"),
+    "tasks_calendar": ("off", "ask", "act_with_undo"),
+    "browser_legwork": ("off", "read_only", "ask_interactive"),
+    "opportunity_scans": ("off", "on"),
+    "require_risk_review": ("off", "on"),
+}
+_AUTONOMY_CATS = ("bills_renewals", "business_leads", "meeting_prep", "price_watch")
+
+
+def _autonomy_mode_call(home: Path, key: str | None = None, value=None):
+    script = home / "scripts" / "rubyctl.py"
+    env = _child_env(home)
+    if not script.is_file() or script.is_symlink() or env is None:
+        return _fail("autonomy_mode_unavailable")
+    argv = [_child_python(), "-I", "-B", str(script), "autonomy"]
+    if key is not None:
+        arg_val = ",".join(value) if key == "scan_categories" else str(value)
+        argv.extend([_AUTONOMY_CLI[key], arg_val])
+    else:
+        argv.append("status")
+    argv.extend(["--data-dir", str(home / "workspace"), "--json"])
+    try:
+        child = subprocess.run(argv, capture_output=True, env=env, timeout=15, cwd=str(home), **_child_options())
+        if child.returncode or len(child.stdout) > 65536:
+            return _fail("autonomy_mode_unavailable")
+        result = json.loads(child.stdout)
+        if not isinstance(result, dict) or not result.get("ok") or not isinstance(result.get("autonomy"), dict):
+            return _fail("autonomy_mode_unavailable")
+        return {"ok": True, "contract": "ruby-autonomy-mode/v1", "autonomy": result["autonomy"],
+                "actions": result.get("actions") or [], "opportunities": result.get("opportunities") or [],
+                "target_profile": TARGET_PROFILE}
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return _fail("autonomy_mode_unavailable")
+
+
+@router.get("/autonomy-mode")
+async def autonomy_mode_state(request: Request):
+    scope = _scope()
+    if scope["state"] != "ruby":
+        return _fail(scope["state"])
+    if _caller(request) is None:
+        return _fail("caller_unknown")
+    return await run_in_threadpool(_autonomy_mode_call, scope["home"])
+
+
+@router.post("/autonomy-mode")
+async def autonomy_mode_change(request: Request):
+    doc, err = await _body(request)
+    if err:
+        return _fail(err)
+    scope, fail = _mission_scoped(doc)
+    if fail:
+        return fail
+    if _caller(request) is None:
+        return _fail("caller_unknown")
+    if set(doc) != {"target_profile", "key", "value"}:
+        return _fail("invalid:payload")
+    key, value = doc.get("key"), doc.get("value")
+    if key == "scan_categories":
+        if (not isinstance(value, list) or not 1 <= len(value) <= len(_AUTONOMY_CATS)
+                or not all(isinstance(c, str) and c in _AUTONOMY_CATS for c in value)
+                or len(set(value)) != len(value)):
+            return _fail("invalid:payload")
+    elif key in _AUTONOMY_VALID:
+        if not isinstance(value, str) or value not in _AUTONOMY_VALID[key]:
+            return _fail("invalid:payload")
+    else:
+        return _fail("invalid:payload")
+    return await run_in_threadpool(_autonomy_mode_call, scope["home"], key, value)

@@ -11,7 +11,7 @@ consent. Follow [the shutdown order](docs/MISSIONS.md#stopping-and-rolling-back)
 
 ## Supported versions
 
-Ruby for Hermes is a pre-release beta. Only the latest source preview (Beta 14.1: Ruby 0.24.1, Controls 0.14.1)
+Ruby for Hermes is a pre-release beta. Only the latest source preview (Beta 15: Ruby 0.25.0, Controls 0.15.0)
 receives fixes. The last tagged prerelease, `v0.1.0-beta.5`, no longer does.
 
 ## Reporting a vulnerability

@@ -3,6 +3,16 @@
 All notable changes to Ruby for Hermes are listed here. Releases cover both components in this repository; each
 component also keeps its own version.
 
+## Beta 15 source preview — opt-in autonomy & model-first check-ins
+
+Use Ruby and the feedback plugin 0.25.0 with Controls 0.15.0. Every new capability starts **off / strict by default** so existing installations behave identically until you opt in through Ruby Controls or `rubyctl`.
+
+- **Model-first check-ins (`controls/checkin_mode.json`, `rubyctl checkins`):** Opt-in `prose_mode` (`strict` default / `model_first`), configurable message length (`320` / `600` / `800` chars), and optional related second item (`multi_item`). In `model_first` mode, Ruby skips sentence-level pressure stripping and generic reminder rewrites for nameable personal items and allows natural-language phrasing on verified deadlines (`schedule_evidence.refusal_model_first`), while keeping privacy, work-lane, `pointer_only`, secret, street-address, employee-name, completed-action claim, and unverified-booking guards always on.
+- **Autonomous background research & deliverables (`controls/research_mode.json`, `rubyctl research`):** Opt-in read-only background research worker (`off` / `offer_only` / `auto_prepare`) with source allowlist (`web`, `local_docs`, `mail`), daily run cap (`1..10`), and daily spend cap (`$0.25..$10.00`). Writes formula-safe `result.csv` + cited `report.md` atomically and automatically transitions linked accepted `goal_offers` rows to `result_in`. Blocks external actions and secrets in code.
+- **Adaptive goals & living routines (`controls/adaptive_goals.json`, `rubyctl adaptive-goals`):** Opt-in overload/slippage adaptation (`off` / `suggest` / `auto_adjust_temp`) that proposes or applies bounded temporary routine exceptions (`1..14` days) and lighter restart steps while preserving the base schedule (auto-expiring after `expires_on`, with immediate `revert` undo) and optionally spawning read-only background prep when research is also enabled.
+- **Scoped execution & opportunity discovery (`controls/autonomy_mode.json`, `rubyctl autonomy`):** Opt-in per-capability tiers for `drafts` (`off` / `ask` / `auto_draft`), `tasks_calendar` (`off` / `ask` / `act_with_undo`), and `browser_legwork` (`off` / `read_only` / `ask_interactive`), backed by a pre-action risk reviewer, undo ledger, and hard blocks on auto-sending external messages, payments, secrets, and work-lane records. Includes opt-in background opportunity scanners (`bills_renewals`, `price_watch`, `business_leads`, `meeting_prep`) that surface concrete findings (such as bill spikes and upcoming non-autopay renewals) and suppress noise.
+- Update Ruby and Ruby Controls together: Controls 0.15.0 updates the trusted Ruby file digests for Ruby 0.25.0 and adds settings cards under **Style** and **Setup**.
+
 ## Beta 14.1 source preview — a higher limit for the context store
 
 Use Ruby and the feedback plugin 0.24.1 with Controls 0.14.1. [Update instructions](docs/USER-GUIDE.md#beta-141-changes).

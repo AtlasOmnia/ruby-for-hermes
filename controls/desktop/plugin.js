@@ -2685,8 +2685,8 @@ export function V4Board({ ctx, desc, st, reload, place = 'home', wide = true, fo
   const own = place === 'home' ? [hero, msgBox, ...upgradeNotes, stale ? null : e(OutputFeedback, { key: `feedback-${outputEpoch()}`, ctx }), rightNowCard, todayCard,
     forYouCard || accCard ? e('div', { className: 'rc-grid' }, forYouCard, accCard) : null]
     : place === 'schedule' ? [intro('When and how much', 'Set it once. Ruby follows it every day until you change it.'), ...upgradeNotes, levelCard, hoursCard, timesCard]
-      : place === 'style' ? [intro('How Ruby talks to you', 'This changes Ruby\u2019s wording. It never changes how often Ruby texts.'), ...upgradeNotes, toneCard, checkinCard, followCard]
-        : place === 'setup' ? [limitsCard, permsCard, !stale && e(NotesSetup, { key: 'notes', ctx }), !stale && e(PracticeLab, { key: labEpoch(), ctx })]
+      : place === 'style' ? [intro('How Ruby talks to you', 'This changes Ruby\u2019s wording. It never changes how often Ruby texts.'), ...upgradeNotes, toneCard, checkinCard, !stale && e(CheckinModeCard, { key: 'checkin-mode', ctx }), followCard]
+        : place === 'setup' ? [limitsCard, permsCard, !stale && e(ResearchModeCard, { key: 'research-mode', ctx }), !stale && e(AdaptiveGoalsCard, { key: 'adaptive-goals', ctx }), !stale && e(AutonomyModeCard, { key: 'autonomy-mode', ctx }), !stale && e(NotesSetup, { key: 'notes', ctx }), !stale && e(PracticeLab, { key: labEpoch(), ctx })]
           : null
   const region = own ? e('div', { key: 'own', className: 'rc', 'data-wide': String(wide), role: 'region', 'aria-label': 'Ruby Controls', 'data-rc': 'settings', tabIndex: -1, ref: regionRef },
     e('div', { key: place, className: 'rc-v4', 'data-v4': 'true', 'data-place': place }, ...own)) : null
@@ -7484,6 +7484,289 @@ export function CollectorsSetupSection({ ctx }) {
       e('label', null, e('input', { type: 'checkbox', checked: billsOn, onChange: ev => { if (!disabled) setBillsOn(ev.target.checked) } }), 'Read bills on scheduled runs'),
       e('button', { type: 'button', disabled: disabled || (billsOn && !path), onClick: () => save('bills') }, 'Save bills')))
 }
+
+// Phase 1: Style > Proactive check-in mode (opt-in, off/strict by default).
+export function CheckinModeCard({ ctx }) {
+  const [state, setState] = useState(null)
+  const [busy, setBusy] = useState(false)
+  const [note, setNote] = useState('')
+  useEffect(() => {
+    let live = true
+    ctx.rest('/checkin-mode').then((v) => {
+      if (live && v && v.ok && v.checkins) setState(v.checkins)
+    }, () => { if (live) setState(null) })
+    return () => { live = false }
+  }, [ctx])
+  if (!state) return null
+  const update = async (key, value) => {
+    setBusy(true); setNote('')
+    try {
+      const r = await ctx.rest('/checkin-mode', { method: 'POST', body: { target_profile: TARGET, key, value } })
+      if (r && r.ok && r.checkins) { setState(r.checkins); setNote('Saved.') }
+      else setNote('Could not save that change.')
+    } catch { setNote('Could not save that change.') }
+    finally { setBusy(false) }
+  }
+  return e('section', { className: 'rc-card', 'aria-label': 'Proactive check-in prose', 'data-checkin-mode': state.prose_mode },
+    e('h2', null, 'Proactive check-in prose'),
+    e('p', { className: 'rc-sub' }, 'Opt-in controls for stronger models. Hard safety guards (privacy, work lane, action approval, unverified bookings) always stay on.'),
+    uiOptionCards({
+      label: 'Prose filtering', name: 'checkin-prose-mode', value: state.prose_mode, columns: 2, disabled: busy,
+      options: [
+        { value: 'strict', title: 'Strict (default)', hint: 'Ruby strips pressure words and rewrites unverified deadline clauses.' },
+        { value: 'model_first', title: 'Model-first', hint: 'Keep the model\u2019s clear prose and safety steps for personal items.' },
+      ],
+      onChange: (v) => update('prose_mode', v),
+    }),
+    uiOptionCards({
+      label: 'Check-in length', name: 'checkin-max-chars', value: String(state.max_chars), columns: 3, disabled: busy,
+      options: [
+        { value: '320', title: '320 chars (default)', hint: 'Short single-sentence heads-up.' },
+        { value: '600', title: '600 chars', hint: 'Room for context and next steps.' },
+        { value: '800', title: '800 chars', hint: 'Detailed check-ins and multi-item context.' },
+      ],
+      onChange: (v) => update('max_chars', Number(v)),
+    }),
+    uiSwitchRow({
+      checked: state.multi_item === 'on', disabled: busy, name: 'checkin-multi-item',
+      label: 'Allow related second item',
+      hint: 'Let Ruby mention one closely related record when it changes the decision.',
+      onChange: (on) => update('multi_item', on ? 'on' : 'off'),
+    }),
+    note ? e('p', { className: 'rc-muted', role: 'status' }, note) : null)
+}
+
+
+// Phase 2: Setup > Autonomous background research & deliverables (opt-in, off by default).
+export function ResearchModeCard({ ctx }) {
+  const [state, setState] = useState(null)
+  const [jobs, setJobs] = useState([])
+  const [busy, setBusy] = useState(false)
+  const [note, setNote] = useState('')
+  useEffect(() => {
+    let live = true
+    ctx.rest('/research-mode').then((v) => {
+      if (live && v && v.ok && v.research) {
+        setState(v.research)
+        setJobs(Array.isArray(v.jobs) ? v.jobs : [])
+      }
+    }, () => { if (live) setState(null) })
+    return () => { live = false }
+  }, [ctx])
+  if (!state) return null
+  const update = async (key, value) => {
+    setBusy(true); setNote('')
+    try {
+      const r = await ctx.rest('/research-mode', { method: 'POST', body: { target_profile: TARGET, key, value } })
+      if (r && r.ok && r.research) { setState(r.research); setJobs(Array.isArray(r.jobs) ? r.jobs : []); setNote('Saved.') }
+      else setNote('Could not save that change.')
+    } catch { setNote('Could not save that change.') }
+    finally { setBusy(false) }
+  }
+  const toggleSource = (src, on) => {
+    const cur = Array.isArray(state.sources) ? state.sources : ['web']
+    const next = on ? [...new Set([...cur, src])] : cur.filter((s) => s !== src)
+    if (next.length) update('sources', next)
+  }
+  return e('section', { className: 'rc-card', 'aria-label': 'Background research', 'data-research-mode': state.mode },
+    e('h2', null, 'Background research & deliverables'),
+    e('p', { className: 'rc-sub' }, 'Opt-in read-only research worker. Off by default. Never posts, buys, signs in, or touches secrets.'),
+    uiOptionCards({
+      label: 'Research mode', name: 'research-mode', value: state.mode, columns: 3, disabled: busy,
+      options: [
+        { value: 'off', title: 'Off (default)', hint: 'Manual copy-paste briefs only.' },
+        { value: 'offer_only', title: 'Run on my yes', hint: 'Accepting a goal offer runs research automatically.' },
+        { value: 'auto_prepare', title: 'Auto-prepare', hint: 'Prepare cited briefs and CSVs overnight within caps.' },
+      ],
+      onChange: (v) => update('mode', v),
+    }),
+    uiOptionCards({
+      label: 'Daily run cap', name: 'research-daily-runs', value: String(state.daily_runs), columns: 4, disabled: busy,
+      options: [
+        { value: '1', title: '1 / day' }, { value: '3', title: '3 / day' },
+        { value: '5', title: '5 / day' }, { value: '10', title: '10 / day' },
+      ],
+      onChange: (v) => update('daily_runs', Number(v)),
+    }),
+    uiOptionCards({
+      label: 'Daily spend cap', name: 'research-max-budget', value: String(state.max_budget_usd), columns: 4, disabled: busy,
+      options: [
+        { value: '0.5', title: '$0.50' }, { value: '1', title: '$1.00' },
+        { value: '2.5', title: '$2.50' }, { value: '5', title: '$5.00' },
+      ],
+      onChange: (v) => update('max_budget_usd', Number(v)),
+    }),
+    ...[['web', 'Web search (read-only)'], ['local_docs', 'Allowed local files'], ['mail', 'Allowed personal mail']].map(([src, label]) =>
+      uiSwitchRow({
+        checked: (state.sources || []).includes(src),
+        disabled: busy || ((state.sources || []).length <= 1 && (state.sources || []).includes(src)),
+        name: `research-src-${src}`, label, hint: 'Read-only source allowlist for background research.',
+        onChange: (on) => toggleSource(src, on),
+      })),
+    uiSwitchRow({
+      checked: state.auto_deliver === 'on', disabled: busy, name: 'research-auto-deliver',
+      label: 'Send a short notice when finished',
+      hint: 'Otherwise completed briefs and CSVs wait quietly in Ruby Controls.',
+      onChange: (on) => update('auto_deliver', on ? 'on' : 'off'),
+    }),
+    jobs.length ? e('div', { className: 'rc-muted' }, `Recent research jobs: ${jobs.length} (latest: ${jobs[0].state})`) : null,
+    note ? e('p', { className: 'rc-muted', role: 'status' }, note) : null)
+}
+
+
+// Phase 3: Setup > Adaptive goals & living routines (opt-in, off by default).
+export function AdaptiveGoalsCard({ ctx }) {
+  const [state, setState] = useState(null)
+  const [rows, setRows] = useState([])
+  const [busy, setBusy] = useState(false)
+  const [note, setNote] = useState('')
+  useEffect(() => {
+    let live = true
+    ctx.rest('/adaptive-goals').then((v) => {
+      if (live && v && v.ok && v.adaptive_goals) {
+        setState(v.adaptive_goals)
+        setRows(Array.isArray(v.adaptations) ? v.adaptations : [])
+      }
+    }, () => { if (live) setState(null) })
+    return () => { live = false }
+  }, [ctx])
+  if (!state) return null
+  const update = async (key, value) => {
+    setBusy(true); setNote('')
+    try {
+      const r = await ctx.rest('/adaptive-goals', { method: 'POST', body: { target_profile: TARGET, key, value } })
+      if (r && r.ok && r.adaptive_goals) { setState(r.adaptive_goals); setRows(Array.isArray(r.adaptations) ? r.adaptations : []); setNote('Saved.') }
+      else setNote('Could not save that change.')
+    } catch { setNote('Could not save that change.') }
+    finally { setBusy(false) }
+  }
+  return e('section', { className: 'rc-card', 'aria-label': 'Adaptive goals', 'data-adaptive-goals': state.mode },
+    e('h2', null, 'Adaptive goals & living routines'),
+    e('p', { className: 'rc-sub' }, 'Opt-in temporary routine adjustments when life gets busy. Base schedules are never permanently overwritten.'),
+    uiOptionCards({
+      label: 'Adaptation mode', name: 'adaptive-goals-mode', value: state.mode, columns: 3, disabled: busy,
+      options: [
+        { value: 'off', title: 'Off (default)', hint: 'Static goals and schedules.' },
+        { value: 'suggest', title: 'Suggest first', hint: 'Propose lighter restart steps and temporary exceptions.' },
+        { value: 'auto_adjust_temp', title: 'Auto-adjust (temp)', hint: 'Apply bounded temporary exceptions with undo.' },
+      ],
+      onChange: (v) => update('mode', v),
+    }),
+    uiOptionCards({
+      label: 'Max temporary exception', name: 'adaptive-goals-days', value: String(state.max_exception_days), columns: 4, disabled: busy,
+      options: [
+        { value: '3', title: '3 days' }, { value: '5', title: '5 days' },
+        { value: '7', title: '7 days' }, { value: '14', title: '14 days' },
+      ],
+      onChange: (v) => update('max_exception_days', Number(v)),
+    }),
+    uiSwitchRow({
+      checked: state.allow_difficulty_step_down === 'on', disabled: busy, name: 'adaptive-step-down',
+      label: 'Offer lighter restart steps',
+      hint: 'Suggest a small 5-minute restart step when a goal slips instead of repeating full reminders.',
+      onChange: (on) => update('allow_difficulty_step_down', on ? 'on' : 'off'),
+    }),
+    uiSwitchRow({
+      checked: state.spawn_prep_work === 'on', disabled: busy, name: 'adaptive-spawn-prep',
+      label: 'Spawn background prep work',
+      hint: 'Let active goals queue read-only background research when Background research is also on.',
+      onChange: (on) => update('spawn_prep_work', on ? 'on' : 'off'),
+    }),
+    rows.length ? e('div', { className: 'rc-muted' }, `Recent adaptations: ${rows.length} (latest: ${rows[0].state})`) : null,
+    note ? e('p', { className: 'rc-muted', role: 'status' }, note) : null)
+}
+
+
+// Phase 4: Setup > Scoped execution & opportunity discovery (opt-in, off by default).
+export function AutonomyModeCard({ ctx }) {
+  const [state, setState] = useState(null)
+  const [actions, setActions] = useState([])
+  const [opps, setOpps] = useState([])
+  const [busy, setBusy] = useState(false)
+  const [note, setNote] = useState('')
+  useEffect(() => {
+    let live = true
+    ctx.rest('/autonomy-mode').then((v) => {
+      if (live && v && v.ok && v.autonomy) {
+        setState(v.autonomy)
+        setActions(Array.isArray(v.actions) ? v.actions : [])
+        setOpps(Array.isArray(v.opportunities) ? v.opportunities : [])
+      }
+    }, () => { if (live) setState(null) })
+    return () => { live = false }
+  }, [ctx])
+  if (!state) return null
+  const update = async (key, value) => {
+    setBusy(true); setNote('')
+    try {
+      const r = await ctx.rest('/autonomy-mode', { method: 'POST', body: { target_profile: TARGET, key, value } })
+      if (r && r.ok && r.autonomy) {
+        setState(r.autonomy)
+        setActions(Array.isArray(r.actions) ? r.actions : [])
+        setOpps(Array.isArray(r.opportunities) ? r.opportunities : [])
+        setNote('Saved.')
+      } else setNote('Could not save that change.')
+    } catch { setNote('Could not save that change.') }
+    finally { setBusy(false) }
+  }
+  const toggleCat = (cat, on) => {
+    const cur = Array.isArray(state.scan_categories) ? state.scan_categories : ['bills_renewals']
+    const next = on ? [...new Set([...cur, cat])] : cur.filter((c) => c !== cat)
+    if (next.length) update('scan_categories', next)
+  }
+  return e('section', { className: 'rc-card', 'aria-label': 'Scoped execution & discovery', 'data-autonomy-scans': state.opportunity_scans },
+    e('h2', null, 'Scoped execution & opportunity discovery'),
+    e('p', { className: 'rc-sub' }, 'Opt-in per-capability autonomy. Hard blocks on auto-sending messages, payments, secrets, and work-lane records always stay on.'),
+    uiOptionCards({
+      label: 'Drafts (email & messages)', name: 'autonomy-drafts', value: state.drafts, columns: 3, disabled: busy,
+      options: [
+        { value: 'off', title: 'Off (default)', hint: 'Never create drafts.' },
+        { value: 'ask', title: 'Ask first', hint: 'Prepare a draft only after your yes.' },
+        { value: 'auto_draft', title: 'Auto-draft', hint: 'Stage drafts for your review (never auto-sends).' },
+      ],
+      onChange: (v) => update('drafts', v),
+    }),
+    uiOptionCards({
+      label: 'Tasks & calendar', name: 'autonomy-tasks-cal', value: state.tasks_calendar, columns: 3, disabled: busy,
+      options: [
+        { value: 'off', title: 'Off (default)', hint: 'No autonomous edits.' },
+        { value: 'ask', title: 'Ask first', hint: 'Confirm each edit before applying.' },
+        { value: 'act_with_undo', title: 'Act with undo', hint: 'Apply reversible edits with an undo token.' },
+      ],
+      onChange: (v) => update('tasks_calendar', v),
+    }),
+    uiOptionCards({
+      label: 'Browser / Sidecar legwork', name: 'autonomy-browser', value: state.browser_legwork, columns: 3, disabled: busy,
+      options: [
+        { value: 'off', title: 'Off (default)', hint: 'No browser automation.' },
+        { value: 'read_only', title: 'Read-only', hint: 'Gather public facts only.' },
+        { value: 'ask_interactive', title: 'Ask before interacting', hint: 'Explicit approval before any form or click.' },
+      ],
+      onChange: (v) => update('browser_legwork', v),
+    }),
+    uiSwitchRow({
+      checked: state.opportunity_scans === 'on', disabled: busy, name: 'autonomy-scans',
+      label: 'Background opportunity discovery',
+      hint: 'Investigate bill spikes, renewals, price drops, and leads before surfacing a concrete offer.',
+      onChange: (on) => update('opportunity_scans', on ? 'on' : 'off'),
+    }),
+    ...[['bills_renewals', 'Bills & renewals'], ['price_watch', 'Price watch'], ['business_leads', 'Business leads'], ['meeting_prep', 'Meeting prep']].map(([cat, label]) =>
+      uiSwitchRow({
+        checked: (state.scan_categories || []).includes(cat),
+        disabled: busy || ((state.scan_categories || []).length <= 1 && (state.scan_categories || []).includes(cat)),
+        name: `autonomy-cat-${cat}`, label, hint: 'Opportunity scan category.',
+        onChange: (on) => toggleCat(cat, on),
+      })),
+    uiSwitchRow({
+      checked: state.require_risk_review === 'on', disabled: busy, name: 'autonomy-risk-review',
+      label: 'Separate pre-action risk review (recommended)',
+      hint: 'Run an independent risk check before staging non-read-only actions.',
+      onChange: (on) => update('require_risk_review', on ? 'on' : 'off'),
+    }),
+    (actions.length || opps.length) ? e('div', { className: 'rc-muted' }, `Recent actions: ${actions.length} · Opportunity findings: ${opps.length}`) : null,
+    note ? e('p', { className: 'rc-muted', role: 'status' }, note) : null)
+}
+
 
 // Issue #40: Setup › Notes. GET /notes-setup -> { contract: 'ruby-notes-setup/v1', revision, apps: [{ kind, label,
 // enabled, how, location_key, location, folders, unmapped_lane }], not_possible: [{ kind, label, why }] }. POST

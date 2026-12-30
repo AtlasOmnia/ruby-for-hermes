@@ -388,6 +388,8 @@ class Prompt:
     steering_shown: bool = False  # the steering section was rendered in the user message (``build(steering=...)``)
     level: str | None = None      # T2: the template level whose rules were rendered (None = base rules)
     variant: str = "base"         # T2: the schema variant (``VARIANTS``) whose version and schema were rendered
+    max_text: int = MAX_TEXT      # Phase 1: effective check-in text character limit (default 320)
+    multi_item: bool = False      # Phase 1: whether closely related second item may be mentioned in prose
 
 
 def _sha(text: str) -> str:
@@ -523,17 +525,33 @@ def profile_hash(facts) -> str:
     return _sha(render_profile(facts))
 
 
-def _rules_for(lane_label: str | None, level, variant: str = "template") -> str:
+def _apply_checkin_options(rules: str, *, max_text: int = MAX_TEXT, multi_item: bool = False) -> str:
+    if max_text != MAX_TEXT:
+        rules = rules.replace(f"at most {MAX_TEXT} characters", f"at most {int(max_text)} characters")
+    if multi_item:
+        rules = rules.replace(
+            "item_ref must be exactly the ref of one record shown. One item per message.",
+            "item_ref must be exactly the ref of one primary record shown; you may mention one closely related "
+            "record (also listed in related_refs) when it materially changes the decision.",
+        )
+    return rules
+
+
+def _rules_for(lane_label: str | None, level, variant: str = "template", *,
+               max_text: int = MAX_TEXT, multi_item: bool = False) -> str:
     if rules_level(level) is None and lane_label in (None, validate.DEFAULT_LANE_LABEL):
-        return RULES
-    return rules_text(lane_label or validate.DEFAULT_LANE_LABEL, level, variant)
+        base = RULES
+    else:
+        base = rules_text(lane_label or validate.DEFAULT_LANE_LABEL, level, variant)
+    return _apply_checkin_options(base, max_text=max_text, multi_item=multi_item)
 
 
-def rules_version(lane_label: str | None = None, level=None, *, day_suggestion=False, event_lookup=False) -> str:
+def rules_version(lane_label: str | None = None, level=None, *, day_suggestion=False, event_lookup=False,
+                  max_text: int = MAX_TEXT, multi_item: bool = False) -> str:
     """Hash of version + rules + schema. Base levels: today's judge-v7 value. Template levels: the variant's version,
     the level and its rules and schema, so a level or variant change is a new ``rules_version``."""
     variant = select_variant(level, day_suggestion=day_suggestion, event_lookup=event_lookup)
-    rules = _rules_for(lane_label, level, variant)
+    rules = _rules_for(lane_label, level, variant, max_text=max_text, multi_item=multi_item)
     if variant == "base":
         return _sha(PROMPT_VERSION + "\n" + rules + "\n" + json.dumps(SCHEMA, sort_keys=True))
     return _sha(VARIANTS[variant]["version"] + "\n" + rules_level(level) + "\n" + rules + "\n"
@@ -541,9 +559,9 @@ def rules_version(lane_label: str | None = None, level=None, *, day_suggestion=F
 
 
 def static_prefix(facts, lane_label: str | None = None, level=None, *, day_suggestion=False,
-                  event_lookup=False) -> str:
+                  event_lookup=False, max_text: int = MAX_TEXT, multi_item: bool = False) -> str:
     variant = select_variant(level, day_suggestion=day_suggestion, event_lookup=event_lookup)
-    rules = _rules_for(lane_label, level, variant)
+    rules = _rules_for(lane_label, level, variant, max_text=max_text, multi_item=multi_item)
     return (f"Ruby judgment prompt {VARIANTS[variant]['version']}\n\n"
             f"{SECTION_ORDER[0]}\n{rules}\n\n"
             f"{SECTION_ORDER[1]}\nReply with one JSON object only, matching:\n"
@@ -691,7 +709,8 @@ def build(records: list, now: datetime, *, band: str | None, facts, changed=None
           lane_label: str | None = None, profile_chars: int | None = PROFILE_CHARS, threads=None,
           thread_chars: int = THREAD_CHARS, preferences: str | None = None, held_back: dict | None = None,
           steering: str | None = None, level=None, day_suggestion: bool = False,
-          event_lookup: bool = False, prep_ready: str | None = None, left_out: bool = False) -> Prompt:
+          event_lookup: bool = False, prep_ready: str | None = None, left_out: bool = False,
+          max_text: int = MAX_TEXT, multi_item: bool = False) -> Prompt:
     """S13: ``hints`` = ``patterns.match`` hits; the top ``hint_k`` that still match a rendered record are shown in a
     ``LEARNED PATTERNS`` section of at most ``hint_chars`` characters, and the records they matched are listed first.
     No hints -> the prompt is exactly the pre-S13 one (no section, source-priority order).
@@ -773,7 +792,8 @@ def build(records: list, now: datetime, *, band: str | None, facts, changed=None
     shown_facts = select_facts(facts, list(refs.values()), now, band=band, max_chars=profile_chars)
     profile_text = render_profile(shown_facts)
     variant = select_variant(level, day_suggestion=day_suggestion, event_lookup=event_lookup)
-    prefix = static_prefix(shown_facts, lane_label, level, day_suggestion=day_suggestion, event_lookup=event_lookup)
+    prefix = static_prefix(shown_facts, lane_label, level, day_suggestion=day_suggestion, event_lookup=event_lookup,
+                           max_text=max_text, multi_item=multi_item)
     shown = [pat.Hit(h.pattern, [r for r in h.refs if r in refs], h.score) for h in cand]
     hint_text, hint_used = pat.render_hints([h for h in shown if h.refs], max_chars=int(hint_chars))
     pattern_refs = {h.pattern["id"]: list(h.refs) for h in hint_used}
@@ -811,7 +831,8 @@ def build(records: list, now: datetime, *, band: str | None, facts, changed=None
     return Prompt(messages=messages, prefix_hash=_sha(prefix), request_hash=_sha(json.dumps(messages, sort_keys=True)),
                   profile_hash=_sha(profile_text),
                   rules_version=rules_version(lane_label, level, day_suggestion=day_suggestion,
-                                              event_lookup=event_lookup), refs=refs,
+                                              event_lookup=event_lookup, max_text=max_text, multi_item=multi_item),
+                  refs=refs,
                   annotations={r: ann[r] for r in refs}, dropped=dropped, pattern_refs=pattern_refs,
                   records_total=len(records), records_shown=len(refs),
                   dropped_by_source=dict(sorted(dropped_by.items())), profile_facts_total=len(facts or []),
@@ -819,5 +840,6 @@ def build(records: list, now: datetime, *, band: str | None, facts, changed=None
                   thread_items_shown=len(thread_refs), thread_chars=len(thread_text) if thread_refs else 0,
                   steering_shown=bool(steer), reconciliation=reconciliation, level=rules_level(level),
                   variant=variant,
+                  max_text=int(max_text), multi_item=bool(multi_item),
                   work_taint=(validate.work_tainted(refs.values(), shown_facts)
                              or thr.tainted(candidates_th, thread_refs)))   # R6 r4: earlier messages shown count too

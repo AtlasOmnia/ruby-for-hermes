@@ -1,5 +1,13 @@
 # Changelog
 
+## Beta 15 source preview (0.15.0)
+
+- **Style → Proactive check-in prose:** Opt-in controls for `prose_mode` (`Strict` default / `Model-first`), check-in length (`320` / `600` / `800` chars), and allowing a related second item (`GET`/`POST /checkin-mode`).
+- **Setup → Background research & deliverables:** Opt-in read-only research worker mode (`Off` default / `Run on my yes` / `Auto-prepare`), daily run cap, daily spend cap, source allowlist, and completion notice toggle (`GET`/`POST /research-mode`).
+- **Setup → Adaptive goals & living routines:** Opt-in overload adaptation mode (`Off` default / `Suggest first` / `Auto-adjust (temp)`), max temporary exception days, lighter restart steps, and background prep spawning (`GET`/`POST /adaptive-goals`).
+- **Setup → Scoped execution & opportunity discovery:** Opt-in per-capability tiers for Drafts, Tasks & calendar, and Browser/Sidecar legwork, background opportunity scan categories, and pre-action risk review (`GET`/`POST /autonomy-mode`).
+- Updates the backend's trusted Ruby file digests (`mission_trust.json` and `*_TRUST`) for Ruby 0.25.0. Use with Ruby and feedback plugin 0.25.0.
+
 ## Beta 14.1 source preview (0.14.1)
 
 - No change to the page. The backend's list of trusted Ruby files matches Ruby 0.24.1. The new `context_max_items` setting has

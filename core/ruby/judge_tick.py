@@ -915,6 +915,10 @@ def _run(conn, rec: dict, snapper: "_Snap", *, cfg: dict, jcfg: dict, router, no
             out["context"] = sum(x is not None for x in (page, prefs, prep))
             page = prefs = prep = None
             left_out.update(out)
+        from . import checkin_mode
+        cmode = checkin_mode.load(data)
+        text_limit = int(cmode["max_chars"])
+        multi_item = cmode["multi_item"] == "on"
         return prompt.build(records, cur(), band=band_name, facts=facts, changed=g.changed,
                          preferences=prefs,
                          questions_left=questions_left(conn, cur(), snapper.level),
@@ -924,6 +928,8 @@ def _run(conn, rec: dict, snapper: "_Snap", *, cfg: dict, jcfg: dict, router, no
                          profile_chars=int(jcfg.get("profile_chars", prompt.PROFILE_CHARS)), threads=th,
                          thread_chars=tchars, held_back=hb, steering=page,
                          left_out=bool(hosted and out["records"]),   # issue #3: a fixed note, never a count
+                         **({"max_text": text_limit} if text_limit != prompt.MAX_TEXT else {}),
+                         **({"multi_item": True} if multi_item else {}),
                          **({"level": support} if support else {}),
                          **({"day_suggestion": True} if support and snapper.suggest else {}),
                          **({"event_lookup": True, "prep_ready": prep} if support and snapper.lookup else {}))
@@ -1082,6 +1088,10 @@ def _run(conn, rec: dict, snapper: "_Snap", *, cfg: dict, jcfg: dict, router, no
 
     rec["item_ref"] = j.item_ref
     item = {**p.refs[j.item_ref], "_today": to_local(now).date()}
+    from . import checkin_mode
+    cmode = checkin_mode.load(data)
+    model_first = cmode["prose_mode"] == "model_first"
+    text_limit = int(cmode["max_chars"])
     lead_at = to_local(now)   # F13: the code-built lead writes the due as of the check's local time
     # Issue #28: about a wider-search find the model only picks. Code writes the text and nothing else rides on it.
     found = mail_wider.is_find(item)
@@ -1090,7 +1100,7 @@ def _run(conn, rec: dict, snapper: "_Snap", *, cfg: dict, jcfg: dict, router, no
         spare = steering.learned_flag(conn, rec.get("coverage"), cur(), dropped_by_source=p.dropped_by_source)
         j.decision, j.proposed_action, j.day_suggestion, j.event_lookup, j.ask_when = "offer", None, None, None, False
         j.text = mail_wider.choose(item, lambda s: len(
-            actions.with_line(s, spare) if spare else s) <= prompt.MAX_TEXT and validate.validate(
+            actions.with_line(s, spare) if spare else s) <= text_limit and validate.validate(
             s, kind="offer", item=item, records=records + snapper.restricted, home_addresses=jcfg["home_address"],
             employee_names=jcfg["employee_names"], lane_label=label).ok)
         if j.text is None:
@@ -1132,9 +1142,10 @@ def _run(conn, rec: dict, snapper: "_Snap", *, cfg: dict, jcfg: dict, router, no
     # Judge statements are about the selected record. Deterministic summaries
     # (e.g. Max resets) can legitimately describe many unrelated due dates.
     related = getattr(j, "related_refs", None) or ()
+    _sched_check = schedule_evidence.refusal_model_first if (model_first and nameable) else schedule_evidence.refusal
     rule = None if found else ("completed_action_claim" if validate.CLAIM_RE.search(j.text) else
-            schedule_evidence.refusal(j.text, item, list(p.refs.values()), related_refs=related))
-    if rule == "unconfirmed_deadline" and j.decision in ("offer", "question") and nameable:
+            _sched_check(j.text, item, list(p.refs.values()), related_refs=related))
+    if rule == "unconfirmed_deadline" and j.decision in ("offer", "question") and nameable and not model_first:
         # F12: the wording guard removes what the evidence check refuses (``offer_text.without_unsupported``) and the
         # check on the final text decides (``revalidate``). Nothing left of the model's text: silence, and as with a
         # refusal the wake is not consumed, so a later check can still judge the item.
@@ -1221,7 +1232,7 @@ def _run(conn, rec: dict, snapper: "_Snap", *, cfg: dict, jcfg: dict, router, no
     if j.decision == "offer" and not found:
         from . import am_dates
         j.text = am_dates.correct(j.text, to_local(now))
-        if len(j.text) > prompt.MAX_TEXT:
+        if len(j.text) > text_limit:
             _finish(rec, "failed", "invalid:overlength", "failed", cur())
             return
     # Guard the plain offer too: a failed extra line falls back to this base.
@@ -1251,6 +1262,22 @@ def _run(conn, rec: dict, snapper: "_Snap", *, cfg: dict, jcfg: dict, router, no
             return _guarded(wording, *args, **kw)
 
         def _guarded(wording, bound, want_ask, suggestion=None, lookup_bound=False):
+            if model_first and nameable:
+                # Phase 1 opt-in model_first mode: preserve the model's clear prose for nameable personal items
+                # without sentence-level pressure stripping or generic reminder replacement, while keeping due-day
+                # conflict checks, hard privacy/safety validation, and action/suggestion bounds intact.
+                cut = ()
+                parts = offer_text._BREAK.split(wording)
+                asked = [s for s in parts if offer_text._QUESTIONS.search(s)]
+                if am_dates.due_conflict(" ".join(s for s in parts if s not in asked), [item], to_local(cur()),
+                                         p.refs.values()) is not None:
+                    wording = " ".join(asked) or _record_wording(item, p.refs, cur(), time_critical)
+                    cut += ("due_day",)
+                result = wording.strip()
+                if suggestion:
+                    result = f"{result} {suggestion}" if result else suggestion
+                append = bool(want_ask) and not offer_text._QUESTIONS.search(result)
+                return result, append, cut + ("model_first",)
             cut = ()   # F12: the parts the schedule evidence check refuses go first (never for unnameable items)
             kept = offer_text.without_unsupported(wording, item=item, records=list(p.refs.values()),
                                                   related_refs=related) if nameable else None
@@ -1294,14 +1321,14 @@ def _run(conn, rec: dict, snapper: "_Snap", *, cfg: dict, jcfg: dict, router, no
             return result, append, codes
 
         want_ask = bool(getattr(j, "ask_when", False)) and _ask_ok(conn, item, j.item_ref, shadow_mode)
-        if sugg and len(base_text) + 1 + len(sugg) > prompt.MAX_TEXT:   # T4 (N5): the whole message must fit
+        if sugg and len(base_text) + 1 + len(sugg) > text_limit:   # T4 (N5): the whole message must fit
             rec.update(**({"lookup": "rejected:overlength"} if lookup else
                           {"suggestion": "rejected:overlength", "action_outcome": "rejected:suggestion_overlength"}))
             action = sugg = lookup = None
         plain = base_text
         base_text, ask, rec["guard_codes"] = guarded(base_text, action is not None or lookup is not None,
                                                      want_ask and not sugg, sugg, lookup_bound=lookup is not None)
-        if sugg and not (base_text.endswith(" " + sugg) and len(base_text) <= prompt.MAX_TEXT):
+        if sugg and not (base_text.endswith(" " + sugg) and len(base_text) <= text_limit):
             # the bound sentence did not survive intact (a restricted wording path): no suggestion, no action
             rec.update(**({"lookup": "rejected:guard"} if lookup else
                           {"suggestion": "rejected:guard", "action_outcome": "rejected:suggestion_guard"}))
@@ -1333,7 +1360,7 @@ def _run(conn, rec: dict, snapper: "_Snap", *, cfg: dict, jcfg: dict, router, no
         base_text, _, plain_codes = guarded(base_text, False, False)
     if ask:  # S14.4: "when do you think you'll get to it?" ends the text
         asked = actions.with_line(text, commitments.ASK_LINE)
-        if len(asked) <= prompt.MAX_TEXT:
+        if len(asked) <= text_limit:
             text = asked
         else:
             ask = False
@@ -1351,8 +1378,8 @@ def _run(conn, rec: dict, snapper: "_Snap", *, cfg: dict, jcfg: dict, router, no
         # The wording guard's own ``Reminder: <name> — <due>.`` lead is built by code from this record and the check's
         # time alone; the evidence check reads the rest (the model's sentences and every added line).
         # A find's text is code-built and quotes the subject as unverified: it claims no deadline (issue #28).
-        rule = None if found else schedule_evidence.refusal(_without_reminder(text, item, lead_at), item, records,
-                                                            related_refs=related)
+        rule = None if found else _sched_check(_without_reminder(text, item, lead_at), item, records,
+                                               related_refs=related)
         if rule:
             return validate.Verdict(False, rule)
         return validate.validate(text, kind=j.decision, item=item, records=vrecords,
@@ -1393,7 +1420,7 @@ def _run(conn, rec: dict, snapper: "_Snap", *, cfg: dict, jcfg: dict, router, no
         # refuse it as a duplicate), and when every safe wording already went out the tick says so
         # (``fallback_duplicate``); the extras (action / ask lines) never ride on a fallback text
         def usable(s: str) -> bool:
-            return len(s) <= prompt.MAX_TEXT and revalidate(s).ok
+            return len(s) <= text_limit and revalidate(s).ok
         ladder = [(step, s) for step, s in saferender.offer_ladder(item, label, cur()) if usable(s)]
         fresh = [(step, s) for step, s in ladder if not sender.delivered_today(conn, s, cur())]
         if ladder and not fresh:   # every safe wording already went out today: skip honestly, not a silent refusal
@@ -1470,7 +1497,7 @@ def _run(conn, rec: dict, snapper: "_Snap", *, cfg: dict, jcfg: dict, router, no
     flag = steering.learned_flag(conn, rec.get("coverage"), cur(), dropped_by_source=p.dropped_by_source)
     if flag:  # owner-approved flag_incomplete rule: the statement says what could not be checked, or is not sent
         flagged = actions.with_line(text, flag)
-        if len(flagged) > prompt.MAX_TEXT or not validate.validate(
+        if len(flagged) > text_limit or not validate.validate(
                 flagged, kind=j.decision, item=item, records=vrecords, home_addresses=jcfg["home_address"],
                 employee_names=jcfg["employee_names"], lane_label=label).ok:
             store.set_wake_state(conn, g.state, cur())

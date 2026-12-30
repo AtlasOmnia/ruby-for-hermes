@@ -3898,6 +3898,293 @@ def imessage_cmd(argv: list[str]) -> int:
     return imsg_guided(paths(home)["profile"])
 
 
+def checkins_cmd(argv: list[str]) -> int:
+    """``checkins [status] | prose-mode strict|model_first | max-chars 320|600|800 | multi-item on|off``."""
+    from ruby import checkin_mode, controls, store
+    usage = ("usage: rubyctl.py checkins [status] | prose-mode strict|model_first | "
+             "max-chars 320|600|800 | multi-item on|off [--json] [--data-dir DIR]")
+    as_json = False
+    opts: dict[str, str | None] = {"--data-dir": None, "--hermes-home": None}
+    rest: list[str] = []
+    i = 0
+    while i < len(argv):
+        t = argv[i]
+        key = "--hermes-home" if t == "--home" else t
+        if t == "--json":
+            as_json = True
+        elif key in opts and i + 1 < len(argv):
+            opts[key] = argv[i + 1]
+            i += 1
+        else:
+            rest.append(t)
+        i += 1
+    home = Path(opts["--hermes-home"] or default_hermes_home()).expanduser().absolute()
+    if not opts["--data-dir"] and (refusal := _redirected_home(home)):
+        print(refusal)
+        return 2
+    home = home.resolve()
+    data = Path(opts["--data-dir"]).expanduser() if opts["--data-dir"] else paths(home)["data"]
+    key_map = {"prose-mode": "prose_mode", "max-chars": "max_chars", "multi-item": "multi_item"}
+    if rest and rest != ["status"]:
+        if len(rest) != 2 or rest[0] not in key_map:
+            print(usage)
+            return 2
+        k = key_map[rest[0]]
+        raw_val = rest[1]
+        val: object = int(raw_val) if k == "max_chars" and raw_val.isdigit() else raw_val
+        if not checkin_mode.valid(k, val):
+            print(usage)
+            return 2
+        try:
+            checkin_mode.save(data, k, val)
+        except (ValueError, controls.ControlsError) as exc:
+            msg = str(exc)
+            if as_json:
+                print(json.dumps({"ok": False, "code": msg}, sort_keys=True))
+            else:
+                print(f"REFUSED: {msg}")
+            return 2
+    state = checkin_mode.load(data)
+    if as_json:
+        print(json.dumps({"ok": True, "checkins": state}, sort_keys=True))
+        return 0
+    print(f"Check-ins: prose_mode {state['prose_mode']}, max_chars {state['max_chars']}, "
+          f"multi_item {state['multi_item']}")
+    return 0
+
+
+def research_cmd(argv: list[str]) -> int:
+    """``research [status] | mode off|offer_only|auto_prepare | sources <csv> | daily-runs <1-10> | max-budget <usd> | auto-deliver on|off | jobs``."""
+    from ruby import controls, research_mode, research_worker
+    usage = ("usage: rubyctl.py research [status] | mode off|offer_only|auto_prepare | sources <csv> | "
+             "daily-runs <1-10> | max-budget <usd> | auto-deliver on|off | jobs [--json] [--data-dir DIR]")
+    as_json = False
+    opts: dict[str, str | None] = {"--data-dir": None, "--hermes-home": None}
+    rest: list[str] = []
+    i = 0
+    while i < len(argv):
+        t = argv[i]
+        key = "--hermes-home" if t == "--home" else t
+        if t == "--json":
+            as_json = True
+        elif key in opts and i + 1 < len(argv):
+            opts[key] = argv[i + 1]
+            i += 1
+        else:
+            rest.append(t)
+        i += 1
+    home = Path(opts["--hermes-home"] or default_hermes_home()).expanduser().absolute()
+    if not opts["--data-dir"] and (refusal := _redirected_home(home)):
+        print(refusal)
+        return 2
+    home = home.resolve()
+    data = Path(opts["--data-dir"]).expanduser() if opts["--data-dir"] else paths(home)["data"]
+    if rest == ["jobs"]:
+        jobs = research_worker.list_jobs(data)
+        if as_json:
+            print(json.dumps({"ok": True, "jobs": jobs}, sort_keys=True))
+        else:
+            for j in jobs:
+                print(f"{j['id']} [{j['state']}] {j['topic'][:80]}")
+            if not jobs:
+                print("no research jobs")
+        return 0
+    key_map = {
+        "mode": "mode", "sources": "sources", "daily-runs": "daily_runs",
+        "max-budget": "max_budget_usd", "auto-deliver": "auto_deliver",
+    }
+    if rest and rest != ["status"]:
+        if len(rest) != 2 or rest[0] not in key_map:
+            print(usage)
+            return 2
+        k = key_map[rest[0]]
+        raw_val = rest[1]
+        val: object
+        if k == "sources":
+            val = [s.strip() for s in raw_val.split(",") if s.strip()]
+        elif k == "daily_runs":
+            val = int(raw_val) if raw_val.isdigit() else raw_val
+        elif k == "max_budget_usd":
+            try:
+                val = float(raw_val)
+            except ValueError:
+                val = raw_val
+        else:
+            val = raw_val
+        if not research_mode.valid(k, val):
+            print(usage)
+            return 2
+        try:
+            research_mode.save(data, k, val)
+        except (ValueError, controls.ControlsError) as exc:
+            msg = str(exc)
+            if as_json:
+                print(json.dumps({"ok": False, "code": msg}, sort_keys=True))
+            else:
+                print(f"REFUSED: {msg}")
+            return 2
+    state = research_mode.load(data)
+    jobs = research_worker.list_jobs(data, limit=10)
+    if as_json:
+        print(json.dumps({"ok": True, "research": state, "jobs": jobs}, sort_keys=True))
+        return 0
+    print(f"Research: mode {state['mode']}, sources {','.join(state['sources'])}, "
+          f"daily_runs {state['daily_runs']}, max_budget_usd {state['max_budget_usd']:.2f}, "
+          f"auto_deliver {state['auto_deliver']}")
+    return 0
+
+
+def adaptive_goals_cmd(argv: list[str]) -> int:
+    """``adaptive-goals [status] | mode off|suggest|auto_adjust_temp | max-days <1-14> | step-down on|off | spawn-prep on|off | list``."""
+    from ruby import adaptive_goals, adaptive_goals_mode, controls
+    usage = ("usage: rubyctl.py adaptive-goals [status] | mode off|suggest|auto_adjust_temp | "
+             "max-days <1-14> | step-down on|off | spawn-prep on|off | list [--json] [--data-dir DIR]")
+    as_json = False
+    opts: dict[str, str | None] = {"--data-dir": None, "--hermes-home": None}
+    rest: list[str] = []
+    i = 0
+    while i < len(argv):
+        t = argv[i]
+        key = "--hermes-home" if t == "--home" else t
+        if t == "--json":
+            as_json = True
+        elif key in opts and i + 1 < len(argv):
+            opts[key] = argv[i + 1]
+            i += 1
+        else:
+            rest.append(t)
+        i += 1
+    home = Path(opts["--hermes-home"] or default_hermes_home()).expanduser().absolute()
+    if not opts["--data-dir"] and (refusal := _redirected_home(home)):
+        print(refusal)
+        return 2
+    home = home.resolve()
+    data = Path(opts["--data-dir"]).expanduser() if opts["--data-dir"] else paths(home)["data"]
+    if rest == ["list"]:
+        rows = adaptive_goals.list_adaptations(data)
+        if as_json:
+            print(json.dumps({"ok": True, "adaptations": rows}, sort_keys=True))
+        else:
+            for r in rows:
+                print(f"{r['id']} [{r['state']}] goal={r['goal_id']} {r['temp_cadence']} until {r['expires_on']}")
+            if not rows:
+                print("no adaptations")
+        return 0
+    key_map = {
+        "mode": "mode", "max-days": "max_exception_days",
+        "step-down": "allow_difficulty_step_down", "spawn-prep": "spawn_prep_work",
+    }
+    if rest and rest != ["status"]:
+        if len(rest) != 2 or rest[0] not in key_map:
+            print(usage)
+            return 2
+        k = key_map[rest[0]]
+        raw_val = rest[1]
+        val: object = int(raw_val) if k == "max_exception_days" and raw_val.isdigit() else raw_val
+        if not adaptive_goals_mode.valid(k, val):
+            print(usage)
+            return 2
+        try:
+            adaptive_goals_mode.save(data, k, val)
+        except (ValueError, controls.ControlsError) as exc:
+            msg = str(exc)
+            if as_json:
+                print(json.dumps({"ok": False, "code": msg}, sort_keys=True))
+            else:
+                print(f"REFUSED: {msg}")
+            return 2
+    state = adaptive_goals_mode.load(data)
+    rows = adaptive_goals.list_adaptations(data, limit=10)
+    if as_json:
+        print(json.dumps({"ok": True, "adaptive_goals": state, "adaptations": rows}, sort_keys=True))
+        return 0
+    print(f"Adaptive goals: mode {state['mode']}, max_exception_days {state['max_exception_days']}, "
+          f"step_down {state['allow_difficulty_step_down']}, spawn_prep {state['spawn_prep_work']}")
+    return 0
+
+
+def autonomy_cmd(argv: list[str]) -> int:
+    """``autonomy [status] | drafts off|ask|auto_draft | tasks-calendar off|ask|act_with_undo | browser off|read_only|ask_interactive | scans on|off | scan-categories <csv> | risk-review on|off | actions | opportunities``."""
+    from ruby import autonomy_engine, autonomy_mode, controls
+    usage = ("usage: rubyctl.py autonomy [status] | drafts off|ask|auto_draft | "
+             "tasks-calendar off|ask|act_with_undo | browser off|read_only|ask_interactive | "
+             "scans on|off | scan-categories <csv> | risk-review on|off | actions | opportunities [--json] [--data-dir DIR]")
+    as_json = False
+    opts: dict[str, str | None] = {"--data-dir": None, "--hermes-home": None}
+    rest: list[str] = []
+    i = 0
+    while i < len(argv):
+        t = argv[i]
+        key = "--hermes-home" if t == "--home" else t
+        if t == "--json":
+            as_json = True
+        elif key in opts and i + 1 < len(argv):
+            opts[key] = argv[i + 1]
+            i += 1
+        else:
+            rest.append(t)
+        i += 1
+    home = Path(opts["--hermes-home"] or default_hermes_home()).expanduser().absolute()
+    if not opts["--data-dir"] and (refusal := _redirected_home(home)):
+        print(refusal)
+        return 2
+    home = home.resolve()
+    data = Path(opts["--data-dir"]).expanduser() if opts["--data-dir"] else paths(home)["data"]
+    if rest == ["actions"]:
+        rows = autonomy_engine.list_actions(data)
+        if as_json:
+            print(json.dumps({"ok": True, "actions": rows}, sort_keys=True))
+        else:
+            for r in rows:
+                print(f"{r['id']} [{r['state']}] {r['capability']}:{r['operation']} — {r['target_summary'][:60]}")
+            if not rows:
+                print("no autonomy actions")
+        return 0
+    if rest == ["opportunities"]:
+        rows = autonomy_engine.list_opportunities(data)
+        if as_json:
+            print(json.dumps({"ok": True, "opportunities": rows}, sort_keys=True))
+        else:
+            for r in rows:
+                print(f"{r['id']} [{r['state']}] {r['category']} — {r['headline'][:80]}")
+            if not rows:
+                print("no opportunity findings")
+        return 0
+    key_map = {
+        "drafts": "drafts", "tasks-calendar": "tasks_calendar", "browser": "browser_legwork",
+        "scans": "opportunity_scans", "scan-categories": "scan_categories", "risk-review": "require_risk_review",
+    }
+    if rest and rest != ["status"]:
+        if len(rest) != 2 or rest[0] not in key_map:
+            print(usage)
+            return 2
+        k = key_map[rest[0]]
+        raw_val = rest[1]
+        val: object = [s.strip() for s in raw_val.split(",") if s.strip()] if k == "scan_categories" else raw_val
+        if not autonomy_mode.valid(k, val):
+            print(usage)
+            return 2
+        try:
+            autonomy_mode.save(data, k, val)
+        except (ValueError, controls.ControlsError) as exc:
+            msg = str(exc)
+            if as_json:
+                print(json.dumps({"ok": False, "code": msg}, sort_keys=True))
+            else:
+                print(f"REFUSED: {msg}")
+            return 2
+    state = autonomy_mode.load(data)
+    actions = autonomy_engine.list_actions(data, limit=10)
+    opps = autonomy_engine.list_opportunities(data, limit=10)
+    if as_json:
+        print(json.dumps({"ok": True, "autonomy": state, "actions": actions, "opportunities": opps}, sort_keys=True))
+        return 0
+    print(f"Autonomy: drafts {state['drafts']}, tasks_calendar {state['tasks_calendar']}, "
+          f"browser {state['browser_legwork']}, scans {state['opportunity_scans']} "
+          f"({','.join(state['scan_categories'])}), risk_review {state['require_risk_review']}")
+    return 0
+
+
 def main() -> int:
     _safe_console()
     if sys.argv[1:2] == ["imessage"]:
@@ -3908,6 +4195,14 @@ def main() -> int:
         return goals_cmd(sys.argv[2:])
     if sys.argv[1:2] == ["notes"]:   # the switch of the "What Ruby should bring up" notes
         return goals_cmd(sys.argv[2:], kind="notes")
+    if sys.argv[1:2] == ["checkins"]:
+        return checkins_cmd(sys.argv[2:])
+    if sys.argv[1:2] == ["research"]:
+        return research_cmd(sys.argv[2:])
+    if sys.argv[1:2] == ["adaptive-goals"]:
+        return adaptive_goals_cmd(sys.argv[2:])
+    if sys.argv[1:2] == ["autonomy"]:
+        return autonomy_cmd(sys.argv[2:])
     if sys.argv[1:2] == ["channels"]:
         return channels_main(sys.argv[2:])
     if sys.argv[1:2] == ["notices"]:   # W2 native notices: its own option set, the ruby profile only

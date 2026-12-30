@@ -274,6 +274,38 @@ def refusal(text, item, records, *, related_refs=()):
     return None
 
 
+def _has_verified_due(item) -> bool:
+    if not isinstance(item, dict) or item.get('source') == 'dream_connect':
+        return False
+    due = item.get('due') or item.get('next_due')
+    if due:
+        try:
+            datetime.fromisoformat(due)
+            return True
+        except (ValueError, TypeError):
+            pass
+    return False
+
+
+def refusal_model_first(text, item, records, *, related_refs=()):
+    """Model-first evidence check: keeps conflict, reservation, and undated-deadline refusals strict,
+    but allows natural-language deadline prose when the cited item itself has a verified due date
+    (contradicting days are still caught by ``am_dates.due_conflict``)."""
+    text_low = text.casefold().replace('’', "'")
+    for clause in _clauses(text_low):
+        cl = ' '.join(clause.split())
+        rule = _claim_refusal(cl, item, records, related_refs)
+        if rule in ('unconfirmed_conflict', 'unconfirmed_reservation'):
+            return rule
+        if rule == 'unconfirmed_deadline':
+            if not _has_verified_due(item):
+                return rule
+            # Still refuse an "overdue" claim when the item is not actually overdue.
+            if re.search(r'\boverdue\b', cl) and item.get('overdue') is not True:
+                return rule
+    return None
+
+
 def _claim_refusal(text, item, records, related_refs):
     if _CONFLICT.search(text):
         if not _supported(text, item, records, True):
