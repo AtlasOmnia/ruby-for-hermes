@@ -388,6 +388,15 @@ def _record_text_feedback(conn, *, home_chat_id, chat_id, chat_type, from_bot, r
         return None if out is None else {"target": "offer", "offer_id": out.get("offer_id"), "undo": out.get("undo"),
                                          **({"confirm": out["confirm"]} if "confirm" in out else {})}
     if _norm_reply(text) not in TOO_MUCH:
+        try:  # Phase 3 opt-in: natural-language overload cues adapt active goals when enabled
+            from . import adaptive_goals
+            data_dir = Path(conn.execute("PRAGMA database_list").fetchone()[2]).parent
+            if data_dir.is_dir():
+                out = adaptive_goals.on_user_reply(data_dir, text, now=now)
+                if out is not None:
+                    return out
+        except Exception:  # noqa: BLE001 — never disrupt inbound feedback handling
+            pass
         return None
     row = conn.execute("SELECT offer_id FROM deliveries WHERE chat_id = ? AND message_ref = ? AND status = 'confirmed' "
                        "ORDER BY id DESC LIMIT 1", (str(chat_id), str(reply_to_message_id))).fetchone()

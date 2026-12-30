@@ -1,5 +1,9 @@
 # Changelog
 
+## Beta 15.1 source preview (0.15.1)
+
+- Updates the backend's trusted Ruby file digests (`mission_trust.json` and `*_TRUST`) for Ruby 0.25.1 (runtime loop hooks in `tick.py`/`dream.py` and live execution adapters). No UI layout change; use with Ruby and feedback plugin 0.25.1.
+
 ## Beta 15 source preview (0.15.0)
 
 - **Style → Proactive check-in prose:** Opt-in controls for `prose_mode` (`Strict` default / `Model-first`), check-in length (`320` / `600` / `800` chars), and allowing a related second item (`GET`/`POST /checkin-mode`).

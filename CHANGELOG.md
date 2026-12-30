@@ -3,6 +3,18 @@
 All notable changes to Ruby for Hermes are listed here. Releases cover both components in this repository; each
 component also keeps its own version.
 
+## Beta 15.1 source preview — runtime loop hooks & live execution adapters
+
+Use Ruby and the feedback plugin 0.25.1 with Controls 0.15.1. All opt-in autonomy settings remain **off / strict by default**; with defaults unchanged, ticks, dreams, and replies run with zero extra collector or model calls.
+
+- **Live execution adapters (`core/ruby/autonomy_adapters.py`):**
+  - **Drafts:** Writes atomic local draft files under `workspace/drafts/<action_id>.md` (`DRAFT ONLY — not sent`), blocks send operations/secrets/symlinks, and removes the draft cleanly on `undo_action`.
+  - **Tasks & calendar:** Dispatches reversible requests into Ruby's `ruby-hands` `incoming/` queue (plus a structured receipt in `workspace/handoffs/<action_id>/action.json`) and enqueues a `ruby.hands.protocol` undo token on `undo_action`.
+  - **Browser / Sidecar legwork:** Strictly read-only (`browser.read`), backed by bounded Hermes read-only web extraction, writing cited `browser_notes.md` atomically.
+- **Inbound reply overload hook (`core/ruby/adaptive_goals.py`, `core/ruby/feedback.py`):** When `adaptive_goals` is opted in, natural-language overload cues in replies (e.g. *"work has been overwhelming this week"*) automatically propose or apply bounded temporary routine exceptions.
+- **Scheduled runtime loop (`core/ruby/autonomy_loop.py` wired into `tick.py` and `dream.py`):** When opted in, automatically queues accepted `goal_offers` into `research_worker.run_pending()`, runs `scan_opportunities()`, sweeps expired temporary goal exceptions back to base schedules, and runs staged adapter actions via `run_ready_actions()`.
+- Update Ruby and Ruby Controls together: Controls 0.15.1 updates the trusted Ruby file digests (`mission_trust.json` and `*_TRUST`) for Ruby 0.25.1.
+
 ## Beta 15 source preview — opt-in autonomy & model-first check-ins
 
 Use Ruby and the feedback plugin 0.25.0 with Controls 0.15.0. Every new capability starts **off / strict by default** so existing installations behave identically until you opt in through Ruby Controls or `rubyctl`.

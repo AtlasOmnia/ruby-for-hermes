@@ -65,7 +65,7 @@ def _now(now: datetime | None = None) -> datetime:
 
 
 def _new_id(prefix: str, seed: str) -> str:
-    return prefix + hashlib.sha256(seed.encode("utf-8")).hexdigest()[:12]
+    return prefix + hashlib.sha256(seed.encode("utf-8")).hexdigest()[:16]
 
 
 @contextmanager
@@ -193,22 +193,73 @@ def approve_action(data: Path, action_id: str, *, now: datetime | None = None) -
 
 
 def undo_action(data: Path, action_id: str, *, now: datetime | None = None) -> dict:
+    from . import autonomy_adapters
     ts = _now(now)
     iso_utc = to_utc(ts).isoformat()
     with _db(data) as conn:
-        row = conn.execute("SELECT state, reversible FROM autonomy_actions WHERE id = ?", (action_id,)).fetchone()
+        row = conn.execute("SELECT * FROM autonomy_actions WHERE id = ?", (action_id,)).fetchone()
         if row is None:
             return {"ok": False, "code": "not_found"}
         if row["state"] != "executed":
             return {"ok": False, "code": f"invalid_state:{row['state']}"}
         if not row["reversible"]:
             return {"ok": False, "code": "not_reversible"}
+        action_doc = dict(row)
+        action_doc["payload"] = json.loads(action_doc["payload"] or "{}")
+    undo_receipt = autonomy_adapters.undo(Path(data), action_doc, now=ts)
+    with _db(data) as conn:
         conn.execute(
             "UPDATE autonomy_actions SET state = 'undone', updated_at = ? WHERE id = ?",
             (iso_utc, action_id),
         )
         conn.commit()
-    return {"ok": True, "action_id": action_id, "state": "undone"}
+    return {"ok": True, "action_id": action_id, "state": "undone", "undo_receipt": undo_receipt}
+
+
+def execute_action(data: Path, action_id: str, *, now: datetime | None = None, fetcher=None) -> dict:
+    """Run the matching live adapter for an ``executed`` (staged/approved) action and store its receipt."""
+    from . import autonomy_adapters
+    ts = _now(now)
+    iso_utc = to_utc(ts).isoformat()
+    with _db(data) as conn:
+        row = conn.execute("SELECT * FROM autonomy_actions WHERE id = ?", (action_id,)).fetchone()
+        if row is None:
+            return {"ok": False, "code": "not_found"}
+        if row["state"] != "executed":
+            return {"ok": False, "code": f"invalid_state:{row['state']}"}
+        action_doc = dict(row)
+        payload = json.loads(action_doc["payload"] or "{}")
+        if isinstance(payload, dict) and payload.get("_adapter_receipt"):
+            return {"ok": True, "action_id": action_id, "already_executed": True,
+                    "receipt": payload["_adapter_receipt"]}
+        action_doc["payload"] = payload
+
+    receipt = autonomy_adapters.dispatch(Path(data), action_doc, now=ts, fetcher=fetcher)
+    updated_payload = {**(payload if isinstance(payload, dict) else {}), "_adapter_receipt": receipt}
+    with _db(data) as conn:
+        conn.execute(
+            "UPDATE autonomy_actions SET payload = ?, updated_at = ? WHERE id = ?",
+            (json.dumps(updated_payload, sort_keys=True), iso_utc, action_id),
+        )
+        conn.commit()
+    return {"ok": True, "action_id": action_id, "receipt": receipt}
+
+
+def run_ready_actions(data: Path, *, now: datetime | None = None, fetcher=None) -> dict:
+    """Execute any ``executed`` actions that do not yet have an adapter receipt."""
+    if not (Path(data) / "ruby.db").exists():
+        return {"ok": True, "executed": []}
+    with _db(data) as conn:
+        rows = conn.execute(
+            "SELECT id, payload FROM autonomy_actions WHERE state = 'executed' ORDER BY created_at ASC"
+        ).fetchall()
+    ran = []
+    for r in rows:
+        payload = json.loads(r["payload"] or "{}")
+        if isinstance(payload, dict) and payload.get("_adapter_receipt"):
+            continue
+        ran.append(execute_action(Path(data), r["id"], now=now, fetcher=fetcher))
+    return {"ok": True, "executed": ran}
 
 
 def list_actions(data: Path, *, limit: int = 20) -> list[dict]:

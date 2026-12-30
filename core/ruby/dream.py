@@ -1750,6 +1750,13 @@ def _fire(conn, data: Path, cfg: dict, night: str, now: datetime, *, router, cal
                           None if code == 0 else "exit_code", duration_ms=dur, exit_code=code)
         ran += 1
 
+    if not paths.hold_path(data).exists():  # Beta 15+: opt-in overnight research/scans/expiry (no-op when off)
+        try:
+            from . import autonomy_loop
+            autonomy_loop.dream_step(data, now=cur())
+        except Exception:  # noqa: BLE001 — never fails a dream run
+            pass
+
     retry = _retry_rows(conn, night)
     if retry:   # G1: not terminal while the window is open; the next fire >= retry_interval_s later retries them only
         why = _retry_why(retry)

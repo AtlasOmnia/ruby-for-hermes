@@ -594,6 +594,19 @@ def _run_loaded(now, data, rec, cfg, ccfg, dcfg, icfg, rcfg, dpcfg, jcfg, judge_
             planning_gaps.step(conn, rec, data=data, ccfg=ccfg, now=now)
             if slot is not None and not dnd:  # Beta 4: opt-in Google companion; never changes or stores into rec
                 _google_step(data, rcfg, now + _elapsed(clock, t_start))
+            if slot is not None and not dnd:  # Beta 15+: opt-in autonomy loop (no-op when all toggles are off)
+                try:
+                    from . import autonomy_loop, autonomy_mode
+                    snap_records = None
+                    if ccfg is not None and autonomy_mode.load(data)["opportunity_scans"] == "on":
+                        try:
+                            snap_obj = snapshot.build(ccfg, now + _elapsed(clock, t_start), collectors=collectors)
+                            snap_records = snap_obj.get("records")
+                        except Exception:  # noqa: BLE001
+                            snap_records = None
+                    autonomy_loop.tick_step(data, records=snap_records, now=now + _elapsed(clock, t_start))
+                except Exception:  # noqa: BLE001 — never fails a tick
+                    pass
         finally:
             store.release_lease(conn, LEASE_NAME, holder)
         # S3: the session scan has its own cadence and lease; it never changes or fails the tick row.

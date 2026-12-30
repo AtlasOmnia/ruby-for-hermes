@@ -224,3 +224,61 @@ def spawn_goal_prep(
     if cfg["spawn_prep_work"] != "on":
         return {"ok": False, "code": "spawn_prep_off"}
     return research_worker.enqueue(data, topic=topic, columns=columns, goal_id=goal_id, now=now)
+
+
+_OVERLOAD_REPLY_RE = __import__("re").compile(
+    r"\b(?:overwhelmed|swamped|buried|burnt\s*out|burned\s*out|too\s+much\s+going\s+on|"
+    r"work\s+has\s+been\s+(?:crazy|insane|brutal|heavy|overwhelming)|falling\s+behind|"
+    r"need\s+a\s+lighter\s+week|crazy\s+week)\b",
+    __import__("re").I,
+)
+
+
+def detect_overload_text(text: str) -> dict | None:
+    """Detect natural-language overload cues in an inbound user reply."""
+    if not isinstance(text, str) or not text.strip():
+        return None
+    if _OVERLOAD_REPLY_RE.search(text):
+        return {"user_overwhelmed": True, "work_load": "high"}
+    return None
+
+
+def on_user_reply(data: Path, text: str, *, now: datetime | None = None) -> dict | None:
+    """Inbound reply hook: when adaptive goals are opted in and the user signals overload, adapt active goals."""
+    cfg = adaptive_goals_mode.load(data)
+    if cfg["mode"] == "off":
+        return None
+    signals = detect_overload_text(text)
+    if signals is None:
+        return None
+
+    ts = _now(now)
+    goals_list: list[tuple[int, str, str]] = []
+    if (Path(data) / "ruby.db").exists():
+        with _db(data) as conn:
+            has_goals = conn.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='goals'"
+            ).fetchone()
+            if has_goals:
+                cols = {r[1] for r in conn.execute("PRAGMA table_info(goals)").fetchall()}
+                title_col = "title" if "title" in cols else ("name" if "name" in cols else None)
+                state_filter = "WHERE status = 'active'" if "status" in cols else (
+                    "WHERE state = 'active'" if "state" in cols else ""
+                )
+                if title_col:
+                    for r in conn.execute(f"SELECT id, {title_col} FROM goals {state_filter} LIMIT 5").fetchall():
+                        goals_list.append((int(r[0]), str(r[1]), "daily"))
+    if not goals_list:
+        goals_list = [(0, "Active routine", "daily")]
+
+    results = []
+    for gid, title, cadence in goals_list:
+        res = evaluate_overload(
+            Path(data), goal_id=gid, goal_title=title, base_cadence=cadence,
+            signals=signals, requested_days=min(5, cfg["max_exception_days"]), now=ts,
+        )
+        if res.get("ok") and res.get("adaptation_id"):
+            results.append(res)
+    if not results:
+        return None
+    return {"target": "adaptive_goals", "mode": cfg["mode"], "adaptations": results}
