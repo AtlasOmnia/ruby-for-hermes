@@ -3407,6 +3407,18 @@ _NOTICE_OPAQUE = re.compile(r"[A-Za-z0-9_-]{16,128}")    # Ruby's opaque code / 
 # sha256 of each file exactly as committed (LF). Empty = unpinned: every notices request is ``notices_unpinned``.
 # Regenerate with every Ruby core change to one of these files.
 NOTICES_TRUST: dict[str, str] = {
+    "ruby/adaptive_goals.py": "f9d19891ae2e2db96b14c831d33ac6cb444c40476f05976ffc68ba2daf04361a",
+    "ruby/adaptive_goals_mode.py": "449fb401f41425cb703abb16016ae734e8988a1a078f138b100ee9ba083811e4",
+    "ruby/autonomy_adapters.py": "9def994ff38bffd07e18eae5b45287f9d92b4931c442e8bb96a3eef01bd49ddf",
+    "ruby/autonomy_engine.py": "8e3792bbeba848f010cc5f981e006ce07b9054b78576cb00a6152bc4d7102aaf",
+    "ruby/autonomy_loop.py": "3cfbde2860c4e5288b30e5d55ec0dd626de56f2c9ff81c20914472d9bc8f3d28",
+    "ruby/autonomy_mode.py": "e2a6d995e2a07f749f8f5bceef1f3b4928be7032faf7a3e2457c33cf9331a5c4",
+    "ruby/chat_controls.py": "bcfda7bf1ca858aed941bcedf8f2f9e5735ae6f5b23ab7c684c75e1afa9f013a",
+    "ruby/checkin_mode.py": "3770d6a06c46b42b2d57eef6bdc6bed6788a4bed46c6ca043337c27df135486d",
+    "ruby/glide_triage.py": "112548c0febd10c6db1339ddf1877cf2703dd2ca7a4451f951247b5334ccdccd",
+    "ruby/research_mode.py": "04c59e3a8378b76fd7c4d5337b584dcbf98a33eceaf56e7914cb386f33080907",
+    "ruby/research_worker.py": "6126507b1e7b79e064174ca6f8092584a8da385ae64c7bcd09fb47c665f0555c",
+    "ruby/triage_mode.py": "996f7a98ede63094350a2156652787d5039e24e2888c35c9bcd5fbf714fb70f5",
     "ruby/deadline_evidence.py": "f2b88201b0a6c85b1559aec7bb1fef6d16fed3af8c7cfb0186f6a7832e784ce4",
     "ruby/schedule_evidence.py": "2139e2a49b6b41ddd5b18c5e12063f4a8141bbd746457ac168da80406307371b",
     "ruby/am_dates.py": "54fa05b47600196d564fcd3dcc884c7abe49dc3382772fdc20255a8afb3d6247",
@@ -3558,7 +3570,7 @@ NOTICES_TRUST: dict[str, str] = {
     "ruby/suggestions.py": "1c003950d54240328faa39c2640b66290797914b8c0b436ea53614c862270fd9",
     "ruby/prep/heartbeat.py": "8b51b6c2800ebb55c6561bb4710c93d91670ab4463e4535542d8cc7d19de7c62",
     "ruby/channel_feedback.py": "b18c3a77ebf78df87b77123d5a8193d45f53f87269b74915b8ad2bac35fb8a68",
-    "ruby/feedback.py": "5a40532e776f255e9ffa2529cc2780f6b021417d0c3e5b42368eee06a41eec29",
+    "ruby/feedback.py": "e971e96535eb93c6e2eaca8d3066d297ab161b01a8645b8da448de46f6f95a09",
     "ruby/ticktick_mcp.py": "873d1fc419f3e83d569402d1c3e74b560b25257bda5ce7de3ef2f1425955cdf7",
     "ruby/ticktick_payload.py": "6175176a0cf779716694a3e2d2fd197d7c271a1c695b6441ff605715c2665402",
     "ruby/ticktick_setup.py": "a36e93cccfc3e7e94b52884ced520b881c1d54471d9a75da6dfa08da2ae67958",

@@ -760,6 +760,8 @@ PROTECTED = {   # Beta 8 anchors; Beta 10.4 adds the TickTick gate in tick, stat
     # Beta 11.13 only adds functions to paths.py (hermes_agent_dir, attach_hermes_packages), and gives handsctl.py
     # rubyctl's default Hermes home. Beta 14 adds goal help to rubyctl.py: two entries in the install list and the
     # ``goals help`` switch command; nothing it had is changed. (29 December 2026: the words of the offers line only.)
+    # Beta 15.5: opt-in autonomy tick, CLI additions and Controls updates, including
+    # the TickTick metadata fix and the notices import closure. Hands anchors unchanged.
     "ruby/hands/__init__.py": "768a98ab973ba6d09bc1b2d57bf19c1ae943261259d67242df05168c9880ea81",
     "ruby/hands/authority.py": "a815e9da753df21947f47ff1145a1fd8c627a1acd4fa557a1008a24c6e21973b",
     "ruby/hands/executor.py": "a2a4d0a961e2eed8c9e89b2ba2e6041844867ef7becb220c3e71aa08c1e2b8f0",
@@ -770,18 +772,18 @@ PROTECTED = {   # Beta 8 anchors; Beta 10.4 adds the TickTick gate in tick, stat
     "ruby/hands/todoist.py": "7f1b07adf6471e47a1582dcee10a12824fd10ab6261feb9602798a5fa3fee103",
     "ruby/hands/winacl.py": "e370327f8426b9a9611801334b8787509329a81216580d2504263bc1f96d266f",
     "handsctl.py": "b4b11e3077e3713d6003309d5ac95f9a35720b71a08ae2069a90eaf30417151d",
-    "rubyctl.py": "14a37794dd88e96a47f666c0cb0d95b022fd51e688ffaa50249ec42dce842a4e",
+    "rubyctl.py": "ce0b8ffa2d88efbcde615caf75d7fa97e9b16a5c52817dc4895fd53a1008b659",
     "scripts/ruby_hands.py": "cab17b1cd1d90398e1ea43171f06cc67759f5dac78f462aafeda0adbaa627abe",
     "jobs/hands.json": "3ece3a527f397c4ba8da739406a7c9cb1f159712f8fc1b7a972b61a23ab1a9d6",
     "ruby/missions/permissions.py": "2125b8502e7f63362d1d76275147aa36c7a90de791490fed7a559719a90a3432",
     "ruby/win_io.py": "8bf300ad51c41cb7ea85ee920a349e285e6fea7ec58363e2c8c14c2c4c47fb2d",
     "ruby/paths.py": "69b577e85cf3fd3726f2ffbba73ee76ec3d1259cd62eca6eeb1c10145eefc63c",
-    "ruby/tick.py": "a19c01ca842455e03c86cee2a002e9b88527945c500d44962dde98bb3fcfd63e",
+    "ruby/tick.py": "183b9e8c10e97b21360d73aec99ce71db063b4b82d99341f3384b2e88bc55e9d",
     "ruby/mission_bridge.py": "03f347762bfb2428adf6b87aca184774bdb4047b6a0bcc4a078dfefefb6624fd",
     "ruby/mission_issuer.py": "2ba5f63434318f61cc45555e9eef9caf23256244fa8aa3ba4a0d0fed3fa201e6",
     "ruby/missions/policy.py": "79b9fe12b29c482de1d47cdcd4aa2ef4e1fdeea45bd8d3c5c617e4ba9832a72f",
-    "../controls/dashboard/mission_trust.json": "cc11f24847430b11cd521f23873195df7de46e13b24e27b7a9d36f0a51dd7411",
-    "../controls/dashboard/plugin_api.py": "021ad744c51e7f07c083693be4af301c1f7a305af36e0094ca552dbcf5ed69c6",
+    "../controls/dashboard/mission_trust.json": "82ae0fb24d573fb2388d0c7a868b42eb734db532cf39d35b8a2942c2c21635f0",
+    "../controls/dashboard/plugin_api.py": "05e0cf7b38ef309de6243a10954145375a1e8cb35b0e92c66ddb474685bd04f9",
     "tests/test_hands_isolation.py": "4899a9ce1fcb08ba5e0f7b6e62219a02cb61a141bd5431b692e16bbc6c0628f6",
 }
 
