@@ -20,6 +20,9 @@ def text(value):
 
 @pytest.mark.parametrize("payload", [
     [ROW], {"tasks": [ROW]}, text([ROW]), {"result": json.dumps([ROW])},
+    {**text({"tasks": [ROW]}), "structuredContent": {"tasks": [ROW]},
+     "_meta": {"example.org/info": {"tasks": [], "title": "private"}}},
+    {"result": {**text([ROW]), "_meta": {}}},
     {"structuredContent": {"tasks": [ROW]}, "content": []},
     {**text({"tasks": [ROW]}), "structuredContent": {"tasks": [ROW]}},
     {"jsonrpc": "2.0", "id": 1, "result": text([ROW])},
@@ -56,6 +59,10 @@ def test_dates():
     {"tasks": [], "hasMore": True}, {"tasks": [], "partial": True}, {"tasks": [], "total": 1},
     {"tasks": [], "nextCursor": "private"}, {"tasks": [], "success": False},
     {"result": [], "error": "private"}, {**text([]), "isError": True}, {**text([]), "isError": 0},
+    {**text([]), "_meta": None}, {**text([]), "_meta": []}, {**text([]), "_meta": "private"},
+    {**text([]), "_meta": {}, "isError": True}, {**text([]), "_meta": {}, "partial": True},
+    {**text([ROW]), "_meta": {}, "structuredContent": {"tasks": []}},
+    {"_meta": {"tasks": []}}, {"tasks": [], "_meta": {}}, [dict(ROW, _meta={})],
     {**text([ROW]), "structuredContent": {"tasks": []}}, {"content": []},
     {"content": text([])["content"] * 2}, {"content": [{"type": "text", "text": "private"}]},
     {"result": '{"tasks":["private"],"tasks":[]}'}, {"result": "[NaN]"},

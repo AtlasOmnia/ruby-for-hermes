@@ -59,9 +59,13 @@ async def response(self, request):
         return httpx2.Response(202, stream=httpx2.ByteStream(b''))
     elif req['method'] == 'tools/call':
         result = {'content':[{'type':'text','text':'[{"title":"fictional"}]'}]}
-        if mode == 'scheduled':
+        if mode in ('scheduled', 'scheduled_meta'):
             result['content'][0]['text'] = json.dumps([{'id':'a1', 'title':'Book checkup', 'priority':5,
                                                          'dueDate':'2026-11-23', 'status':0}])
+        if mode == 'scheduled_meta':
+            body = {'tasks': json.loads(result['content'][0]['text'])}
+            result['content'][0]['text'] = json.dumps(body)
+            result.update(structuredContent=body, isError=False, _meta={'example.org/info':'private'})
         if mode == 'duplicate':
             result['content'][0]['text'] = '{"tasks":[1],"tasks":[]}'
         if mode in ('structured','dup_wire','dup_sse','sse'):
@@ -90,7 +94,7 @@ runpy.run_path(sys.argv[0], run_name='__main__')
 """
 
 
-@pytest.mark.parametrize("mode", ["dup_wire", "dup_sse", "sse", "hold", "disconnect", "conflict", "duplicate", "scheduled", "text", "structured", "missing", "disable", "logout", "error", "oversize", "challenge"])
+@pytest.mark.parametrize("mode", ["dup_wire", "dup_sse", "sse", "hold", "disconnect", "conflict", "duplicate", "scheduled", "scheduled_meta", "text", "structured", "missing", "disable", "logout", "error", "oversize", "challenge"])
 def test_real_mcp(profile, monkeypatch, mode):
     put(profile)
     home = profile.parent
@@ -114,7 +118,7 @@ def test_real_mcp(profile, monkeypatch, mode):
     workspace.mkdir(mode=0o700)
     ticktick_setup.apply(workspace, enabled=True, server="my-tasks", lane="personal",
                          expected=ticktick_setup.status(workspace))
-    if mode == "scheduled":
+    if mode in {"scheduled", "scheduled_meta"}:
         from ruby import snapshot, hermes_host
         from conftest import et
         seen = []

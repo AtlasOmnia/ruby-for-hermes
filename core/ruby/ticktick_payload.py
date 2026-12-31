@@ -63,7 +63,9 @@ def _unwrap(payload):
             payload = _json(payload)
     if not isinstance(payload, dict) or "tasks" in payload:
         return _rows(payload)
-    if (payload.keys() - {"content", "structuredContent", "isError"}
+    # MCP result metadata is opaque; never use it as task data.
+    if (payload.keys() - {"content", "structuredContent", "isError", "_meta"}
+            or ("_meta" in payload and not isinstance(payload["_meta"], dict))
             or payload.get("isError", False) is not False):
         raise ValueError
     blocks = payload.get("content", [])
