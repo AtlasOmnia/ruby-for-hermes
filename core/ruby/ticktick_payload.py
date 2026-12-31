@@ -134,12 +134,21 @@ def _due(row, now):
 _ALIASES = {re.sub(r"[A-Z]", lambda m: "_" + m[0].lower(), key): key for key in _FIELDS}
 
 
+_ALIASES["timezone"] = "timeZone"
+# Extra MCP fields observed in #50. Check types but never project them into tasks.
+_MCP_FIELDS = {"column_id": str, "column_name": str, "created_time": str, "modified_time": str,
+               "etag": str, "is_floating": bool, "progress": int}
+
+
 def _task(row, lane, now):
     if not isinstance(row, dict):
         raise ValueError
     canonical = {_ALIASES.get(key, key): value for key, value in row.items()}
-    if len(canonical) != len(row) or canonical.keys() - _FIELDS:
+    if len(canonical) != len(row):
         raise ValueError
+    for key in canonical.keys() - _FIELDS:
+        if type(canonical[key]) is not _MCP_FIELDS.get(key):
+            raise ValueError
     row = canonical
     status = row.get("status", 0)  # The query itself selects undone tasks.
     if (type(status) is not int or status != 0 or row.get("completedTime") is not None

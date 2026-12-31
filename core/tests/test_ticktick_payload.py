@@ -121,6 +121,18 @@ def test_task_blocks(count, shape):
         for i in range(count)]
 
 
+def test_mcp_timezone_and_compact_offsets():
+    row = dict(task_blocks(1)["structuredContent"]["result"][0],
+               due_date="2026-07-01T00:00:00+0900", timezone="Asia/Tokyo")
+    assert parse([row])[0]["due"] == "2026-07-01"
+    timed = dict(row, is_all_day=False, due_date="2026-07-01T13:00:00+0900")
+    assert parse([timed])[0]["due"] == "2026-07-01T13:00:00+09:00"
+    for change in (dict(timeZone="UTC"), dict(time_zone="UTC"), dict(is_floating=1),
+                   dict(progress=True), dict(column_name=[]), dict(modified_time={}), dict(etag=None)):
+        with pytest.raises(ValueError, match="^bad_result$"):
+            parse([{**row, **change}])
+
+
 def test_task_blocks_refuse_partial_or_ambiguous_batches():
     data = task_blocks()
     blocks = data["content"]
