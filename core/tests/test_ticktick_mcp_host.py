@@ -8,6 +8,8 @@ import sys
 
 import pytest
 
+from ticktick_fixture import task_blocks
+
 from test_ticktick_mcp import TOOL, profile, put, tt
 
 
@@ -66,6 +68,12 @@ async def response(self, request):
             body = {'tasks': json.loads(result['content'][0]['text'])}
             result['content'][0]['text'] = json.dumps(body)
             result.update(structuredContent=body, isError=False, _meta={'example.org/info':'private'})
+        if mode in ('blocks', 'blocks_text', 'blocks_conflict'):
+            result = json.loads(BLOCK_FIXTURE)
+            if mode == 'blocks_text':
+                del result['structuredContent']
+            if mode == 'blocks_conflict':
+                result['structuredContent']['result'].pop()
         if mode == 'duplicate':
             result['content'][0]['text'] = '{"tasks":[1],"tasks":[]}'
         if mode in ('structured','dup_wire','dup_sse','sse'):
@@ -94,7 +102,7 @@ runpy.run_path(sys.argv[0], run_name='__main__')
 """
 
 
-@pytest.mark.parametrize("mode", ["dup_wire", "dup_sse", "sse", "hold", "disconnect", "conflict", "duplicate", "scheduled", "scheduled_meta", "text", "structured", "missing", "disable", "logout", "error", "oversize", "challenge"])
+@pytest.mark.parametrize("mode", ["dup_wire", "dup_sse", "sse", "hold", "disconnect", "conflict", "duplicate", "scheduled", "scheduled_meta", "blocks", "blocks_text", "blocks_conflict", "text", "structured", "missing", "disable", "logout", "error", "oversize", "challenge"])
 def test_real_mcp(profile, monkeypatch, mode):
     put(profile)
     home = profile.parent
@@ -111,14 +119,14 @@ def test_real_mcp(profile, monkeypatch, mode):
     run = subprocess.run
     def offline(command, **kw):
         assert command[:3] == [sys.executable, "-I", "-B"]
-        return run([*command[:3], "-c", WIRE, mode, *command[3:]], **kw)
+        return run([*command[:3], "-c", f"BLOCK_FIXTURE = {json.dumps(task_blocks())!r}\n" + WIRE, mode, *command[3:]], **kw)
     monkeypatch.setattr(subprocess, "run", offline)
     from ruby import ticktick_setup
     workspace = home / "workspace"
     workspace.mkdir(mode=0o700)
     ticktick_setup.apply(workspace, enabled=True, server="my-tasks", lane="personal",
                          expected=ticktick_setup.status(workspace))
-    if mode in {"scheduled", "scheduled_meta"}:
+    if mode in {"scheduled", "scheduled_meta", "blocks", "blocks_text"}:
         from ruby import snapshot, hermes_host
         from conftest import et
         seen = []
@@ -131,9 +139,11 @@ def test_real_mcp(profile, monkeypatch, mode):
         monkeypatch.setenv("RUBY_NOW", et(2026, 11, 23, 9).isoformat())
         assert hermes_host.main() == 0
         assert seen[0]["coverage"][0]["ok"], seen[0]["coverage"]
-        row, = seen[0]["records"]
-        assert (row["provider"], row["title"], row["priority"]) == ("ticktick", "Book checkup", "p1")
-        assert "fp" not in row
+        records = seen[0]["records"]
+        expected = [f"Errand {i}" for i in range(4)] if mode.startswith("blocks") else ["Book checkup"]
+        assert sorted(row["title"] for row in records) == expected
+        assert all(row["provider"] == "ticktick" and row["priority"] == "p1" and "fp" not in row
+                   for row in records)
     elif mode in {"text", "structured", "sse"}:
         assert tt.read_today("my-tasks") == ({"tasks": []} if mode != "text" else [{"title": "fictional"}])
     else:

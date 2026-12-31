@@ -51,6 +51,26 @@ def _rows(value):
     return value
 
 
+def _text_rows(blocks):
+    decoded = []
+    remaining = 1_048_576
+    for block in blocks:
+        if not isinstance(block, dict) or block.keys() != {"type", "text"} or block["type"] != "text":
+            raise ValueError
+        text = block["text"]
+        if not isinstance(text, str) or len(text) > remaining:
+            raise ValueError
+        remaining -= len(text)
+        decoded.append(_json(text))
+    # A single block may contain the whole batch. Never concatenate pages.
+    if len(decoded) == 1 and (isinstance(decoded[0], list) or
+                              isinstance(decoded[0], dict) and "tasks" in decoded[0]):
+        return _rows(decoded[0])
+    if not all(isinstance(row, dict) and "id" in row for row in decoded):
+        raise ValueError
+    return decoded
+
+
 def _unwrap(payload):
     if isinstance(payload, dict) and "result" in payload:
         if payload.keys() != {"result"} and not (
@@ -69,23 +89,24 @@ def _unwrap(payload):
             or payload.get("isError", False) is not False):
         raise ValueError
     blocks = payload.get("content", [])
-    if not isinstance(blocks, list) or len(blocks) > 1:
+    if not isinstance(blocks, list) or len(blocks) > 200:
         raise ValueError
-    structured = payload.get("structuredContent")
-    if "structuredContent" in payload and not isinstance(structured, dict):
-        raise ValueError
-    if not blocks:
-        return _rows(structured)
-    block = blocks[0]
-    if not isinstance(block, dict) or block.keys() != {"type", "text"} or block["type"] != "text":
-        raise ValueError
-    decoded = _json(block["text"])
-    if structured is not None:
-        # Equality on Python containers would equate false with 0 and true with 1.
-        if json.dumps(structured, sort_keys=True, allow_nan=False) != json.dumps(
-                decoded, sort_keys=True, allow_nan=False):
+    if "structuredContent" not in payload:
+        if not blocks:
             raise ValueError
-    return _rows(decoded)
+        return _text_rows(blocks)
+    structured = payload["structuredContent"]
+    if not isinstance(structured, dict):
+        raise ValueError
+    if structured.keys() == {"result"} and isinstance(structured["result"], list):
+        structured = structured["result"]
+    rows = _rows(structured)
+    if blocks:
+        # Compare all fields in order, before projection. Python equates false with 0.
+        if json.dumps(rows, sort_keys=True, allow_nan=False) != json.dumps(
+                _text_rows(blocks), sort_keys=True, allow_nan=False):
+            raise ValueError
+    return rows
 
 
 def _due(row, now):
@@ -109,9 +130,17 @@ def _due(row, now):
     return stamp.astimezone(zone).date().isoformat()
 
 
+# Only aliases of known fields, never a general key conversion.
+_ALIASES = {re.sub(r"[A-Z]", lambda m: "_" + m[0].lower(), key): key for key in _FIELDS}
+
+
 def _task(row, lane, now):
-    if not isinstance(row, dict) or row.keys() - _FIELDS:
+    if not isinstance(row, dict):
         raise ValueError
+    canonical = {_ALIASES.get(key, key): value for key, value in row.items()}
+    if len(canonical) != len(row) or canonical.keys() - _FIELDS:
+        raise ValueError
+    row = canonical
     status = row.get("status", 0)  # The query itself selects undone tasks.
     if (type(status) is not int or status != 0 or row.get("completedTime") is not None
             or row.get("kind", "TEXT") not in ("TEXT", "CHECKLIST")):

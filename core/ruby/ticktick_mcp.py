@@ -257,13 +257,11 @@ async def _fetch(server, permission):
                 result = await session.send_request(request, types.CallToolResult)
         check()
     _require(not result.is_error)
-    from ruby.ticktick_payload import _unwrap, _json
+    from ruby.ticktick_payload import _unwrap
     envelope = result.model_dump(mode="json", by_alias=True, exclude_none=True)
     _require(envelope.pop("resultType", "complete") == "complete")
-    _unwrap(envelope)  # reject duplicate keys and contradictory representations
-    if result.structured_content is not None:
-        return result.structured_content
-    return _json(result.content[0].text)
+    rows = _unwrap(envelope)  # validate every block before returning any tasks
+    return {"tasks": rows} if result.structured_content is not None else rows
 
 
 if __name__ == "__main__":

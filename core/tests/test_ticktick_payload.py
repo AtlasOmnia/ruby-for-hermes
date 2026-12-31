@@ -4,6 +4,8 @@ from datetime import datetime, timezone
 
 import pytest
 
+from ticktick_fixture import task_blocks
+
 from ruby.ticktick_payload import tasks
 
 NOW = datetime(2026, 7, 1, tzinfo=timezone.utc)
@@ -104,6 +106,39 @@ def test_required(missing):
 def test_outside_today(due):
     with pytest.raises(ValueError, match="bad_result"):
         parse([dict(ROW, dueDate=due)])
+
+
+@pytest.mark.parametrize("count", [1, 4, 200])
+@pytest.mark.parametrize("shape", ["both", "text", "structured"])
+def test_task_blocks(count, shape):
+    payload = task_blocks(count)
+    if shape == "text":
+        del payload["structuredContent"]
+    if shape == "structured":
+        payload["content"] = []
+    assert tasks(payload, lane="personal", now=NOW.replace(month=11, day=23)) == [
+        dict(id=f"example-{i}", title=f"Errand {i}", due="2026-11-23", priority="p1", lane="personal")
+        for i in range(count)]
+
+
+def test_task_blocks_refuse_partial_or_ambiguous_batches():
+    data = task_blocks()
+    blocks = data["content"]
+    rows = data["structuredContent"]["result"]
+    padded = [dict(block, text=block["text"] + " " * 262144) for block in blocks]
+    duplicate = dict(blocks[-1], text=blocks[-1]["text"].replace('{', '{"status": 2,', 1))
+    for bad in [task_blocks(201), dict(data, isError=True), dict(data, content=blocks[:-1]),
+                {"content": padded}, {"content": [*blocks[:-1], duplicate]},
+                dict(data, structuredContent={"result": [*rows[:-1], dict(rows[-1], project_id="other")]}),
+                dict(data, content=blocks[::-1]), dict(data, structuredContent={"result": rows, "partial": True}),
+                dict(data, structuredContent={"result": None}),
+                dict(data, structuredContent={"result": [*rows[:-1], dict(rows[-1], status=False)]}),
+                {"content": [*blocks, {"type": "text", "text": "[]"}]},
+                {"content": [*blocks, blocks[0]]},
+                [*rows[:-1], dict(rows[-1], dueDate="2026-11-23")],
+                [*rows[:-1], dict(rows[-1], completed_time="private")]]:
+        with pytest.raises(ValueError, match="^bad_result$"):
+            tasks(bad, lane="personal", now=NOW.replace(month=11, day=23))
 
 
 def test_context():
