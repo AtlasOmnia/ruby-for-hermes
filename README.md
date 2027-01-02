@@ -24,6 +24,22 @@ Ruby points out which bill needs you. She doesn’t pay it.
 
 Nothing new starts automatically. Spaces and chat links are Mac-only previews. With [private browser access](docs/SPACES-MOBILE.md) set up (Hermes 1.1.2, private HTTPS and a dedicated Ruby dashboard), you can ask Ruby in chat for a link to review a Space change. You sign in and confirm it yourself. The change link works once and expires after 15 minutes. Chat can’t read or edit your saved entries.
 
+## Let your AI assistant help set up Ruby
+
+Copy this into your assistant. It can start with a plan even if it can’t inspect your computer.
+
+```text
+Help me set up Ruby for Hermes from https://github.com/AtlasOmnia/ruby-for-hermes.
+Read AGENTS.md there first. Ask what I want Ruby to do and which apps I use.
+With my permission, check which connections are available to Ruby without reading my private records.
+Recommend a practice setup and explain what it can read, change or send.
+Wait for my approval before installing or changing anything. Start new installs with jobs paused.
+If Ruby is already installed, preserve my settings and schedule.
+Ask separately before accessing real data, spending money or sending a message.
+```
+
+[Read the setup instructions for assistants](AGENTS.md) · [Connect your own services](docs/INTEGRATIONS.md)
+
 ## What Ruby can do
 
 | When you’re thinking… | How Ruby helps | What to set up |
