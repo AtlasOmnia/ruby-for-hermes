@@ -16,13 +16,18 @@ Ruby points out which bill needs you. She doesn’t pay it.
 
 ## What’s new in Beta 16.1
 
-**[Spaces](docs/SPACES.md): describe a tracker in a sentence.** On your Mac, ask Ruby in chat or open **Ruby Controls → Spaces**. No terminal command is needed to [make your first Space](docs/SPACES.md#turn-it-on). Try “Track subscriptions with name, monthly cost and renewal date.” Ruby lays out the fields without an AI model. Review and confirm the layout and each manual entry. You can undo the latest edit or share a template that includes your title, field names and choices but none of your entries.
+**[Spaces](docs/SPACES.md): ask Ruby for a tracker from your phone or start on your Mac.** Try “Track subscriptions with name, monthly cost and renewal date.” Ruby can also suggest a tracker in conversation.
+
+- **From your phone:** Ask Ruby in chat. With [private chat links](docs/SPACES-MOBILE.md) set up, open Ruby’s link in the phone browser where you’re signed in to your Ruby dashboard. Review the layout and tap **Create space**. The link works once and expires after 15 minutes. Without links, Ruby can draft the layout in chat. Copy the description into **Ruby Controls → Spaces** on your Mac.
+- **From your Mac:** Open **Ruby Controls → Spaces** on the Mac running Ruby. Pick a template or type or paste a description. Review the layout and select **Create Space**. On a new setup, [your first tracker](docs/SPACES.md#turn-it-on) needs no terminal command.
+
+Chat alone can’t save a Space or read your entries. The layout builder works without an AI model. You can undo the latest edit or share a template with your title, field names and choices but no entries. Review and confirm each manual entry.
 
 **[Tech News](docs/SPACES.md#tech-news): follow topics in one Space.** Run or schedule the [news worker](docs/NEWS-WORKER.md) to get headlines. Pick topics, save bookmarks locally or try the AI filter (some stories may be off topic). The optional morning brief stays in the Space and needs the worker’s `--inbox` option. **Refresh** queues a request for up to an hour. The worker can then fetch feeds and optional images even if daily updates and the brief are off.
 
 **[Conversation Memory](docs/USER-GUIDE.md#conversation-memory): see how full Ruby’s chat is.** In Hermes Desktop, open **Ruby Controls → Setup** to choose how much of the conversation stays in view before Hermes summarizes older messages. This setting isn’t available in a browser. Checking model limits can load provider code.
 
-Ruby can also suggest a tracker in conversation. An offer is only a draft. You decide whether to create it in Controls. Creating a Space doesn’t turn on web access, feeds or automatic updates. Spaces and chat links are Mac-only previews. With [private browser access](docs/SPACES-MOBILE.md) set up (Hermes 1.1.2, private HTTPS and a dedicated Ruby dashboard), you can ask Ruby in chat for a link to review a Space change. You sign in and confirm it yourself. The change link works once and expires after 15 minutes. Chat can’t read or edit your saved entries.
+Spaces is a Mac-hosted preview. Creating a tracker doesn’t turn on browser access, feeds or automatic updates. The [mobile link setup](docs/SPACES-MOBILE.md#before-you-start) uses Hermes 1.1.2, a dedicated Ruby dashboard, private HTTPS and an approved sign-in.
 
 ## Let your AI assistant help set up Ruby
 
