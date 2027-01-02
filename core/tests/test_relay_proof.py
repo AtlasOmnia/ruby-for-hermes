@@ -134,6 +134,28 @@ def test_no_answer_and_other_platforms_are_refused_and_the_digests_match_ruby():
     assert set(mod.PLATFORMS) == set(relay_setup.PLATFORMS) == {"telegram", "discord", "matrix"}
 
 
+def test_channel_identity_gets_send_user_agent_header(monkeypatch):
+    import io
+    import urllib.request
+
+    seen = []
+
+    class FakeOpener:
+        def open(self, req, timeout=10):
+            seen.append({k.lower(): v for k, v in req.header_items()})
+            return io.BytesIO(b'{"id": "1"}')
+
+    monkeypatch.setattr(urllib.request, "build_opener", lambda *a, **k: FakeOpener())
+    hc._get("discord", SimpleNamespace(token="fake-token", extra={}), "users/@me")
+    mod = plugin()
+    mod._get("https://discord.com/api/v10", "Bot fake-token", "users/@me")
+    assert seen == [
+        {"authorization": "Bot fake-token", "accept": "application/json", "user-agent": hc.USER_AGENT},
+        {"authorization": "Bot fake-token", "accept": "application/json", "user-agent": mod.USER_AGENT},
+    ]
+    assert hc.USER_AGENT.startswith("Ruby-") and mod.USER_AGENT.startswith("Ruby-")
+
+
 # ---------------------------------------------------------------- the real plugin delivery path
 
 def _wire(w, monkeypatch, mod, facts):

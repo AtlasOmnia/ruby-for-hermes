@@ -62,6 +62,9 @@ def _state(platform):
         return cfg
 
 
+USER_AGENT = 'Ruby-Channels/0.1 (private channel identity check)'
+
+
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         raise ValueError('channel:redirect_refused')
@@ -76,7 +79,8 @@ def _get(platform, config, path):
         if parts.scheme != 'https' or not parts.hostname or parts.username or parts.password or parts.query or parts.fragment:
             raise ValueError('channel:homeserver_invalid')
         auth = 'Bearer ' + config.token
-    req = urllib.request.Request(base + '/' + path.lstrip('/'), headers={'Authorization': auth, 'Accept': 'application/json'})
+    req = urllib.request.Request(base + '/' + path.lstrip('/'),
+                                 headers={'Authorization': auth, 'Accept': 'application/json', 'User-Agent': USER_AGENT})
     try:
         with urllib.request.build_opener(_NoRedirect).open(req, timeout=10) as response:
             body = response.read(65537)

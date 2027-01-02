@@ -259,6 +259,9 @@ def private_verdict(platform: str, chat_id: str, person, facts) -> str | None:
     return None
 
 
+USER_AGENT = "Ruby-Channels/0.1 (private channel identity check)"
+
+
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         raise ValueError("redirect_refused")
@@ -268,7 +271,8 @@ def _get(base: str, auth: str, path: str):
     """One GET (no redirect, 10 s, 64 KiB). ``None`` only for Matrix's positive ``M_NOT_FOUND`` on the encryption
     state (no encryption); any other failure raises."""
     req = urllib.request.Request(base + "/" + path.lstrip("/"), headers={"Authorization": auth,
-                                                                        "Accept": "application/json"})
+                                                                        "Accept": "application/json",
+                                                                        "User-Agent": USER_AGENT})
     try:
         with urllib.request.build_opener(_NoRedirect).open(req, timeout=10) as response:
             body = response.read(65537)
