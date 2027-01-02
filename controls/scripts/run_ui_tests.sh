@@ -24,10 +24,17 @@ check_suites() {
     for s in $SUITES; do [ "$s" = "$f" ] && listed=$((listed + 1)); done
     importers=""
     runs=$listed
-    for g in tests/ui/*.test.mjs; do
-      [ "$g" = "$f" ] && continue
-      if grep -Eq "$pat" "$g"; then importers="$importers $g"; runs=$((runs + 1)); fi
-    done
+    # One grep per target instead of one per pair. On Windows, spawning thousands
+    # of Git Bash helpers can outlast the coverage check itself.
+    matches=$(grep -El "$pat" tests/ui/*.test.mjs) || {
+      rc=$?; [ "$rc" -eq 1 ] || { echo "run_ui_tests: cannot read suite imports" >&2; exit "$rc"; }
+    }
+    while IFS= read -r g; do
+      [ -n "$g" ] && [ "$g" != "$f" ] || continue
+      importers="$importers $g"; runs=$((runs + 1))
+    done <<EOF
+$matches
+EOF
     if [ "$runs" -eq 0 ]; then
       echo "run_ui_tests: $f is never run: list it in SUITES (scripts/run_ui_tests.sh) or import it from a listed suite" >&2; bad=1
     elif [ "$runs" -gt 1 ]; then

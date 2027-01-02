@@ -9,7 +9,7 @@ import assert from 'node:assert/strict'
 import { readFileSync, readdirSync, mkdtempSync, mkdirSync, writeFileSync, copyFileSync, chmodSync, rmSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { delimiter, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { JSDOM } from 'jsdom'
 
@@ -98,7 +98,7 @@ function stubNode() {
 }
 function runScript(script, args, nodeDir) {
   const r = spawnSync('sh', [script, ...args], { encoding: 'utf8', timeout: 30000,
-    env: { ...process.env, PATH: `${nodeDir}:${process.env.PATH}`, HERMES_CORE: join(tmpdir(), 'rc-t10-no-core') } })
+    env: { ...process.env, PATH: `${nodeDir}${delimiter}${process.env.PATH}`, HERMES_CORE: join(tmpdir(), 'rc-t10-no-core') } })
   return { status: r.status, out: `${r.stdout || ''}${r.stderr || ''}` }
 }
 const discovered = () => readdirSync(join(ROOT, 'tests', 'ui')).filter((n) => n.endsWith('.test.mjs')).sort()

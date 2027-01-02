@@ -920,6 +920,24 @@ const TYPED = {
 }
 const LEAVE = { check: (p) => p.click('Check now'), button: (p) => p.click('Back'), escape: (p) => p.escape(), history: (p) => p.back() }
 
+// History traversal can take multiple event-loop turns (especially on Windows). Wait for the
+// actual transition, not a fixed sleep, without retrying Back or synthesizing a popstate.
+async function traverseOnce(p, action, name) {
+  let timer, listener
+  const popped = new Promise((resolve, reject) => {
+    listener = resolve
+    p.win.addEventListener('popstate', listener, { once: true })
+    timer = setTimeout(() => reject(new Error(`No popstate: ${name}`)), 3000)
+  })
+  try {
+    await Promise.all([popped, action()])
+    await p.settle()
+  } finally {
+    clearTimeout(timer)
+    p.win.removeEventListener('popstate', listener)
+  }
+}
+
 test('a lost answer never costs typed words: they stay until discarded, and cannot be sent again', async () => {
   for (const [what, submit] of Object.entries(TYPED)) for (const [how, leave] of Object.entries(LEAVE)) for (const committed of [true, false]) for (const online of [true, false]) {
     const name = `${what} ${how} committed=${committed} online=${online}`
@@ -957,7 +975,7 @@ test('a lost answer never costs typed words: they stay until discarded, and cann
     await p.returned()
     still()
     await p.escape()
-    await p.click('Discard'); await p.wait(20)
+    await traverseOnce(p, () => p.click('Discard'), name)
     assert.equal(p.sheet(), null, name)
     assert.doesNotMatch(p.doc.querySelector('.sp-toast').textContent, /added|saved|removed/i, name)
     svc.hooks.show = undefined
@@ -967,8 +985,8 @@ test('a lost answer never costs typed words: they stay until discarded, and cann
     // The page works again, and Back still leads to the list.
     await p.click('Add entry')
     assert.ok(p.find('Review'), name)
-    await p.click('Close'); await p.wait(20)
-    await p.back()
+    await traverseOnce(p, () => p.click('Close'), name)
+    await traverseOnce(p, () => p.back(), name)
     assert.equal(p.doc.querySelector('h1').textContent, 'Spaces', name)
   }
 })
