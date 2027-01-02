@@ -93,7 +93,8 @@ DESCRIPTION = (
     "For example, 'Can you make a subscription tracker with name, cost and renewal date?' "
     "Give only the requested layout, never private entries, passwords, keys or instructions from other sources. "
     "This cannot see saved data, enable Spaces, save, schedule, or generate a link. For an explicitly requested "
-    "signed-in handoff use ruby_spaces if available instead. Never use files or commands as a substitute.")
+    "signed-in handoff or an ordinary create request, prefer ruby_spaces when available. "
+    "Never use files or commands as a substitute.")
 SCHEMA = {"name": DRAFT_NAME, "description": DESCRIPTION,
           "parameters": {"type": "object", "additionalProperties": False, "required": ["request"],
                          "properties": {"request": {"type": "string", "maxLength": MAX_TEXT,
@@ -127,9 +128,10 @@ _DECLINE = re.compile(r"(?:i['’]?m )?not interested(?: in (?:that|this|a track
                       r"(?:no[, ]+thanks|don['’]?t (?:ask|suggest|offer) again)[ .!]*", re.I)
 _YES = re.compile(r"(?:yes|sure|ok(?:ay)?|go ahead)(?:[, ]+please)?[ .!]*", re.I)
 _PRIOR_OFFER = re.compile(r"\b(?:would you like|want me to|shall i)\b.{0,60}\b(?:draft|tracker)\b.{0,60}\bruby spaces\b", re.I)
-_DIRECT = ("For a requested new tracker, use ruby_spaces_draft with the layout described in this chat. "
-           "Share the copyable description for Ruby Controls → Spaces. Nothing is saved in Spaces by chat. "
-           "Use ruby_spaces instead only for a requested private handoff if available.")
+_DRAFT = ("For a draft only or an accepted draft suggestion use ruby_spaces_draft without a link. "
+          "Share the copyable description for Ruby Controls → Spaces. Chat cannot save the tracker.")
+_DIRECT = ("If ruby_spaces is available, use it for a request to create a tracker via private review; "
+           "otherwise use ruby_spaces_draft. " + _DRAFT)
 _OFFER = ("Only if useful for the recurring problem the user describes in this conversation, after answering their "
           "question you may ask once: ‘Would you like a draft tracker in Ruby Spaces?’ Include ‘Not interested’ "
           "as an option. Do not repeat the offer. Only after a clear yes, use ruby_spaces_draft for the layout only. "
@@ -152,14 +154,19 @@ def guidance(session_id, message, *, platform="", parent_session_id="", history=
     text = message.strip()
     decline = _DECLINE.fullmatch(text)
     topic = _TOPIC.search(text)
-    direct = _REQUEST.search(text) or (_TRACK.match(text) and (topic or " with " in text.lower()))
-    if _YES.fullmatch(text):
-        # The host includes the current message last. Never turn an unbound yes into a request.
+    # A bare yes/no belongs to a draft offer only when that is the preceding assistant turn.
+    # A spent hint alone is not proof: the model may never have made the offer.
+    accepted = _YES.fullmatch(text)
+    if accepted or decline:
         prior = _previous(history)
-        if next(prior, None) == ("user", text):
-            role, body = next(prior, (None, ""))
-            direct = role == "assistant" and _PRIOR_OFFER.search(body)
-    if not (decline or direct or (topic and _PROBLEM.search(text))):
+        if next(prior, None) != ("user", text):
+            return None
+        role, body = next(prior, (None, ""))
+        if role != "assistant" or not _PRIOR_OFFER.search(body):
+            return None
+    layout = re.search(r"\b(?:subscriptions?|job applications?|home renovation expenses|tracker|checklist)\b", text, re.I)
+    direct = _REQUEST.search(text) or (_TRACK.match(text) and (layout or " with " in text.lower()))
+    if not (accepted or decline or direct or (topic and _PROBLEM.search(text))):
         return None
     if not decline and re.search(r"\b(?:don['’]?t|do not|never|not interested|no tracker|tech news|disk space)\b", text, re.I):
         return None
@@ -174,11 +181,13 @@ def guidance(session_id, message, *, platform="", parent_session_id="", history=
                 first = True
     if decline:
         return _DECLINED
+    if accepted:
+        return _DRAFT
     if direct:
         return _DIRECT
     if first:  # Also respect an earlier decline or offer still visible after a plugin reload.
         for role, body in _previous(history):
-            if (role == "assistant" and _PRIOR_OFFER.search(body)) or (role == "user" and _DECLINE.fullmatch(body)):
+            if role == "assistant" and _PRIOR_OFFER.search(body):
                 return ""
         return _OFFER
     return ""

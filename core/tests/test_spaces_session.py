@@ -445,6 +445,19 @@ def test_draft_tool_cannot_take_authority_or_a_target(builder):
     assert builder.calls == []
 
 
+def test_create_keeps_private_handoff_but_an_accepted_offer_is_draft_only():
+    direct = session.guidance("configured", "Make me a tracker for subscriptions")
+    assert "If ruby_spaces is available" in direct and "otherwise use ruby_spaces_draft" in direct
+    history = [{"role": "assistant", "content": "Would you like a draft tracker in Ruby Spaces?"},
+               {"role": "user", "content": "yes"}]
+    assert "draft only" in session.guidance("configured", "yes", history=history)
+    assert session.guidance("unrelated", "No thanks") is None
+    history[0]["content"] = "Move this meeting?"
+    history[1]["content"] = "No thanks"
+    assert session.guidance("configured", "No thanks", history=history) is None
+    assert session.guidance("unrelated", "I keep forgetting my bills", history=history) == session._OFFER
+
+
 def test_only_a_relevant_conversation_can_get_one_hint_even_with_parallel_turns():
     from concurrent.futures import ThreadPoolExecutor
     for message in ("hi", "What's the weather?", "How much is a subscription?", "track my package", None,
@@ -457,7 +470,9 @@ def test_only_a_relevant_conversation_can_get_one_hint_even_with_parallel_turns(
     assert sum(bool(h) for h in hints) == 1
     offer = next(h for h in hints if h)
     assert "Not interested" in offer and "only" in offer and "ruby_spaces_draft" in offer
-    assert "do not offer" in session.guidance("parallel", "Not interested!").lower()
+    history = [{"role": "assistant", "content": "Would you like a draft tracker in Ruby Spaces?"},
+               {"role": "user", "content": "Not interested!"}]
+    assert "do not offer" in session.guidance("parallel", "Not interested!", history=history).lower()
     assert session.guidance("parallel", problem) == ""
     assert session.guidance("another", problem) == offer
     assert session.guidance("cron", problem, platform="cron") == ""
@@ -470,7 +485,9 @@ def test_only_a_relevant_conversation_can_get_one_hint_even_with_parallel_turns(
 def test_suggestion_limit_stops_closed_without_forgetting_a_decline(monkeypatch):
     monkeypatch.setattr(session, "_spent", set())
     monkeypatch.setattr(session, "_MAX_SESSIONS", 1)
-    session.guidance("first", "Not interested")
+    session.guidance("first", "Not interested", history=[
+        {"role": "assistant", "content": "Would you like a draft tracker in Ruby Spaces?"},
+        {"role": "user", "content": "Not interested"}])
     for sid in ("second", "first", None, 3, " " * 300):
         assert session.guidance(sid, "I keep forgetting when my subscriptions renew.") == ""
     assert "ruby_spaces_draft" in session.guidance("first", "Help me track my subscriptions")

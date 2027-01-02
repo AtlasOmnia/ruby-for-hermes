@@ -628,13 +628,14 @@ def call(**args):
 
 request = "Can you make a subscription tracker with name, monthly cost and renewal date?"
 problem = "I keep losing track of my subscriptions and their renewal dates."
+offer_history = [{"role": "assistant", "content": "Would you like a draft tracker in Ruby Spaces?"}]
 result = dict(request=turn(request), draft=call(request=request),
               offer=turn(problem, "two"), repeated=turn(problem, "two", "other"),
-              decline=turn("Not interested.", "two"), later=turn(problem, "two"),
-              earlier_decline=turn("Not interested", "three"), suppressed=turn(problem, "three"),
+              decline=turn("Not interested.", "two", history=offer_history), later=turn(problem, "two"),
+              earlier_decline=turn("Not interested", "three", history=offer_history), suppressed=turn(problem, "three"),
               asked_again=turn(request, "three"), fresh=turn(problem, "four"),
               no_session=turn(problem, ""), delegated=turn(problem, "child", parent_session_id="parent"),
-              resumed=turn(problem, "resumed", history=[{"role": "user", "content": "Not interested"}]),
+              resumed=turn(problem, "resumed", history=[*offer_history, {"role": "user", "content": "Not interested"}]),
               accepted=turn("Yes please", "four", history=[{"role": "assistant", "content":
                             "Would you like a draft tracker in Ruby Spaces?"}]),
               saved=call(request="show my CANARY subscriptions"),
@@ -668,7 +669,11 @@ def test_real_host_draft_and_context_never_visit_workspace(tmp_path, configured)
     assert "Not interested" in out["offer"][0]["context"] and out["offer"] == out["fresh"]
     assert "subscriptions" not in str(out["offer"]).lower()  # fixed guidance, not a chat excerpt
     assert "do not offer" in out["decline"][0]["context"].lower()
-    assert out["asked_again"] == out["accepted"] == out["request"]
+    assert out["asked_again"] == out["request"]
+    assert ("ruby_spaces" in seen["names"]) == configured
+    assert "If ruby_spaces is available" in out["request"][0]["context"]
+    assert "otherwise use ruby_spaces_draft" in out["request"][0]["context"]
+    assert "draft only" in out["accepted"][0]["context"] and "without a link" in out["accepted"][0]["context"]
     for key in ("repeated", "later", "suppressed", "no_session", "delegated", "resumed"):
         assert not out[key], (key, out[key])
     assert "can't read or change" in out["saved"]["message"] and "error" in out["forged"]

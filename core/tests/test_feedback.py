@@ -298,6 +298,22 @@ def test_plugin_context_injection_only_in_ruby_profile(profile, tmp_path, monkey
     assert label(conn, 1) is None                                          # nothing written from another profile
 
 
+def test_unrelated_decline_keeps_open_offers(profile, monkeypatch, roomy_budget):
+    from ruby.spaces import session
+    conn = store.open_store(profile / "workspace")
+    live_offer(conn, profile / "workspace", text="Review the proposal today.")
+    conn.close()
+    mod, ctx = load_plugin(monkeypatch, profile)
+    monkeypatch.setattr(mod, "_draft_session", (profile, session))
+    monkeypatch.setenv("RUBY_NOW", (T0 + timedelta(minutes=5)).isoformat())
+    pre = ctx.hooks["pre_llm_call"][0]
+    for message in ("No thanks", "Not interested", "Don't ask again", "Help me manage my projects", "Track my bills"):
+        history = [{"role": "assistant", "content": "Move the task to Monday?"}, {"role": "user", "content": message}]
+        reply = pre(session_id="other-offer", user_message=message, conversation_history=history)
+        assert "[H" in reply["context"] and "Spaces" not in reply["context"]
+    assert "Not interested" in pre(session_id="other-offer", user_message="I keep losing track of bills.")["context"]
+
+
 def test_plugin_is_inert_without_a_store(tmp_path, monkeypatch):
     home = tmp_path / "profiles" / "ruby"
     home.mkdir(parents=True)
