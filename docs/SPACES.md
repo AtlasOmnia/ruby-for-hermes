@@ -1,7 +1,7 @@
 # Ruby Spaces
 
 A Space is a small tracker you describe in a sentence: subscriptions, clients, a packing list, quiz cards. Ruby lays it
-out, and you fill it in. Spaces is optional and **off until you turn it on**.
+out, and you fill it in. On a Mac you can ask Ruby for a draft or start in **Ruby Controls → Spaces**. You don’t need a terminal to create your first tracker.
 
 You review and confirm Space designs and manual entry edits before saving. A Space only stores and shows what you put in
 it, with two optional exceptions: [Tech News](#tech-news) shows public headlines, and a Space can show a read-only list
@@ -32,6 +32,18 @@ Spaces is a preview, and it is checked on macOS only. Treat Linux and Windows as
 - [What was checked](#what-was-checked)
 
 ## Turn it on
+
+**On a new setup, start in Ruby Controls on the Mac that runs Ruby.** Say “Help me track my subscriptions” in chat, or go straight to **Spaces**. If Ruby offers a tracker, you can decline. Nothing is saved to Spaces by accepting a suggestion in chat.
+
+Ruby can offer a draft when you mention a recurring problem like “I keep forgetting when my subscriptions renew.” The chat model decides whether to ask. “Not interested” tells Ruby not to suggest another tracker in that conversation. This isn’t a permanent setting. In Goals, **Not now** dismisses the suggestion for this session.
+
+1. Open **Ruby Controls → Spaces**. Choose a starter layout or describe the tracker. Try “Track my job applications” or “Help me track home renovation expenses”. You can paste a description from chat, such as “Track subscriptions with name, monthly cost and renewal date”.
+2. Select **Review Space** for a typed description. Check the title and fields. Cancel if they aren’t what you want, or choose **Create Space** to save the tracker on this Mac. If the review expires or the workspace changes, review it again.
+3. Add an entry and review it before saving. Browser access, data connections and news updates are separate choices.
+
+If you previously disabled Spaces, this flow won’t re-enable it. Use the operator steps below. If Ruby is paused, don’t remove the pause just to try a tracker.
+
+### Optional terminal setup
 
 Run the commands in a terminal on the computer that runs Ruby. They are written for a macOS or Linux shell and need
 Python 3.11 or newer. The Python that comes with Hermes works. Each setup below defines a short `spaces` command that
@@ -255,7 +267,7 @@ Open **Ruby Controls** in the Hermes desktop app on the computer that runs Ruby.
 You can ask in plain words, start from a template, build a Space by hand or paste a template. Review and confirm
 Space edits and manual entries. For one-press news actions, see [Tech News](#tech-news). These limits apply:
 
-- Turning Spaces on or off, approving the browser account, chat links and connecting goals or research work only in the
+- Re-enabling a disabled store, turning Spaces off, approving the browser account, chat links and connecting goals or research work only in the
   terminal.
 - A desktop app connected to Ruby on another computer through a remote sign-in is refused.
 - Controls checks Ruby's files against the versions it was released with. Update Ruby and Controls together, and keep
@@ -311,13 +323,13 @@ same browser.
 Chat never opens or changes your saved Spaces, because Hermes doesn't tell Ruby who sent a message. What you get depends on
 whether you set up links.
 
-**Without links,** which is how every install starts, `/spaces` followed by a description returns a draft layout:
+**Without links,** ask in plain language for a tracker in Ruby chat. If your chat doesn’t offer the tool, use `/spaces` followed by a description for a draft layout:
 
 ```text
 /spaces a subscription tracker with name, monthly cost and renewal date
 ```
 
-Ruby saves nothing. To create the Space, describe it the same way in Controls, the browser or the terminal.
+Chat does not save the tracker. Copy the description into **Ruby Controls → Spaces** on the Mac running Ruby, review the proposed layout and confirm there. A browser needs separate setup.
 
 **With links,** you can use your own words, with or without `/spaces`. Ruby shows what she understood and gives you a link
 to your signed-in page, where you review and confirm:

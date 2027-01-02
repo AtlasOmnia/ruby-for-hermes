@@ -1,6 +1,6 @@
 # Ruby
 
-A local-first, generic proactive assistant for Hermes (Beta 16 source preview, Ruby 0.26.0: beta on macOS and Linux, practice preview on Windows). On a schedule, deterministic
+A local-first, generic proactive assistant for Hermes (Beta 16.1 source preview, Ruby 0.26.1: beta on macOS and Linux, practice preview on Windows). On a schedule, deterministic
 code builds a situation snapshot (calendar, tasks, reminders, weather, travel time, bills, recent conversations with
 the user's other, optional assistants); a local model decides whether one short offer is worth sending now; Ruby
 sends it on its own Telegram bot (or iMessage, when bound) and learns from the user's emoji reactions.
@@ -96,12 +96,12 @@ treated as a deny term so it never appears in a learned pattern.
   consolidates learned facts and ranks tomorrow's queue. **It sends nothing.** Options: `config/dream.example.json` on POSIX or `config/dream.windows.example.json` on Windows. Use a fully qualified executable path.
 - Check monitor (`ruby_monitor.py`, `ruby/check_monitor.py`, `monitorctl.py`): opt-in, started by launchd, systemd or
   your own scheduler, never by Hermes. It reads Ruby's store and sends one fixed alert per outage through `hermes send`.
-- Spaces (`ruby_spaces.py`, `ruby/spaces/`): opt-in local trackers and Tech News, off until `ruby_spaces.py enable`. Its
+- Spaces (`ruby_spaces.py`, `ruby/spaces/`): opt-in local trackers and Tech News, available through local Desktop first-use confirmation or operator enablement. Its
   commands and its bridge for Ruby Controls share one entry. Operator commands (`enable`, `owner`, `grant`, `links` and
   `news-run`) exist only in the terminal. Chat cannot read saved entries or apply edits. `ruby/spaces/bot.py`
   builds a preview from the message. With links configured, the handoff checks authorization metadata in the store
   and can save a temporary proposal for review on the signed-in page. The `ruby_feedback` plugin registers
-  the `/spaces` command and the `ruby_spaces` tool for it. Nothing schedules `news-run`. Guides:
+  the `/spaces` command, the local `ruby_spaces_draft` tool and the optional `ruby_spaces` handoff tool. Nothing schedules `news-run`. Guides:
   [Spaces](../docs/SPACES.md), [chat links](../docs/SPACES-MOBILE.md), [news worker](../docs/NEWS-WORKER.md).
 - Conversation Memory (`ruby/conversation_memory.py`): the helper Ruby Controls runs to read and change three Hermes
   settings of the `ruby` profile. [Guide](../docs/USER-GUIDE.md#conversation-memory).

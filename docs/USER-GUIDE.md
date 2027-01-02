@@ -9,7 +9,7 @@ helps decide whether to check in. Ruby then applies your quiet hours, privacy an
 A new install is in **practice mode** with every scheduled job paused: Ruby prepares messages and stores them instead of
 sending them. Choosing Max does not turn on live messages.
 
-This guide describes the current version, **Beta 16** (Ruby and its feedback plugin 0.26.0, Ruby Controls 0.16.0). Keep
+This guide describes the current version, **Beta 16.1** (Ruby and its feedback plugin 0.26.1, Ruby Controls 0.16.1). Keep
 those versions together.
 
 | I want to… | Go to |
@@ -92,7 +92,7 @@ read its Telegram messages on another: Windows, Android, iPhone, Mac or Linux. Y
 | See a sample day without connecting an account | Run the [offline demo](../demo/README.md). On Windows, use [these three commands](#try-ruby-on-windows-11). |
 | Change settings in Hermes Desktop | Install [Ruby Controls](../controls/README.md#install--rollback) alongside Ruby. The panel alone doesn't run the assistant. |
 | Run Ruby on Linux or Docker | [Follow the Linux guide](LINUX.md). |
-| Run Ruby on Windows | [Follow the Windows guide](WINDOWS.md). It's a **practice preview**: the offline demo and simulated Telegram replies have been tested on Windows. Installing, verifying and uninstalling Ruby on Windows have not been tested for Beta 16. The Controls page, real accounts and live delivery haven't been checked. |
+| Run Ruby on Windows | [Follow the Windows guide](WINDOWS.md). It's a **practice preview**: the offline demo and simulated Telegram replies have been tested on Windows. Installing, verifying and uninstalling Ruby on Windows have not been tested for Beta 16.1. The Controls page, real accounts and live delivery haven't been checked. |
 | Run Ruby on a Mac | [Follow the quickstart](QUICKSTART.md). |
 | Use Apple Calendar, Reminders, Notes, Mail or iMessage | Ruby has to run on a Mac. On other computers, use the [other connections](#connections). |
 | Receive reminders | Start with Telegram for personal reminders. Work reminders can use an explicitly allowed private channel; local-only still requires iMessage. [The alert](PROVIDERS.md#inbox-notifications-through-hermes) can post one fixed line to a Hermes home channel instead. |
@@ -153,12 +153,12 @@ channel and your sources are needed only when you go beyond practice; see
 <a name="beta-16-changes"></a>
 ## Upgrading
 
-**Beta 16:** Update Ruby, its feedback plugin and Controls together. Nothing you set up changes and nothing new starts.
+**Beta 16.1:** Update Ruby, its feedback plugin and Controls together. You can ask Ruby for a tracker or start in [Spaces on your Mac](SPACES.md#turn-it-on). Confirming your first tracker starts local storage. This doesn’t reopen a store you disabled.
 
-- **New and off until you turn them on:** [Spaces](SPACES.md), its [Tech News](SPACES.md#tech-news) updates and
+- **Still separate:** [Tech News](SPACES.md#tech-news) updates and
   [links from chat](SPACES-MOBILE.md). The update doesn't schedule the [news worker](NEWS-WORKER.md).
 - **New in Setup:** [Conversation Memory](#conversation-memory). Opening it does not change your chat size.
-- **If you mix versions:** Controls 0.15.5 doesn't know the files of Ruby 0.26.0, so parts of it report that the versions
+- **If you mix versions:** Controls 0.16.0 doesn't know the files of Ruby 0.26.1, so parts of it report that the versions
   don't match until you update it too. Spaces stays closed until both match.
 - **If you already tried a Spaces preview:** stop the news worker's schedule and copy `workspace/spaces` and
   `workspace/controls` to a private folder first. A chat address file that other accounts can read is now refused.

@@ -580,6 +580,25 @@ class _Draft:
         return schema.validate(self.doc)
 
 
+# Exact, bare topics only. Never discard a requested field or action by guessing a template.
+_STARTERS = {
+    "job applications": "Track job applications with company, role, stage (Applied, Interview, Offer, Closed) and follow-up date",
+    "home renovation expenses": "Track home renovation expenses with item, contractor, amount (money) and date",
+}
+
+
+def _starter(text: str) -> str:
+    topic = text.strip().rstrip(".?!")
+    if lead := _LEAD.match(topic):
+        topic = topic[lead.end():]
+    topic = re.sub(r"^(?:(?:make|create|build|draft) (?:me )?)?(?:a )?(?:tracker|space) (?:for|to track) ",
+                   "", topic, count=1, flags=re.I)
+    for pattern in (_TRACK, _ARTICLES):
+        if prefix := pattern.match(topic):
+            topic = topic[prefix.end():]
+    return _STARTERS.get(topic.lower(), text)
+
+
 def build(text: str, current: dict | None = None) -> dict:
     """The definition ``text`` asks for: a new one, or ``current`` revised."""
     base = None if current is None else schema.validate(current)
@@ -592,7 +611,7 @@ def build(text: str, current: dict | None = None) -> dict:
     if re.search(f"[{_QUOTE}{_BRACKET}{_END}]", text) or not schema.inert(re.sub(r"[\r\n\t]", " ", text)):
         raise ValueError("unsupported")
     if base is None:
-        draft = _Draft(text, {"schema": CONTRACT, "title": "New space", "fields": [], "widgets": []})
+        draft = _Draft(_starter(text), {"schema": CONTRACT, "title": "New space", "fields": [], "widgets": []})
         if not draft.clauses:
             raise ValueError("unsupported")
         return draft.create()

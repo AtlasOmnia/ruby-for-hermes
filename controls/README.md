@@ -1,4 +1,4 @@
-# Ruby Controls (plugin 0.16.0, Ruby for Hermes Beta 16 source preview)
+# Ruby Controls (plugin 0.16.1, Ruby for Hermes Beta 16.1 source preview)
 
 **Conversation Memory:** Open **Setup → Conversation Memory** in the Ruby profile on Hermes Desktop. This controls the working context for that profile, including Bot Chat. It does not change proactivity, saved memories, Spaces, or the model server. Opening the card does not opt you into a new size. Checking model limits can [load provider code](../docs/PROVIDER-RUNTIME.md#which-plugins-can-run-during-setup). Install the matching Ruby core and Controls builds together. Without the matching config helper the card stays hidden.
 
@@ -8,8 +8,7 @@
 - Changes require **Review change → Save this change**. Reviews expire after two minutes and cannot be reused. If an answer is lost, check current settings before retrying. A threshold-only change may require restarting the Ruby runtime; reopening Bot Chat alone may not reload it. This card never restarts Hermes. Managed settings, disabled compression, unsupported hosts and unknown limits can make it read-only.
 - The meter uses the last reported prompt size, not lifetime token usage. A configured denominator is labelled when the runtime limit is unknown. Compression counts can exist without dated history. Missing data, including unsupported Windows usage telemetry, is not zero. Only numerical metadata is returned, not chat text.
 
-**Spaces:** small trackers and Tech News, in their own place between **Goals & routines** and **Style**. The place appears
-only after you run `ruby_spaces.py enable` in a terminal. [Guide](../docs/SPACES.md)
+**Spaces:** small trackers and Tech News, in their own place between **Goals & routines** and **Style**. On a new setup, open Spaces in local Ruby Controls on your Mac to describe and review your first tracker. Confirm to save it locally. An explicitly disabled store stays disabled. [Guide](../docs/SPACES.md)
 
 - Review Space and entry edits and Tech News settings, then confirm within two minutes in the same session.
   A chat proposal can be opened by trusted Desktop or the approved signed-in browser. It never confirms an edit.

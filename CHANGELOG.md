@@ -3,6 +3,13 @@
 All notable changes to Ruby for Hermes are listed here. Releases cover both components in this repository; each
 component also keeps its own version.
 
+## Beta 16.1 source preview — Your first Space without a terminal
+
+Use Ruby and the feedback plugin 0.26.1 with Controls 0.16.1 from the same source.
+
+- Ask Ruby to draft a tracker or start in [Ruby Controls on your Mac](docs/SPACES.md#turn-it-on). Review the layout before creating it. Chat suggestions don’t create or edit saved Spaces.
+- A previously disabled store stays off. Browser enrollment, private links, data connections and scheduled news remain separate.
+
 ## Beta 16 source preview — Spaces, Tech News and Conversation Memory
 
 Use Ruby and the feedback plugin 0.26.0 with Controls 0.16.0, both from the same source.

@@ -83,7 +83,8 @@ function service(spaces = []) {
     s.rev += 1
     return { ok: true, id: s.id, rev: s.rev }
   }
-  const KEYS = { list: ['archived'], show: ['id', 'offset'], export: ['id'], preview: ['change'], confirm: ['token'], cancel: ['token'] }
+  const KEYS = { list: ['archived'], show: ['id', 'offset'], export: ['id'], preview: ['change'], confirm: ['token'], cancel: ['token'],
+    first_preview: ['change'], first_confirm: ['token'], first_cancel: ['token'] }
   api.handle = (q) => {
     api.calls.push(clone(q))
     assert.ok(Object.hasOwn(KEYS, q.op), `an operation the page may use: ${q.op}`)
@@ -98,7 +99,7 @@ function service(spaces = []) {
       const offset = q.offset || 0
       return { ok: true, space: { ...sum(s), definition: s.definition, rows: s.rows.slice(offset, offset + 50), total: s.rows.length, offset, updated: s.updated, projection: s.projection } }
     }
-    if (q.op === 'preview') {
+    if (q.op === 'preview' || q.op === 'first_preview') {
       let c = clone(q.change)
       if (c.kind === 'describe') c = { kind: 'create', definition: clone(api.built) }
       else if (c.kind === 'redesign') c = { kind: 'revise', id: c.id, rev: c.rev, definition: clone(api.built) }
@@ -110,7 +111,7 @@ function service(spaces = []) {
     const c = tokens.get(q.token)
     if (!c) return no('unknown_token')
     tokens.delete(q.token)
-    if (q.op === 'cancel') return { ok: true }
+    if (q.op === 'cancel' || q.op === 'first_cancel') return { ok: true }
     if (c.kind !== 'create' && db.get(c.id).rev !== c.rev) return no('stale')
     return apply(c)
   }
@@ -192,6 +193,7 @@ test('PLACES and the default places are unchanged; spaces adds exactly one, only
 
 test('older backend, Spaces off, another contract or a refused read: the page is as before and no Space is asked for', async () => {
   for (const status of [undefined, { ok: true, enabled: false, contract: S }, { ok: true, enabled: 'true', contract: S }, { ok: true, enabled: true, contract: 'ruby-spaces/v2' }, { ok: false, code: 'disabled' }, null,
+    ...[{ first_use: 'true' }, { enabled: true }, { contract: 'ruby-spaces/v2' }, { ok: false }, { enabled: null }, { held: true }].map((over) => ({ ...FIRST, ...over })),
     new Error('409: {"ok":false,"code":"disabled"}'), new Error('502: {"detail":"other profile"}')]) {
     const { ctx, el, root } = await mount({ ...BASE(), '/spaces/status': status })
     assert.deepEqual(nav.places(el), FIVE)
@@ -231,9 +233,209 @@ test('switching Spaces off takes the place and its contents away at the next pol
   none(q(el, '[data-rc=spaces]'))
 })
 
+// ---------------------------------------------------------------- the desktop owner's first local tracker
+
+const FIRST = { ok: true, contract: S, enabled: false, first_use: true }
+const firstScript = (svc) => withSpaces(svc, { '/spaces/status': () => svc.db.size ? { ok: true, contract: S, enabled: true } : FIRST })
+const firstWords = (el) => labelled(el, 'What would you like to keep track of?')
+const pack = (el) => btn(el, 'Review Packing list template: Tick things off before you go')
+async function openFirst(svc, script = firstScript(svc)) {
+  const m = await mount(script)
+  await nav.openPlace(m.el, 'spaces')
+  assert.equal(q(m.el, 'h1').textContent, 'Create your first Space')
+  return m
+}
+const unmountLast = async () => { await act(async () => roots.pop().unmount()); document.body.innerHTML = '' }
+
+test('first use: a contextual suggestion can be dismissed for this visit, and examples, decline and polls save nothing', async () => {
+  const svc = service()
+  const { el, ctx } = await mount(firstScript(svc))
+  const tip = () => q(el, 'aside[aria-label="Spaces suggestion"]')
+  assert.deepEqual(nav.placeLabels(el), ['Home', 'Schedule', 'Goals & routines', 'Spaces', 'Style', 'Setup'])
+  none(tip())
+  await nav.openPlace(el, 'helps'); await click(btn(tip(), 'Not now'))
+  await poll(ctx); await nav.openPlace(el, 'home'); await nav.openPlace(el, 'helps'); none(tip())
+  await nav.openPlace(el, 'spaces'); await poll(ctx)
+  assert.equal(q(el, 'h1').textContent, 'Create your first Space')
+  assert.equal(btn(el, 'Review Space').disabled, true)
+  assert.equal(firstWords(el).getAttribute('autocomplete'), 'off')
+  assert.match(document.getElementById(firstWords(el).getAttribute('aria-describedby')).textContent, /paste one from chat/)
+  await click(btn(el, 'A packing checklist for my trip'))
+  assert.equal(firstWords(el).value, 'A packing checklist for my trip')
+  none(q(el, '[data-rc=spaces-ask], [data-rc=spaces-new], [data-rc=confirm-yes]'))
+  await click(btn(el, 'Not now'))
+  assert.equal(nav.placeTab(el, 'home').getAttribute('aria-selected'), 'true')
+  await nav.openPlace(el, 'spaces'); assert.equal(firstWords(el).value, '')
+  assert.deepEqual(svc.calls, []); assert.equal(svc.db.size, 0)
+  assert.equal(ctx.running, 1)
+})
+
+test('first use: templates are named buttons; review shows the exact layout and Cancel withdraws only that token', async () => {
+  const svc = service()
+  const { el, ctx } = await mount(firstScript(svc))
+  await nav.openPlace(el, 'helps'); await click(btn(el, 'Explore Spaces'))
+  const tiles = all(el, 'ul[aria-label="Space templates"] button')
+  assert.deepEqual(tiles.map((b) => q(b, 'strong').textContent), ['Client pipeline', 'Subscriptions', 'Research watch', 'Packing list', 'Scorekeeper', 'Quiz cards'])
+  for (const b of tiles) {
+    assert.equal(b.tabIndex, 0); assert.equal(b.disabled, false); assert.equal(b.type, 'button')
+    assert.ok(b.getAttribute('aria-label').includes(`Review ${q(b, 'strong').textContent} template:`))
+  }
+  assert.deepEqual(svc.calls, [])
+  pack(el).focus(); await click(pack(el)); await poll(ctx)
+  const definition = def('Packing list', [F('name', 'Item', 'text'), F('packed', 'Packed', 'bool')],
+    [W('progress', 'Packed so far', 'packed'), W('checklist', 'To pack', 'packed'), W('form', 'Add an item')])
+  assert.deepEqual(svc.calls, [{ op: 'first_preview', change: { kind: 'create', definition } }])
+  assert.equal(document.activeElement, box(el))
+  assert.deepEqual(lines(el), ['Name: Packing list', 'Field: Item (short text)', 'Field: Packed (yes or no)', 'Part: Progress “Packed so far”, using Packed', 'Part: Checklist “To pack”, using Packed', 'Part: Form “Add an item”'])
+  assert.equal(q(box(el), '[aria-label="Changes to review"]').tabIndex, 0)
+  assert.ok(tiles.every((b) => b.disabled)); assert.equal(firstWords(el).disabled, true)
+  const token = [...svc.tokens.keys()][0]
+  await click(btn(box(el), 'Cancel'))
+  none(box(el)); assert.equal(document.activeElement, pack(el))
+  assert.deepEqual(svc.calls.slice(1), [{ op: 'first_cancel', token }])
+  assert.equal(svc.tokens.size, 0); assert.equal(svc.db.size, 0)
+  await click(pack(el)); await nav.openPlace(el, 'helps')
+  none(q(el, 'aside[aria-label="Spaces suggestion"]'))
+  assert.deepEqual(ops(svc), ['first_preview', 'first_cancel', 'first_preview', 'first_cancel'])
+  assert.equal(svc.tokens.size, 0); assert.equal(svc.db.size, 0)
+})
+
+test('first use: paste a chat description, review the normalized answer, explicitly Create Space once, open its id', async () => {
+  const svc = service()
+  // The pure builder's normalized answer for the two lines below, not the user's original words.
+  svc.built = def('Clients', [F('name', 'Name', 'text'), F('stage', 'Stage', 'enum', ['New', 'Won'])], [W('board', 'Stage board', 'stage'), W('form', 'Add entry')])
+  const { el, ctx } = await openFirst(svc)
+  const description = 'Track clients with name and stage (New, Won).\nShow a board by stage.'
+  const field = firstWords(el)
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value').set.call(field, description)
+    field.dispatchEvent(new window.InputEvent('input', { bubbles: true, inputType: 'insertFromPaste', data: description }))
+  })
+  assert.deepEqual(svc.calls, [])
+  await click(btn(el, 'Review Space'))
+  assert.deepEqual(svc.calls, [{ op: 'first_preview', change: { kind: 'describe', text: description } }])
+  assert.match(box(el).textContent, /Ruby would create this\./)
+  assert.deepEqual(lines(el), ['Name: Clients', 'Field: Name (short text)', 'Field: Stage (choice: New, Won)', 'Part: Board “Stage board”, using Stage', 'Part: Form “Add entry”'])
+  assert.equal(svc.db.size, 0)
+  const token = [...svc.tokens.keys()][0]
+  const save = btn(box(el), 'Create Space')
+  await act(async () => { save.click(); save.click() }); await settle()
+  const [id] = svc.db.keys()
+  assert.deepEqual(svc.calls.slice(1), [{ op: 'first_confirm', token }, { op: 'show', id }])
+  assert.equal(q(el, 'h1').textContent, 'Clients'); assert.equal(say(el), 'Created.')
+  assert.ok(part(el, 'form')); assert.equal(svc.db.size, 1); assert.equal(svc.db.get(id).rows.length, 0)
+  await poll(ctx); assert.equal(q(el, 'h1').textContent, 'Clients')
+  await nav.openPlace(el, 'home'); await nav.openPlace(el, 'spaces')
+  assert.equal(q(el, 'h1').textContent, 'Spaces'); assert.ok(q(el, `[data-space="${id}"]`))
+  assert.deepEqual(ops(svc), ['first_preview', 'first_confirm', 'show', 'show', 'list'])
+})
+
+test('first use: a mismatched template, extra authority, or a different operation cannot be confirmed', async () => {
+  const svc = service(); const { el } = await openFirst(svc)
+  for (const change of [{ kind: 'create', definition: CANON.game }, { kind: 'create', definition: mod.SPACE_TEMPLATES[3][1], entries: [] }, { kind: 'archive' }]) {
+    const token = 't'.repeat(32)
+    svc.hook = b => b.op === 'first_preview' ? { ok: true, token, change, expires: NOW / 1000 + 120, summary: 'Unexpected' } : null
+    await click(pack(el))
+    none(box(el)); assert.match(say(el), /cannot be confirmed/)
+    assert.deepEqual(svc.calls.at(-1), { op: 'first_cancel', token })
+  }
+  assert.equal(svc.db.size, 0); none(ops(svc).includes('first_confirm'))
+})
+
+test('first use: refusal preserves editable wording, expired review needs another press, uncertain save never replays', async () => {
+  const svc = service(); svc.built = CANON.game
+  const { ctx, el } = await openFirst(svc)
+  await type(firstWords(el), 'Scores')
+  svc.hook = () => http(409, 'needs_fields'); await click(btn(el, 'Review Space'))
+  assert.match(say(el), /what each entry should remember/); assert.equal(firstWords(el).value, 'Scores'); none(box(el))
+  svc.hook = null; await click(btn(el, 'Review Space'))
+  Date.now = () => NOW + 120000; await poll(ctx); await yes(el)
+  assert.equal(btn(box(el), 'Create Space').disabled, true); assert.deepEqual(ops(svc), ['first_preview', 'first_preview'])
+  await click(btn(el, 'Review it again'))
+  svc.hook = () => new Error('lost receipt'); await yes(el); await poll(ctx)
+  assert.match(say(el), /may already be saved/); none(box(el))
+  assert.deepEqual(ops(svc), ['first_preview', 'first_preview', 'first_cancel', 'first_preview', 'first_confirm'])
+})
+
+test('first use: HOLD, loss of admission or a new connection clears the review and cannot approve the old draft', async () => {
+  for (const step of ['preview', 'confirm', 'cancel', 'status', 'epoch', 'profile']) {
+    const svc = service(); svc.built = CANON.game
+    const script = firstScript(svc); const { el, ctx } = await openFirst(svc, script)
+    await type(firstWords(el), 'My private words')
+    svc.hook = b => b.op === `first_${step}` ? http(409, 'held') : null
+    await click(btn(el, 'Review Space'))
+    if (step === 'confirm') await yes(el)
+    if (step === 'cancel') await click(btn(box(el), 'Cancel'))
+    if (step === 'status') { script['/spaces/status'] = { ...FIRST, first_use: false }; await poll(ctx) }
+    if (step === 'epoch') { sdk.__bumpEpoch(); await yes(el) }
+    if (step === 'profile') { await act(async () => sdk.host.state.profile.set('other')); await settle() }
+    none(box(el)); assert.doesNotMatch(el.innerHTML, /My private words|Ruby would create this/)
+    if (['preview', 'confirm', 'cancel'].includes(step)) assert.match(q(el, '[data-rc=spaces-fail]').textContent, /paused or stopped/)
+    if (['epoch', 'profile'].includes(step)) assert.deepEqual(ops(svc), ['first_preview'])
+    assert.equal(svc.db.size, 0); none(ops(svc).some((op) => !op.startsWith('first_')))
+    await unmountLast(); sdk.host.state.profile.set('ruby')
+  }
+})
+
+test('first use: leaving while preview is pending withdraws that answer, not a later review', async () => {
+  const svc = service(); const { el } = await openFirst(svc)
+  let finish
+  svc.hook = b => {
+    svc.hook = null; svc.calls.pop(); const reply = svc.handle(b)
+    return new Promise(resolve => { finish = () => resolve(reply) })
+  }
+  await click(pack(el)); const [old] = svc.tokens.keys()
+  await click(btn(el, 'Not now')); await nav.openPlace(el, 'spaces'); await click(q(el, '[data-template=Subscriptions]'))
+  await act(async () => finish()); await settle()
+  assert.deepEqual(svc.calls.at(-1), { op: 'first_cancel', token: old })
+  assert.equal(lines(el)[0], 'Name: Subscriptions'); assert.equal(svc.tokens.size, 1); assert.equal(svc.db.size, 0)
+})
+
+test('first use: a pending preview or receipt cannot move a draft, token or id across connections', async () => {
+  for (const hold of ['first_preview', 'first_confirm']) {
+    const svc = service(); svc.built = CANON.game
+    const { el } = await openFirst(svc)
+    await type(firstWords(el), 'Private scores')
+    let finish
+    svc.hook = b => {
+      if (b.op !== hold) return null
+      return new Promise(resolve => { finish = () => resolve(hold === 'first_confirm' ? { ok: true, id: 'spc_123456789abc', rev: 1 }
+        : { ok: true, token: 'a'.repeat(32), change: { kind: 'create', definition: CANON.game }, summary: 'Private review', expires: NOW / 1000 + 120 }) })
+    }
+    await click(btn(el, 'Review Space'))
+    if (hold === 'first_confirm') await yes(el)
+    sdk.__bumpEpoch(); await act(async () => finish()); await settle()
+    none(box(el)); assert.doesNotMatch(el.innerHTML, /Private scores|Private review/)
+    assert.deepEqual(ops(svc), hold === 'first_preview' ? ['first_preview'] : ['first_preview', 'first_confirm'])
+    await unmountLast()
+  }
+})
+
+test('first use: status may see the save before its receipt, or a stale first-use status may arrive afterward', async () => {
+  const svc = service(); const script = firstScript(svc); const { el, ctx } = await openFirst(svc, script)
+  let receipt, status
+  await click(pack(el))
+  svc.hook = b => {
+    svc.hook = null; svc.calls.pop(); const reply = svc.handle(b)
+    return new Promise(resolve => { receipt = () => resolve(reply) })
+  }
+  await yes(el); await poll(ctx)
+  assert.equal(btn(box(el), 'Create Space').disabled, true)
+  assert.deepEqual(ops(svc), ['first_preview', 'first_confirm'])
+  script['/spaces/status'] = () => new Promise(resolve => { status = () => resolve(FIRST) })
+  let pending
+  await act(async () => { pending = ctx.poll() })
+  await act(async () => receipt()); await settle()
+  await act(async () => { status(); await pending }); await settle()
+  assert.equal(q(el, 'h1').textContent, 'Packing list')
+  assert.deepEqual(ops(svc), ['first_preview', 'first_confirm', 'show']); assert.equal(svc.db.size, 1)
+})
+
 // ---------------------------------------------------------------- the list
 
-test('the list: pinned first, day rules, hidden and archived kept apart, and an empty start', async () => {
+test('the list: pinned first, day rules, hidden and archived kept apart, and an empty start', async (t) => {
+  // The list uses new Date().getDay(), which the suite's Date.now stub alone does not freeze.
+  t.mock.timers.enable({ apis: ['Date'], now: NOW })
   const d = (t) => def(t, [F('name', 'Name', 'text')], [W('table', 'All')])
   const svc = service([[d('Plain')], [d('Pinned'), [], { pinned: true }], [d('Work days'), [], { visibility: 'weekdays' }], [d('Days off'), [], { visibility: 'weekends' }], [d('Tucked'), [], { visibility: 'hidden' }], [d('Old one'), [], { archived: true }]])
   const { el } = await openSpaces(svc)
@@ -1063,7 +1265,7 @@ test('hostile text is only text: titles, labels, choices, values, summaries and 
   assert.ok(box(el).textContent.includes(X))
   none(q(el, 'img, script, iframe, a[href]'))
   assert.equal(q(el, 'h1').textContent, X)
-  assert.doesNotMatch(OWN, /innerHTML|dangerously|insertAdjacent|document\.write|eval\(|new Function|fetch\(|localStorage|href|ctx\.storage/)
+  assert.doesNotMatch(OWN, /innerHTML|dangerously|insertAdjacent|document\.write|eval\(|new Function|fetch\(|localStorage|sessionStorage|indexedDB|href|ctx\.storage/)
 })
 
 test('every control has a name, every id is used once, and scrolling areas can be reached by keyboard', async () => {
@@ -1080,5 +1282,5 @@ test('every control has a name, every id is used once, and scrolling areas can b
 test('two routes, the contract\u2019s own bodies, and no operator request in the source', () => {
   assert.deepEqual([...new Set([...SRC.matchAll(/ctx\.rest\('(\/spaces[^']*)'/g)].map((m) => m[1]))].sort(), ['/spaces/request', '/spaces/status'])
   assert.ok(OWN.length > 10000)
-  assert.deepEqual([...new Set([...OWN.matchAll(/\bop: '([a-z]+)'/g)].map((m) => m[1]))].sort(), ['cancel', 'confirm', 'export', 'list', 'preview', 'show'])
+  assert.deepEqual([...new Set([...OWN.matchAll(/\bop: '([a-z_]+)'/g)].map((m) => m[1]))].sort(), ['cancel', 'confirm', 'export', 'first_cancel', 'first_confirm', 'first_preview', 'list', 'preview', 'show'])
 })

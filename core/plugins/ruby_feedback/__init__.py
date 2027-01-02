@@ -1,8 +1,8 @@
 """ruby_feedback — Hermes plugin for the ``ruby`` profile only (installed there by ``rubyctl install``).
 
-Hooks, the /spaces command and the ``ruby_spaces`` tool (no platform actions or Hermes core edits). Neither can read or
-change a saved Space: they draft, or hand a request to the owner's signed-in page (``ruby.spaces.bot``). The tool is
-offered, and /spaces hands over, only while ``workspace/controls/spaces_chat.json`` names that page's address:
+The ``ruby_spaces_draft`` tool needs only a description, never a link or a store. The pre-LLM hook can suggest
+that the model offer a draft once in a relevant conversation. It cannot control the model's wording. Separately,
+``ruby_spaces`` is offered, and /spaces hands over instead of drafting, only while the owner's link is configured:
 
 - ``gateway_platform_event`` (observer; the gateway has already authorized the actor): a Telegram ``reaction``
   on one of Ruby's messages becomes a feedback label (spec §7a). The callback always returns ``None``: a reaction
@@ -27,7 +27,7 @@ offered, and /spaces hands over, only while ``workspace/controls/spaces_chat.jso
   installed gateway drops the event before auth / dispatch; verified read-only in Hermes
   ``gateway/run_inbound_hooks.py`` ``_hm_pre_gateway_dispatch_hook``) and sends one fixed confirmation through
   Ruby's sender. 👍 stays feedback only. Every other message is untouched (``None``).
-- ``pre_llm_call``: Ruby's own chat turns get the currently open offers (≤ 5: tag, state, validated text) as a
+- ``pre_llm_call``: outside Spaces drafts, Ruby's own chat turns get the currently open offers (≤ 5) as a
   delimited, attributed data block (spec §7). Returns ``None`` outside the ``ruby`` profile.
 
 - iMessage (platform ``imsg``, the ``ruby_imsg`` platform plugin): the same ``pre_gateway_dispatch`` rules run for
@@ -63,8 +63,8 @@ offered, and /spaces hands over, only while ``workspace/controls/spaces_chat.jso
   turn. Without a saved choice, a Telegram or iMessage event still never matches a delivery made on another transport
   (``feedback.foreign_delivery``).
 
-All callbacks are inert unless the active Hermes home is the ``ruby`` profile and Ruby's store already exists at the
-current schema (never creates or migrates it), and all swallow their own errors.
+Feedback requires Ruby's existing store at the current schema (never creates or migrates it). The Spaces draft
+and its fixed model hints are independent of that store.
 
 The logic lives in the installed Ruby package (``<profile>/scripts/ruby``, or ``RUBY_PACKAGE_DIR``), loaded under a
 private module name so nothing is added to ``sys.path``.
@@ -497,12 +497,19 @@ def _imsg_dispatch(home: Path, event, source):
         lconn.close()
 
 
-def pre_llm_call(**_kwargs):
-    """Inject Ruby's open offers (≤ 5) into Ruby's own turns as attributed data; None elsewhere."""
+def pre_llm_call(session_id=None, user_message=None, platform="", parent_session_id="",
+                 conversation_history=(), **_kwargs):
+    """Use only fixed guidance on draft turns; otherwise preserve Ruby's existing open-offer context."""
     try:
         home = _ruby_home()
         if home is None:
             return None
+        if _draft_session is not None and _draft_session[0] == home:
+            session = _draft_session[1]
+            hint = session.guidance(session_id, user_message, platform=platform, parent_session_id=parent_session_id,
+                                    history=conversation_history)
+            if hint is not None:
+                return {"context": hint} if hint else None
         conn, feedback = _open(home)
         if conn is None:
             return None
@@ -579,7 +586,11 @@ def _spaces_draft(text: str) -> str:
     return "Spaces drafting is unavailable. Check the Ruby profile and installed version."
 
 
+_draft_session = None
+
+
 def register(ctx) -> None:
+    global _draft_session
     # Observer-only contexts may deliberately reject dynamic attribute lookup.
     from inspect import getattr_static
     if getattr_static(ctx, "register_command", None) is not None and _ruby_home() is not None:
@@ -590,6 +601,20 @@ def register(ctx) -> None:
             _pkg_module(home, "spaces.bot").register(ctx, home / "workspace")
         except Exception as exc:  # noqa: BLE001 -- the hooks below must register without the Spaces tool
             log.debug("ruby_feedback spaces tool not registered: %s", type(exc).__name__)
+        try:
+            session = _pkg_module(home, "spaces.session")
+
+            def active():
+                return _ruby_home() == home
+
+            def draft(args, **_host):
+                return session.draft_tool(args) if active() else '{"error":"Drafting unavailable."}'
+
+            ctx.register_tool(name=session.DRAFT_NAME, toolset="ruby_spaces", schema=session.SCHEMA, handler=draft,
+                              check_fn=active, description=session.DESCRIPTION, emoji="\U0001f5c2")
+            _draft_session = (home, session)
+        except Exception as exc:  # noqa: BLE001 -- independent of private links and feedback
+            log.debug("ruby_feedback draft tool not registered: %s", type(exc).__name__)
     ctx.register_hook("gateway_platform_event", on_platform_event)
     ctx.register_hook("pre_gateway_dispatch", pre_gateway_dispatch)
     ctx.register_hook("post_gateway_admission", post_gateway_admission)

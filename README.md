@@ -14,15 +14,15 @@ Ruby points out which bill needs you. She doesn’t pay it.
 
 <a name="new-in-beta-3"></a>
 
-## What’s new in Beta 16
+## What’s new in Beta 16.1
 
-**[Spaces](docs/SPACES.md): describe a tracker in a sentence.** On a Mac, [turn on Spaces in a terminal](docs/SPACES.md#turn-it-on) first. Try “Track subscriptions with name, monthly cost and renewal date.” Ruby lays out the fields without an AI model. Review and confirm the layout and each manual entry. You can undo the latest edit or share a template that includes your title, field names and choices but none of your entries.
+**[Spaces](docs/SPACES.md): describe a tracker in a sentence.** On your Mac, ask Ruby in chat or open **Ruby Controls → Spaces**. No terminal command is needed to [make your first Space](docs/SPACES.md#turn-it-on). Try “Track subscriptions with name, monthly cost and renewal date.” Ruby lays out the fields without an AI model. Review and confirm the layout and each manual entry. You can undo the latest edit or share a template that includes your title, field names and choices but none of your entries.
 
 **[Tech News](docs/SPACES.md#tech-news): follow topics in one Space.** Run or schedule the [news worker](docs/NEWS-WORKER.md) to get headlines. Pick topics, save bookmarks locally or try the AI filter (some stories may be off topic). The optional morning brief stays in the Space and needs the worker’s `--inbox` option. **Refresh** queues a request for up to an hour. The worker can then fetch feeds and optional images even if daily updates and the brief are off.
 
 **[Conversation Memory](docs/USER-GUIDE.md#conversation-memory): see how full Ruby’s chat is.** In Hermes Desktop, open **Ruby Controls → Setup** to choose how much of the conversation stays in view before Hermes summarizes older messages. This setting isn’t available in a browser. Checking model limits can load provider code.
 
-Nothing new starts automatically. Spaces and chat links are Mac-only previews. With [private browser access](docs/SPACES-MOBILE.md) set up (Hermes 1.1.2, private HTTPS and a dedicated Ruby dashboard), you can ask Ruby in chat for a link to review a Space change. You sign in and confirm it yourself. The change link works once and expires after 15 minutes. Chat can’t read or edit your saved entries.
+Ruby can also suggest a tracker in conversation. An offer is only a draft. You decide whether to create it in Controls. Creating a Space doesn’t turn on web access, feeds or automatic updates. Spaces and chat links are Mac-only previews. With [private browser access](docs/SPACES-MOBILE.md) set up (Hermes 1.1.2, private HTTPS and a dedicated Ruby dashboard), you can ask Ruby in chat for a link to review a Space change. You sign in and confirm it yourself. The change link works once and expires after 15 minutes. Chat can’t read or edit your saved entries.
 
 ## Let your AI assistant help set up Ruby
 
@@ -150,7 +150,7 @@ Delete the practice folder it prints when you’re finished.
 
 ## Install or update
 
-**Beta 16 source preview:** use Ruby and the feedback plugin **0.26.0** with Controls **0.16.0** from [main](https://github.com/AtlasOmnia/ruby-for-hermes/tree/main). The packages under Releases are older and no longer get fixes. [Release history](CHANGELOG.md)
+**Beta 16.1 source preview:** use Ruby and the feedback plugin **0.26.1** with Controls **0.16.1** from [main](https://github.com/AtlasOmnia/ruby-for-hermes/tree/main). The packages under Releases are older and no longer get fixes. [Release history](CHANGELOG.md)
 
 1. **Choose your guide:** [Mac](docs/QUICKSTART.md) · [Linux or Docker](docs/LINUX.md) · [Windows 11 practice preview](docs/WINDOWS.md). Ruby needs Hermes 1.0 or newer and Python 3.11 or newer. She runs in her own profile. For check-ins, connect a [local model](docs/LOCAL-INFERENCE.md) or a [Hermes model](docs/HERMES-MODEL.md).
 2. **Start in practice mode.** New installs have scheduled jobs paused. Install [Ruby Controls](controls/README.md#install--rollback) separately for settings in Hermes Desktop. Controls alone doesn’t run Ruby.

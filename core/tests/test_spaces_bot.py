@@ -1,4 +1,4 @@
-"""Ruby Spaces in ordinary chat: the ``ruby_spaces`` tool and ``/spaces`` once private links are set up.
+"""Ruby Spaces in ordinary chat: draft discovery, the separate ``ruby_spaces`` link tool and ``/spaces``.
 
 ``conversation`` (words to intent) and ``handoff`` (the one-time request) have their own suites. Here they are explicit
 doubles, in the process and, for the installed plugin, as files in a disposable profile. The link setup is read by the
@@ -509,14 +509,14 @@ def run_plugin(home: Path) -> dict:
 
 def test_the_installed_plugin_registers_each_name_once(tmp_path):
     seen = run_plugin(install(tmp_path))
-    assert (seen["tools"], seen["commands"], seen["hooks"]) == ([["ruby_spaces", True]], ["spaces"], 4)
+    assert (seen["tools"], seen["commands"], seen["hooks"]) == ([["ruby_spaces", True], ["ruby_spaces_draft", True]], ["spaces"], 4)
     assert seen["top_level"] is False and json.loads(seen["answer"][0])["url"] == LINK
     assert LABELS[2] in seen["slash"] and LINK in seen["saved"]
 
 
-def test_without_configuration_the_command_is_unchanged_and_the_tool_hidden(tmp_path):
+def test_without_configuration_the_command_and_draft_are_available_but_not_links(tmp_path):
     seen = run_plugin(install(tmp_path, configured=False))
-    assert seen["tools"] == [["ruby_spaces", False]] and seen["commands"] == ["spaces"]
+    assert seen["tools"] == [["ruby_spaces", False], ["ruby_spaces_draft", True]] and seen["commands"] == ["spaces"]
     assert seen["saved"] == session.draft("list")
     assert seen["slash"] == session.draft("I want to make a space about tech news")
 
@@ -543,7 +543,7 @@ import model_tools
 discover_plugins()
 discover_plugins(force=True)      # a reload replaces the registration
 manager = get_plugin_manager()
-first = registry.get_definitions({"ruby_spaces"})
+first = registry.get_definitions({"ruby_spaces", "ruby_spaces_draft"})
 result = registry.dispatch("ruby_spaces", {"action": "news", "focus": "top"}, scope=manager.scope_key,
                            task_id="t", session_id="s", user_task="u")
 unknown = registry.dispatch("ruby_spaces", {"action": "list", "owner": "me"}, scope=manager.scope_key)
@@ -589,7 +589,88 @@ def test_hermes_itself_loads_offers_and_runs_the_tool(tmp_path, configured):
     assert seen["error"] is None and "ruby_spaces" in seen["tools"] and seen["commands"] == ["spaces"]
     assert ("- ruby_spaces: Make, show or change the user's Spaces" in seen["surface"]) is configured
     assert seen["toolset"] == "ruby_spaces"
-    assert [d["function"]["name"] for d in seen["definitions"]] == (["ruby_spaces"] if configured else [])
+    assert "- ruby_spaces_draft: Draft a Ruby Space" in seen["surface"]
+    assert sorted(d["function"]["name"] for d in seen["definitions"]) == (
+        ["ruby_spaces", "ruby_spaces_draft"] if configured else ["ruby_spaces_draft"])
     assert json.loads(seen["result"])["url"] == (LINK if configured else "")
     assert "error" in json.loads(seen["unknown"]) and TICKET not in seen["unknown"]
     assert (LABELS[3] in seen["slash"]) is configured
+
+
+# No fake private modules. The audit covers the host hook AND the draft handler, not the separate
+# check for whether links can be offered when the host assembles its catalog.
+DRAFT_HOST = r'''
+import json, os, sys
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+from hermes_cli.plugins import discover_plugins, get_plugin_manager, invoke_hook
+from tools.registry import registry
+import model_tools
+discover_plugins()
+discover_plugins(force=True)
+manager = get_plugin_manager()
+workspace = Path(os.environ["HERMES_HOME"]) / "workspace"
+name = "ruby_spaces_draft"
+visible = registry.get_definitions({"ruby_spaces", name})
+watched = []
+def audit(event, args):
+    if event in ("open", "os.listdir", "os.scandir", "os.mkdir", "os.remove", "os.rename", "sqlite3.connect"):
+        if args and str(workspace) in str(args[0]):
+            watched.append(event)
+sys.addaudithook(audit)
+
+def turn(text, session="one", sender="not-an-identity", history=(), **kw):
+    return invoke_hook("pre_llm_call", session_id=session, user_message=text, sender_id=sender,
+                       conversation_history=[*history, {"role": "user", "content": text}], platform="telegram", **kw)
+
+def call(**args):
+    return json.loads(registry.dispatch(name, args, scope=manager.scope_key, session_id="one", task_id="t"))
+
+request = "Can you make a subscription tracker with name, monthly cost and renewal date?"
+problem = "I keep losing track of my subscriptions and their renewal dates."
+result = dict(request=turn(request), draft=call(request=request),
+              offer=turn(problem, "two"), repeated=turn(problem, "two", "other"),
+              decline=turn("Not interested.", "two"), later=turn(problem, "two"),
+              earlier_decline=turn("Not interested", "three"), suppressed=turn(problem, "three"),
+              asked_again=turn(request, "three"), fresh=turn(problem, "four"),
+              no_session=turn(problem, ""), delegated=turn(problem, "child", parent_session_id="parent"),
+              resumed=turn(problem, "resumed", history=[{"role": "user", "content": "Not interested"}]),
+              accepted=turn("Yes please", "four", history=[{"role": "assistant", "content":
+                            "Would you like a draft tracker in Ruby Spaces?"}]),
+              saved=call(request="show my CANARY subscriptions"),
+              forged=call(request=request, action="confirm", owner="CANARY"))
+print(json.dumps(dict(result=result, watched=watched,
+                      names=[d["function"]["name"] for d in visible], error=manager._plugins["ruby_feedback"].error)))
+'''
+
+
+@pytest.mark.parametrize("configured", [False, True])
+def test_real_host_draft_and_context_never_visit_workspace(tmp_path, configured):
+    core, python = os.environ.get("HERMES_CORE"), os.environ.get("HERMES_TEST_PY")
+    if not core or not python:
+        pytest.skip("needs HERMES_CORE and HERMES_TEST_PY")
+    home = install(tmp_path, configured=configured, doubles=False)
+    (home / "config.yaml").write_text("plugins:\n  enabled:\n  - ruby_feedback\n", encoding="utf-8")
+    workspace = home / "workspace"
+    if configured:
+        from ruby import store
+        store.open_store(workspace).close()    # a fall-through to open_offers would now actually open a DB
+        (workspace / "HOLD").write_text("{}", encoding="utf-8")
+    def snapshot():
+        return {p: p.read_bytes() if p.is_file() else None for p in workspace.rglob("*")}
+
+    before = snapshot()
+    seen = child(python, home, DRAFT_HOST, core)
+    assert seen["error"] is None and "ruby_spaces_draft" in seen["names"], seen
+    out = seen["result"]
+    assert "ruby_spaces_draft" in out["request"][0]["context"]
+    assert "Ruby Controls → Spaces" in out["draft"]["message"] and not out["draft"].get("url")
+    assert "Not interested" in out["offer"][0]["context"] and out["offer"] == out["fresh"]
+    assert "subscriptions" not in str(out["offer"]).lower()  # fixed guidance, not a chat excerpt
+    assert "do not offer" in out["decline"][0]["context"].lower()
+    assert out["asked_again"] == out["accepted"] == out["request"]
+    for key in ("repeated", "later", "suppressed", "no_session", "delegated", "resumed"):
+        assert not out[key], (key, out[key])
+    assert "can't read or change" in out["saved"]["message"] and "error" in out["forged"]
+    assert not any(s in str(out) for s in ("CANARY", BASE, "#request=", str(home)))
+    assert seen["watched"] == [] and snapshot() == before

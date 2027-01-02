@@ -1,7 +1,7 @@
 """Ruby Spaces routes: the real host gate and login, a pinned snapshot child and synthetic data only.
 
-The child here is a double of Ruby's ``ruby_spaces.py`` bridge. It enforces the frozen rule that a browser caller is
-the locally enrolled owner, so the caller digest this plugin sends is checked against the documented formula."""
+Most cases use a double of Ruby's ``ruby_spaces.py`` bridge; first creation also runs the shipped child.
+The double checks that browser callers match the digest of the locally enrolled owner."""
 import hashlib
 import json
 import re
@@ -630,3 +630,88 @@ def test_the_offline_check_can_still_load_the_plugin(host, core, monkeypatch):
     routes = {(m, path) for m, path, _ in load_plugin_api(Path(_api().__file__)).router.routes if "spaces" in path}
     assert routes == {("GET", "/spaces/status"), ("POST", "/spaces/request"), ("GET", "/spaces/mobile"),
                       ("GET", "/spaces/mobile.js")}
+
+# ---------- first use, through the real pinned child ----------
+
+FIRST = {"op": "first_preview", "change": {"kind": "describe", "text": "a book list with title and author"}}
+
+
+def test_even_an_enrolled_browser_gets_no_first_use(gated, core):
+    core.replies(status={**GOOD["status"], "enabled": False, "first_use": True})
+    browser = _login(gated)
+    assert browser.get(STATUS_URL).json() == {**GOOD["status"], "enabled": False}
+    for doc in (FIRST, {"op": "first_confirm", "token": "a" * 43}, {"op": "first_cancel", "token": "a" * 43}):
+        _err(_post(browser, doc), 403, "forbidden")
+    assert [c["request"] for c in core.calls()] == [{"op": "status"}]
+
+
+@pytest.fixture
+def pristine(host, ruby_ws, tmp_path):
+    import os
+    import shutil
+    import hermes_cli.web_server as ws
+    client, auth = host
+    client.get(BASE + "/state", headers=auth)
+    manifest, folder = ruby_ws / "manifest.json", ruby_ws / "spaces"
+    assert not folder.exists()
+    backup = tmp_path / "previous.json"
+    if manifest.exists():
+        manifest.rename(backup)
+    try:
+        manifest.write_text(json.dumps({"repo": os.environ["RC_RUBY_CORE"], "profile": "ruby"}))
+        local = _loopback(ws)
+        local.headers.update(auth)
+        yield local, folder
+    finally:
+        if folder.exists():
+            shutil.rmtree(folder)
+        manifest.unlink(missing_ok=True)
+        if backup.exists():
+            backup.rename(manifest)
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="first creation needs macOS write generations")
+def test_first_use_real_approval_and_replay(pristine):
+    local, folder = pristine
+    assert local.get(STATUS_URL).json() == {**GOOD["status"], "enabled": False, "first_use": True}
+    _err(local.post(REQUEST_URL, json={"op": "enable"}), 400, "invalid:op")
+    _err(local.post(REQUEST_URL, json={**FIRST, "change": {"kind": "duplicate"}}), 400, "invalid:payload")
+    review = local.post(REQUEST_URL, json=FIRST).json()
+    assert set(review) == set(GOOD["preview"]) and review["ok"] and review["change"]["kind"] == "create"
+    assert review["expires"] > time.time() and review["summary"] and not folder.exists()
+    confirm = {"op": "first_confirm", "token": review["token"]}
+    _err(local.post(REQUEST_URL, json={**confirm, "change": GOOD["preview"]["change"]}), 400, "invalid:payload")
+    assert not folder.exists()
+    saved = local.post(REQUEST_URL, json=confirm).json()
+    assert saved == {"ok": True, "id": saved["id"], "rev": 1}
+    _err(local.post(REQUEST_URL, json=confirm), 409, "unknown_token")
+    assert local.get(STATUS_URL).json() == GOOD["status"]
+    detail = local.post(REQUEST_URL, json={"op": "show", "id": saved["id"]}).json()["space"]
+    assert detail["definition"] == review["change"]["definition"] and detail["rows"] == []
+    _err(local.post(REQUEST_URL, json=FIRST), 409, "disabled")
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="first creation needs macOS write generations")
+def test_first_use_cancel_session_and_pause(pristine, monkeypatch):
+    local, folder = pristine
+
+    def post(op, token):
+        return local.post(REQUEST_URL, json={"op": op, "token": token})
+
+    def propose():
+        review = local.post(REQUEST_URL, json={"op": "first_preview", "change": GOOD["preview"]["change"]}).json()
+        assert review["ok"], review
+        return review["token"]
+
+    cancelled = propose()
+    assert post("first_cancel", cancelled).json() == {"ok": True}
+    _err(post("first_confirm", cancelled), 409, "unknown_token")
+    old = propose()
+    monkeypatch.setattr(_api(), "_spaces_key", b"another host session")
+    _err(post("first_confirm", old), 409, "unknown_token")
+    paused = propose()
+    hold = folder.parent / "HOLD"
+    hold.write_text("pause")
+    hold.unlink()
+    _err(post("first_confirm", paused), 409, "unknown_token")
+    assert not folder.exists()

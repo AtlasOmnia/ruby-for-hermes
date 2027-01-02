@@ -1,7 +1,7 @@
 """The private Ruby Spaces file: ``<workspace>/spaces/state.sqlite3`` (SQLite, rollback journal).
 
-Only an explicit ``enable`` creates it. Every open first checks the workspace, folder, file and journal with
-:mod:`ruby.missions.permissions`; an unsafe entry is refused and left as found. Newer, altered or damaged stores are
+Only ``enable`` or a confirmed desktop first creation creates it. Every open checks the workspace, folder, file
+and journal with :mod:`ruby.missions.permissions`; an unsafe entry is left as found. Newer, altered or damaged stores are
 refused, never repaired. The one exception is SQLite's own crash recovery: a journal left by a writer that died is
 rolled back to the last completed change.
 
@@ -16,6 +16,7 @@ import json
 import os
 import re
 import sqlite3
+import sys
 import threading
 import time
 from contextlib import closing, contextmanager
@@ -260,6 +261,99 @@ def reading(data: Path):
             conn.close()
 
 
+def _generation(data: Path) -> int:
+    """Darwin getattrlist(2): require an actual write generation, never a fallback timestamp."""
+    import ctypes
+    import struct
+    # sys/attr.h: bitmapcount=5, ATTR_CMN_RETURNED_ATTRS | ATTR_CMN_GEN_COUNT;
+    # FSOPT_NOFOLLOW | FSOPT_ATTR_CMN_EXTENDED (without EXTENDED this bit means something else).
+    wanted = 0x80000000 | 0x00080000
+    attrs = struct.pack("=HH5I", 5, 0, wanted, 0, 0, 0, 0)
+    buf = ctypes.create_string_buffer(28)
+    if ctypes.CDLL(None).getattrlist(os.fsencode(data), attrs, buf, len(buf), 0x21):
+        raise Refused("unsafe_storage")
+    size, returned, _, _, _, _, generation = struct.unpack("=7I", buf.raw)
+    if size != len(buf) or returned != wanted or not generation:
+        raise Refused("unsafe_storage")
+    return generation
+
+
+def _absent(path: Path) -> bool:
+    try:
+        path.lstat()
+    except FileNotFoundError:
+        return True
+    return False
+
+
+def first_site(data: Path) -> tuple:
+    """A physical Ruby profile with no Spaces tree at all. Never adopt an empty or abandoned directory."""
+    if sys.platform != "darwin":
+        raise Refused("forbidden")
+    if data.parts[-3:] != ("profiles", "ruby", "workspace"):
+        raise Refused("wrong_profile")
+    check_workspace(data)
+    _safe(permissions.check_dir, data.parent, private=False)
+    if not _absent(data / DIR_NAME):
+        raise Refused("disabled")
+    controls = data / "controls"
+    if not _absent(controls):
+        _safe(permissions.check_dir, controls, private=False)
+        if not all(_absent(controls / name) for name in ("spaces_chat.json", "spaces_chat.json.part")):
+            raise Refused("disabled")
+    _safe(permissions.check_file, data / ".HOLD.lock")
+    info = data.lstat()
+    return workspace_digest(data), info.st_dev, info.st_ino, _generation(data), info.st_ctime_ns
+
+
+def _publish(folder: Path, target: Path) -> None:
+    """Atomic no-clobber directory publication, even against a concurrent operator enable."""
+    import ctypes
+    # Darwin renamex_np(2), RENAME_EXCL. A plain rename can replace an existing empty directory.
+    if ctypes.CDLL(None).renamex_np(os.fsencode(folder), os.fsencode(target), 0x00000004):
+        raise Refused("storage_error")
+    try:
+        win_io.sync_dir(target.parent, nofollow=True)
+    except OSError:
+        raise Refused("spaces_unavailable") from None  # publication occurred; durability uncertain
+
+
+@contextmanager
+def first_store(data: Path, verify):
+    """Build privately beside the workspace, never under its watched directory. While holding HOLD only
+    the new, unreachable database is opened; there is no existing store lock to wait on. Recheck the entire
+    review both before staging and before publishing the closed, committed database.
+    """
+    import tempfile
+    with _GUARD, hold_lock.locked(data):
+        verify()
+        with tempfile.TemporaryDirectory(dir=data.parent, prefix=".ruby-first-") as root:
+            stage = Path(root)
+            _safe(permissions.check_dir, stage)
+            if not _safe(permissions.make_private_dir, stage / DIR_NAME):
+                raise Refused("unsafe_storage")
+            path = stage / DIR_NAME / DB_NAME
+            _safe(os.close, _safe(win_io.open_file, path, os.O_RDWR | os.O_CREAT | os.O_EXCL, 0o600))
+            _safe(permissions.check_file, path)
+            known = _identity(path)
+            with closing(_begin(path, "rw")) as conn:
+                _initialize(conn)
+                yield conn
+                _finish(conn, path, known)
+            if _identity(path) != known or os.listdir(path.parent) != [DB_NAME]:
+                raise Refused("unsafe_storage")
+            _safe(permissions.check_tree, path.parent)
+            win_io.sync_dir(path.parent, nofollow=True)
+            verify()
+            _publish(path.parent, data / DIR_NAME)
+
+
+def _initialize(conn: sqlite3.Connection) -> None:
+    for statement in DDL:
+        conn.execute(statement)
+    conn.execute(f"PRAGMA user_version = {VERSION}")
+
+
 def _commit(conn: sqlite3.Connection) -> None:
     conn.execute("COMMIT")
 
@@ -281,9 +375,7 @@ def writing(data: Path, *, fenced: bool, create: bool = False):
                 if not create:
                     yield None
                     return
-                for statement in DDL:
-                    conn.execute(statement)
-                conn.execute(f"PRAGMA user_version = {VERSION}")
+                _initialize(conn)
             elif not create:
                 _check_binding(conn, data)
             if fenced:

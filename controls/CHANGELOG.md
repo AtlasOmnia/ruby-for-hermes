@@ -1,5 +1,9 @@
 # Changelog
 
+## Beta 16.1 source preview (0.16.1)
+
+- On a new Mac setup, open Spaces, describe a tracker or choose a template, then review and confirm to create your first Space. No terminal required. Pair with Ruby 0.26.1.
+
 ## Beta 16 source preview (0.16.0)
 
 - **Spaces:** a new place between **Goals & routines** and **Style**, shown once Spaces is turned on in Ruby. Ask in plain

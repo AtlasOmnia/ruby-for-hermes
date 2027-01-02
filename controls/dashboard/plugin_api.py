@@ -77,7 +77,7 @@ from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
 
 PLUGIN = "ruby-controls"
-VERSION = "0.16.0"
+VERSION = "0.16.1"
 TARGET_PROFILE = "ruby"
 CONTRACT_SHA256 = "7dba94251eb79c33b64de85c9c7dba54f56924c51529f4368aee613f52fe17e1"
 CONTRACT_V2_SHA256 = "6e9b545151059e375b4d131c5a5f4a2471de33e4deb633dc30fd58102920378c"
@@ -141,6 +141,7 @@ STATUS = {"stale_revision": 409, "intent_invalid": 409, "intent_expired": 409, "
 
 router = APIRouter()
 _intents: dict[str, dict] = {}
+_first_pending: dict[str, tuple] = {}   # first Spaces approvals; process-local like the other intents
 _WORKER_TAG_LEN = 8   # hex prefix of every nonce: the dashboard process that minted it
 
 
@@ -150,6 +151,7 @@ def _new_worker() -> None:
     global _lock, _worker
     _lock = threading.Lock()
     _intents.clear()
+    _first_pending.clear()
     _worker = secrets.token_hex(_WORKER_TAG_LEN // 2)
 
 
@@ -2476,7 +2478,7 @@ PROVIDER_ENDPOINT_MAX = 300
 # Ruby's provider_setup service and its whole static import closure (model_binding for the model permission check).
 # Regenerate after any change to one of these files in Ruby core: sha256 of each file, exactly as committed (LF).
 PROVIDER_TRUST = {
-    "ruby/__init__.py": "2574dcbffd304117291e5e9889e78d25c2315b109a3c56cde886b8a96cd32537",
+    "ruby/__init__.py": "63ea50df5e020ac80816ea10b760d938aa0d5fbc22d341dad63a0f16caee5fb2",
     "ruby/almanac_setup.py": "d23d4d086eb0404db790f1c8b68032e042d461548f145f8082453583fabe32c0",
     "ruby/collectors/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
     "ruby/collectors/almanac.py": "95b1191399f86fc3cdd3a3eab4480ea24b3bf5183986eb53e97cbe2a4ffe9308",
@@ -2816,7 +2818,7 @@ HOST_ENTRY = "ruby/hermes_host.py"
 # The module-level import closure of ``ruby.hermes_host`` at the reviewed core (sha256 of each file, LF). Regenerate
 # with every Ruby core change to one of these files, together with ``PROVIDER_TRUST``.
 HOST_TRUST = {
-    "ruby/__init__.py": "2574dcbffd304117291e5e9889e78d25c2315b109a3c56cde886b8a96cd32537",
+    "ruby/__init__.py": "63ea50df5e020ac80816ea10b760d938aa0d5fbc22d341dad63a0f16caee5fb2",
     "ruby/collectors/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
     "ruby/collectors/base.py": "d42bba4ed4b08767e875214a4468fd1af7169d89af96f8e56ff6b46620ce3ce7",
     "ruby/collectors/config.py": "9d28f896befbc6ee5cf43449a777e3e293905c82d9bd89ea04a53d26ced3ea46",
@@ -3462,20 +3464,20 @@ NOTICES_TRUST: dict[str, str] = {
     "ruby/research_mode.py": "04c59e3a8378b76fd7c4d5337b584dcbf98a33eceaf56e7914cb386f33080907",
     "ruby/research_worker.py": "6126507b1e7b79e064174ca6f8092584a8da385ae64c7bcd09fb47c665f0555c",
     "ruby/spaces/__init__.py": "0c7eeaa3472670d33c684542c782a371547b7bcacfe1d4393a6137b6af587b4a",
-    "ruby/spaces/contract.py": "880f26fbeb307434258a30eff16a44431fddd98de620ae8414493a758b502b3e",
+    "ruby/spaces/contract.py": "71eb643da36bbd7914043877f34f2c90e5760ce5807532ff699a039c32a4ece3",
     "ruby/spaces/handoff.py": "7179f8ddb11cab2ab8ecec76b9ca8587c8804b3ff193d62d93876c68d248959d",
     "ruby/spaces/news.py": "2a1c21285e74f0818d496f11a6676ac3ef4b42e362b32647bf56c504e4e6709b",
     "ruby/spaces/schema.py": "f341139b29110c5531491968b83759b05abced2861ea1c9a1b54c0e41d4724b4",
-    "ruby/spaces/policy.py": "262f06cd9d94928aca8d26d45902c607e3966e609638e1bf2a7e6f8b84ea6388",
+    "ruby/spaces/policy.py": "04958031c406a361c9c7901782d87e3501b0fc9ae7097d233fb1d1ebb01b3697",
     "ruby/spaces/refresh.py": "a6c019891a6fe6b0a8d7731009b9becc3c03a72ad56435bef7a6d637e90680ea",
-    "ruby/spaces/service.py": "96a174248763eb9c0d476cca78b4203bb3bdbe1850e8ac5e266a590f35f6bf4e",
-    "ruby/spaces/storage.py": "718db2b359441773ea7cc88a53ea3c40be807ecb58e01f0cc7eac54937af7892",
+    "ruby/spaces/service.py": "1adf01169d3506b1b8ed9a43b8c3f8a442aafbc7c8a4d60ffc75c4a05cc49604",
+    "ruby/spaces/storage.py": "f9f2d68f41472bf387c4b23c23ecda907064bfd3351919e039fec46b07485f0a",
     "ruby/triage_mode.py": "996f7a98ede63094350a2156652787d5039e24e2888c35c9bcd5fbf714fb70f5",
     "ruby/deadline_evidence.py": "f2b88201b0a6c85b1559aec7bb1fef6d16fed3af8c7cfb0186f6a7832e784ce4",
     "ruby/schedule_evidence.py": "2139e2a49b6b41ddd5b18c5e12063f4a8141bbd746457ac168da80406307371b",
     "ruby/am_dates.py": "54fa05b47600196d564fcd3dcc884c7abe49dc3382772fdc20255a8afb3d6247",
     "ruby/am_reconcile.py": "d7d8dfae5ac83f9a746fc6e91bafc71a213fc11532413aa38265d80ea726d26a",
-    "ruby/__init__.py": "2574dcbffd304117291e5e9889e78d25c2315b109a3c56cde886b8a96cd32537",
+    "ruby/__init__.py": "63ea50df5e020ac80816ea10b760d938aa0d5fbc22d341dad63a0f16caee5fb2",
     "ruby/acting.py": "f8cda8d78c7cac7a350c4a1c57fbe4cb563d52fb391413a3e216ed3e7cdc3fb6",
     "ruby/actions.py": "4916310c84cad1c62d49f6b2f07580b8a5626f3051600058e834ad3237e5e2c4",
     "ruby/asks.py": "16f25ca535fa17d221a05f427ea0722f8734868bf96204eb5cd1d81cdabcd775",
@@ -4003,7 +4005,7 @@ async def output_feedback(request: Request):
 
 # Offline developer preview. Independent snapshots: never load the other engine.
 PERSONAL_PREVIEW_TRUST = {
-    "ruby/__init__.py": "2574dcbffd304117291e5e9889e78d25c2315b109a3c56cde886b8a96cd32537",
+    "ruby/__init__.py": "63ea50df5e020ac80816ea10b760d938aa0d5fbc22d341dad63a0f16caee5fb2",
     "ruby/preview_controls.py": "7bad7a1105fc6fd938458b070ea60b247eeb0041a76e7eb88b89187512fde5ca",
     "ruby/win_io.py": "8bf300ad51c41cb7ea85ee920a349e285e6fea7ec58363e2c8c14c2c4c47fb2d",
     "ruby/missions/__init__.py": "a357ffc544ad410724c9c3879e0f3deb4328a0fc80e9979d96f80a60852ef71f",
@@ -4011,7 +4013,7 @@ PERSONAL_PREVIEW_TRUST = {
     "ruby/personal.py": "c2167e294a20265869afec53e63d5c65df1d3676a0b1ee8d6ece8944a85257b5",
 }
 COMMUNITY_PREVIEW_TRUST = {
-    "ruby/__init__.py": "2574dcbffd304117291e5e9889e78d25c2315b109a3c56cde886b8a96cd32537",
+    "ruby/__init__.py": "63ea50df5e020ac80816ea10b760d938aa0d5fbc22d341dad63a0f16caee5fb2",
     "ruby/preview_controls.py": "7bad7a1105fc6fd938458b070ea60b247eeb0041a76e7eb88b89187512fde5ca",
     "ruby/win_io.py": "8bf300ad51c41cb7ea85ee920a349e285e6fea7ec58363e2c8c14c2c4c47fb2d",
     "ruby/missions/__init__.py": "a357ffc544ad410724c9c3879e0f3deb4328a0fc80e9979d96f80a60852ef71f",
@@ -4134,7 +4136,7 @@ async def _preview_change(doc):
 
 # Practice has its own complete stdlib-only closure. No agent imports, provider pins or mission trust fallback.
 WATCH_TRUST = {
-    "ruby/__init__.py": "2574dcbffd304117291e5e9889e78d25c2315b109a3c56cde886b8a96cd32537",
+    "ruby/__init__.py": "63ea50df5e020ac80816ea10b760d938aa0d5fbc22d341dad63a0f16caee5fb2",
     "ruby/responsibilities.py": "09d3850afe5e4b6530bb0db3ecaaf2ddaabc0b41eb566a5298cb452237f448c3",
     "ruby/watch_health.py": "bf5d814b54af86f4c49ba782f974bf5590c4fb8d3554c85030279ab4ff35d71d",
     "ruby/watch_controls.py": "bb9ef2a5b94a5569364c42dcaded96042f1fb1b62ca7f7fc369ffe910c0c3bbf",
@@ -4223,7 +4225,7 @@ async def practice_change(request: Request):
 # Quote comparisons (Ruby's docs/design/assignments-v1.md). Its own stdlib-only closure, one process per request; Ruby
 # validates every field and keeps the state. ``assignments_unavailable`` on a POST means the outcome is not known.
 ASSIGNMENTS_TRUST = {
-    "ruby/__init__.py": "2574dcbffd304117291e5e9889e78d25c2315b109a3c56cde886b8a96cd32537",
+    "ruby/__init__.py": "63ea50df5e020ac80816ea10b760d938aa0d5fbc22d341dad63a0f16caee5fb2",
     "ruby/assignments/__init__.py": "a35fc90af3fb56fb977378bfaad6d2a0bb6fdd544f331f185551b64c356367a4",
     "ruby/assignments/lifecycle.py": "e3831c0037f354aaf3d2fcaf19e6f85e39c2a2dc398361e3d4afcb5cea107c30",
 }
@@ -4295,7 +4297,7 @@ async def assignments_change(request: Request):
 TICKTICK_TRUST = {
     "ruby/deadline_evidence.py": "f2b88201b0a6c85b1559aec7bb1fef6d16fed3af8c7cfb0186f6a7832e784ce4",
     "ruby/schedule_evidence.py": "2139e2a49b6b41ddd5b18c5e12063f4a8141bbd746457ac168da80406307371b",
-    "ruby/__init__.py": "2574dcbffd304117291e5e9889e78d25c2315b109a3c56cde886b8a96cd32537",
+    "ruby/__init__.py": "63ea50df5e020ac80816ea10b760d938aa0d5fbc22d341dad63a0f16caee5fb2",
     "ruby/acting.py": "f8cda8d78c7cac7a350c4a1c57fbe4cb563d52fb391413a3e216ed3e7cdc3fb6",
     "ruby/actions.py": "4916310c84cad1c62d49f6b2f07580b8a5626f3051600058e834ad3237e5e2c4",
     "ruby/am_dates.py": "54fa05b47600196d564fcd3dcc884c7abe49dc3382772fdc20255a8afb3d6247",
@@ -5175,8 +5177,8 @@ async def triage_mode_change(request: Request):
 
 # ---------- Ruby Spaces (ruby-spaces/v1) ----------
 #
-# * Ruby's ``ruby_spaces.py`` bridge owns the data, the rules, the owner enrollment and the previews. This plugin only
-#   says who is asking and forwards one checked request to it, from a private snapshot of the files pinned in
+# * Ruby's ``ruby_spaces.py`` bridge owns the data, the rules, owner enrollment and normalization. This plugin
+#   holds first-use reviews in memory, identifies the caller and runs the bridge from the files pinned in
 #   ``spaces_trust.json``: a flat object {core file: sha256 hex}. No valid pin file = ``spaces_unpinned``.
 # * ``_spaces_who`` is stricter than ``_caller``. ``desktop`` is a verified native owner grant for this very profile, or
 #   the loopback session token presented directly on this machine by something other than a browser. ``web`` is an
@@ -5316,6 +5318,20 @@ def _spaces_own_origin(request: Request) -> bool:
 def _spaces_check(doc: dict) -> str | None:
     """The contract's request shapes a dashboard may send; Ruby checks the contents again."""
     op = doc.get("op")
+    if op == "first_preview":
+        change = doc.get("change")
+        if set(doc) == {"op", "change"} and type(change) is dict:
+            if (set(change) == {"kind", "definition"} and change["kind"] == "create"
+                    and type(change["definition"]) is dict):
+                return None
+            if set(change) == {"kind", "text"} and change["kind"] == "describe" and type(change["text"]) is str:
+                return None
+        return "invalid:payload"
+    if op in ("first_confirm", "first_cancel"):
+        if (set(doc) == {"op", "token"} and type(doc["token"]) is str
+                and re.fullmatch(r"[A-Za-z0-9_-]{43}", doc["token"])):
+            return None
+        return "invalid:payload"
     if op == "assistant":
         if set(doc) == {"op", "intent"} and type(doc["intent"]) is dict:
             return None
@@ -5360,8 +5376,46 @@ def _spaces_check(doc: dict) -> str | None:
     return None if ok else "invalid:payload"
 
 
+def _spaces_keep(home: Path, who: tuple, event: str, out: dict) -> bool:
+    """The only pending state before first creation. Keep immutable JSON, never the submitted description.
+    The public token is just a single-use lookup key; no client-supplied review crosses into the bridge.
+    """
+    change, token, binding = out["change"], out["token"], out.get("binding")
+    if (not re.fullmatch(r"[A-Za-z0-9_-]{43}", token) or not isinstance(binding, str)
+            or not re.fullmatch(r"[a-f0-9]{64}", binding) or set(change) != {"kind", "definition"}
+            or change["kind"] != "create" or type(change["definition"]) is not dict):
+        return False
+    review = json.dumps(dict(event=event, change=change, expires=out["expires"], binding=binding))
+    key = _spaces_session("first", token)
+    with _lock:
+        now = time.monotonic()
+        for stale, (deadline, *_) in list(_first_pending.items()):
+            if deadline <= now:
+                del _first_pending[stale]
+        if len(_first_pending) >= 32:
+            del _first_pending[next(iter(_first_pending))]
+        _first_pending[key] = (now + INTENT_TTL_S, home, who, review)
+    return True
+
+
+def _spaces_take(home: Path, who: tuple, token: str) -> dict | None:
+    with _lock:
+        item = _first_pending.pop(_spaces_session("first", token), None)
+    if item is None or item[0] <= time.monotonic() or item[1:3] != (home, who):
+        return None
+    return json.loads(item[3])
+
+
 def _spaces_call(home: Path, who: tuple, req: dict) -> dict:
     """Run Ruby's bridge once for this caller; fixed codes only on failure."""
+    op, review = req["op"], None
+    if op in ("first_preview", "first_confirm", "first_cancel"):
+        if who[0] != "desktop" or sys.platform != "darwin":
+            return {"ok": False, "code": "forbidden"}
+        if op != "first_preview":
+            review = _spaces_take(home, who, req["token"])
+            if review is None:
+                return {"ok": False, "code": "unknown_token"}
     if not SPACES_TRUST:
         return {"ok": False, "code": "spaces_unpinned"}
     files, bad = _provider_files(home, SPACES_TRUST, optional=SPACES_ENTRY)
@@ -5374,6 +5428,8 @@ def _spaces_call(home: Path, who: tuple, req: dict) -> dict:
         return failed
     actor, caller, session = who
     envelope = {"actor": actor, "caller": caller, "session": session, "event": secrets.token_hex(16), "request": req}
+    if review is not None:
+        envelope["first_review"] = review
     argv = [_child_python(), "-I", "-B", *(["-X", "utf8"] if _WINDOWS else []), str(snap / SPACES_ENTRY)]
     try:
         p = subprocess.run(argv, input=json.dumps(envelope), capture_output=True, env=env, timeout=SPACES_TIMEOUT_S,
@@ -5387,10 +5443,15 @@ def _spaces_call(home: Path, who: tuple, req: dict) -> dict:
         shutil.rmtree(snap, ignore_errors=True)
     if out.get("ok") is False and _code_ok(out.get("code")):
         return {"ok": False, "code": out["code"]}
-    shape = SPACES_REPLY[req["op"]]
+    shape = SPACES_REPLY[op.removeprefix("first_")]
     if (p.returncode or out.get("ok") is not True or any(type(out.get(k)) is not t for k, t in shape.items())
             or out.get("contract", SPACES_CONTRACT) != SPACES_CONTRACT):
         return failed
+    if op == "first_preview" and not _spaces_keep(home, who, envelope["event"], out):
+        return failed
+    if (op == "status" and actor == "desktop" and sys.platform == "darwin"
+            and not out["enabled"] and out.get("first_use") is True):
+        shape = {**shape, "first_use": bool}
     return {"ok": True, **{k: out[k] for k in shape}}
 
 
@@ -5427,6 +5488,9 @@ async def spaces_request(request: Request):
         return _spaces_fail("wrong_origin")
     if request.headers.get("content-type", "").split(";")[0].strip().lower() != "application/json":
         return _spaces_fail("wrong_type")
+    if (not err and doc.get("op") in ("first_preview", "first_confirm", "first_cancel")
+            and (who[0] != "desktop" or sys.platform != "darwin")):
+        return JSONResponse({"ok": False, "code": "forbidden"}, status_code=403, headers=SPACES_HEADERS)
     bad = err or _spaces_check(doc)
     if bad:
         return _spaces_fail(bad)

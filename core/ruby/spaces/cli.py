@@ -23,11 +23,13 @@
                                                       (links from chat to your signed-in Spaces page, off until set;
                                                        remove stops new links only, not access to the page)
 
-Spaces is off until ``enable``. Commands print ASCII JSON; exit 0 = done, 1 = refused with a fixed code, 2 = usage.
+Spaces is off until ``enable`` or a confirmed first creation in local Ruby Controls.
+Commands print ASCII JSON; exit 0 = done, 1 = refused with a fixed code, 2 = usage.
 
 With no arguments the entry is the Ruby Controls child instead: one ``{actor, caller, session, event, request}``
 object on stdin, one JSON reply on stdout, exit 0 for refusals too. That side is ``web`` or ``desktop`` only and has no
-operator commands. Both use ``$HERMES_HOME/workspace`` of a physical ``profiles/ruby`` folder and nothing else.
+operator commands. For first_confirm/first_cancel only, the trusted desktop parent can attach ``first_review``
+outside the request. Both use ``$HERMES_HOME/workspace`` of a physical ``profiles/ruby`` folder and nothing else.
 """
 from __future__ import annotations
 
@@ -130,16 +132,23 @@ def _refusal(exc: Refused) -> dict:
 
 
 def _bridge(data: Path, envelope: dict) -> dict:
-    if not isinstance(envelope, dict) or set(envelope) != ENVELOPE or not isinstance(envelope["request"], dict):
+    if not isinstance(envelope, dict) or not isinstance(envelope.get("request"), dict):
+        raise Refused("bad_request")
+    op = envelope["request"].get("op")
+    first = envelope.get("actor") == "desktop" and op in ("first_preview", "first_confirm", "first_cancel")
+    attached = first and op != "first_preview" and set(envelope) == ENVELOPE | {"first_review"}
+    if set(envelope) != ENVELOPE and not attached:
         raise Refused("bad_request")
     if envelope["actor"] not in BRIDGE_ACTORS:
         raise Refused("actor_not_allowed")
     identity = [envelope[key] for key in ("caller", "session", "event")]
     if not all(isinstance(value, str) and _OPAQUE.fullmatch(value) for value in identity):
         raise Refused("bad_context")
-    if envelope["request"].get("op") not in BRIDGE_OPS:
+    if not first and op not in BRIDGE_OPS:
         raise Refused("op_not_allowed")
-    return _call(Context(data, envelope["actor"], *identity, clock=lambda: int(time.time())), envelope["request"])
+    ctx = Context(data, envelope["actor"], *identity, clock=lambda: int(time.time()),
+                  first_review=envelope.get("first_review"))
+    return _call(ctx, envelope["request"])
 
 
 def bridge(data: Path, envelope: dict) -> dict:

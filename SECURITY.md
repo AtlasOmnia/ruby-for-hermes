@@ -11,7 +11,7 @@ consent. Follow [the shutdown order](docs/MISSIONS.md#stopping-and-rolling-back)
 
 ## Supported versions
 
-Ruby for Hermes is a pre-release beta. Only the latest source preview (Beta 16: Ruby 0.26.0, Controls 0.16.0)
+Ruby for Hermes is a pre-release beta. Only the latest source preview (Beta 16.1: Ruby 0.26.1, Controls 0.16.1)
 receives fixes. The last tagged prerelease, `v0.1.0-beta.5`, no longer does.
 
 ## Reporting a vulnerability
@@ -123,13 +123,13 @@ so reminders survive a collector outage. What is kept, and for how long (`core/r
 
 ## Optional Spaces, chat links and Tech News
 
-All of this is off until you turn it on in a terminal. [Spaces](docs/SPACES.md) · [Chat links](docs/SPACES-MOBILE.md) ·
+Local first use is separate from browser access, chat links and fetching news. [Spaces](docs/SPACES.md) · [Chat links](docs/SPACES-MOBILE.md) ·
 [News worker](docs/NEWS-WORKER.md)
 
 **What the code enforces**
 
-- **Setup stays in the terminal.** Turning Spaces on, approving a browser account, connecting goals or research and setting the
-  address for chat links have no route in Ruby Controls and no chat command.
+- **Creating the first tracker.** A trusted local Desktop session can review and confirm a first Space on a new Mac setup. This does not give chat or a browser the power to enable Spaces, and it cannot reopen a disabled store. Mere suggestions and drafts do not save a tracker.
+- **Separate permissions.** Approving a browser account, connecting goals or research and setting the address for chat links remain operator tasks in the terminal.
 - **What needs confirmation.** Space edits, manual entries and Tech News settings require a review and explicit
   confirmation with a single-use token within two minutes, by the same caller in the same session and surface.
 - **Three direct Tech News actions.** Trusted Desktop and the approved signed-in browser can use `refresh`, `save`

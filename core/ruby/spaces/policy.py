@@ -17,7 +17,9 @@ from .contract import Context
 ACTORS = frozenset({"operator", "desktop", "web", "session", "tick"})
 OPERATOR_OPS = frozenset({"enable", "disable", "grant", "revoke", "owner"})
 USER_OPS = frozenset({"status", "list", "show", "export", "preview", "confirm", "cancel"})
-ALLOWED = {"operator": OPERATOR_OPS | USER_OPS, "desktop": USER_OPS, "web": USER_OPS, "tick": frozenset({"tick"})}
+FIRST_OPS = frozenset({"first_preview", "first_confirm", "first_cancel"})
+ALLOWED = {"operator": OPERATOR_OPS | USER_OPS, "desktop": USER_OPS | FIRST_OPS,
+           "web": USER_OPS, "tick": frozenset({"tick"})}
 MAX_NOW = 253_402_300_799      # 9999-12-31, the last second ``datetime`` can hold
 
 
@@ -88,6 +90,19 @@ def review_binding(data: Path, at: int, *, issue: bool = False) -> str | None:
         raise Refused("held") from None
     except review_epoch.UnsafeEpoch:
         raise Refused("unsafe_storage") from None
+
+
+def first_binding(ctx: Context, at: int, token: str, event: str, expires: int, change: dict) -> str:
+    """Before a store exists, there can be no .review-epoch. Every supported HOLD publication/lift changes
+    the workspace directory's write generation, including a whole pause between requests. Conservatively
+    expire on unrelated directory writes too. Never rely on wall-clock timestamps or inode reuse alone.
+    The digest checks continuity; authority comes from the parent's one-use, holder-bound review.
+    """
+    from . import storage
+    check_actor(ctx, "first_preview")
+    site = storage.first_site(ctx.data)
+    stop = gate(ctx.data, at)
+    return digest(["first/v1", site, stop, holder(ctx), token, event, expires, change])
 
 
 def held(data: Path, at: int, check=gate) -> bool:

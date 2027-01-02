@@ -1,9 +1,9 @@
 {
  "count": 211,
- "digest": "81ec1833d85a10dab04137bba5cee1708a566072d2fce0bd45ccdf7275e1d090",
+ "digest": "f614692852a8891c56798576a927deef6557b819b7c92472525c6689c1f9eea3",
  "entry": "scripts/ruby_mission_control.py",
  "files": {
-  "ruby/__init__.py": "2574dcbffd304117291e5e9889e78d25c2315b109a3c56cde886b8a96cd32537",
+  "ruby/__init__.py": "63ea50df5e020ac80816ea10b760d938aa0d5fbc22d341dad63a0f16caee5fb2",
   "ruby/acting.py": "f8cda8d78c7cac7a350c4a1c57fbe4cb563d52fb391413a3e216ed3e7cdc3fb6",
   "ruby/actions.py": "4916310c84cad1c62d49f6b2f07580b8a5626f3051600058e834ad3237e5e2c4",
   "ruby/adaptive_goals.py": "f9d19891ae2e2db96b14c831d33ac6cb444c40476f05976ffc68ba2daf04361a",
@@ -182,14 +182,14 @@
   "ruby/settled.py": "d72f30dfaa60faff6a78e11a8755ebc39b29152dc82598bb7463440355713f1f",
   "ruby/snapshot.py": "0cf4a0cc62dfda1fbe9285a5166abcfd731d5a519760cfa3165871382b393ebd",
   "ruby/spaces/__init__.py": "0c7eeaa3472670d33c684542c782a371547b7bcacfe1d4393a6137b6af587b4a",
-  "ruby/spaces/contract.py": "880f26fbeb307434258a30eff16a44431fddd98de620ae8414493a758b502b3e",
+  "ruby/spaces/contract.py": "71eb643da36bbd7914043877f34f2c90e5760ce5807532ff699a039c32a4ece3",
   "ruby/spaces/handoff.py": "7179f8ddb11cab2ab8ecec76b9ca8587c8804b3ff193d62d93876c68d248959d",
   "ruby/spaces/news.py": "2a1c21285e74f0818d496f11a6676ac3ef4b42e362b32647bf56c504e4e6709b",
-  "ruby/spaces/policy.py": "262f06cd9d94928aca8d26d45902c607e3966e609638e1bf2a7e6f8b84ea6388",
+  "ruby/spaces/policy.py": "04958031c406a361c9c7901782d87e3501b0fc9ae7097d233fb1d1ebb01b3697",
   "ruby/spaces/refresh.py": "a6c019891a6fe6b0a8d7731009b9becc3c03a72ad56435bef7a6d637e90680ea",
   "ruby/spaces/schema.py": "f341139b29110c5531491968b83759b05abced2861ea1c9a1b54c0e41d4724b4",
-  "ruby/spaces/service.py": "96a174248763eb9c0d476cca78b4203bb3bdbe1850e8ac5e266a590f35f6bf4e",
-  "ruby/spaces/storage.py": "718db2b359441773ea7cc88a53ea3c40be807ecb58e01f0cc7eac54937af7892",
+  "ruby/spaces/service.py": "1adf01169d3506b1b8ed9a43b8c3f8a442aafbc7c8a4d60ffc75c4a05cc49604",
+  "ruby/spaces/storage.py": "f9f2d68f41472bf387c4b23c23ecda907064bfd3351919e039fec46b07485f0a",
   "ruby/sqlite_observer.py": "64e29d03423e9969c3276a796fd240de2388ebfd30b16fd639903717f50a63fd",
   "ruby/stable_read.py": "ecd0470d102b12c08d6a8c976921e4826093a277f72ddf55af9a886b3a2f22be",
   "ruby/stated_deadline.py": "d6854f509fc691d17c9d010b4a2d00bbc3bf437f29ce851ba3de9e7340c1e0ff",
@@ -216,5 +216,5 @@
   "scripts/ruby_mission_control.py": "20420fefc57f6846bb79810e66cdf0d2ced43f617f0c19e670746e33f108c83d"
  },
  "schema": "ruby-controls/mission-trust/1",
- "total_bytes": 4313405
+ "total_bytes": 4321615
 }

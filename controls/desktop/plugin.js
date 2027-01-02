@@ -3174,7 +3174,7 @@ function sectionIcon(id) {
 // Steering -> style, Activity and Choices -> setup.
 export const PLACES = [['home', 'Home'], ['schedule', 'Schedule'], ['helps', 'Goals & routines'], ['style', 'Style'], ['setup', 'Setup']]
 export const HELP_SUBS = [['goals', 'Goals'], ['routines', 'Routines'], ['prep', 'Prep work']]
-// Spaces is the optional sixth place, between Goals & routines and Style, offered only while Ruby says it is on.
+// Spaces is the optional sixth place, between Goals & routines and Style, offered only when Ruby reports active Spaces or an eligible first use.
 export const SPACES_PLACE = ['spaces', 'Spaces']
 export function placesFor({ v4 = false, v5 = false, missions = false, providers = false, spaces = false } = {}) {
   const on = { home: true, schedule: v4, helps: v5 || missions, spaces, style: v4 || v5, setup: v5 || providers }
@@ -3548,20 +3548,31 @@ export function ControlsRoot({ ctx }) {
       setPvs((cur) => (cur ? { ...cur, stale: x.code || 'unreachable' } : null))
     } finally { pflight.current -= 1 }
   }, [ctx])
-  // Spaces: offered only while its own route says it is on. A backend without the route, or with Spaces off, has no such
-  // place; a read that gets no answer leaves things as they are. Asked on opening, then only while the place is open.
-  const [spacesLive, setSpacesLive] = useState(false)
-  const spaces = useRef(null)   // SpacesPanel's { poll } while it is on screen
+  // An eligible first use is not an active list. Only the desktop status response can offer it, on this connection.
+  const [spaceMode, setSpaceMode] = useState(null)
+  const [suggestSpaces, setSuggestSpaces] = useState(true)   // this visit only; never store a preference or draft
+  const firstSpace = spaceMode?.first && spaceMode.epoch === outputEpoch()
+  const spaces = useRef(null)   // SpacesPanel's { poll, confirming } while it is on screen
   const sseq = useRef(0)
   const loadSpaces = useCallback(async () => {
     if (host.state.profile.get() !== TARGET) return
     const n = ++sseq.current
+    const epoch = outputEpoch()
+    const current = () => n === sseq.current && host.state.profile.get() === TARGET && epoch === outputEpoch()
     try {
       const r = await ctx.rest('/spaces/status')
-      if (n === sseq.current && host.state.profile.get() === TARGET) setSpacesLive(spacesOn(r))
+      if (!current()) return
+      // A poll can see the new Space before its receipt arrives. Let the receipt open the right tracker.
+      const active = spacesOn(r)
+      if (active && spaces.current?.confirming.current) return
+      setSpaceMode((m) => {
+        if (active) return m && !m.first && !m.created ? m : { first: false }
+        if (spacesFirst(r)) return m?.first && m.epoch === epoch ? m : { first: true, epoch }
+        return null
+      })
     } catch (err) {
       const { status } = parseRestError(err)
-      if (n === sseq.current && status > 0 && status < 500) setSpacesLive(false)
+      if (current()) setSpaceMode((m) => (m?.first || (status > 0 && status < 500) ? null : m))
     }
   }, [ctx])
   // Issue #3: { fresh, running } from the settings read: may the first-run step ask for the time zone, and the zone
@@ -3576,7 +3587,7 @@ export function ControlsRoot({ ctx }) {
     mseq.current += 1
     pseq.current += 1
     sseq.current += 1
-    setSpacesLive(false)
+    setSpaceMode(null)
     setTab('home')
     setSub('goals')
     setCaps(null)
@@ -3596,13 +3607,22 @@ export function ControlsRoot({ ctx }) {
   const v4 = !!(caps && caps.v4)
   // Until v5 and the settings read have both answered (ok or not) the tab bar is not drawn, so it never grows under
   // the pointer. A bar that would hold Home alone is not drawn either: an older Ruby keeps its page as it was.
-  const list = profile === TARGET && v5 !== null && caps !== null ? placesFor({ v4, v5: live5, missions: liveMs, providers: livePv, spaces: spacesLive }) : ['home']
+  const list = profile === TARGET && v5 !== null && caps !== null ? placesFor({ v4, v5: live5, missions: liveMs, providers: livePv, spaces: !!spaceMode && (!spaceMode.first || firstSpace) }) : ['home']
   const hosted = list.length > 1
   const shown = list.includes(tab) ? tab : 'home'
   const subs = helpSubsFor({ v5: live5, missions: liveMs })
   const shownSub = shown !== 'helps' ? null : subs.includes(sub) ? sub : subs[0]
   const onPrep = shownSub === 'prep'
   const onSpaces = shown === 'spaces'
+  useEffect(() => {
+    if (onSpaces) setSuggestSpaces(false)
+    else setSpaceMode((m) => (m?.created ? { first: false } : m))
+  }, [onSpaces])
+  const createdSpace = (id) => {
+    sseq.current += 1   // a status read from before the save cannot put us back into first use
+    const epoch = outputEpoch()
+    setSpaceMode((m) => (m?.first && m.epoch === epoch ? { first: false, created: id, epoch } : m))
+  }
   // What the visible place needs from Ruby: the settings read (/state) everywhere it draws settings; v5 for Goals,
   // Routines, Steering and Activity; Missions for Prep work; provider choices for Setup.
   // The settings read runs on every place once Ruby describes v4: the Save bar is on all of them, and a read that
@@ -3670,12 +3690,17 @@ export function ControlsRoot({ ctx }) {
   // ControlsPage is always among them (it owns the settings draft); V4Board's dock is ordered last by CSS.
   const v5Panel = (t) => (live5 ? e(V5Panel, { key: 'v5', ctx, tab: t, desc: v5.desc, st: v5.st, stale: v5.stale || null, reload: load5 }) : null)
   const settings = e(ControlsPage, { key: 'page', ctx, place: shown, hosted, onCaps, onZone, api: page, forYou: hosted ? forYou : [], go: hosted ? go : null })
-  const kids = shown === 'helps' ? [onPrep ? e(MissionsPanel, { key: 'ms', ctx, m: ms.m, stale: ms.stale || null, reload: loadMs })
+  const suggestion = firstSpace && suggestSpaces && shownSub === 'goals' ? e('aside', { key: 'suggest-space', className: 'rc', 'aria-label': 'Spaces suggestion' },
+    e('div', { className: 'rc-row' }, e('span', null, 'Want a checklist or a tracker alongside your goals?'),
+      e('button', { type: 'button', onClick: () => go('spaces') }, 'Explore Spaces'),
+      e('button', { type: 'button', onClick: () => setSuggestSpaces(false) }, 'Not now'))) : null
+  const kids = shown === 'helps' ? [suggestion, onPrep ? e(MissionsPanel, { key: 'ms', ctx, m: ms.m, stale: ms.stale || null, reload: loadMs })
     : shownSub === 'routines' && live5 ? e(NightIdeas, { key: 'night', night, stale: !!v5.stale, about }) : null,
     shownSub === 'routines' && live5 && !onPrep ? e(DayPicks, { key: 'picks', ctx }) : null,
     onPrep ? null : v5Panel(shownSub === 'routines' ? 'ideas' : 'goals'),
     shownSub === 'goals' && live5 ? e(AssignmentsPanel, { key: 'assignments', ctx, api: quotes, goals: v5.st.goals && v5.st.goals.ok ? v5.st.goals.goals : null }) : null, settings]
-    : onSpaces ? [e(SpacesPanel, { key: 'spaces', ctx, api: spaces, onOff: loadSpaces }), settings]
+    : onSpaces ? [e(SpacesPanel, { key: firstSpace ? `first-${spaceMode.epoch}` : 'spaces', ctx, api: spaces, onOff: loadSpaces,
+      first: firstSpace, onCreated: createdSpace, onDecline: () => go('home'), created: spaceMode.epoch === outputEpoch() ? spaceMode.created : null }), settings]
     : shown === 'style' ? [settings, v5Panel('steering')]
       : shown === 'setup' ? [e(ConversationMemory, { key: 'memory', ctx, api: memory }), e(CollectorsSetupSection, { key: 'collectors-setup', ctx }), live5 && v5.desc?.conversations_contract?.schema === 'ruby-controls/v5-conversations' ? e(ConversationsPanel, { key: 'conversations', ctx }) : null, live5 ? e(StartSetup, { key: 'start', start }) : null, live5 ? e(CalendarSetup, { key: 'calendar', ctx }) : null, v5Panel('activity'), livePv ? e(ProvidersPanel, { key: 'pv', ctx, p: pvs.p, stale: pvs.stale || null, reload: loadPv }) : null, settings]
         : [hosted && live5 ? e(StartHome, { key: 'start', start, go }) : null, settings]
@@ -9687,7 +9712,7 @@ function SpaceAskBar({ words, setWords, pick, onPick, onClose, locked, onSubmit,
 // Small tools the user describes once: named fields plus a fixed list of parts (table, board, chart, ...). Ruby owns
 // the records; this page keeps none. Two routes: GET /spaces/status, and POST /spaces/request whose body is exactly
 // one contract request. Every change is preview -> the user reads the exact change -> confirm with Ruby's one-use
-// token. Titles, labels and values are only ever drawn as text. Without the route, or with Spaces off, no place shows.
+// token. Titles, labels and values are only ever drawn as text. Off is hidden unless Ruby explicitly offers first use.
 const SPACES_CONTRACT = 'ruby-spaces/v1'
 const SPACE_PAGE = 50
 const SPACE_REVIEW_MS = 120000
@@ -9727,7 +9752,9 @@ const spInt = (v, min = 0) => Number.isSafeInteger(v) && v >= min
 const spGet = (values, key) => (Object.hasOwn(values, key) && values[key] !== null ? values[key] : undefined)
 const spTypes = (types) => types.map((t) => SPACE_TYPE_NAME[t].toLowerCase()).join(' or ')
 
-export const spacesOn = (r) => spObj(r) && r.ok === true && r.enabled === true && r.contract === SPACES_CONTRACT
+export const spacesOn = (r) => spObj(r) && r.ok === true && r.enabled === true && r.contract === SPACES_CONTRACT && (r.first_use === undefined || r.first_use === false)
+const spacesFirst = (r) => spObj(r) && r.ok === true && r.enabled === false && r.contract === SPACES_CONTRACT && r.first_use === true &&
+  spOnly(r, ['ok', 'contract', 'enabled', 'first_use'])
 // What is wrong with a definition, as one sentence for the person editing it, or null. Ruby checks it again.
 export function spaceProblem(doc) {
   if (!spObj(doc) || doc.schema !== SPACES_CONTRACT || !Array.isArray(doc.fields) || !Array.isArray(doc.widgets)) return 'This is not a Space template.'
@@ -9741,7 +9768,7 @@ export function spaceProblem(doc) {
     if (!spWords(f.label)) return 'Give every field a name.'
     if (!spShort(f.label)) return `Keep every field name within ${SPACE_MAX.name} characters.`
     if (types.has(f.key)) return 'Two fields are the same.'
-    if (!Object.hasOwn(SPACE_TYPE_NAME, f.type)) return `\u201c${f.label}\u201d has a type this page does not know.`
+    if (!isStr(f.type) || !Object.hasOwn(SPACE_TYPE_NAME, f.type)) return `\u201c${f.label}\u201d has a type this page does not know.`
     if (f.type === 'enum') {
       if (!Array.isArray(f.options) || !f.options.length || !f.options.every(spWords)) return `\u201c${f.label}\u201d needs at least one choice, one on each line.`
       if (!f.options.every(spShort)) return `Keep every choice of \u201c${f.label}\u201d within ${SPACE_MAX.name} characters.`
@@ -9750,7 +9777,7 @@ export function spaceProblem(doc) {
     types.set(f.key, f.type)
   }
   for (const w of doc.widgets) {
-    if (!spObj(w) || !spOnly(w, ['type', 'title', 'field', 'group']) || !Object.hasOwn(SPACE_PARTS, w.type)) return 'One of the parts is not one this page knows.'
+    if (!spObj(w) || !spOnly(w, ['type', 'title', 'field', 'group']) || !isStr(w.type) || !Object.hasOwn(SPACE_PARTS, w.type)) return 'One of the parts is not one this page knows.'
     const p = SPACE_PARTS[w.type]
     if (!spWords(w.title)) return `Give the ${p.name.toLowerCase()} part a title.`
     if (!spShort(w.title)) return `Keep the title of the ${p.name.toLowerCase()} part within ${SPACE_MAX.name} characters.`
@@ -9976,6 +10003,7 @@ const SPACE_SAYS = new Map(SPACE_ERRORS.flatMap(([codes, text]) => codes.split('
 export const spaceError = (code, unsure = false) => SPACE_SAYS.get(code) || (unsure ? SPACE_SAYS.get('unreachable') : 'Ruby did not accept this. Nothing was changed.')
 // HOLD, Spaces off, or no right to it: nothing private may stay on the page, whichever request found out.
 const SPACE_SHUT = new Set(SPACE_ERRORS.filter(([c]) => /^(held|disabled|forbidden|needs_spaces)\b/.test(c)).flatMap(([c]) => c.split(' ')))
+const SPACE_UNSAFE = new Set(['store_corrupt', 'unsupported_store', 'unsafe_storage', 'unsafe_path', 'no_workspace'])
 // Trouble on Ruby's side rather than a refusal: a confirm that ends like this may still have been saved.
 const SPACE_UNSURE = new Set(['busy', 'internal', 'storage_error', 'storage_full', 'unavailable'])
 const SPACE_ASK = {
@@ -10305,9 +10333,10 @@ function SpaceWords({ label, hint, examples = [], submit, locked, onSubmit }) {
   }
   return e('form', { className: 'rc-sp-words', onSubmit: send },
     e('label', { htmlFor: uid }, label), e('p', { className: 'rc-muted', id: `${uid}-h` }, hint),
-    e('textarea', { id: uid, className: 'rc-short', value: text, disabled: locked, 'aria-describedby': `${uid}-h`, onChange: (ev) => setText(ev.target.value) }),
-    examples.length ? e('div', { className: 'rc-pills' }, ...examples.map((x) => e('button', { key: x, type: 'button', className: 'rc-sp-eg', disabled: locked, onClick: () => setText(x) }, x))) : null,
-    say ? e('p', { role: 'alert', className: 'rc-sp-bad' }, say) : null,
+    e('textarea', { id: uid, className: 'rc-short', value: text, disabled: locked, autoComplete: 'off', 'aria-invalid': say ? 'true' : undefined,
+      'aria-describedby': say ? `${uid}-h ${uid}-error` : `${uid}-h`, onChange: (ev) => { setText(ev.target.value); if (say && spFits(ev.target.value.trim(), SPACE_MAX.describe)) setSay(null) } }),
+    examples.length ? e('div', { className: 'rc-pills' }, ...examples.map((x) => e('button', { key: x, type: 'button', className: 'rc-sp-eg', disabled: locked, onClick: () => { setSay(null); setText(x) } }, x))) : null,
+    say ? e('p', { id: `${uid}-error`, role: 'alert', className: 'rc-sp-bad' }, say) : null,
     e('div', { className: 'rc-row' }, e('button', { type: 'submit', 'data-kind': 'primary', disabled: locked || !text.trim() }, submit)))
 }
 function SpacePaste({ locked, onSubmit }) {
@@ -10331,15 +10360,18 @@ function SpacePaste({ locked, onSubmit }) {
 }
 const SPACE_WAYS = [['describe', 'Describe it'], ['templates', 'Templates'], ['build', 'Build it yourself'], ['paste', 'Paste']]
 
-export function SpacesPanel({ ctx, api = null, onOff = null }) {
-  const [view, setView] = useState({ at: 'list' })   // { at: 'list' } | { at: 'new' } | { at: 'space', id }
+export function SpacesPanel({ ctx, api = null, onOff = null, first = false, onCreated, onDecline, created = null }) {
+  // A new panel is mounted when admission changes. Only a successful first_confirm starts at a particular id.
+  const [initialId] = useState(created)
+  const [view, setView] = useState(first ? { at: 'first' } : initialId ? { at: 'space', id: initialId } : { at: 'list' })
+  const confirming = useRef(false)
   const [way, setWay] = useState('describe')
   const [list, setList] = useState(null)             // { items, old } : old = archived ones, null until asked for
   const [space, setSpace] = useState(null)           // the contract's detail, with every page read so far in rows
   const [fail, setFail] = useState(null)             // { code, keep } : keep = the last good answer is still on screen
   const [review, setReview] = useState(null)
   const [late, setLate] = useState(false)
-  const [msg, setMsg] = useState(null)
+  const [msg, setMsg] = useState(initialId ? { slot: 'space', tone: 'ok', text: SPACE_ASK.create[2] } : null)
   const [busy, setBusy] = useState(false)
   const [done, setDone] = useState({ slot: null, by: {} })   // the change saved last (unsure: one that may be saved), and how many each place has saved (a form empties on its own)
   const [open, setOpen] = useState(null)             // the Space's own tools: null | 'customize' | 'template'
@@ -10357,7 +10389,7 @@ export function SpacesPanel({ ctx, api = null, onOff = null }) {
   const live = useRef({})
   live.current = { view, space, list, review }
   const head = useRef(null)
-  const toHead = useRef(false)
+  const toHead = useRef(!!initialId)
   const told = useRef(null)
   const box = useFocusOnOpen(review ? review.token : null)
 
@@ -10366,7 +10398,7 @@ export function SpacesPanel({ ctx, api = null, onOff = null }) {
     setWords(''); setPick(null); setReview(null); setSpace(null); setList(null); setTemplate(null); setOpen(null)
     setMsg((m) => (m && m.unsure ? { ...m, slot: 'top' } : null))
     setView((v) => (v.at === 'new' ? { at: 'list' } : v))
-    setFail({ code: r.code, said: SPACE_SHUT.has(r.code) ? r.code : 'forbidden', keep: false })
+    setFail({ code: r.code, said: SPACE_SHUT.has(r.code) || SPACE_UNSAFE.has(r.code) ? r.code : 'forbidden', keep: false })
     if (onOff) onOff()
   }, [onOff])
   // One contract request. gone: the page, profile or connection moved on, or access was lost (then the page is already
@@ -10383,12 +10415,21 @@ export function SpacesPanel({ ctx, api = null, onOff = null }) {
       status = bare ? Number(bare[1]) : x.status
       r = { ok: false, code: bare ? `http_${status}` : isStr(x.code) ? x.code : 'error', unsure: status === 0 || status >= 500 }
     }
-    if (!alive.current || host.state.profile.get() !== TARGET || outputEpoch() !== at || shuts.current !== before) return { gone: true }
+    if (host.state.profile.get() !== TARGET || shuts.current !== before) return { gone: true }
+    if (outputEpoch() !== at) {
+      if (first && alive.current) shut({ code: 'session_unverified' })
+      return { gone: true }
+    }
+    if (!alive.current) {
+      // Leaving during preview must not leave an actionable first review behind. Never forward it to a new connection.
+      if (body.op === 'first_preview' && r?.ok === true && isStr(r.token)) ask({ op: 'first_cancel', token: r.token })
+      return { gone: true }
+    }
     if (spObj(r) && r.ok === true) return r
     if (!spObj(r) || r.ok !== false || !isStr(r.code)) return { ok: false, code: 'unreadable_answer', unsure: true }
-    if (status === 401 || status === 403 || SPACE_SHUT.has(r.code)) { shut(r); return { gone: true } }
+    if (status === 401 || status === 403 || SPACE_SHUT.has(r.code) || (first && SPACE_UNSAFE.has(r.code))) { shut(r); return { gone: true } }
     return { ok: false, code: r.code, unsure: r.unsure === true || SPACE_UNSURE.has(r.code) }
-  }, [ctx, shut])
+  }, [ctx, shut, first])
   // A Space with at least `want` entries (all pages up to there, or up to entry `row`), read at one version: a change
   // half-way starts over.
   const read = useCallback(async (id, want, row = null) => {
@@ -10443,24 +10484,27 @@ export function SpacesPanel({ ctx, api = null, onOff = null }) {
     setFail(null)
     setSpace(r.d)
   }, [read, refused, loadList])
-  const drop = useCallback((rv) => { if (rv && rv.epoch === outputEpoch()) ask({ op: 'cancel', token: rv.token }) }, [ask])   // best effort: it also runs out by itself
+  const drop = useCallback((rv) => {
+    if (rv && rv.epoch === outputEpoch() && !confirming.current) ask(first ? { op: 'first_cancel', token: rv.token } : { op: 'cancel', token: rv.token })
+  }, [ask, first])   // best effort: it also runs out by itself
   // The connection now leads to another Ruby: nothing on this page belongs to it.
   const reset = useCallback(() => {
     epoch.current = outputEpoch()
     seq.current += 1; work.current = false; maybe.current = []
     setBusy(false); setWords(''); setPick(null); setReview(null); setMsg(null); setSpace(null); setList(null); setTemplate(null); setOpen(null); setFail(null); setView({ at: 'list' })
-    loadList()
-  }, [loadList])
+    if (first) { setFail({ code: 'session_unverified' }); onOff() } else loadList()
+  }, [first, onOff, loadList])
   const moved = useCallback(() => { if (outputEpoch() === epoch.current) return false; reset(); return true }, [reset])
   useEffect(() => {
     alive.current = true
-    loadList()
-    return () => { drop(live.current.review); alive.current = false; seq.current += 1 }
-  }, [loadList, drop])
+    if (initialId) loadSpace(initialId)
+    else if (!first) loadList()
+    return () => { alive.current = false; drop(live.current.review); seq.current += 1 }
+  }, [first, initialId, loadSpace, loadList, drop])
   // The shell's one interval calls this while the place is on screen; never under an open review. One that ran out may
   // stand for hours, so then Ruby is only asked whether this page may still show anything (ask clears it if not).
   const poll = useCallback(async () => {
-    if (moved() || work.current) return
+    if (moved() || work.current || first) return
     if (live.current.review) { if (Date.now() >= live.current.review.until) await ask({ op: 'list' }); return }
     const { view: v, space: d } = live.current
     if (v.at === 'list') { await loadList(); return }
@@ -10472,8 +10516,8 @@ export function SpacesPanel({ ctx, api = null, onOff = null }) {
     const s = r.ok === true ? spaceDetail(r.space, d.id) : null
     if (s && s.rev === d.rev) { setFail(null); setSpace({ ...s, rows: s.total === d.total ? d.rows : s.rows }) } else await loadSpace(d.id, Math.max(SPACE_PAGE, d.rows.length))
     if (news.current && !work.current) await news.current.poll()
-  }, [ask, loadList, loadSpace, moved])
-  useEffect(() => { if (!api) return undefined; api.current = { poll }; return () => { api.current = null } }, [api, poll])
+  }, [ask, loadList, loadSpace, moved, first])
+  useEffect(() => { if (!api) return undefined; api.current = { poll, confirming }; return () => { api.current = null } }, [api, poll])
   useEffect(() => {
     setLate(false)
     if (!review) return undefined
@@ -10511,7 +10555,7 @@ export function SpacesPanel({ ctx, api = null, onOff = null }) {
     seq.current += 1   // a read still on its way must not redraw what is being reviewed
     setMsg(null); setReview(null)
     const at = Date.now()
-    const r = await ask({ op: 'preview', change })
+    const r = await ask(first ? { op: 'first_preview', change } : { op: 'preview', change })
     if (r.gone) return
     if (r.ok !== true) {
       say(slot, r)
@@ -10519,7 +10563,11 @@ export function SpacesPanel({ ctx, api = null, onOff = null }) {
       return
     }
     const rv = spaceReview(r, change, d, at)
-    if (!rv) {
+    // First use can only create an empty local tracker. A selected template must come back unchanged, even if the
+    // server serializes its keys in a different order. Descriptions are reviewed as the full returned definition.
+    if (!rv || (first && (!spOnly(r, ['ok', 'token', 'summary', 'change', 'expires']) || !spWords(rv.token) || !spWords(rv.summary) ||
+      !spOnly(rv.change, ['kind', 'definition']) || rv.change.kind !== 'create' || spaceIsNews(rv.change.definition) ||
+      (change.kind === 'create' && same(rv.change) !== same(change))))) {
       if (isStr(r.token)) drop({ token: r.token, epoch: outputEpoch() })
       setMsg({ slot, tone: 'bad', text: 'Ruby\u2019s check did not match what you asked for, so it cannot be confirmed. Nothing was changed.', code: 'review_mismatch' })
       return
@@ -10581,12 +10629,23 @@ export function SpacesPanel({ ctx, api = null, onOff = null }) {
     if (Date.now() >= rv.until) { setLate(true); return }
     const d = live.current.space
     seq.current += 1
-    const r = await ask({ op: 'confirm', token: rv.token })
-    if (r.gone) return
+    confirming.current = first
+    const r = await ask(first ? { op: 'first_confirm', token: rv.token } : { op: 'confirm', token: rv.token })
+    if (r.gone) { confirming.current = false; return }
     setReview(null)
     const kind = rv.change.kind
     const makes = kind === 'create' || kind === 'duplicate'
     const saved = r.ok === true ? isStr(r.id) && SPACE_ID_RE.test(r.id) && spInt(r.rev, 1) && (makes || (d && r.id === d.id)) : r.code === 'already_applied' && !makes
+    if (first) {
+      if (saved && spOnly(r, ['ok', 'id', 'rev'])) { onCreated(r.id); return }
+      confirming.current = false
+      // Never retry a submitted token or ask for records while this is still a first-use connection.
+      if (r.ok === true || r.unsure || r.code === 'already_applied') {
+        setMsg({ slot: 'first', tone: 'warn', unsure: true, text: 'This Space may already be saved. Check Spaces before trying again.' })
+      } else say('first', r)
+      onOff()
+      return
+    }
     const text = saved ? SPACE_ASK[kind][2] : null
     if (saved) { maybe.current = []; if (rv.slot === 'ask') setWords('') }
     if (saved && makes) {
@@ -10638,11 +10697,12 @@ export function SpacesPanel({ ctx, api = null, onOff = null }) {
     const [title, yes] = SPACE_ASK[review.change.kind]
     const gone = ['remove', 'archive'].includes(review.change.kind)
     return uiConfirm({ label: title, title, name: 'spaces', tone: gone ? 'warn' : 'info', danger: review.change.kind === 'remove', confirmLabel: yes, onConfirm: confirm, onCancel: cancel, busy, blocked: late, boxRef: box },
+      first ? e('p', null, 'This creates an empty tracker on this Mac. It does not link chat or schedule updates.') : null,
       review.about ? e('p', null, 'Space: ', e('strong', { dir: 'auto' }, review.about)) : null,
       review.change.kind === 'undo' ? e('div', { className: 'rc-sp-summary', 'data-rc': 'spaces-summary', role: 'group', tabIndex: 0, 'aria-label': 'Everything the undo changes', dir: 'auto' }, review.summary)
         : review.summary ? e('p', { dir: 'auto' }, review.summary) : null,
       review.twice ? e('p', { role: 'alert' }, 'Ruby did not answer when you confirmed this before, so it may already be saved. Check first: confirming could do it twice.') : null,
-      review.lines.length ? e('ul', { className: 'rc-list rc-sp-change', 'data-rc': 'spaces-change' }, ...review.lines.map((t, i) => e('li', { key: String(i), dir: 'auto' }, t))) : null,
+      review.lines.length ? e('ul', { className: 'rc-list rc-sp-change', 'data-rc': 'spaces-change', tabIndex: 0, 'aria-label': 'Changes to review' }, ...review.lines.map((t, i) => e('li', { key: String(i), dir: 'auto' }, t))) : null,
       review.change.kind === 'create' && spaceIsNews(review.change.definition) ? e('p', { 'data-rc': 'news-about' }, 'This makes the page only; nothing is fetched or sent yet. Once it is open, press Refresh for headlines. The 7:00 am daily update and the short morning brief start off: turn on either in News settings.') : null,
       late ? e('p', { role: 'alert' }, 'This review ran out. ', e('button', { type: 'button', disabled: busy, onClick: again }, 'Review it again')) : e('p', { className: 'rc-muted' }, 'Nothing is saved until you confirm. This review lasts two minutes.'))
   }
@@ -10651,12 +10711,30 @@ export function SpacesPanel({ ctx, api = null, onOff = null }) {
   const boxAt = (slot) => (at(slot) ? reviewBox() : null)
   const msgAt = (slot) => (msg && msg.slot && msg.slot.split(':')[0] === slot ? note(msg) : null)
   const failed = fail ? e('div', { className: 'rc-msg rc-b-msg', 'data-tone': 'warn', role: 'alert', 'data-rc': 'spaces-fail' }, e('p', null, fail.keep ? `${spaceError(fail.code, true)} This is what she last sent; changes wait until she answers.` : spaceError(fail.said || fail.code)),
-    e('button', { type: 'button', disabled: busy, onClick: () => { if (!moved()) (view.at === 'space' ? loadSpace(view.id) : loadList()) } }, 'Try again'),
+    first ? null : e('button', { type: 'button', disabled: busy, onClick: () => { if (!moved()) (view.at === 'space' ? loadSpace(view.id) : loadList()) } }, 'Try again'),
     e('details', { className: 'rc-more rc-code' }, e('summary', null, 'Technical details'), e('p', null, `Code: ${String(fail.code).slice(0, 80)}`))) : null
   const h1 = (text) => e('h1', { ref: head, tabIndex: -1, dir: 'auto', className: 'rc-title' }, text)
   const wrap = (...kids) => e('section', { className: 'rc rc-sp', role: 'region', 'aria-label': 'Ruby Spaces', 'data-rc': 'spaces', 'data-at': view.at, 'aria-busy': String(busy) }, ...kids)
   const back = e('button', { type: 'button', className: 'rc-link', disabled: busy, onClick: () => go({ at: 'list' }) }, '\u2190 All Spaces')
   const askBar = (examples) => e(SpaceAskBar, { key: 'ask', words, setWords, pick, onPick: converse, onClose: () => setPick(null), locked, onSubmit: converse, examples }, msgAt('ask'), boxAt('ask'))
+
+  const templates = (make) => e('ul', { key: 't', className: 'rc-sp-grid', 'aria-label': 'Space templates' }, ...SPACE_TEMPLATES.map(([about, def]) =>
+    e('li', { key: def.title }, e('button', { type: 'button', className: 'rc-sp-tile', disabled: locked, 'data-template': def.title,
+      'aria-label': first ? `Review ${def.title} template: ${about}` : undefined, onClick: () => make({ kind: 'create', definition: def }) },
+    e('strong', null, def.title), e('span', null, about), e('span', { className: 'rc-muted' }, [...new Set(def.widgets.map((w) => SPACE_PARTS[w.type].name))].join(' \u00b7 '))))))
+  if (first) {
+    const decline = e('button', { type: 'button', className: 'rc-link', disabled: confirming.current, onClick: onDecline }, fail ? 'Back to Home' : 'Not now')
+    if (fail) return wrap(failed, decline)
+    return wrap(e('div', { className: 'rc-sp-head' }, e('div', null, h1('Create your first Space'),
+      e('p', { className: 'rc-lead' }, 'A Space is a tracker you keep on this Mac. Nothing is saved until you choose Create Space.')), decline),
+    msgAt('first'),
+    e('section', { className: 'rc-card', 'aria-label': 'Describe your Space' },
+      e(SpaceWords, { label: 'What would you like to keep track of?', hint: 'Type a description or paste one from chat. Include what to remember for each entry.',
+        examples: SPACE_EXAMPLES, submit: 'Review Space', locked, onSubmit: (text) => propose('first', { kind: 'describe', text }) })),
+    busy ? e('p', { role: 'status' }, confirming.current ? 'Creating your Space\u2026' : 'Preparing your review\u2026') : null,
+    boxAt('first'),
+    e('section', { className: 'rc-card', 'aria-label': 'Start from a template' }, e('h2', null, 'Or choose a template to review'), templates((c) => propose('first', c))))
+  }
 
   if (view.at === 'new') {
     const make = (c) => propose('new', c)
@@ -10664,8 +10742,7 @@ export function SpacesPanel({ ctx, api = null, onOff = null }) {
       e('section', { className: 'rc-card', 'aria-label': 'New Space' }, uiSegmented({ label: 'How to start', value: way, options: SPACE_WAYS, disabled: locked, onChange: (v) => { setWay(v); setMsg(null) }, name: 'spaces-way' }),
         msgAt('new'),
         way === 'describe' ? e(SpaceWords, { key: 'd', label: 'What do you want to keep track of?', hint: 'Say what each entry should remember and how you want to see it.', examples: SPACE_EXAMPLES, submit: 'Review Space', locked, onSubmit: (text) => make({ kind: 'describe', text }) })
-          : way === 'templates' ? e('ul', { key: 't', className: 'rc-sp-grid' }, ...SPACE_TEMPLATES.map(([about, def]) => e('li', { key: def.title }, e('button', { type: 'button', className: 'rc-sp-tile', disabled: locked, 'data-template': def.title, onClick: () => make({ kind: 'create', definition: def }) },
-            e('strong', null, def.title), e('span', null, about), e('span', { className: 'rc-muted' }, [...new Set(def.widgets.map((w) => SPACE_PARTS[w.type].name))].join(' \u00b7 '))))))
+          : way === 'templates' ? templates(make)
             : way === 'build' ? e(SpaceEditor, { key: 'b', locked, submit: 'Review Space', onSubmit: (definition) => make({ kind: 'create', definition }) })
               : e(SpacePaste, { key: 'p', locked, onSubmit: (definition) => make({ kind: 'create', definition }) }),
         boxAt('new')))

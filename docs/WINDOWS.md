@@ -1,6 +1,6 @@
 # Native Windows practice preview
 
-Focused tests ran on Windows 11 with Python 3.14.2. We have not tested installing, verifying or uninstalling Beta 16 on Windows with either a standard or an administrator account.
+Focused tests ran on Windows 11 with Python 3.14.2. The tests below cover Beta 16, not Beta 16.1. We have not tested installing, verifying or uninstalling Beta 16.1 on Windows with either a standard or an administrator account.
 
 Start with the [three-command demo](../README.md#try-ruby-on-windows-11). The demo does not install Ruby.
 

@@ -52,6 +52,7 @@ _CHECKS = {
 }
 _OPS = {"status": (), "enable": (), "disable": (), "tick": (), "list": (), "show": ("id",), "export": ("id",),
         "preview": ("change",), "confirm": ("token",), "cancel": ("token",), "owner": ("identity",),
+        "first_preview": ("change",), "first_confirm": ("token",), "first_cancel": ("token",),
         "grant": ("id", "rev", "source"), "revoke": ("id", "rev", "source")}
 _OPTIONAL = {"list": ("archived",), "show": ("offset",)}
 _KINDS = {"create": ("definition",), "describe": ("text",), "redesign": ("id", "rev", "text"),
@@ -76,7 +77,7 @@ def handle(ctx: Context, request: dict) -> dict:
         return _HANDLERS[op](ctx, request)
     except Refused as exc:
         code = exc.code
-        if code == "held" and ctx.actor in ("desktop", "web"):
+        if code == "held" and ctx.actor in ("desktop", "web") and request.get("op") not in policy.FIRST_OPS:
             _forget_held(ctx, exc)
     except sqlite3.Error as exc:
         code = _SQLITE.get((getattr(exc, "sqlite_errorcode", None) or 0) & 0xFF, "storage_error")
@@ -198,8 +199,10 @@ def _parse(ctx: Context, request) -> str:
         raise Refused("unknown_op")
     policy.check_actor(ctx, op)
     _fields(request, "op", _OPS[op], _OPTIONAL.get(op, ()))
-    if op == "preview":
+    if op in ("preview", "first_preview"):
         kind = request["change"].get("kind")
+        if op == "first_preview" and kind not in ("create", "describe"):
+            raise Refused("invalid_request")
         if type(kind) is not str or kind not in _KINDS:
             raise Refused("invalid_request")
         _fields(request["change"], "kind", _KINDS[kind])
@@ -336,6 +339,11 @@ def _status(ctx: Context, request: dict) -> dict:
         store = _settings(conn)
         policy.authorize(ctx, store, need_enabled=False)
         _check_absence(ctx, conn)
+        if store is None and ctx.actor == "desktop":
+            with contextlib.suppress(Refused, OSError, ImportError, AttributeError):
+                storage.first_site(ctx.data)
+                policy.gate(ctx.data, policy.now(ctx))
+                return {**_enabled(False), "first_use": True}
         return _enabled(store is not None and bool(store["enabled"]))
 
 
@@ -349,6 +357,64 @@ def _void(conn) -> None:
     conn.execute("UPDATE store SET generation = generation + 1")
 
 
+def _first_change(change: dict) -> dict:
+    normalized = _normalize(change, None)
+    if importlib.import_module(".news", __package__)._marker(normalized["definition"]):
+        raise Refused("invalid_change")
+    return normalized
+
+
+def _first_preview(ctx: Context, request: dict) -> dict:
+    storage.first_site(ctx.data)
+    policy.gate(ctx.data, policy.now(ctx))
+    with hold_lock.locked(ctx.data):
+        now = policy.now(ctx)
+        token, expires = secrets.token_urlsafe(32), now + TOKEN_SECONDS
+        change = _first_change(request["change"])
+        bound = policy.first_binding(ctx, now, token, ctx.event, expires, change)
+        # Controls retains the binding and the exact change, not the user's words. Only the token goes back
+        # as a reference; the HTTP client can never supply a review or a replacement definition on confirm.
+        return {"ok": True, "token": token, "summary": _create_summary(change["definition"]),
+                "change": change, "expires": expires, "binding": bound}
+
+
+def _first_finish(ctx: Context, request: dict) -> dict:
+    review = ctx.first_review
+    if (type(review) is not dict or set(review) != {"event", "binding", "change", "expires"}
+            or type(review["event"]) is not str or type(review["binding"]) is not str
+            or type(review["expires"]) is not int or type(review["change"]) is not dict):
+        raise Refused("unknown_token")
+    change = review["change"]
+    expires = review["expires"]
+
+    def verify():
+        now = policy.now(ctx)
+        bound = policy.first_binding(ctx, now, request["token"], review["event"], expires, change)
+        if bound != review["binding"]:
+            raise Refused("unknown_token")
+        if review["event"] == ctx.event:
+            raise Refused("new_event_required")
+        if not expires - TOKEN_SECONDS <= now < expires:
+            raise Refused("expired")
+
+    storage.first_site(ctx.data)
+    if request["op"] == "first_cancel":
+        with hold_lock.locked(ctx.data):
+            verify()
+        return {"ok": True}
+    with storage.first_store(ctx.data, verify) as conn:
+        if (set(change) != {"kind", "definition"} or change["kind"] != "create"
+                or _first_change(change) != change):
+            raise Refused("invalid_change")
+        _new_store(conn, storage.workspace_digest(ctx.data))
+        sid, rev, _ = _apply(conn, change, policy.now(ctx))
+    return {"ok": True, "id": sid, "rev": rev}
+
+
+def _new_store(conn, here) -> None:
+    conn.execute("INSERT INTO store VALUES (1, 1, 1, ?, ?, NULL)", (secrets.token_hex(32), here))
+
+
 def _enable(ctx: Context, request: dict) -> dict:
     policy.gate(ctx.data, policy.now(ctx))         # under HOLD not even the folder is made
     here = storage.workspace_digest(ctx.data)
@@ -356,7 +422,7 @@ def _enable(ctx: Context, request: dict) -> dict:
         policy.gate(ctx.data, policy.now(ctx))
         store = _settings(conn)
         if store is None:
-            conn.execute("INSERT INTO store VALUES (1, 1, 1, ?, ?, NULL)", (secrets.token_hex(32), here))
+            _new_store(conn, here)
         elif store["workspace"] != here:           # a copied or moved store: data stays, permissions do not
             conn.execute("DELETE FROM grants")
             conn.execute("DELETE FROM receipts")
@@ -657,14 +723,18 @@ def _cancel(ctx: Context, request: dict) -> dict:
 
 # ---------- changes (inside the caller's transaction) ----------
 
+def _create_summary(doc: dict) -> str:
+    return (f'Create "{doc["title"]}" with fields {_names(f["label"] for f in doc["fields"])} '
+            f'and {len(doc["widgets"])} widget{ "" if len(doc["widgets"]) == 1 else "s"}.')
+
+
 def _apply(conn, change: dict, now: int) -> tuple:
     """Apply one normalized change: ``(space id, new revision, what it does in words)``."""
     kind = change["kind"]
     if kind == "create":
         doc = change["definition"]
         sid = _insert(conn, doc, now)
-        return sid, 1, (f'Create "{doc["title"]}" with fields {_names(f["label"] for f in doc["fields"])} '
-                        f'and {len(doc["widgets"])} widget{ "" if len(doc["widgets"]) == 1 else "s"}.')
+        return sid, 1, _create_summary(doc)
     space = _space(conn, change["id"], change["rev"])
     if kind == "duplicate":
         return _duplicate(conn, space, now)
@@ -874,4 +944,5 @@ def _words(space, values: dict, limit: int = 60) -> str:
 
 _HANDLERS = {"status": _status, "enable": _enable, "disable": _disable, "owner": _owner, "grant": _grant,
              "revoke": _revoke, "list": _list, "show": _show, "export": _export, "preview": _preview,
+             "first_preview": _first_preview, "first_confirm": _first_finish, "first_cancel": _first_finish,
              "confirm": _confirm, "cancel": _cancel, "tick": _tick}

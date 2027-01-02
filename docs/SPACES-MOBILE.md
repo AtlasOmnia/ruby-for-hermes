@@ -31,7 +31,7 @@ Ruby doesn't create an address, a certificate, a proxy, an account or a network 
 | Part | What it must be |
 | --- | --- |
 | Hermes | Version 1.1.2. Other versions haven't been checked with chat links |
-| Ruby and Ruby Controls | Beta 16, both installed from the same source |
+| Ruby and Ruby Controls | Beta 16.1, both installed from the same source |
 | Dashboard | One dashboard process, started for the `ruby` profile alone, listening on `127.0.0.1` |
 | Sign-in | Hermes' username and password sign-in (`basic`), and no other. Other sign-in providers haven't been checked |
 | Address | A full host name that reaches the computer only over your private network, with a certificate your browser already trusts |

@@ -364,6 +364,44 @@ def test_lost_access_ends_reviews_and_news_requests(browser, monkeypatch, how):
         path.unlink(missing_ok=True)
 
 
+@pytest.mark.skipif(sys.platform != "darwin", reason="first use is currently supported on macOS")
+def test_first_space_without_terminal(desktop, browser):
+    """Local first use through the mounted host: no operator setup, enrollment or external effects."""
+    status = desktop.ask("status")
+    assert status.get("first_use") is True and status["enabled"] is False, status
+    assert not (WS / "spaces" / "state.sqlite3").exists()
+    words = "Help me track my subscriptions"
+    draft = subprocess.run([sys.executable, "-IB", "-c",
+                            "import sys; sys.path.insert(0,sys.argv[1]); from ruby.spaces.session import draft_tool; "
+                            "print(draft_tool({'request':sys.argv[2]}))", str(RUBY_HOME / "scripts"), words],
+                           env=_api()._child_env(RUBY_HOME), capture_output=True, check=True, timeout=30)
+    copied = json.loads(draft.stdout)["message"].split("```")[1].strip()
+    assert copied == words
+    change = {"kind": "describe", "text": copied}
+    assert isinstance(browser.ask("first_preview", change=change), tuple)
+    abandoned = desktop.ask("first_preview", change=change)
+    assert abandoned["change"]["kind"] == "create"
+    assert desktop.ask("first_cancel", token=abandoned["token"])["ok"]
+    assert isinstance(desktop.ask("first_confirm", token=abandoned["token"]), tuple)
+    assert not (WS / "spaces" / "state.sqlite3").exists()
+    review = desktop.ask("first_preview", change=change)
+    assert isinstance(browser.ask("first_confirm", token=review["token"]), tuple)
+    assert not (WS / "spaces" / "state.sqlite3").exists()
+    # A refused attempt may invalidate a ticket. Always review again before confirming.
+    review = desktop.ask("first_preview", change=change)
+    created = desktop.ask("first_confirm", token=review["token"])
+    assert created["rev"] == 1 and desktop.ask("status")["enabled"]
+    assert desktop.show(created["id"])["definition"] == review["change"]["definition"]
+    assert isinstance(desktop.ask("first_confirm", token=review["token"]), tuple)
+    assert [row["id"] for row in desktop.ask("list")["spaces"]] == [created["id"]]
+    assert browser.ask("list")[1] == "not_enrolled"
+    assert not (WS / "controls" / "spaces_chat.json").exists()
+    assert not (WS / "spaces" / "news" / "news.sqlite3").exists()
+    assert _cli("disable")["enabled"] is False
+    assert not desktop.ask("status").get("first_use")
+    assert isinstance(desktop.ask("first_preview", change=change), tuple)
+
+
 def test_desktop_create_browser_edit_desktop_reread(desktop, browser):
     assert desktop.ask("status")["enabled"] is False and desktop.ask("list") == (409, "disabled")
     assert not (WS / "spaces").exists()   # asking never sets anything up

@@ -329,6 +329,8 @@ def test_draft_returns_a_copyable_definition_and_the_signed_in_page(builder):
     assert "2 fields (text, money)" in before and "2 widgets (chart, form)" in before
     assert "Nothing has been saved" in before
     assert PAGE in after and "http" not in reply and "?" not in after
+    assert "Ruby Controls → Spaces" in after and "paste" in after and "Create Space" in after
+    assert "`track my subscriptions with cost`" in after
 
 
 def test_draft_can_receive_only_text():
@@ -395,3 +397,80 @@ def test_user_text_stays_inert_inside_the_code_block(builder):
     assert "@here" not in before + after
     for raw in ("<b>", "[[", "MEDIA:", "media:", "\u202e"):
         assert raw not in reply
+
+
+@pytest.mark.parametrize("request_text,labels", [
+    ("I need a tracker for job applications", ["Company", "Role", "Stage", "Follow-up date"]),
+    ("Help me track home renovation expenses", ["Item", "Contractor", "Amount", "Date"]),
+    ("Track job applications with company and recruiter", ["Company", "Recruiter"]),
+])
+def test_copyable_starter_never_replaces_explicit_fields(request_text, labels):
+    from ruby.spaces import builder
+    message = json.loads(session.draft_tool({"request": request_text}))["message"]
+    copied = message.split("```")[1].strip()
+    assert copied == request_text
+    assert [field["label"] for field in builder.build(copied)["fields"]] == labels
+    with pytest.raises(ValueError):
+        builder.build("Track my job applications and send me an alert")
+
+
+def test_draft_tool_copies_the_exact_description_not_a_definition():
+    from ruby.spaces import builder
+    request = "Can you make a subscription tracker with name, monthly cost and renewal date?"
+    out = json.loads(session.draft_tool({"request": request}))
+    text = out["message"]
+    assert "Nothing has been saved" in text and "Ruby Controls → Spaces" in text
+    assert "paste" in text and "Create Space" in text and "review" in text.lower()
+    assert "money" in text and "date" in text and "```json" not in text and PAGE not in text
+    copied = text.split("```")[1].strip()
+    assert copied == request and builder.build(copied) == builder.build(request)
+    assert "draft" in out["next"] and not out.get("url")
+
+
+@pytest.mark.parametrize("text", ["show my CANARY tracker", "enable CANARY", "confirm CANARY",
+                                  "Track books with name and password: hunter2hunter2 CANARY",
+                                  'Track books with "MEDIA:/tmp/CANARY.png"', 'Track books with "[[CANARY]]"',
+                                  'Track books with "```CANARY"', 'Track books with "@CANARY"',
+                                  'Track books with "https://CANARY.example"', 'Track books with "/tmp/CANARY.png"',
+                                  pytest.param("CANARY " * 600, id="long")])
+def test_draft_tool_rejects_unsafe_or_saved_requests_without_echo(text):
+    out = json.loads(session.draft_tool({"request": text}))
+    assert "CANARY" not in str(out) and "```" not in str(out) and not out.get("url")
+
+
+def test_draft_tool_cannot_take_authority_or_a_target(builder):
+    for args in ({}, None, {"request": 5}, {"request": "track books", "session_id": "fake"},
+                 {"action": "create", "text": "track books"}, {"request": "track books", "op": "first_confirm"}):
+        assert "error" in json.loads(session.draft_tool(args))
+    assert builder.calls == []
+
+
+def test_only_a_relevant_conversation_can_get_one_hint_even_with_parallel_turns():
+    from concurrent.futures import ThreadPoolExecutor
+    for message in ("hi", "What's the weather?", "How much is a subscription?", "track my package", None,
+                    "I like outer space", "I need more disk space", "Don't ask about that invoice again",
+                    "Make a Space about tech news", "I don't want a tracker for books"):
+        assert session.guidance("parallel", message) is None
+    problem = "I keep forgetting when my subscriptions renew."
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        hints = list(pool.map(lambda _: session.guidance("parallel", problem), range(12)))
+    assert sum(bool(h) for h in hints) == 1
+    offer = next(h for h in hints if h)
+    assert "Not interested" in offer and "only" in offer and "ruby_spaces_draft" in offer
+    assert "do not offer" in session.guidance("parallel", "Not interested!").lower()
+    assert session.guidance("parallel", problem) == ""
+    assert session.guidance("another", problem) == offer
+    assert session.guidance("cron", problem, platform="cron") == ""
+    assert session.guidance("parallel", "yes") is None
+    unrelated = [{"role": "assistant", "content": "Delete a draft tracker in Ruby Spaces?"},
+                 {"role": "user", "content": "yes"}]
+    assert session.guidance("parallel", "yes", history=unrelated) is None
+
+
+def test_suggestion_limit_stops_closed_without_forgetting_a_decline(monkeypatch):
+    monkeypatch.setattr(session, "_spent", set())
+    monkeypatch.setattr(session, "_MAX_SESSIONS", 1)
+    session.guidance("first", "Not interested")
+    for sid in ("second", "first", None, 3, " " * 300):
+        assert session.guidance(sid, "I keep forgetting when my subscriptions renew.") == ""
+    assert "ruby_spaces_draft" in session.guidance("first", "Help me track my subscriptions")
