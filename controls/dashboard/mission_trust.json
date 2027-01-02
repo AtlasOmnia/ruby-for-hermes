@@ -1,6 +1,6 @@
 {
  "count": 211,
- "digest": "f614692852a8891c56798576a927deef6557b819b7c92472525c6689c1f9eea3",
+ "digest": "8389682b1421aa18ffbefbdb724bb89bd4d9d4814d66d182bad856f0d1e012d8",
  "entry": "scripts/ruby_mission_control.py",
  "files": {
   "ruby/__init__.py": "63ea50df5e020ac80816ea10b760d938aa0d5fbc22d341dad63a0f16caee5fb2",
@@ -88,7 +88,7 @@
   "ruby/hands/queue.py": "6dfaf35424808a4ecda4a89abf4e263e04abf8dfec4d8ad23c9f360fd1b81a43",
   "ruby/hands/reminders.py": "ff7c73832194615dc58cedfc436ff1426647591ca08b26ccfbef1563c74c0c3b",
   "ruby/hands/winacl.py": "e370327f8426b9a9611801334b8787509329a81216580d2504263bc1f96d266f",
-  "ruby/hermes_channels.py": "b9137b9bdc767327a94aa51372cb04198f21b805f4e5bb03d5c7af1d6f9cebc4",
+  "ruby/hermes_channels.py": "f4a6d791b0bce416c43798c4f5f40d9ebae7156c5bc60a443a170306df790914",
   "ruby/hermes_host.py": "b62a458e64a173da797cda194e6f9f96d0aabe3fd4bfc65c3a5c6485236b4c90",
   "ruby/hermes_model.py": "7e517da5994542ef75ccd573f69da0cc499486a81afe09cabbb4f1540da67a03",
   "ruby/hold_lock.py": "45141aa152dcd3fea923b7e40f81a6040e1e8d9b63ddc5c5245bc13691efd206",
@@ -216,5 +216,5 @@
   "scripts/ruby_mission_control.py": "20420fefc57f6846bb79810e66cdf0d2ced43f617f0c19e670746e33f108c83d"
  },
  "schema": "ruby-controls/mission-trust/1",
- "total_bytes": 4321615
+ "total_bytes": 4321742
 }
