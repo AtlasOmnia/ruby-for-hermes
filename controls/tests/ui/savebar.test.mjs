@@ -162,7 +162,7 @@ test('check then Save: the exact request sequence and bodies; Ruby\u2019s own re
 
   await click(saveBtn(el))
   assert.deepEqual(posts(ctx, '/commit').map((c) => c.body), [{ target_profile: 'ruby', intent: 'n'.repeat(32), base_revision: 2, digest: pv.digest, settings: sent.settings }])
-  assert.deepEqual(ctx.calls.map((c) => `${c.method} ${c.path}`).filter((x) => !/^GET \/(v5|missions|providers)\/state$/.test(x)), ['GET /state', 'POST /preview', 'POST /commit', 'GET /state'])
+  assert.deepEqual(ctx.calls.map((c) => `${c.method} ${c.path}`).filter((x) => !/^GET \/((v5|missions|providers)\/state|spaces\/status)$/.test(x)), ['GET /state', 'POST /preview', 'POST /commit', 'GET /state'])
   none(bar(el))
   assert.equal(q(el, '[data-rc=savebar-msg]').textContent, 'Saved. Ruby follows this from its next check-in.')
   assert.equal(q(el, '[data-rc=savebar-msg]').dataset.tone, 'ok')

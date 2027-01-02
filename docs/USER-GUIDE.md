@@ -1,6 +1,6 @@
 # Ruby for Hermes: detailed user guide
 
-[Back to the overview](../README.md) · [Wiki](https://github.com/AtlasOmnia/ruby-for-hermes/wiki) · [What changed in each version](../CHANGELOG.md)
+[Back to the overview](../README.md) · [Spaces](SPACES.md) · [Wiki](https://github.com/AtlasOmnia/ruby-for-hermes/wiki) · [What changed in each version](../CHANGELOG.md)
 
 Ruby is a proactive assistant that runs on your computer in its own Hermes profile, `ruby`. On a schedule, Ruby's code
 gathers a small picture of your day from the sources you connect, such as tasks, calendar and bills. The model you chose
@@ -9,7 +9,7 @@ helps decide whether to check in. Ruby then applies your quiet hours, privacy an
 A new install is in **practice mode** with every scheduled job paused: Ruby prepares messages and stores them instead of
 sending them. Choosing Max does not turn on live messages.
 
-This guide describes the current version, **Beta 14.1** (Ruby and its feedback plugin 0.24.1, Ruby Controls 0.14.1). Keep
+This guide describes the current version, **Beta 16** (Ruby and its feedback plugin 0.26.0, Ruby Controls 0.16.0). Keep
 those versions together.
 
 | I want to… | Go to |
@@ -17,6 +17,8 @@ those versions together.
 | Install or update Ruby | [Where can I run Ruby?](#where-can-i-run-ruby) · Set up on [Windows](WINDOWS.md), [Linux](LINUX.md) or [Mac](#set-up-ruby-on-macos) · [Upgrading](#upgrading) |
 | Get messages | [Connect your phone](#connect-your-phone) · [Daily messages and the day plan](#daily-messages-and-the-day-plan) |
 | Change how Ruby behaves | [Using Ruby Controls](#using-ruby-controls) · [Tone and detail](#choose-tone-and-detail) · [Time zone](#change-rubys-time-zone) · [Lasting corrections](#corrections-ruby-keeps) |
+| Keep small trackers or read technology news | [Spaces](SPACES.md) · [Tech News](SPACES.md#tech-news) · [Open Spaces from a chat link](SPACES-MOBILE.md) |
+| Choose how much of a chat Ruby keeps in view | [Conversation Memory](#conversation-memory) |
 | Connect tasks, a model or alerts | [Connections](#connections) · [What Ruby reads from your chats](#what-ruby-reads-from-your-chats) · [Your own profile names](#use-your-own-hermes-profile-names) |
 | Let Ruby do more | [Compare quotes](#compare-quotes) · [Day suggestions](#day-suggestions) · [Web lookups](#web-lookups-for-events-optional-ruby-prep-profile) · [Prep work](#prep-work) · [Bills you've already opened](#find-bills-youve-already-opened) · [Overnight ideas](#review-rubys-overnight-ideas) |
 | Fix a problem | [If something looks wrong](#if-something-looks-wrong) · [Alert when checks stop](#get-an-alert-when-checks-stop) · [Recovery](RECOVERY.md) |
@@ -90,7 +92,7 @@ read its Telegram messages on another: Windows, Android, iPhone, Mac or Linux. Y
 | See a sample day without connecting an account | Run the [offline demo](../demo/README.md). On Windows, use [these three commands](#try-ruby-on-windows-11). |
 | Change settings in Hermes Desktop | Install [Ruby Controls](../controls/README.md#install--rollback) alongside Ruby. The panel alone doesn't run the assistant. |
 | Run Ruby on Linux or Docker | [Follow the Linux guide](LINUX.md). |
-| Run Ruby on Windows | [Follow the Windows guide](WINDOWS.md). It's a **practice preview**: installing, practice mode and simulated Telegram messages have been tested, but not for every update. The Controls page, real accounts and live delivery haven't been checked. |
+| Run Ruby on Windows | [Follow the Windows guide](WINDOWS.md). It's a **practice preview**: the offline demo and simulated Telegram replies have been tested on Windows. Installing, verifying and uninstalling Ruby on Windows have not been tested for Beta 16. The Controls page, real accounts and live delivery haven't been checked. |
 | Run Ruby on a Mac | [Follow the quickstart](QUICKSTART.md). |
 | Use Apple Calendar, Reminders, Notes, Mail or iMessage | Ruby has to run on a Mac. On other computers, use the [other connections](#connections). |
 | Receive reminders | Start with Telegram for personal reminders. Work reminders can use an explicitly allowed private channel; local-only still requires iMessage. [The alert](PROVIDERS.md#inbox-notifications-through-hermes) can post one fixed line to a Hermes home channel instead. |
@@ -148,7 +150,25 @@ channel and your sources are needed only when you go beyond practice; see
 <a name="beta-13-changes"></a>
 <a name="beta-14-changes"></a>
 <a name="beta-141-changes"></a>
+<a name="beta-16-changes"></a>
 ## Upgrading
+
+**Beta 16:** Update Ruby, its feedback plugin and Controls together. Nothing you set up changes and nothing new starts.
+
+- **New and off until you turn them on:** [Spaces](SPACES.md), its [Tech News](SPACES.md#tech-news) updates and
+  [links from chat](SPACES-MOBILE.md). The update doesn't schedule the [news worker](NEWS-WORKER.md).
+- **New in Setup:** [Conversation Memory](#conversation-memory). Opening it does not change your chat size.
+- **If you mix versions:** Controls 0.15.5 doesn't know the files of Ruby 0.26.0, so parts of it report that the versions
+  don't match until you update it too. Spaces stays closed until both match.
+- **If you already tried a Spaces preview:** stop the news worker's schedule and copy `workspace/spaces` and
+  `workspace/controls` to a private folder first. A chat address file that other accounts can read is now refused.
+  [Update steps](SPACES-MOBILE.md#update)
+- **Before you go back to an older version:** close Spaces first, because older versions can't do it for you.
+  [Steps](SPACES-MOBILE.md#go-back). A conversation size you chose stays in Hermes' settings. To undo it, choose
+  **Automatic** in Conversation Memory before you go back, if it is offered.
+
+**Beta 15 to 15.5:** see the [changelog](../CHANGELOG.md) for what each one added. The optional settings are described in the
+[wiki](https://github.com/AtlasOmnia/ruby-for-hermes/wiki/Opt-In-Autonomy).
 
 **Beta 14.1:** Update Ruby, its feedback plugin and Controls together. Ruby Controls runs only the Ruby files it knows, so with Controls 0.14.0 and Ruby 0.24.1, or the other way round, parts of Ruby Controls report that the versions don't match. Nothing you set up changes and nothing new starts. New: `"context_max_items"` in `judge.json` lets the [context store](CONTEXT.md#item-limit) take more than 500 items; the default stays 500. Before you go back to an older Ruby, remove that line and bring the store down to 500 items. Ruby's store is not changed by the update.
 
@@ -562,7 +582,8 @@ record. That line needs a later check to run. To hear about it while checks are 
 ## Using Ruby Controls
 
 Ruby Controls is Ruby's settings page inside the Hermes desktop app. [Install it](../controls/README.md#install--rollback)
-alongside Ruby, then open **Ruby Controls** from the Hermes sidebar. The page has five places, listed across the top.
+alongside Ruby, then open **Ruby Controls** from the Hermes sidebar. The page has five places, listed across the top, and
+a sixth, **Spaces**, once you [turn it on](SPACES.md#turn-it-on).
 
 ![Home in Ruby Controls: what Ruby is doing now, the Pause Ruby button, the Feedback card, the two "right now" choices, today's timeline, and the For you and How it's going cards](images/controls-home.png)
 
@@ -573,8 +594,9 @@ alongside Ruby, then open **Ruby Controls** from the Hermes sidebar. The page ha
 | **Home** | See what Ruby is doing now. Pause Ruby. Ask for something different for a while. |
 | **Schedule** | Choose your everyday level, the hours Ruby is on, and busier or calmer times. |
 | **Goals & routines** | Keep your goals, compare quotes, set up routines, and let Ruby prepare things before a deadline. |
+| **Spaces** | Keep [small trackers](SPACES.md) and read [technology news](SPACES.md#tech-news). Shown only when Spaces is on. |
 | **Style** | Choose how Ruby words its messages and what it should bring up. |
-| **Setup** | Check that everything is working and choose what Ruby connects to. You rarely need this one. |
+| **Setup** | Check that everything is working, choose what Ruby connects to, and set the [size of Ruby's chat](#conversation-memory). You rarely need this one. |
 
 A place appears only when your Ruby supports it. The page follows your Hermes theme, light or dark, and fits a narrow
 window.
@@ -1023,13 +1045,59 @@ offers, so no particular to-do app, AI model or chat app is needed. **Where Ruby
 
 Screenshots show the plugin in an isolated demo with fictional data.
 
+### Conversation Memory
+
+A long chat doesn't fit in a model's view forever. Hermes keeps the recent part as it is and summarizes the older part.
+**Setup → Conversation Memory** shows how full Ruby's chat is and lets you choose when that happens. It doesn't change how
+often Ruby texts you, and it has nothing to do with [the answers Ruby learns](#reply-memory).
+
+Use Hermes Desktop, not a signed-in browser. Checking model limits can [load provider code](PROVIDER-RUNTIME.md#which-plugins-can-run-during-setup)
+even before you choose a size.
+
+**See how full the chat is.** **Ruby's chat now** shows the size Hermes last reported, the limit and how often the chat was
+summarized. If Hermes hasn't reported a number, the card says so instead of guessing.
+
+**Choose a size.**
+
+1. Pick **Automatic**, **Choose a size** or **Custom**. Automatic leaves the size to Hermes, based on the model's limit.
+2. Select **Review change** and compare **Now** and **After**.
+3. Select **Save this change**. Until then nothing is saved.
+
+| Size | Keeps in view | Summarizes at or before |
+| --- | --- | --- |
+| Light | 32K tokens | 24K |
+| Standard | 64K | 48K |
+| Balanced | 96K | 70K |
+| Extended | 128K | 96K |
+| Deep | 192K | 144K |
+| Maximum | The largest size Ruby knows for your model | Three quarters of it |
+
+A token is a piece of a word, and 1K is 1,024 tokens. You see only the sizes that fit your model and that Hermes accepts.
+Hermes needs at least 64,000 tokens for most models, so **Light** usually isn't offered. For **Custom**, the summary point can
+be at most 85% of the size.
+
+**What to expect:**
+
+- A larger size keeps more detail, but each reply can cost more and take longer. Everything in view goes to the chat model
+  set for the `ruby` profile, which may be hosted.
+- A summary leaves details out. Keep anything important in your notes or tasks.
+- A listed limit doesn't prove that the model's server can handle it. A model on your own computer also needs enough memory.
+- The choice applies to the whole `ruby` profile. Other profiles stay as they are. A chat that is already open may keep its
+  old settings. If you change only the summary point, restart the Hermes gateway for the `ruby` profile.
+- **Restore recommended** goes back to Automatic, or to a size up to 96K if Ruby can't confirm your model's limit.
+
+**If you can only look,** Hermes' automatic summaries may be off, the model's limit may be unknown, or the settings may be
+managed or changed by something else. The card shows a code when it has one. If the card isn't there, update Ruby and Ruby
+Controls together.
+
 <a name="beta-6-features-on-this-branch"></a>
 
 ## Connections
 
 Everything here is optional. Hermes supplies the options, and Ruby never asks for a password, token or key. Choose a task list,
 a model and alerts separately in **Ruby Controls → Setup → Connections**, or with `rubyctl.py providers` and
-`rubyctl.py notices` ([exact commands](PROVIDERS.md)).
+`rubyctl.py notices` ([exact commands](PROVIDERS.md)). Checking available connections can run installed provider code
+and enabled plugins, even if Kanban is off. [Which plugins can run?](PROVIDER-RUNTIME.md#which-plugins-can-run-during-setup)
 
 - **Tasks.** Ruby can read Todoist, [TickTick](TICKTICK.md), Hermes Kanban or, on a Mac, Apple Reminders. Kanban needs the `kanban` toolset
   in the Ruby profile, is read-only, and its cards count as WORK. Choosing Kanban switches
@@ -1830,6 +1898,8 @@ the block, nothing changes. This fictional demo workspace reads only a declared 
   text, so check the original invitation or task before acting. Correcting Ruby in chat doesn't update other suggestions.
 - **Google reads fail with `data_use_restricted`.** Follow
   [these steps](CONNECTORS.md#if-google-reads-fail-with-data_use_restricted).
+- **Spaces is missing, closed or refuses a link.** See [Limits and refusals](SPACES.md#limits-and-refusals) and
+  [If something doesn't work](SPACES-MOBILE.md#if-something-doesnt-work).
 - **The Controls page doesn't load.** It needs a single dashboard process, which is what Hermes normally runs. See the
   [Controls README](../controls/README.md#install--rollback).
 - **Windows permissions.** Keep Ruby's data in a private folder with a restrictive access control list that new files inherit. Ruby
@@ -1871,12 +1941,15 @@ and Windows, but not for every update. One maintainer runs Ruby on a Mac with iM
 - **Models:** a live provider through Hermes. The Ollama, LM Studio and vLLM setups were run by hand against real servers with
   invented data ([what was run](LOCAL-INFERENCE.md#what-was-run-against-real-servers)), which shows that Ruby can read the
   replies, not how good they are.
-- **Quote comparisons:** the page inside a running Hermes Desktop, and the gateway's own scheduler loop. They were run with
+- **Quote comparisons:** the page inside a running Hermes Desktop, and the gateway's own scheduler loop. In Beta 12, tests used
   invented quotes through Hermes' scheduler command on a Mac, Linux and Windows 11, with the page in a browser on Mac and Linux.
 - **Web lookups:** any real search or page provider, or a live install of `ruby-prep`. On Windows, its heartbeat needs Python 3.13
   or newer.
 - **Ruby Controls** inside a running Hermes Desktop on Windows or Linux. **Explore fictional practice** in Setup works only in a
   test setup; on a normal install it says "Fictional practice is not available here."
+- **Spaces and Tech News:** a real phone, a chat app's own browser, a real private address, real news sites, Linux and Windows.
+  [What was checked](SPACES-MOBILE.md#what-was-checked)
+- **Conversation Memory:** whether a larger size works on your model's server, and what it costs.
 - **Whether the levels make Ruby more useful.** In a trial with a real local model and invented cases, Max often sent a message
   where silence was expected, and it didn't meet its own pass mark. That trial predates the current, calmer Max and hasn't
   been repeated.

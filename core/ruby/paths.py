@@ -39,7 +39,8 @@ INSTALL_SHADOW_BY = "install --shadow"
 INSTALL_LIVE_BY = "install --live"
 
 DB_NAME = "ruby.db"
-# Everything Ruby owns inside the (shared) profile workspace; uninstall archives exactly these.
+# Names sufficient for workspace privacy tightening. The generic name spaces is not
+# proof of ownership: rubyctl checks the actual store separately before archive.
 STATE_NAMES = ("context", "ruby.db", "ruby.db-wal", "ruby.db-shm", "metrics", "HOLD", "GPU_LEASE", "config.json", "collectors.json",
                "scan.json", "router.json", "proactive-model.json", "judge.json", "digest.json", "asks.json", "dream.json",
                "mode-history.jsonl", "bench", "ideas", "mission_job", "missions", "mission_authority", "manifest.json",

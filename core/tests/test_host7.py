@@ -94,14 +94,22 @@ def test_setup_inventory_is_the_controls_host_answer_and_the_tick_inventory(tmp_
                                               model_routes=doc["model_routes"], adapters=doc["adapters"])
         print(json.dumps({{"reduced": reduced, "same": tick_inv == setup_inv,
                           "offered": {{r: sorted(v) for r, v in tick_inv.items()}},
-                          "plugin_loader": any(m.startswith("hermes_cli.plugins") for m in __import__("sys").modules)}}))
+                          "loader": sorted(m for m in __import__("sys").modules
+                                           if m.startswith(("hermes_cli.plugins", "hermes_cli.main")))}}))
     """, path=[REPO, AGENT]))
     assert out["reduced"] == {"adapters": [{"role": "tasks", "key": "hermes_kanban", "binding": "kanban_list",
                                             "features": ["read"], "location": ""}],
                               "tools": ["kanban_list"], "platforms": [], "model_routes": {}, "profile": "ruby"}
     assert out["same"] is True
     assert out["offered"] == {"tasks": ["hermes_kanban"], "model": [], "messages": []}
-    assert out["plugin_loader"] is False             # no plugin discovery / loader was imported
+    # Compare cold processes. Hermes itself may load the plugin API on import (#181568).
+    baseline = _json(_py(tmp_path, profile, """
+        import json, sys, tools.kanban_tools
+        from tools.registry import registry
+        assert registry.get_entry("kanban_list").check_fn()
+        print(json.dumps(sorted(m for m in sys.modules if m.startswith("hermes_cli.plugins"))))
+    """, path=[AGENT]))
+    assert set(out["loader"]) <= set(baseline)
 
 
 def test_kanban_toolset_off_in_hermes_offers_nothing(tmp_path):
@@ -185,8 +193,20 @@ def test_ghost_process_home_is_unverified_custom_root_is_hermes_default(tmp_path
             print(json.dumps(e.code))
     """
     assert _json(_py(tmp_path, ghost, probe, path=[REPO, AGENT])) == "profile_unverified"
+    assert not (ghost / "SOUL.md").exists() and not (ghost / "config.yaml").exists()
     # Hermes itself names a custom root's home "default" (profile_name_for_home, get_profile_dir agree).
     assert _json(_py(tmp_path, custom, probe, path=[REPO, AGENT])) == {"hermes_kanban": "default"}
+
+
+def test_profile_identity_alone_does_not_initialize_tools(tmp_path):
+    _, home = _root(tmp_path)
+    assert _json(_py(tmp_path, home, """
+        import json, os, sys
+        from pathlib import Path
+        from ruby import hermes_host
+        name = hermes_host.verify_profile(Path(os.environ["HERMES_HOME"]))
+        print(json.dumps([name, "tools.kanban_tools" in sys.modules]))
+    """, path=[REPO, AGENT])) == ["ruby", False]
 
 
 def test_nothing_saved_is_standalone_and_never_imports_hermes(tmp_path):

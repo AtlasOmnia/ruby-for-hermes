@@ -81,14 +81,14 @@ as `unsafe_path`).
 
 ## Controls contracts
 
-The wire contracts between Ruby and Ruby Controls live twice: in `core/docs/design/controls-contract-v*.md` and, as
-byte copies, in `controls/contract/`. Both sides pin each file's SHA-256 (`core/ruby/controls.py`,
-`core/ruby_controls_goals.py` and `controls/dashboard/plugin_api.py`). A contract change therefore touches both
-copies and every pin in the same pull request; a mismatch makes the Controls page refuse to save
-(`contract_mismatch`). Check the copies with:
+Keep the wire contracts in `controls/contract/` byte-identical to their counterparts in `core/docs/design/`.
+Update both copies and any applicable pins in the same pull request. The package compares only the texts listed in
+`controls/scripts/rc_package.py`’s `CONTRACT_PINS` with their SHA-256 constants in `controls/dashboard/plugin_api.py`
+(`contract_mismatch` on drift). Spaces shares the schema name `ruby-spaces/v1` and Controls checks Ruby code against
+`controls/dashboard/spaces_trust.json`, not a digest of `controls-spaces-v1.md`. Check all mirrored copies with:
 
 ```
-for f in core/docs/design/controls-contract-v*.md; do cmp "$f" "controls/contract/$(basename "$f")"; done
+(for f in controls/contract/*.md; do cmp "$f" "core/docs/design/$(basename "$f")" || exit 1; done)
 ```
 
 ## Pull requests

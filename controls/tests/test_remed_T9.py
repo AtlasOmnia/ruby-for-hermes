@@ -432,7 +432,7 @@ def test_commit_landing_on_another_worker_is_unsupported_topology(host, ruby_ws,
     pv = _preview(client, auth, s).json()
     it = _intent(client, auth).json()
     other = _second_worker()
-    monkeypatch.setattr(_plugin(), "_redeem", other._redeem)    # the commit reaches the other worker's memory
+    monkeypatch.setattr(_plugin(), "_take", other._take)    # both control and settings reach the other worker's intent store
     r = _commit(client, auth, pv, s)
     assert r.status_code == 409 and r.json()["code"] == "unsupported_topology"
     r = _control(client, auth, it)

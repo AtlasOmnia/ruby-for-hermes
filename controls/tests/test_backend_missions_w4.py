@@ -232,11 +232,12 @@ if step == "setup":
     C.setup(data, {"lanes": ["business"], "cleanup_consent": False}, revision=0, now=now - timedelta(minutes=10))
     C.set_enabled(data, enabled=True, modes=caps, revision=1, now=now - timedelta(minutes=9))
 elif step == "expired_hold":
-    assert phone.write_phone_hold(data, command="pause_1h", now=now - timedelta(hours=2),
+    assert phone.write_phone_hold(data, command="pause", now=now - timedelta(hours=2),
                                   expires_at=now - timedelta(hours=1), source={})
 elif step == "hold":
-    assert phone.write_phone_hold(data, command="pause_1h", now=now, expires_at=now + timedelta(hours=1), source={})
+    assert phone.write_phone_hold(data, command="pause", now=now, expires_at=now + timedelta(hours=1), source={})
 elif step == "stop":
+    assert phone.lift_phone_hold(data, now=now) == "lifted"
     phone.write_stop(data, command="stop", now=now, source={})
 print(json.dumps({"ok": True}))
 """
@@ -283,7 +284,6 @@ def test_real_adapter_expired_pause_reads_as_running_and_stop_resumes_off_then_o
     r = _intent(client, auth, "configure", {"revision": ms["revision"], "enabled": True,
                                             "capabilities": {**ms["capabilities"], "local_drafts": "off"}})
     assert r.json()["code"] == "missions_held"
-    (WS / "HOLD").unlink()
     real_ws("stop")                                       # a STOP after the consent: Ruby's gate is stopped
     ms = _state(client, auth)["missions"]
     assert (ms["gate"], ms["stop"], ms["held"]) == ("stopped", True, False), ms

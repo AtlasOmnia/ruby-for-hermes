@@ -15,7 +15,8 @@ BASE = "/api/plugins/ruby-controls"
 SHIP = {"plugin.yaml", "__init__.py", "README.md", "CHANGELOG.md", "LICENSE", "contract/controls-contract-v1.md",
         "contract/controls-contract-v2.md", "contract/controls-contract-v3.md", "contract/controls-contract-v4.md", "contract/controls-contract-v5.md",
         "contract/controls-contract-v5-ideas.md", "contract/controls-contract-v5-prep.md", "contract/controls-contract-v5-prep-offers.md", "contract/controls-contract-v5-conversations.md", "contract/controls-collectors-setup-v1.md", "contract/controls-contract-v5-dayplan-picks.md", "contract/controls-contract-v5-calendar.md", "dashboard/manifest.json", "dashboard/plugin_api.py", "desktop/plugin.js",
-        "dashboard/mission_trust.json", "contract/controls-work-channels-v1.md", "contract/controls-relay-v1.md"}
+        "dashboard/mission_trust.json", "dashboard/spaces_trust.json", "dashboard/spaces_mobile.js",
+        "contract/controls-spaces-v1.md", "contract/controls-work-channels-v1.md", "contract/controls-relay-v1.md"}
 # Documented public plugin surface (developer-guide/plugins/public-api.md: ``hermes_constants`` whole module).
 PUBLIC_HERMES = {"hermes_constants"}
 
@@ -50,7 +51,11 @@ def test_shipped_python_imports_only_documented_public_hermes_modules():
                                          ("POST", "/missions/commit"), ("POST", "/output-feedback"),
                                          ("GET", "/ticktick"), ("POST", "/ticktick"),
                                          ("GET", "/work-channels"), ("POST", "/work-channels"),
+                                         ("GET", "/conversation-memory"), ("POST", "/conversation-memory/preview"),
+                                         ("POST", "/conversation-memory/confirm"),
                                          ("GET", "/relay"), ("POST", "/relay"),
+                                         ("GET", "/spaces/status"), ("POST", "/spaces/request"),
+                                         ("GET", "/spaces/mobile"), ("GET", "/spaces/mobile.js"),
                                          ("GET", "/assignments"), ("POST", "/assignments")])
 @pytest.mark.parametrize("headers", [{}, {"X-Hermes-Session-Token": "forged"}, {"Authorization": "Bearer forged"}])
 def test_host_gate_refuses_every_route_without_valid_session(host, ruby_ws, method, path, headers):

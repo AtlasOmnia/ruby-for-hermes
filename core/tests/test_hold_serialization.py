@@ -100,8 +100,13 @@ def test_hold_order(w, writer, lift, writer_first, monkeypatch):
     replace_api = win_io if win_io.IS_WINDOWS else os
     real_unlink, real_replace = os.unlink, replace_api.replace
 
+    # A timed stop cannot replace the retained indefinite stop. Its STOP write
+    # still runs under the same lock, so contend there in the writer-first case.
+    retained_stop = lift == "restore" and writer == "stop_today"
+    target = w.data / phone.authority.STOP if retained_stop and writer_first else paths.hold_path(w.data)
+
     def race(path):
-        if path == paths.hold_path(w.data) and not seen:
+        if path == target and not seen:
             child.start()
             assert recv.poll(15)
             seen.append(recv.recv())
@@ -135,7 +140,7 @@ def test_hold_order(w, writer, lift, writer_first, monkeypatch):
         if writer in ("auto", "hold"):
             assert phone.read_hold(w.data) == "other"
         else:
-            assert phone.read_hold(w.data)["command"] == ("stop" if writer == "phone-stop" else writer)
+            assert phone.read_hold(w.data)["command"] == ("stop" if writer == "phone-stop" or retained_stop else writer)
     db = hr._ledger(w.data)
     try:
         assert hr._held_at(w.data, db, at(2.5))

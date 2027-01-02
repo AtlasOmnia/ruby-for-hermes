@@ -80,6 +80,64 @@ def test_assignments_trust_is_the_exact_import_closure():
 
 
 def test_other_trust_tables_match_core():
-    for name in ('PROVIDER_TRUST', 'HOST_TRUST', 'COMMUNITY_PREVIEW_TRUST', 'WATCH_TRUST'):
+    for name in ('PROVIDER_TRUST', 'HOST_TRUST', 'COMMUNITY_PREVIEW_TRUST', 'WATCH_TRUST', 'TICKTICK_TRUST'):
         check_bytes(table(name))
     check_bytes({table('_OUTPUT_ENTRY'): table('_OUTPUT_PIN')})
+
+
+def test_snapshot_children_cannot_load_unlisted_spaces_modules(tmp_path):
+    """Run the shipped entry points; make unlisted modules available on a fallback path."""
+    import json
+    probe = r"""
+import importlib, runpy, sys
+from pathlib import Path
+entry = Path(sys.argv.pop(1))
+root = Path(sys.argv.pop(1))
+ambient = Path(sys.argv.pop(1))
+sys.path.append(str(ambient))
+try:
+    runpy.run_path(str(entry), run_name='__main__')
+except SystemExit:
+    pass
+assert 'ruby' in sys.modules
+import ruby.spaces.service
+assert Path(ruby.spaces.service.__file__).resolve() == root / 'ruby/spaces/service.py'
+for part in ('worker', 'conversation', 'feeds', 'relevance'):
+    name = 'ruby.spaces.' + part
+    assert (ambient / 'ruby/spaces' / (part + '.py')).is_file()
+    try:
+        importlib.import_module(name)
+    except ModuleNotFoundError as exc:
+        assert exc.name == name
+    else:
+        raise AssertionError(name)
+print('isolated')
+"""
+    home = tmp_path / 'home'
+    home.mkdir()
+    for kind in ('notices', 'missions'):
+        root = tmp_path / kind
+        root.mkdir()
+        if kind == 'notices':
+            files = table('NOTICES_TRUST')
+            entry = root / table('NOTICES_DRIVER')
+            entry.write_text(table('NOTICES_DRIVER_SOURCE'), encoding='utf-8')
+            agent = tmp_path / 'host'
+            agent.mkdir()
+            (agent / 'hermes_constants.py').write_text("def get_hermes_home(): return ''\n", encoding='utf-8')
+            args = ['--home', str(home), '--agent', str(agent)]
+        else:
+            doc = json.loads((CONTROLS / 'dashboard/mission_trust.json').read_bytes())
+            files = doc['files']
+            entry = root / doc['entry']
+            args = ['--data-dir', str(home / 'workspace')]
+        for rel, digest in files.items():
+            body = (CORE / rel).read_bytes()
+            assert hashlib.sha256(body).hexdigest() == digest
+            target = root / rel
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(body)
+        result = subprocess.run([sys.executable, '-IB', '-c', probe, str(entry), str(root), str(CORE), *args],
+                                cwd=home, input='{"op":"unknown","payload":{}}', text=True,
+                                capture_output=True, timeout=30)
+        assert result.returncode == 0 and result.stdout.endswith('isolated\n'), result.stderr

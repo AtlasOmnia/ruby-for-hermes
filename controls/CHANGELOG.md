@@ -1,8 +1,24 @@
 # Changelog
 
+## Beta 16 source preview (0.16.0)
+
+- **Spaces:** a new place between **Goals & routines** and **Style**, shown once Spaces is turned on in Ruby. Ask in plain
+  words, start from a template or build a Space by hand. Review and confirm Space edits, manual entries and **News settings**.
+  In Tech News, one press saves or removes a local bookmark. One press of **Refresh** queues a request for up to an hour.
+  A separately run worker can fetch feeds and optional pictures from publishers even with daily updates and the morning brief off. [Guide](../docs/SPACES.md)
+- **Spaces in a browser:** a signed-in page laid out for small screens, for one account you approve in the terminal. If
+  access is refused, open forms are cleared. It refuses an address that names another profile. It covers Spaces only, not
+  the other settings, and hasn't been checked on a real phone. [Setup](../docs/SPACES-MOBILE.md)
+- **Setup → Conversation Memory:** see how full Ruby's chat is and choose its size and summary point, with a review before
+  saving. Opening the card does not change your size, but Hermes can load provider code to check model limits.
+  Routes `GET /conversation-memory`, `POST /conversation-memory/preview` and
+  `POST /conversation-memory/confirm`.
+- Routes `GET /spaces/status`, `POST /spaces/request`, `GET /spaces/mobile` and `GET /spaces/mobile.js`.
+- The backend's lists of trusted Ruby files match Ruby 0.26.0. Use with Ruby and feedback plugin 0.26.0.
+
 ## Beta 15.5 source preview (0.15.5)
 
-- Adds the `0.25` threshold preset to **Setup → Local GLiDE 9B triage tier** (`TriageModeCard`), removes unimplemented `"leads"` copy from `AutonomyModeCard`, and updates trusted Ruby file digests (`mission_trust.json` and `*_TRUST`) for Ruby 0.25.5 (critic-hardened autonomy, Hands v2, research caps, and upgrade safety). Use with Ruby and feedback plugin 0.25.5.
+- Adds the `0.25` threshold preset to **Setup → Local GLiDE 9B triage tier** (`TriageModeCard`), removes unimplemented `"leads"` copy from `AutonomyModeCard`, and updates trusted Ruby file digests (`mission_trust.json` and `*_TRUST`) for Ruby 0.25.5 (hardened autonomy, Hands v2, research caps, and upgrade safety). Use with Ruby and feedback plugin 0.25.5.
 
 ## Beta 15.4 source preview (0.15.4)
 

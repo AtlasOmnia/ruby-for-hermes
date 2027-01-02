@@ -1437,23 +1437,20 @@ def ui_pause(data: Path, now: datetime | None = None) -> bool:
     R6 (review R5 finding 3): also False while the pause carries ``keeps`` -- the stronger user HOLD it replaced
     (a phone stop / pause or a "Stop for today", recorded by ``controls.write_ui_hold``) -- and that HOLD's own expiry
     has not passed (no expiry = until the user resumes, which removes the HOLD file)."""
+    return _plain_ui_pause(data, now) is not None
+
+
+def _plain_ui_pause(data: Path, now: datetime | None) -> dict | None:
+    """Return the qualifying snapshot itself so safety history uses the same pause's start."""
     from . import phone
     try:
         h = phone.read_hold(Path(data))
+        if not (isinstance(h, dict) and h.get("by") == "ui" and h.get("command") in UI_PAUSE_COMMANDS):
+            return None
+        # Use the restoring tick's validator. Invalid is not the same as absent or expired.
+        return h if phone.kept_hold(h, now or _now()) is None else None
     except Exception:  # noqa: BLE001 — any doubt: not a plain UI pause
-        return False
-    if not (isinstance(h, dict) and h.get("by") == "ui" and h.get("command") in UI_PAUSE_COMMANDS):
-        return False
-    keeps = h.get("keeps")
-    if keeps is None:
-        return True
-    if not isinstance(keeps, dict):
-        return False                                   # malformed: not a plain pause
-    exp = keeps.get("expires_at")
-    if exp is None:
-        return False                                   # an indefinite stop is still in force
-    end = _aware(exp)
-    return end is not None and to_utc(now or _now()) >= to_utc(end)
+        return None
 
 
 def _aware(value) -> datetime | None:
@@ -1500,18 +1497,15 @@ def hold_blocks_core(data: Path, now: datetime | None = None, conn=None) -> bool
     after the start of a run of pauses, ``since``) or when it replaced a stronger user HOLD that is still in force
     (finding 3; see :func:`ui_pause`). These hold while that pause is on; when a pause with ``keeps`` runs out, the
     tick puts the kept HOLD back (``phone.expire_hold``); a pause without ``keeps`` simply ends."""
-    if not paths.hold_path(data).exists():
-        return False
-    if not ui_pause(data, now):
-        return True
     from . import phone
     try:
-        h = phone.read_hold(Path(data))
-    except Exception:  # noqa: BLE001
+        if not phone.hold_present(data):
+            return False
+    except OSError:
         return True
-    # R6 r2: a pause pressed over a pause keeps the first one's start (``since``), so an auto-stop during the first
-    # still holds the dream under the second
-    return not isinstance(h, dict) or _safety_stop_since(data, h.get("since") or h.get("set_at"), conn)
+    h = _plain_ui_pause(data, now)
+    # A pause over a pause keeps the first one's start, including any intervening safety stop.
+    return h is None or _safety_stop_since(data, h.get("since") or h.get("set_at"), conn)
 
 
 _NO_HOST = object()   # ``run`` was not told about a Hermes host (the plain cron entry), as opposed to ``None``

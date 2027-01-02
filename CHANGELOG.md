@@ -3,7 +3,54 @@
 All notable changes to Ruby for Hermes are listed here. Releases cover both components in this repository; each
 component also keeps its own version.
 
-## Beta 15.5 source preview — critic-hardened autonomy, Hands v2, research caps & upgrade safety
+## Beta 16 source preview — Spaces, Tech News and Conversation Memory
+
+Use Ruby and the feedback plugin 0.26.0 with Controls 0.16.0, both from the same source.
+[Update instructions](docs/USER-GUIDE.md#beta-16-changes).
+
+Nothing new starts by itself. Spaces, chat links, Tech News updates and the news worker's schedule are all off until you
+turn them on, and your chat's conversation size stays as it is.
+
+- **Spaces** ([guide](docs/SPACES.md)). Describe a small tracker in a sentence, such as subscriptions, clients or a packing
+  list, and fill it in. Use it in Ruby Controls, in the terminal or on a signed-in browser page. Review and confirm
+  Space edits and manual entries. You can undo the latest edit and share a layout without its entries. A Space can also show a
+  read-only list of your goals or research. Spaces uses no AI model.
+- **Tech News** ([guide](docs/SPACES.md#tech-news)). A Space with public technology headlines, bookmarks, AI-only coverage,
+  topics you choose, and an optional morning brief that stays in the Space. Review and confirm news settings.
+  Saving or removing a bookmark is local and takes one press. **Refresh** queues a request for up to an hour
+  in one press. A [worker](docs/NEWS-WORKER.md) you run or schedule can fetch feeds and optional pictures from publishers even
+  with daily updates and the morning brief off. Refresh turns neither on.
+- **Ask in chat.** `/spaces` drafts a layout. With extra setup, Ruby can answer a request in ordinary words with a
+  [link to your own signed-in page](docs/SPACES-MOBILE.md), where you check the change and confirm it. A change link works
+  once, for 15 minutes. Chat can't see or change what you saved.
+- **New commands:** `ruby_spaces.py links status`, `links set` and `links remove` manage the address for those links.
+- **Conversation Memory** ([guide](docs/USER-GUIDE.md#conversation-memory)). A card under **Setup** in Ruby Controls shows how
+  full Ruby's chat is and lets you choose how much of it Hermes keeps in view before summarizing the older part.
+- **Plugin trust:** Hermes can load provider code during setup, Conversation Memory checks and scheduled runs
+  with saved connections. A Kanban availability check can also load enabled plugins, even when Kanban is off.
+  [Review what you install in the Ruby profile](docs/PROVIDER-RUNTIME.md#which-plugins-can-run-during-setup).
+- **TickTick:** Ruby now reads more of the answer formats that TickTick's server sends
+  ([#50](https://github.com/AtlasOmnia/ruby-for-hermes/issues/50)).
+
+What to know before you use it:
+
+- **Chat links need one exact setup:** Hermes 1.1.2, one dashboard for the `ruby` profile alone, username and password
+  sign-in, and your own private HTTPS address. Nothing else has been checked.
+- **Keep the dashboard sign-in private.** It also gives access to Hermes pages and other Controls features.
+  Conversation Memory rejects browser sessions.
+- **Your host name becomes visible** to your chat service and your chat model once you turn links on.
+- **Not supported yet:** Spaces and chat links on Linux and Windows. The page hasn't been checked on a real phone, and there
+  is no phone version of Ruby Controls. The browser checks used Chromium on a Mac, not Safari on an iPhone.
+- **Windows practice preview:** Focused Windows tests passed. Installing, verifying and uninstalling Beta 16 on
+  Windows remain untested, including under a standard user account. See the [Windows guide](docs/WINDOWS.md).
+- **If you tried an earlier Spaces preview,** its chat address file is now refused when other accounts on the computer can
+  read it. Run `links status` for the reason. [How to fix it](docs/SPACES-MOBILE.md#an-address-from-an-earlier-preview)
+- **Going back to an older version is a manual job.** A backup also brings back old permissions, so clear them before
+  anything runs. [Steps](docs/SPACES-MOBILE.md#go-back)
+- Update Ruby and Ruby Controls together. Controls 0.15.5 doesn't know Ruby 0.26.0's files, and parts of it then report that
+  the versions don't match.
+
+## Beta 15.5 source preview — hardened autonomy, Hands v2, research caps & upgrade safety
 
 Use Ruby and the feedback plugin 0.25.5 with Controls 0.15.5.
 

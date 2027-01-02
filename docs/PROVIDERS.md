@@ -10,6 +10,10 @@ Ruby can use three optional providers. Each is chosen from what your Hermes prof
 
 Every role is optional and independent. Ruby works with any of them left unchosen.
 
+**Trust the plugins you install.** During setup and scheduled runs with saved choices, Hermes can load model providers.
+Checking Kanban availability can also run enabled plugins even if Kanban is off. This is
+[normal Hermes discovery](PROVIDER-RUNTIME.md#which-plugins-can-run-during-setup), not permission to use a connection.
+
 ## Inbox notifications through Hermes
 
 In **Ruby Controls → Setup → Connections**, find the row **Alert when a suggestion is waiting** (inbox notifications). Select **Change**, pick one connected platform's Hermes home channel, select **Review choice** and confirm it. No extra plugin, bot token or Hermes patch is required. If no option appears, check that the Ruby profile has a connected platform with a home channel. Ruby only lists destinations Hermes can resolve to one explicit channel. Threads, named destinations, relays and Bot Chat aren't offered. A home channel can be a group: anyone there may see that you received a notice.
@@ -38,7 +42,7 @@ For a parent assistant that already owns a trusted private conversation with the
   [HERMES-MODEL.md](HERMES-MODEL.md)) covers that exact route. Only `rubyctl providers permit` grants it, and only
   after you confirm the exact disclosure it showed (see [Model permission](#model-permission)). Controls shows the
   state and the command, and never grants it.
-- **Disconnecting always works.** It needs no connection to Hermes and changes nothing in Hermes. Disconnecting the
+- **Disconnecting does not require an available provider.** It removes Ruby’s choice, not the Hermes connection. Disconnecting the
   model also withdraws Ruby's model permission. Disconnecting a channel holds delivery until you
   [resume your usual messages](#inbox-notifications-through-hermes) or explicitly select another channel; it does not reactivate an older Telegram account. Disconnecting tasks holds older task settings off.
 
@@ -346,7 +350,7 @@ shows `other_route` until it is granted for the new endpoint.
 **Ruby's profile host (no `set_provider_host` needed).** Without an in-process host, the backend runs
 `ruby.hermes_host.setup_inventory(home)`, the same binding `rubyctl providers` and the scheduled tick use:
 
-- Its module-level import closure (17 files, `HOST_TRUST` in `plugin_api.py`) is pinned by SHA-256 and read from the
+- The Ruby files listed in `HOST_TRUST` in `plugin_api.py` are pinned by SHA-256 and read from the
   trusted checkout with the Missions rules. A drifted, CRLF or group-writable file is refused (`host: error`), and a
   Ruby without `ruby/hermes_host.py` has no host (`host: unavailable`).
 - It runs from a private snapshot, in a child process started with the dashboard's own interpreter (`-I -B`), a
@@ -354,9 +358,9 @@ shows `other_route` until it is granted for the new endpoint.
   `HERMES_DISABLE_LAZY_INSTALLS=1`) and the Hermes checkout that `hermes_constants` comes from on its path. The
   dashboard package itself still imports only `hermes_constants`.
 - Hermes verifies the profile (`hermes_cli.profiles`) and reports which reviewed tools its own registry gates expose
-  to it. Today that is Hermes Kanban (`kanban_list`), exposed when the profile's `config.yaml` has the `kanban`
-  toolset. The child's answer is accepted only in the exact expected shape and for this profile's own name; anything
-  else offers nothing. It enables, grants, selects and writes nothing in Ruby.
+  to it. Today that is Hermes Kanban (`kanban_list`), which must be a built-in in the `kanban`
+  toolset with a callable `check_fn` that passes. Ruby repeats this check before dispatch. The child's answer is accepted
+  only in the exact expected shape and for this profile's own name; anything else offers nothing. It enables, grants, selects and writes nothing in Ruby.
 - It runs on every read and again before every write, so the review is bound to what Hermes exposed then.
 
 **Status reads.** A status read creates no Ruby file: no settings file, and no consent lock. Hermes itself may write
@@ -385,8 +389,8 @@ must not claim them. Connections therefore shows the permission state and the ex
 ## Current limits
 
 - **Ruby Controls offers Hermes Kanban and the profile's main Hermes model.** No Hermes component calls
-  `set_provider_host`, so Connections uses Ruby's profile host. It offers Hermes Kanban (read only) when the
-  profile has the `kanban` toolset, and `hermes-cloud` ("treated as remote") for the profile's configured
+  `set_provider_host`, so Connections uses Ruby's profile host. It offers Hermes Kanban (read only) only when the
+  built-in tool passes the availability check above, and `hermes-cloud` ("treated as remote") for the profile's configured
   `model.provider` and endpoint. It offers no messaging route. When no host can answer, the card shows the
   command-line form above.
 - A base-URL override in the environment of the scheduled tick (`OPENAI_BASE_URL`, ...) is not visible to the

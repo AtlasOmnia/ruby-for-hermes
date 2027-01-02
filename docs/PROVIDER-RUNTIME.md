@@ -5,6 +5,18 @@ On `main`, the three saved provider choices (tasks, model and messages, saved in
 `ruby.tick.run` as described below. These runtime checks used synthetic,
 offline hosts. No live provider, account or gateway was used.
 
+## Which plugins can run during setup?
+
+Checking availability can run code even when you haven't selected a model. When Ruby asks Hermes which
+connections it can offer, Hermes can load model providers installed in the Ruby profile. Checking Kanban
+availability can also load enabled plugins to resolve platform settings, even if Kanban turns out to be off.
+The same applies to scheduled runs with saved Hermes choices. Conversation Memory reads Hermes model
+information, which can also load provider code.
+
+Only install plugins you trust in the Ruby profile. Plugin code runs with the process's permissions.
+Checking availability doesn't grant Ruby permission to use a connection. Ruby still checks the saved choice
+and the host's current permissions before a read. See [Hermes request #181568](https://github.com/NousResearch/hermes-agent/issues/181568).
+
 ## Entry point
 
 ### Scheduled: the `[ruby] Tick` cron job (host7)
@@ -21,7 +33,7 @@ What `build_host` supplies:
 
 | role | host capability |
 |---|---|
-| tasks | **Hermes Kanban** (`kanban_list`). It is offered only while the live `tools.registry.registry` holds the tool as a Hermes built-in in the `kanban` toolset and its own `check_fn` passes, i.e. the profile has the Kanban toolset on. Reads go through `registry.dispatch` with the reviewed mapping's fixed arguments, after the same check. The account is the verified profile name, and it is the only account accepted. |
+| tasks | **Hermes Kanban** (`kanban_list`). It is offered only while the live `tools.registry.registry` holds the tool as a Hermes built-in in the `kanban` toolset and its own `check_fn` is callable and passes. A missing, failing or false check hides the tool even if the toolset is configured. Reads go through `registry.dispatch` with the reviewed mapping's fixed arguments, after the same check. The account is the verified profile name, and it is the only account accepted. |
 | model | A reviewed route for this profile’s main Hermes model may appear in setup. To use it, the enabled `ruby_model` plugin must supply its own verified `ctx.llm`. See [Hermes model setup](HERMES-MODEL.md). |
 | messages | **none.** There is no reviewed Hermes send / membership bridge (see below). No platform is offered, and a choice saved earlier is refused (`unavailable`). |
 
@@ -68,7 +80,7 @@ off-hours fire or a HOLD makes no host call at all. Once configuration has loade
 | saved for the role | result |
 |---|---|
 | nothing | **Legacy, unchanged.** `collectors.json` task collectors, the `router.json` router, and the profile's Telegram / iMessage credentials. No host is needed, and a supplied host is not consulted. |
-| a choice that is available exactly as chosen | **Only the chosen provider runs** (see below). |
+| a choice that is available exactly as chosen | **Ruby uses only the chosen provider for that role.** Discovery can still load other plugins (see above). |
 | a choice that cannot be used now | **Refused.** The legacy provider never runs in its place, and no other option is picked. |
 
 Unreadable or unsafe `providers.json` holds the tick with `held` / `providers_invalid`.

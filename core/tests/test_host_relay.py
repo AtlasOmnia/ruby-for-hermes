@@ -768,7 +768,8 @@ def test_delayed_receipt_after_resume_and_expiry(w, minute):
     oid, ref = taken(w)
     def at(n):
         return T0 + timedelta(minutes=n)
-    assert controls.write_ui_hold(w.data, command="pause", now=at(2), expires_at=at(9))
+    # Both pauses end at four: the phone command must not shorten an existing pause.
+    assert controls.write_ui_hold(w.data, command="pause", now=at(2), expires_at=at(4))
     assert phone.write_phone_hold(w.data, command="pause", now=at(3), expires_at=at(4), source={})
     assert phone.expire_hold(w.data, at(4))
     assert controls.write_ui_hold(w.data, command="pause", now=at(6), expires_at=at(9))

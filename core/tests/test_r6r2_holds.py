@@ -116,6 +116,8 @@ def test_an_unreadable_kept_expiry_is_put_back_fail_closed(data_dir):
     doc["keeps"]["expires_at"] = "not a time"
     (data_dir / "HOLD").write_text(json.dumps(doc))
     assert phone.expire_hold(data_dir, AFTER_PAUSE) and _hold(data_dir)["command"] == "stop"
+    assert not phone.expire_hold(data_dir, AFTER_PAUSE + timedelta(days=2))
+    assert _hold(data_dir)["command"] == "stop"
 
 
 # ---------------------------------------------------------------- finding 8: an auto-stop, then a second pause

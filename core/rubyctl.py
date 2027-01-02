@@ -125,10 +125,34 @@ NOTICE_REQUEST_MAX = 4096
 NOTICE_VALUE_MAX = 256
 
 
+def _spaces_safe(data: Path) -> bool:
+    try:
+        (data / "spaces").lstat()
+    except FileNotFoundError:
+        return True
+    except OSError:
+        return False
+    import sqlite3
+    from ruby.spaces import storage
+    try:
+        storage.check_owned(data)
+    except (storage.Refused, OSError, sqlite3.Error):
+        return False
+    return True
+
+
+def _spaces_preflight(P: dict) -> bool:
+    if _spaces_safe(P["data"]):
+        return True
+    print("REFUSED: cannot verify ownership of workspace/spaces. Check Recovery before retrying.")
+    return False
+
+
 def state_names() -> tuple[str, ...]:
     """Every workspace entry uninstall archives: ruby.paths' names plus the mission and check monitor ones
     (deduplicated)."""
-    base = tuple(STATE_NAMES) + tuple(LEGACY_STATE_NAMES)
+    # A checked Spaces store must leave before HOLD; never infer ownership from its name.
+    base = ("spaces",) + tuple(STATE_NAMES) + tuple(LEGACY_STATE_NAMES)
     return base + tuple(n for n in MISSION_STATE_NAMES + MONITOR_STATE_NAMES if n not in base)
 
 
@@ -289,6 +313,7 @@ def sources() -> dict[str, Path]:
     out = {"ruby_tick.py": REPO / "ruby_tick.py", "ruby_digest.py": REPO / "ruby_digest.py",
            "ruby_dream.py": REPO / "ruby_dream.py",
            "ruby_context.py": REPO / "ruby_context.py",
+           "ruby_spaces.py": REPO / "ruby_spaces.py",
            "ruby_controls.py": REPO / "ruby_controls.py",  # Controls v0.1: the plugin's JSON entry
            "ruby_handling.py": REPO / "ruby_handling.py",  # tick focus: handling markers (Ruby's chat agent)
            "ruby_goals.py": REPO / "ruby_goals.py",  # Goals Slice 1: the chat agent's goal entry
@@ -906,7 +931,7 @@ def install(home: Path, dry: bool, shadow: bool = False, live: bool = False, act
     ``--live`` additionally starts in pilot at the week-1 ramp and implies ``--activate``)."""
     activate = activate or live
     P = paths(home)
-    if not _scheduler_safe(P):
+    if not _scheduler_safe(P) or not _spaces_preflight(P):
         return 2
     from ruby import ideas
     if (P["data"] / ideas.DIRNAME).exists():
@@ -1439,7 +1464,7 @@ def reschedule(home: Path, dry: bool) -> int:
 
 def upgrade(home: Path, dry: bool, force: bool) -> int:
     P = paths(home)
-    if not _scheduler_safe(P):
+    if not _scheduler_safe(P) or not _spaces_preflight(P):
         return 2
     S = spec()
     if not P["manifest"].exists():
@@ -1582,7 +1607,7 @@ class _UninstallSnapshot:
 
     def __init__(self, P):
         self.paths = P
-        self.nodes = {p: _uninstall_identity(p) for p in (P["profile"], P["data"], P["manifest"])}
+        self.nodes = {p: _uninstall_identity(p) for p in (P["profile"], P["data"], P["manifest"], P["data"] / "spaces")}
         self.raw = None
         self.manifest = None
         if self.nodes[P["manifest"]] is not None:
@@ -1609,8 +1634,9 @@ class _UninstallSnapshot:
 
 
 def uninstall(home: Path, dry: bool) -> int:
+    started = False
     P = paths(home)
-    if not _scheduler_safe(P):
+    if not _scheduler_safe(P) or not _spaces_preflight(P):
         return 2
     from ruby import ideas
     try:
@@ -1646,6 +1672,7 @@ def uninstall(home: Path, dry: bool) -> int:
         # Beta 5: every outstanding mission approval is revoked at Hands BEFORE anything is removed; the issuer ledger
         # is archived below, so a revocation that never reached Hands could not be retried afterwards.
         plan.check()
+        started = True  # Revocation and later steps may already have changed the profile.
         ok, line = revoke_mission_actions(P)
         print(line)
         if not ok:
@@ -1711,6 +1738,9 @@ def uninstall(home: Path, dry: bool) -> int:
             rc = _uninstall(P, dry, plan, post)
         return _finish_deferred(post, ideas.LOCK) if rc == 0 and post.get("ideas_dir") else rc
     except _UninstallDrift:
+        if started:
+            print("UNINSTALL INCOMPLETE: manifest or target changed; keep Ruby paused and inspect jobs, files and archive before retrying")
+            return 1
         print("REFUSED: unsafe or changed uninstall manifest or target tree; inspect before retrying")
         return 2
     except (ideas.IdeasError, OSError, AttributeError, RuntimeError, ValueError):
@@ -1829,7 +1859,12 @@ def _uninstall(P: dict, dry: bool, plan: _UninstallSnapshot, post: dict | None =
                 d.rmdir()
         if not any(P["package"].iterdir()):
             P["package"].rmdir()
+    spaces = P["data"] / "spaces"
+    if _uninstall_identity(spaces) != plan.nodes[spaces] or (spaces in state) != (plan.nodes[spaces] is not None):
+        raise _UninstallDrift
     for s in state:
+        if s.name == "HOLD" and os.path.lexists(spaces):
+            raise _UninstallDrift
         _archive_one(s, archive / s.name, post if s.name == ideas.DIRNAME else None, ideas.LOCK)
     jobs = ideas.snapshot(P["profile"])
     left = sorted(targets.intersection(jobs))
@@ -1872,6 +1907,11 @@ def _archive_one(src: Path, dst: Path, post: dict | None, lock_name: str) -> Non
     open), and for the Ideas directory, which uninstall archives while holding ``ideas/<lock>`` open (Windows cannot
     rename a directory with an open handle inside), the contents move now and the emptied directory plus its lock
     file are removed by :func:`_finish_deferred` right after the lock is released."""
+    if src.name == "spaces":
+        if not _spaces_safe(src.parent) or os.path.lexists(dst):
+            raise _UninstallDrift
+        os.rename(src, dst)  # no copy/delete fallback for this shared-workspace name
+        return
     if not _windows():
         shutil.move(str(src), str(dst))
         return
@@ -2969,6 +3009,7 @@ HOME_POLICY = {
     "hold": "exempt", "unhold": "exempt",
     "goals": "own", "notes": "own", "notices": "own", "channels": "own", "monitor": "own", "calendar": "own", "relay": "own", "practice": "own", "context": "own", "providers": "own", "imessage": "own",
     "apple": "own",
+    "checkins": "own", "research": "own", "adaptive-goals": "own", "autonomy": "own", "triage": "own",
     "facts": ("list", "show"), "mode": (None,), "level": (None,), "rhythm": (None, "status"),
     "dayplan": (None, "status", "show", "titles"), "firewall": ("status",), "dream": ("status", "run"),
     "lookups": (None, "status"), "suggestions": (None, "status"),
@@ -4498,11 +4539,15 @@ def main() -> int:
         return 0
     if a.cmd == "unhold":
         from ruby import hold_lock, phone
-        if P["data"].is_dir():
-            with hold_lock.locked(P["data"]):
-                if os.path.lexists(P["hold"]) and not phone._remove_hold(P["data"], None):
-                    print("REFUSED: HOLD changed")
-                    return 2
+        try:
+            if phone.workspace_present(P["data"]):
+                with hold_lock.locked(P["data"]):
+                    if phone.hold_present(P["data"]) and not phone._remove_hold(P["data"], None):
+                        print("REFUSED: HOLD changed")
+                        return 2
+        except Exception as exc:  # noqa: BLE001 — a fixed code only, never a path or a marker
+            print(f"FAILED: HOLD not lifted ({type(exc).__name__}). Check Ruby's workspace folder (including workspace/spaces), then run unhold again.")
+            return 1
         print("HOLD off")
         return 0
     return 1

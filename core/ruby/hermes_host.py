@@ -33,9 +33,9 @@ Both answer from the same reduced inventory, so a choice saved in setup resolves
 * **messages.** Not offered: Hermes has no reviewed send / membership bridge for ``channel_adapter.HostGateway``
   (docs/PROVIDER-RUNTIME.md, docs/CHANNEL-ADAPTERS.md).
 
-Setup and a tick without a saved model choice import only ``tools.registry``, the built-in ``tools.kanban_tools`` and
-``hermes_cli.config``: no tool discovery, no plugin loader, no toolset assembly. Nothing here selects, grants, writes
-Ruby settings or prints.
+Hermes may load profile providers while importing its built-in tools and enabled plugins when resolving
+platform toolsets. A lookup is not a grant. Ruby uses the host's own availability checks and does not
+select a provider or write Ruby settings here.
 """
 from __future__ import annotations
 
@@ -71,17 +71,33 @@ class ToolRefused(Exception):
     """Hermes refused or failed the reviewed read (the collector records only this class name)."""
 
 
-def _hermes():
-    """The installed Hermes modules this host uses, as the interpreter already resolves them."""
+def _profile_api():
+    """Resolve identity without bootstrapping tools or creating profile markers."""
     try:
         import hermes_constants
-        import tools.kanban_tools  # noqa: F401 -- the built-in module that registers kanban_* tools
         from hermes_cli import profiles
-        from tools.registry import registry
     except Exception:  # noqa: BLE001 -- standalone Ruby (no Hermes on this interpreter's path)
         raise HostUnavailable("hermes_unavailable") from None
     root = Path(hermes_constants.__file__).resolve().parent
-    for mod in (tools.kanban_tools, profiles):
+    if Path(profiles.__file__).resolve().parents[1] != root:
+        raise HostUnavailable("hermes_mixed")
+    return hermes_constants, profiles
+
+
+def _hermes():
+    hermes_constants, profiles = _profile_api()
+    # Importing built-ins can initialize SOUL.md. Never let that establish identity.
+    home = hermes_constants.get_hermes_home()
+    name = verify_profile(home)
+    try:
+        import tools.kanban_tools  # noqa: F401 -- registers the built-in Kanban tools
+        from tools.registry import registry
+    except Exception:  # noqa: BLE001
+        raise HostUnavailable("hermes_unavailable") from None
+    root = Path(hermes_constants.__file__).resolve().parent
+    if verify_profile(home) != name:
+        raise HostUnavailable("profile_unverified")
+    for mod in (tools.kanban_tools, tools.registry, profiles):
         if Path(mod.__file__).resolve().parents[1] != root:   # one Hermes install, not a shadowing copy
             raise HostUnavailable("hermes_mixed")
     return hermes_constants, profiles, registry
@@ -89,7 +105,7 @@ def _hermes():
 
 def verify_profile(home) -> str:
     """The Hermes profile name of ``home`` when Hermes verifies it as this process's live profile home."""
-    hc, profiles, _ = _hermes()
+    hc, profiles = _profile_api()
     try:
         home = Path(home)
         if not home.is_absolute():
@@ -124,7 +140,8 @@ def _exposed(registry, binding: str) -> bool:
         entry = registry.get_entry(binding)
         if reviewed is None or entry is None or entry.toolset != reviewed[1] or not registry.is_builtin(entry):
             return False
-        return entry.check_fn is None or bool(entry.check_fn())
+        check = entry.check_fn
+        return callable(check) and bool(check())
     except Exception:  # noqa: BLE001 -- a failing gate exposes nothing
         return False
 

@@ -14,23 +14,15 @@ Ruby hasn’t paid the bill. It’s telling you what needs attention. A new inst
 
 **Tried Ruby?** [Leave quick feedback](https://github.com/AtlasOmnia/ruby-for-hermes/issues/new?template=1-quick-feedback.yml). It takes about a minute, every field is optional, and good or bad both help.
 
-**Current version: Beta 15.5 source preview.** Use Ruby and feedback plugin 0.25.5 with Controls 0.15.5, all from [`main`](https://github.com/AtlasOmnia/ruby-for-hermes/archive/refs/heads/main.zip). The files under Releases are older and no longer get fixes. [What changed in each version](CHANGELOG.md)
+**Current version: Beta 16 source preview.** Use Ruby and feedback plugin 0.26.0 with Controls 0.16.0, all from [`main`](https://github.com/AtlasOmnia/ruby-for-hermes/archive/refs/heads/main.zip). The files under Releases are older and no longer get fixes. [What changed in each version](CHANGELOG.md)
 
-**New in Beta 15.5:** Critic-hardened reliability & safety release across the Beta 15 autonomy stack — wires real **Hands v2** protocol validation and honest `staged -> dispatched/executed/failed` action lifecycles with trusted approval & upgrade-safe SQLite migration (`autonomy_engine.py`, `autonomy_adapters.py`), fixes Hermes CLI `-q` flags and atomic local-day run/spend caps + full CSV secret scanning (`research_worker.py`), enforces `collectors.config.load()` planning firewall on overnight scans and real bill history/renewal filters (`dream.py`), delivers verified-channel `(channel, sender_id)`-bound chat commands through canonical `ruby.goals` (`chat_controls.py`, `ruby_feedback`), and hardens GLiDE 9B relative due/start times, restricted-item scrubbing & escalation, and Controls `0.25` threshold option (`glide_triage.py`, `plugin.js`). [What changed](CHANGELOG.md).
+**New in Beta 16:** three optional additions. Nothing starts until you turn it on. [How to update](docs/USER-GUIDE.md#beta-16-changes)
 
-**New in Beta 15.4:** Adds **3-tier context store eviction** ("room for what matters", closing #46 — `done`/`not_useful` items yield first, and high-priority `commitment`s can evict unprotected low-priority items from the busiest source without writing deletion tombstones) and **verified-channel preview → confirm chat commands** (`core/ruby/chat_controls.py`) for editing Ruby settings and goals directly from Telegram, iMessage, or the Nous iOS app. [What changed](CHANGELOG.md).
+- **[Spaces](docs/SPACES.md):** describe a small tracker in a sentence, such as subscriptions or a packing list, and fill it in. Review and confirm Space edits and manual entries before saving.
+- **[Tech News](docs/SPACES.md#tech-news):** review and confirm your news settings. Adding or removing a local bookmark takes one press. One press of **Refresh** queues a request for up to an hour. A separately run worker can then fetch feeds and optional pictures from publishers even with daily updates and the morning brief off.
+- **[Conversation Memory](docs/USER-GUIDE.md#conversation-memory):** see how full Ruby's chat is, and choose how much of it stays in view.
 
-**New in Beta 15.3:** Upgrades the opt-in **Local GLiDE 9B triage tier** (`glide_triage.py`, `judge_tick.py`) to **per-task selection**: scores each visible item individually with companion context and passes the winning `selected_ref` to the writer model when escalating (still off by default). [What changed](CHANGELOG.md).
-
-**New in Beta 15.2:** Opt-in **Local GLiDE 9B triage tier** (`controls/triage_mode.json`, `rubyctl triage`, and **Setup → Local GLiDE 9B triage tier** in Ruby Controls) — off by default. Scores visible check-in items locally (~230 ms on RTX 5070 Ti) and short-circuits quiet checks before calling your main/cloud model, with configurable threshold (default `0.20`) and `fail_open` safety fallback. [What changed](CHANGELOG.md).
-
-**New in Beta 15.1:** Wires the Beta 15 opt-in engines into Ruby's live runtime loop (`tick.py` and `dream.py`), adds inbound natural-language overload adaptation on replies (`feedback.py`), and adds live execution adapters (`autonomy_adapters.py`) for local drafts (never auto-sends), `ruby-hands` tasks/calendar dispatch with undo, and read-only browser legwork. Everything remains off by default. [What changed](CHANGELOG.md).
-
-**New in Beta 15:** Four opt-in autonomy settings — all off by default until you switch each one on in Ruby Controls (or via `rubyctl`): **Model-first check-ins** (stop sentence-stripping on personal items, configurable 320/600/800-char length, optional related second item), **Background research & deliverables** (read-only research worker with daily run/spend caps that writes cited `report.md` + `result.csv` directly), **Adaptive goals & living routines** (bounded temporary routine exceptions and lighter restart steps that automatically restore your base schedule), and **Scoped execution & opportunity discovery** (per-capability permission tiers with pre-action risk review, undo ledger, and background scanners for bill spikes, renewals, and price targets). Hard privacy, work-lane, secret, and no-auto-send boundaries always stay on in code. [What changed](CHANGELOG.md).
-
-**New in Beta 14.1:** The [context store](docs/CONTEXT.md#item-limit) can take more than 500 items if you raise its limit; the default is unchanged. [How to update](docs/USER-GUIDE.md#beta-141-changes).
-
-**New in Beta 14:** Goal help, in three optional parts that stay off until you turn each one on: a check when you add or edit a goal, one fact about a goal from your own numbers, and an offer of legwork that waits for your yes. Ruby starts nothing herself. [How it works](docs/USER-GUIDE.md#goals-and-routines) · [How to update](docs/USER-GUIDE.md#beta-14-changes).
+**Also optional:** [longer check-ins, background research, flexible goals, limited actions and a fast local filter](https://github.com/AtlasOmnia/ruby-for-hermes/wiki/Opt-In-Autonomy) from the Beta 15 versions, and [goal help](docs/USER-GUIDE.md#goals-and-routines) from Beta 14. Each has its own switch and starts off.
 
 <a name="new-in-beta-3"></a>
 
@@ -45,6 +37,8 @@ Ruby hasn’t paid the bill. It’s telling you what needs attention. A new inst
 | **Prepare for a deadline or meeting** | [Prep work](docs/MISSIONS.md) builds a checklist, comparison or meeting packet from material you choose. It can also write [short briefs](docs/BETA8.md) before your personal meetings. You read the result on Ruby’s computer. | Off until you turn it on |
 | **Compare quotes you already have** | You enter the quotes, your budget and the date you need it. Ruby adds up each total, asks for anything missing and lists what fits, cheapest first. [See an example](#compare-quotes) | Ruby Controls and one optional scheduled job. Nothing starts until you select **Start** |
 | **Keep goals and routines** | Track a goal and its steps, or schedule a [routine](docs/USER-GUIDE.md#goals-and-routines) such as a bill check. Routine results appear in Ruby Controls, not as messages. | Goals are on in a new install. You add routines yourself |
+| **Keep small trackers** | Say “Track subscriptions with name, monthly cost and renewal date” and [Spaces](docs/SPACES.md) lays it out as a table, board, chart or checklist. It only stores and shows things. It doesn't remind you or act. | Off. Turn it on in a terminal. Checked on macOS only |
+| **Show technology news** | [Tech News](docs/SPACES.md#tech-news) lists headlines from four public sites and points out the ones that match your topics. | Needs Spaces, and a [small worker](docs/NEWS-WORKER.md) that you run or schedule |
 | **Catch bills and deadlines** | Watches due dates in your task list, your calendar and a [bills file](docs/USER-GUIDE.md#keep-a-bills-file) you can keep yourself. It also sees new mail, and may mention a bill it spots there. An optional [deeper mail search](docs/USER-GUIDE.md#find-bills-youve-already-opened) looks for bills and renewals you’ve already opened or filed. | Connect any one of these, and a model. The deeper search is off by default and works only with Apple Mail (Mac) so far |
 | **Think ahead overnight** | Sorts what it learned that day and ranks tomorrow’s items. Optional overnight ideas list things you may want ready, and you [mark each one useful or not](docs/USER-GUIDE.md#review-rubys-overnight-ideas). Ruby doesn’t send these ideas. | Needs a model. Overnight ideas are a separate setup |
 | **Learn from your reactions** | [Rate a message](#rating-rubys-suggestions) with an emoji, a short reply or a button. You can also set [lasting corrections](docs/USER-GUIDE.md#corrections-ruby-keeps) from the terminal, such as nothing before 8 on weekdays. | Works on supported channels and in Ruby Controls |
@@ -141,9 +135,10 @@ Then reinstall Ruby Controls, which has no in-place upgrade, and restart the Her
 | **Schedule** | Choose active hours, your [time zone](docs/USER-GUIDE.md#change-rubys-time-zone) and how much Ruby speaks up. |
 | **Goals & routines** | Set a goal, [compare quotes](#compare-quotes), create a routine, review overnight ideas or prep work. |
 | **Style** | [Choose tone and detail](docs/USER-GUIDE.md#choose-tone-and-detail), and tell Ruby what to bring up or leave alone. |
-| **Setup** | Check what’s working and manage connections. |
+| **Spaces** | Make and fill in [small trackers](docs/SPACES.md). Shown only after you turn Spaces on. |
+| **Setup** | Check what’s working, manage connections and choose the [size of Ruby's chat](docs/USER-GUIDE.md#conversation-memory). |
 
-[See all five screens and examples](docs/USER-GUIDE.md#using-ruby-controls)
+[See the screens and examples](docs/USER-GUIDE.md#using-ruby-controls)
 
 ## Compare quotes
 
@@ -251,8 +246,8 @@ Disconnecting stops Ruby using that choice. It never goes back to an older one b
 
 | Computer | What you can use | What to know |
 | --- | --- | --- |
-| Windows 11 | **Practice preview.** See a sample brief and simulated Telegram replies in the demo, and install Ruby in practice mode. | Live messages, real accounts and the Controls page haven’t been checked on Windows yet. Reading Hermes conversations, the action simulator and the private Google brief don’t work there. |
-| Linux or Docker | Every option under [What can I connect?](#what-can-i-connect) that isn’t marked (Mac). Reading your Hermes conversations needs [Linux 6.2 or newer](docs/LINUX.md#conversation-scan-and-live-stores). | Mail access and live messages haven’t been tested on Linux. In the Hermes container, reading your conversations and look-up questions need [one extra setting each](docs/LINUX.md#prerequisites). |
+| Windows 11 | **Practice preview.** The demo shows a sample brief and simulated Telegram replies. The practice install steps have not been tested on Windows for Beta 16. | Spaces isn't supported on Windows yet. Live messages, real accounts and the Controls page haven’t been checked on Windows yet. Reading Hermes conversations, the action simulator and the private Google brief don’t work there. |
+| Linux or Docker | Every option under [What can I connect?](#what-can-i-connect) that isn’t marked (Mac). Reading your Hermes conversations needs [Linux 6.2 or newer](docs/LINUX.md#conversation-scan-and-live-stores). | Spaces isn't supported on Linux yet. Mail access and live messages haven’t been tested on Linux. In the Hermes container, reading your conversations and look-up questions need [one extra setting each](docs/LINUX.md#prerequisites). |
 | Mac | Everything in this README. | This is where Ruby gets the most use. See [what has been tested](#what-has-been-tested). |
 
 Apple Calendar, Reminders, Notes and Mail, travel times and iMessage need Ruby to run on a Mac. Everywhere else, use the other options under [What can I connect?](#what-can-i-connect)
@@ -270,6 +265,7 @@ Apple Calendar, Reminders, Notes and Mail, travel times and iMessage need Ruby t
 | `ruby-hands` profile | Todoist changes you accept, and Apple Reminders day changes if you allow them | Yes, installed separately (`rubyctl.py hands install`) |
 | `ruby-calendar` profile | Adding an accepted day plan to a separate Google calendar | Yes, optional [Controls or terminal setup](docs/CALENDAR.md), with complete owner-confirmed removal. Tested with a stand-in for Google, not a real account |
 | `ruby-prep` profile and two web providers | [Web lookups](docs/USER-GUIDE.md#connect-a-web-search-provider) | The profile, yes. You choose the providers in Hermes, and they may need a key. It also needs a local model |
+| Hermes 1.1.2, your own private HTTPS address and one dashboard just for Ruby | Only for [opening Spaces from a chat link](docs/SPACES-MOBILE.md) | No, you run these yourself |
 | Ruby Controls | The settings page in Hermes Desktop | Yes, [installed separately](controls/README.md#install--rollback) |
 
 [All dependencies](DEPENDENCIES.md)
@@ -277,8 +273,9 @@ Apple Calendar, Reminders, Notes and Mail, travel times and iMessage need Ruby t
 ## Privacy and permissions
 
 - **For a no-send trial, leave Telegram unconfigured and jobs paused.** Practice mode still reads the sources you connect, and its evening digest can post to a Telegram chat you set up.
-- **Data can leave your computer** when you chat with Ruby through a hosted model, or choose a Hermes model for check-ins, a messaging service, a hosted account, weather, travel estimates or web lookups. [Exactly what goes where](SECURITY.md#network-access)
+- **Data can leave your computer** when you chat with Ruby through a hosted model, or choose a Hermes model for check-ins, a messaging service, a hosted account, weather, travel estimates, web lookups or Tech News. [Exactly what goes where](SECURITY.md#network-access)
 - **Work items stay strict.** Their text goes only to an explicitly allowed private destination (existing iMessage is unchanged), and check-ins never send it to a Hermes model: they leave work items out and check the rest. When the morning, midday and wrap-up messages run with a Hermes model (only through the host relay), they leave work items out too. If you chat with Ruby, the chat model you set in Hermes does see its recent open messages, including work ones.
+- **Spaces stays on your computer** unless you open it in a browser through your own address. If you turn on [chat links](docs/SPACES-MOBILE.md#what-the-link-and-the-sign-in-give-away), your chat service and chat model see that address. Keep the dashboard sign-in to yourself: it also gives access to Hermes pages and other Controls features. Conversation Memory rejects browser sessions.
 - **You can stop Ruby at any time** with **Pause Ruby** on Home, or `stop` in its chat. [Stopping and rolling back](docs/RECOVERY.md)
 
 [Safety defaults](docs/USER-GUIDE.md#safe-by-default) · [Report a security issue](SECURITY.md#reporting-a-vulnerability)
@@ -287,7 +284,9 @@ Apple Calendar, Reminders, Notes and Mail, travel times and iMessage need Ruby t
 
 Ruby is a beta. Its tests run offline with invented data and a scripted model, mostly on macOS. They have also run on Linux and Windows, but not for every update. One maintainer runs Ruby on a Mac, with messages over iMessage.
 
-Quote comparisons were also run with invented quotes through Hermes’ own scheduler command on a Mac, Linux and Windows 11, in new and updated throwaway profiles. The page was checked in a browser on Mac and Linux, not inside Hermes Desktop.
+In Beta 12, quote comparisons were run with invented quotes through Hermes’ own scheduler command on a Mac, Linux and Windows 11, in new and updated throwaway profiles. The page was checked in a browser on Mac and Linux, not inside Hermes Desktop.
+
+Spaces was tested with invented data on a Mac. The browser checks used Chromium in a phone-sized window on a Mac, with a real Hermes username and password sign-in. No physical phone has been tested, including Safari on an iPhone. The Spaces page hasn't been checked on Linux or Windows. [What was checked](docs/SPACES-MOBILE.md#what-was-checked)
 
 The tests don’t cover real services: Telegram delivery, Todoist changes, home-channel alerts, Hermes Kanban, Almanac, web lookups, a signed-in TickTick account, a Hermes model from a live provider, the check monitor’s alert or the host relay. In a trial with a real local model and invented cases, Max often sent a message when silence was expected. That trial predates the current, calmer Max and hasn’t been repeated. [Testing limits](docs/USER-GUIDE.md#not-covered-by-this-betas-tests)
 

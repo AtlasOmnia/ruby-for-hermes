@@ -455,9 +455,16 @@ def test_setup_offers_the_profile_model_route_only_as_classified_and_legacy_stay
                           "loader": sorted(m for m in sys.modules if m.startswith(("hermes_cli.plugins", "hermes_cli.main")))}))
     """
     url = f"http://127.0.0.1:{w.endpoint.port}/v1"
+    # Hermes itself may initialize plugins while registering tools. No extra loader or CLI.
+    baseline = w.py("""
+        import json, sys, tools.kanban_tools
+        from tools.registry import registry
+        registry.get_entry("kanban_list").check_fn()
+        print(json.dumps(sorted(m for m in sys.modules if m.startswith("hermes_cli.plugins"))))
+    """)
     # privacy10 F1: a loopback custom endpoint is never "local" from its address alone.
     assert w.py(probe) == {"routes": {"custom": "cloud"}, "models": [["hermes-cloud", "custom", "cloud", url]],
-                           "loader": []}
+                           "loader": baseline}
     w.configure(model="gpt-oss:120b-cloud")                  # Ollama-style: served on localhost, computed remotely
     assert w.py(probe)["models"] == [["hermes-cloud", "custom", "cloud", url]]
     w.configure(provider="openrouter")                       # hosted provider can ignore model.base_url

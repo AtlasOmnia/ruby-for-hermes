@@ -1,4 +1,29 @@
-# Ruby Controls (plugin 0.15.5, Ruby for Hermes Beta 15.5 source preview)
+# Ruby Controls (plugin 0.16.0, Ruby for Hermes Beta 16 source preview)
+
+**Conversation Memory:** Open **Setup → Conversation Memory** in the Ruby profile on Hermes Desktop. This controls the working context for that profile, including Bot Chat. It does not change proactivity, saved memories, Spaces, or the model server. Opening the card does not opt you into a new size. Checking model limits can [load provider code](../docs/PROVIDER-RUNTIME.md#which-plugins-can-run-during-setup). Install the matching Ruby core and Controls builds together. Without the matching config helper the card stays hidden.
+
+- **Choose a size** shows supported presets. In thousands of 1,024 tokens, the window / summary point pairs are Light 32/24, Standard 64/48, Balanced 96/70, Extended 128/96 and Deep 192/144. Maximum uses the known ceiling with a 75% summary point. Duplicate or unsupported sizes are omitted. Most Hermes providers require at least 64,000 tokens; Light is only available on a compatible route such as LM Studio.
+- **Custom** takes whole tokens. The summary point must be at least 4,096 and at most 85% of the window. Output reservations and model policy can narrow that range. Hermes can summarize earlier. More context may use more memory or increase latency and cost; a listed limit is not a hardware test.
+- **Automatic** removes the three manual overrides (`model.context_length`, `compression.threshold`, `compression.threshold_tokens`) when Hermes can pick a safe size. **Restore recommended settings** proposes Automatic or a supported preset up to 96K. Check the before and after values. To return to your exact old custom choice, re-enter its two numbers. When the only evidence of capacity is an explicit size, Controls can remember that ceiling for the same model connection in its plugin settings. The server must still support it.
+- Changes require **Review change → Save this change**. Reviews expire after two minutes and cannot be reused. If an answer is lost, check current settings before retrying. A threshold-only change may require restarting the Ruby runtime; reopening Bot Chat alone may not reload it. This card never restarts Hermes. Managed settings, disabled compression, unsupported hosts and unknown limits can make it read-only.
+- The meter uses the last reported prompt size, not lifetime token usage. A configured denominator is labelled when the runtime limit is unknown. Compression counts can exist without dated history. Missing data, including unsupported Windows usage telemetry, is not zero. Only numerical metadata is returned, not chat text.
+
+**Spaces:** small trackers and Tech News, in their own place between **Goals & routines** and **Style**. The place appears
+only after you run `ruby_spaces.py enable` in a terminal. [Guide](../docs/SPACES.md)
+
+- Review Space and entry edits and Tech News settings, then confirm within two minutes in the same session.
+  A chat proposal can be opened by trusted Desktop or the approved signed-in browser. It never confirms an edit.
+- On both surfaces, `refresh`, `save` and `unsave` are single presses. Ruby checks access and the current feed version
+  without a review token. Bookmarks change locally. Refresh queues a request for up to an hour. A separately run
+  worker can fetch public feeds and optional pictures even with daily updates and the morning brief off. Refresh turns neither on.
+- Turning Spaces on, approving a browser account, connecting goals or research, and setting up chat links happen only in the
+  terminal. This page has no route for them.
+- There is also a signed-in browser page for Spaces, at `/api/plugins/ruby-controls/spaces/mobile`. It is not a phone
+  version of Ruby Controls, and hasn't been checked on a real phone. **A signed-in browser can reach other Ruby Controls
+  features and Hermes pages.** Conversation Memory rejects browser sessions. Spaces approval protects only Spaces.
+  [Setup and limits](../docs/SPACES-MOBILE.md)
+- Spaces opens in Hermes Desktop on the computer that runs Ruby. On a dashboard that requires sign-in, the shared session
+  token isn't accepted for Spaces, because it doesn't say who is asking.
 
 **TickTick:** [Connect the official server](../docs/TICKTICK.md) through Hermes, then use **Setup → Connections** to opt in to today’s unfinished tasks. Ruby does not edit them.
 
@@ -7,12 +32,14 @@
 Use the Ruby profile directly in Hermes with a dashboard session, a verified profile-owner Desktop ticket or the local dashboard session token. Hosted plugin isolation and API-token access do not support this panel. Use a matching Ruby core and Controls build. Approval does not schedule a worker or guarantee any phone or chat delivery.
 
 A Hermes unified plugin: a desktop settings page for the **Ruby** profile and an authenticated backend. The page has
-five places: **Home** (what Ruby is doing now, Pause and Resume, a temporary change), **Schedule** (everyday level,
+five places, plus **Spaces** if you turn it on: **Home** (what Ruby is doing now, Pause and Resume, a temporary change), **Schedule** (everyday level,
 hours, busier or calmer times), **Goals & routines** (Goals, Compare quotes, Routines, Prep work), **Style** (tone, check-in wording,
 follow-through, what Ruby should bring up) and **Setup** (health, Connections, limits and permissions). See
 [The page](#the-page). Settings are validated, saved and enforced by Ruby's own runtime
 (`ruby/controls.py`, `scripts/ruby_controls.py` and `scripts/ruby_controls_goals.py` in the Ruby profile). The wire
-contracts are in `contract/`; each is a byte copy of Ruby's text and both sides pin its SHA-256.
+contracts in `contract/` mirror Ruby's documentation. The package checks SHA-256 for the texts listed in
+`CONTRACT_PINS` in `scripts/rc_package.py`. Spaces uses the `ruby-spaces/v1` schema and checks Ruby files against
+`dashboard/spaces_trust.json`. The mirrored `controls-spaces-v1.md` is documentation, not a pinned text digest.
 
 **Development preview — Connections (provider choices).** On **Setup**, review task, model and private messaging
 options separately. A trusted Hermes host must supply the options for this profile. If it cannot, the page can still
@@ -25,10 +52,12 @@ Apple Calendar, Reminders and Apple Maps travel times. Detection does not start 
   `POST /commit`, `POST /control/intent`, `POST /control`, and for v5 `GET /v5/state`, `POST /goals/show`,
   `POST /goals/preview|commit`, `POST /steering/preview|commit`, `POST /ideas/preview|commit`, `GET /prep/state` and `POST /prep/review` (one press, no intent: whether an overnight idea was useful), `POST /prep/offers` (one press, no intent: the on/off choice for sending one idea a day, refused by Ruby below the usefulness bar), and for Missions
   (Beta 5) `GET /missions/state`, `POST /missions/intent`, `POST /missions/commit`, and for quote comparisons `GET /assignments`,
-  `POST /assignments` ([contract](../core/docs/design/assignments-v1.md)). Auth: the host's
+  `POST /assignments` ([contract](../core/docs/design/assignments-v1.md)), for Conversation Memory
+  `GET /conversation-memory` and `POST /conversation-memory/preview|confirm`, and for Spaces `GET /spaces/status`,
+  `POST /spaces/request`, `GET /spaces/mobile` and `GET /spaces/mobile.js` ([contract](contract/controls-spaces-v1.md)). Auth: the host's
   documented mandatory plugin-route gate (401 before the route runs); no private Hermes import. Scope: the host's
   per-request profile home must be `profiles/ruby`; writes go through Ruby's installed entry scripts.
-  Single-use 120 s intents bind each write to profile home, target, base revision and digest (or action).
+  Where used, single-use 120 s intents bind a reviewed write to profile home, target, base revision and digest (or action).
 * `desktop/plugin.js` — disk ESM plugin (route `/ruby-controls`, sidebar row, command palette entry).
 
 ## The page
@@ -43,7 +72,8 @@ own names, which the rest of this document and the command-line tools use.
 | **Schedule** | The everyday level as five cards (Quiet, Balanced, Active, Close, Max) with what the chosen level does, "When is Ruby on?", "Busier or calmer times", a picture of the week | support intensity, weekly hours, the intensity schedule |
 | **Goals & routines** | Sub-sections **Goals** (with **Compare quotes** below it), **Routines** and **Prep work** | Goals, assignments, Ideas, Missions |
 | **Style** | Tone, check-in wording, follow-through, "What Ruby should bring up" | follow-through preferences, Steering |
-| **Setup** | "Is everything working?", **Connections**, Almanac, "Limits that never change", "Permissions and sources (read-only)" | Activity, provider choices (Choices), the hard ceiling |
+| **Spaces** | Shown only when Spaces is on: your trackers and Tech News | Spaces (`ruby-spaces/v1`) |
+| **Setup** | "Is everything working?", **Conversation Memory**, **Connections**, Almanac, "Limits that never change", "Permissions and sources (read-only)" | Activity, provider choices (Choices), the hard ceiling |
 
 A place is offered only when Ruby supports it: Schedule needs a Ruby that describes v4, Goals and Routines need v5,
 Prep work needs the Missions routes, Connections needs the providers route. With a Ruby that describes only v1–v3,
@@ -62,7 +92,7 @@ How a change is saved depends on what it is. Ruby's backend, rules and limits ar
 * **Small additions apply in one press** (preview, then commit at once): a new goal, a new step, a step marked done,
   logged progress, a note, an edit to a goal's details, and pausing or resuming a routine. If Ruby's preview is
   refused, or is anything other than a plain acceptance, nothing is committed and the result is shown instead.
-* **Everything else asks first**, next to the control that started it, with Ruby's own preview words: marking a goal
+* **These changes ask first**, next to the control that started it, with Ruby's own preview words: marking a goal
   done or deleting it, turning on, editing or removing a routine, saving the "What Ruby should bring up" notes, every
   Prep work setting and action, and every Connections, Almanac and alert change.
 
@@ -288,8 +318,8 @@ serving the Ruby profile's plugin routes. Without a saved settings file Ruby beh
 remove `workspace/controls/settings.json` (Ruby returns to installed behaviour at its next tick), disable/remove the
 plugin, and use Ruby's `rubyctl.py` to return to the previous release.
 
-Controls needs a single dashboard process. Every change is reviewed first and saved second, and the save is only
-accepted by the same process that showed the review. If the dashboard runs more than one worker, or restarts between
+Controls needs a single dashboard process. For changes using dashboard-held review intents, only the process
+that showed the review can accept the save. If the dashboard runs more than one worker, or restarts between
 the two steps, the page says the review was made by a different dashboard process and changes nothing (the backend
 answers `unsupported_topology`); reload the page and review again. Stock Hermes runs the dashboard as one process, so
 a normal install needs no setting for this.
@@ -309,7 +339,7 @@ user's temp dir and loaded into memory before that private copy is removed. Inst
 
 * `python scripts\install_package.py --profile-home <HERMES_HOME>\profiles\ruby [--package <tar.gz>] [--dry-run]` —
   copies exactly `scripts/package_files.txt` byte for byte, refuses linked profile paths, an existing install and
-  contract texts that differ from their pins (for example a CRLF checkout: check out with LF).
+  contract texts listed in `CONTRACT_PINS` that differ from their pins (for example a CRLF checkout: check out with LF).
 * `python scripts\offline_check.py --profile-home <same>` — read-only, offline: package files, pins, enablement,
   scope, the child interpreter (`zoneinfo` / `tzdata`, `sqlite3`), Ruby's `describe` / `status` and v5 status.
 * `python scripts\run_windows_backend_tests.py <new-root>` — the isolated backend tests (`tests_windows/`, no host

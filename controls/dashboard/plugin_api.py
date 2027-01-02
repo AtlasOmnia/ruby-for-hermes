@@ -26,8 +26,8 @@ Ruby's write command runs, and a settings / control nonce is also bound to the c
 Nonces live in this process only. A multi-worker (or restarted) dashboard is an unsupported topology for writes: a
 nonce minted by another dashboard process is refused as ``unsupported_topology``, never shared or relaxed, and a
 forked child starts with an empty nonce store (it never redeems its parent's nonces). Request bodies are counted
-while they stream in (at most ``MAX_BODY`` bytes are ever buffered) and must be strict JSON: ``NaN``, ``Infinity``
-and numbers that overflow to infinity are ``bad_json``.
+while they stream in (at most ``MAX_BODY`` bytes are ever buffered, ``SPACES_BODY_MAX`` for Spaces) and must be strict
+JSON: ``NaN``, ``Infinity`` and numbers that overflow to infinity are ``bad_json``.
 
 No model-facing tool, hook or command is registered by this plugin.
 
@@ -49,10 +49,13 @@ Provider choices (Beta 6, ``/providers/*``): the task manager, model and private
 only disconnecting works. Ruby's service
 runs from a private snapshot of the pinned files (``PROVIDER_TRUST``) of the trusted checkout, with the same nonce
 scheme as Missions.
+
+Ruby Spaces (``ruby-spaces/v1``, ``/spaces/*``): the one place with a browser page. See the section at the end.
 """
 from __future__ import annotations
 
 import hashlib
+import hmac
 import json
 import math
 import os
@@ -67,13 +70,14 @@ import threading
 import time
 from datetime import datetime, timezone
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
 
 PLUGIN = "ruby-controls"
-VERSION = "0.15.5"
+VERSION = "0.16.0"
 TARGET_PROFILE = "ruby"
 CONTRACT_SHA256 = "7dba94251eb79c33b64de85c9c7dba54f56924c51529f4368aee613f52fe17e1"
 CONTRACT_V2_SHA256 = "6e9b545151059e375b4d131c5a5f4a2471de33e4deb633dc30fd58102920378c"
@@ -382,20 +386,22 @@ def _bounded_json_depth(doc, limit=64):
     return True
 
 
-async def _body(request: Request, *, strict=False):
-    """At most ``MAX_BODY`` bytes, counted as the body streams in (a larger declared length is refused unread)."""
+async def _body(request: Request, *, strict=False, limit=None):
+    """At most ``limit`` (default ``MAX_BODY``) bytes, counted as the body streams in (a larger declared length is
+    refused unread)."""
+    limit = MAX_BODY if limit is None else limit
     declared = (getattr(request, "headers", {}).get("content-length") or "").strip()
-    if declared.isascii() and declared.isdigit() and (len(declared) > len(str(MAX_BODY)) or int(declared) > MAX_BODY):
+    if declared.isascii() and declared.isdigit() and (len(declared) > len(str(limit)) or int(declared) > limit):
         return None, "too_large"
     raw = bytearray()
     if hasattr(request, "stream"):
         async for chunk in request.stream():
-            if len(chunk) > MAX_BODY - len(raw):
+            if len(chunk) > limit - len(raw):
                 return None, "too_large"
             raw += chunk
     else:   # Offline harness supplies an already materialized body; avoid a second, unbounded copy.
         raw = await request.body()
-        if len(raw) > MAX_BODY:
+        if len(raw) > limit:
             return None, "too_large"
     try:
         if strict:
@@ -684,8 +690,14 @@ async def control_intent(request: Request):
     contract, drift = await run_in_threadpool(_contract, scope["home"])
     if drift:
         return _fail(drift)
+    revision = None
+    if action == "resume":
+        observed = await run_in_threadpool(_ruby, scope["home"], "resume-intent")
+        revision = observed.get("revision")
+        if observed.get("ok") is not True or not isinstance(revision, str) or not re.fullmatch("[0-9a-f]{64}", revision):
+            return _fail("resume_failed")
     nonce = _mint({"kind": "control", "home": str(scope["home"]), "target": TARGET_PROFILE, "action": action,
-                   "hours": hours, "contract": contract})
+                   "hours": hours, "contract": contract, "resume_revision": revision})
     return {"ok": True, "intent": nonce, "expires_in_s": INTENT_TTL_S, "action": action}
 
 
@@ -705,12 +717,18 @@ async def control(request: Request):
     if not ok:
         return _fail("invalid:hours")
     contract, drift = await run_in_threadpool(_contract, scope["home"])
-    why = _redeem(doc.get("intent"), {"kind": "control", "home": str(scope["home"]), "target": TARGET_PROFILE,
-                                      "action": action, "hours": hours, "contract": contract})
+    record, why = _take(doc.get("intent"), {"kind": "control", "home": str(scope["home"]), "target": TARGET_PROFILE,
+                                           "action": action, "hours": hours, "contract": contract})
     if drift or why:   # the nonce is consumed either way
         return _fail(drift or why)
-    res = await run_in_threadpool(_ruby, scope["home"], "control",
-                                  {"action": action, **({"hours": hours} if action == "pause" else {})})
+    if action == "resume":
+        if not record or not record.get("resume_revision"):
+            return _fail("intent_invalid")
+        res = await run_in_threadpool(_ruby, scope["home"], "resume-checked",
+                                      {"revision": record["resume_revision"]})
+    else:
+        res = await run_in_threadpool(_ruby, scope["home"], "control",
+                                      {"action": action, **({"hours": hours} if action == "pause" else {})})
     if not res.get("ok"):
         return _fail(res.get("code", "ruby_unavailable"))
     return {k: v for k, v in res.items()}
@@ -1392,8 +1410,8 @@ async def ideas_commit(request: Request):
 # Missions. Nothing else here can give that consent:
 # * ``held``: a HOLD in force or an unreadable STOP refuses enabling (``missions_held``). Ruby's own ``gate`` decides
 #   when it reports one of ``MISSION_HELD_GATES``; the markers are read with Ruby's own rule as well (a well-formed
-#   user HOLD whose ``expires_at`` has passed no longer holds; anything unreadable holds), so an expired Pause never
-#   reads as paused and a HOLD Ruby's gate cannot see (Missions off) still refuses.
+#   user HOLD and any retained stop must both have expired; anything unreadable holds). This also covers a HOLD
+#   Ruby's gate cannot see (Missions off).
 # * While a STOP pauses Missions that are on (Ruby's ``gate`` is ``stopped``, or a STOP is on record and the adapter
 #   reports no gate), a save with Missions on is refused (``missions_stopped``): a mode change never resumes them. The
 #   user turns Missions off, saves, then turns them on and saves; that second review names the STOP on record.
@@ -1844,10 +1862,32 @@ def _marker(path: Path) -> tuple[str | None, object]:
     return hashlib.sha256(body).hexdigest(), doc
 
 
+def _hold_expired(doc, now: datetime) -> bool:
+    """Mirror authority.phone_hold_expired without importing workspace code into the host."""
+    if (not isinstance(doc, dict) or type(doc.get("v")) is not int or doc["v"] != 1
+            or doc.get("by") not in USER_HOLD_BY or doc.get("command") == "stop"):
+        return False
+    expires = _aware_ts(doc.get("expires_at"))
+    if expires is None or now < expires:
+        return False
+    if "keeps" not in doc:
+        return True
+    kept = doc["keeps"]
+    if (doc.get("by") != "ui" or doc.get("command") not in ("pause", "pause_1h")
+            or not isinstance(kept, dict) or set(kept) != {"by", "command", "set_at", "expires_at", "source"}
+            or (kept["by"], kept["command"]) not in (("phone", "stop"), ("phone", "stop_today"),
+                                                     ("phone", "pause"), ("ui", "stop_today"))
+            or (kept["command"] == "stop" and kept["expires_at"] is not None)
+            or _aware_ts(kept["set_at"]) is None or not isinstance(kept["source"], dict)):
+        return False
+    inner = _aware_ts(kept["expires_at"])
+    return inner is not None and now >= inner
+
+
 def _markers(home: Path, now: datetime | None = None) -> dict:
     """Ruby's STOP and HOLD markers, read with Ruby's own rule (``controls._held`` / ``authority.hold_state``):
     ``stop`` = a STOP marker is on record; ``hold`` = a HOLD marker or an unreadable STOP is on record; ``held`` = it
-    holds: a HOLD that is not a well-formed user HOLD past its ``expires_at``, or a STOP that is present but not a
+    holds: a HOLD not proven expired (including its retained record), or a STOP that is present but not a
     well-formed ``{v: 1, stop_id, at}`` (fail closed). ``fp`` = the fingerprints bound into an enabling intent."""
     now = now or datetime.now(timezone.utc)
     ws = home / "workspace"
@@ -1855,9 +1895,7 @@ def _markers(home: Path, now: datetime | None = None) -> dict:
     stop_fp, stop = _marker(ws / "STOP")
     held = bad_stop = False
     if hold_fp is not None:
-        expires = _aware_ts(hold.get("expires_at")) if isinstance(hold, dict) and hold.get("v") == 1 \
-            and hold.get("by") in USER_HOLD_BY else None
-        held = expires is None or now < expires
+        held = not _hold_expired(hold, now)
     if stop_fp is not None:
         sid = stop.get("stop_id") if isinstance(stop, dict) and stop.get("v") == 1 else None
         bad_stop = not (isinstance(sid, str) and len(sid) == 17 and sid[0] == "s"
@@ -2198,7 +2236,7 @@ def _caller(request) -> str | None:
             return None
         parts = ["session", *authority, user]
     else:
-        # Only directly mounted brief and TickTick routes, after the mandatory loopback gate. This gate accepts either
+        # Only the directly mounted routes named here, after the mandatory loopback gate. This gate accepts either
         # credential, so with more than one candidate we cannot tell which the host actually verified.
         scope = getattr(request, "scope", {})
         app_state = getattr(scope.get("app"), "state", None)
@@ -2212,7 +2250,10 @@ def _caller(request) -> str | None:
                     ("GET", research_mode_state), ("POST", research_mode_change),
                     ("GET", adaptive_goals_state), ("POST", adaptive_goals_change),
                     ("GET", autonomy_mode_state), ("POST", autonomy_mode_change),
-                    ("GET", triage_mode_state), ("POST", triage_mode_change))
+                    ("GET", conversation_memory_state), ("POST", conversation_memory_preview),
+                    ("POST", conversation_memory_confirm),
+                    ("GET", triage_mode_state), ("POST", triage_mode_change),
+                    ("GET", spaces_status), ("POST", spaces_request))
                 or not scope.get("path", "").startswith(f"/api/plugins/{PLUGIN}/")):
             return None
         tokens = request.headers.getlist("x-hermes-session-token")
@@ -2435,7 +2476,7 @@ PROVIDER_ENDPOINT_MAX = 300
 # Ruby's provider_setup service and its whole static import closure (model_binding for the model permission check).
 # Regenerate after any change to one of these files in Ruby core: sha256 of each file, exactly as committed (LF).
 PROVIDER_TRUST = {
-    "ruby/__init__.py": "d267ee32ec4a2756b768315ad80076b3c462a030449a58282acb248da744eef0",
+    "ruby/__init__.py": "2574dcbffd304117291e5e9889e78d25c2315b109a3c56cde886b8a96cd32537",
     "ruby/almanac_setup.py": "d23d4d086eb0404db790f1c8b68032e042d461548f145f8082453583fabe32c0",
     "ruby/collectors/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
     "ruby/collectors/almanac.py": "95b1191399f86fc3cdd3a3eab4480ea24b3bf5183986eb53e97cbe2a4ffe9308",
@@ -2460,7 +2501,7 @@ PROVIDER_TRUST = {
     "ruby/native_offers.py": "8d653e880c7d9de7c6f2b6c2e09c91c0aaeb0b98404d35f990638790ce581466",
     "ruby/notes_setup.py": "07281548d80fe52aec98d59068e4dcde5754388b83ffcc0142d7293033b36c50",
     "ruby/outbound_http.py": "b1952013155d4efcabb6a0befb0c321cd41b4a0c1c8e56990e32840e1debd989",
-    "ruby/paths.py": "69b577e85cf3fd3726f2ffbba73ee76ec3d1259cd62eca6eeb1c10145eefc63c",
+    "ruby/paths.py": "8a29bca7bea313fa85f0a455d00da8b240b0bff6ad9c8bdef08326bd0b155c25",
     "ruby/planning_firewall.py": "73504bc865d2be98416bec2d03f969cb41e812dabfe9080c2c4bc3ab40fc50f3",
     "ruby/provider_choices.py": "905d54282535271870297b19b9bdef5aea5853ff0037bf42f525a9a59480057c",
     "ruby/provider_setup.py": "28dc6e8e0d558e21263c542f98e61d31c082cf5d00e8092fc8f9cc4aedd42c5e",
@@ -2775,11 +2816,11 @@ HOST_ENTRY = "ruby/hermes_host.py"
 # The module-level import closure of ``ruby.hermes_host`` at the reviewed core (sha256 of each file, LF). Regenerate
 # with every Ruby core change to one of these files, together with ``PROVIDER_TRUST``.
 HOST_TRUST = {
-    "ruby/__init__.py": "d267ee32ec4a2756b768315ad80076b3c462a030449a58282acb248da744eef0",
+    "ruby/__init__.py": "2574dcbffd304117291e5e9889e78d25c2315b109a3c56cde886b8a96cd32537",
     "ruby/collectors/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
     "ruby/collectors/base.py": "d42bba4ed4b08767e875214a4468fd1af7169d89af96f8e56ff6b46620ce3ce7",
     "ruby/collectors/config.py": "9d28f896befbc6ee5cf43449a777e3e293905c82d9bd89ea04a53d26ced3ea46",
-    "ruby/hermes_host.py": "d144508c092eaa6ccecd4e89e73786ab05eef5511d90bf8f2069c42d3570a88c",
+    "ruby/hermes_host.py": "b62a458e64a173da797cda194e6f9f96d0aabe3fd4bfc65c3a5c6485236b4c90",
     "ruby/hermes_model.py": "7e517da5994542ef75ccd573f69da0cc499486a81afe09cabbb4f1540da67a03",
     "ruby/hold_lock.py": "45141aa152dcd3fea923b7e40f81a6040e1e8d9b63ddc5c5245bc13691efd206",
     "ruby/host_relay.py": "233344f693c6c2c46fe7f28694c934d888e361aaf404c919c4468660f5f2e343",
@@ -2788,7 +2829,7 @@ HOST_TRUST = {
     "ruby/missions/permissions.py": "2125b8502e7f63362d1d76275147aa36c7a90de791490fed7a559719a90a3432",
     "ruby/model_binding.py": "2715c8082433a5a6f86f02d8d85224f382dd572ae71369b2dccfe250dd8a6bc2",
     "ruby/native_offers.py": "8d653e880c7d9de7c6f2b6c2e09c91c0aaeb0b98404d35f990638790ce581466",
-    "ruby/paths.py": "69b577e85cf3fd3726f2ffbba73ee76ec3d1259cd62eca6eeb1c10145eefc63c",
+    "ruby/paths.py": "8a29bca7bea313fa85f0a455d00da8b240b0bff6ad9c8bdef08326bd0b155c25",
     "ruby/planning_dates.py": "2155c0f9d7dd2ed3d0051621c2e3cd36f55cb4bffc2f71d64a4c4e7113e66e1c",
     "ruby/planning_firewall.py": "73504bc865d2be98416bec2d03f969cb41e812dabfe9080c2c4bc3ab40fc50f3",
     "ruby/provider_choices.py": "905d54282535271870297b19b9bdef5aea5853ff0037bf42f525a9a59480057c",
@@ -3416,14 +3457,25 @@ NOTICES_TRUST: dict[str, str] = {
     "ruby/chat_controls.py": "bcfda7bf1ca858aed941bcedf8f2f9e5735ae6f5b23ab7c684c75e1afa9f013a",
     "ruby/checkin_mode.py": "3770d6a06c46b42b2d57eef6bdc6bed6788a4bed46c6ca043337c27df135486d",
     "ruby/glide_triage.py": "112548c0febd10c6db1339ddf1877cf2703dd2ca7a4451f951247b5334ccdccd",
+    "ruby/goal_help.py": "2eb4b8e3082185c62eeddc4e06bfd9ae095944ac35c972b4333cb2dbb5356826",
+    "ruby/goal_offers.py": "dff752f3df173f03af5b120fb1bff724a96689798fff51cdbba717e303aa1285",
     "ruby/research_mode.py": "04c59e3a8378b76fd7c4d5337b584dcbf98a33eceaf56e7914cb386f33080907",
     "ruby/research_worker.py": "6126507b1e7b79e064174ca6f8092584a8da385ae64c7bcd09fb47c665f0555c",
+    "ruby/spaces/__init__.py": "0c7eeaa3472670d33c684542c782a371547b7bcacfe1d4393a6137b6af587b4a",
+    "ruby/spaces/contract.py": "880f26fbeb307434258a30eff16a44431fddd98de620ae8414493a758b502b3e",
+    "ruby/spaces/handoff.py": "7179f8ddb11cab2ab8ecec76b9ca8587c8804b3ff193d62d93876c68d248959d",
+    "ruby/spaces/news.py": "2a1c21285e74f0818d496f11a6676ac3ef4b42e362b32647bf56c504e4e6709b",
+    "ruby/spaces/schema.py": "f341139b29110c5531491968b83759b05abced2861ea1c9a1b54c0e41d4724b4",
+    "ruby/spaces/policy.py": "262f06cd9d94928aca8d26d45902c607e3966e609638e1bf2a7e6f8b84ea6388",
+    "ruby/spaces/refresh.py": "a6c019891a6fe6b0a8d7731009b9becc3c03a72ad56435bef7a6d637e90680ea",
+    "ruby/spaces/service.py": "96a174248763eb9c0d476cca78b4203bb3bdbe1850e8ac5e266a590f35f6bf4e",
+    "ruby/spaces/storage.py": "718db2b359441773ea7cc88a53ea3c40be807ecb58e01f0cc7eac54937af7892",
     "ruby/triage_mode.py": "996f7a98ede63094350a2156652787d5039e24e2888c35c9bcd5fbf714fb70f5",
     "ruby/deadline_evidence.py": "f2b88201b0a6c85b1559aec7bb1fef6d16fed3af8c7cfb0186f6a7832e784ce4",
     "ruby/schedule_evidence.py": "2139e2a49b6b41ddd5b18c5e12063f4a8141bbd746457ac168da80406307371b",
     "ruby/am_dates.py": "54fa05b47600196d564fcd3dcc884c7abe49dc3382772fdc20255a8afb3d6247",
     "ruby/am_reconcile.py": "d7d8dfae5ac83f9a746fc6e91bafc71a213fc11532413aa38265d80ea726d26a",
-    "ruby/__init__.py": "d267ee32ec4a2756b768315ad80076b3c462a030449a58282acb248da744eef0",
+    "ruby/__init__.py": "2574dcbffd304117291e5e9889e78d25c2315b109a3c56cde886b8a96cd32537",
     "ruby/acting.py": "f8cda8d78c7cac7a350c4a1c57fbe4cb563d52fb391413a3e216ed3e7cdc3fb6",
     "ruby/actions.py": "4916310c84cad1c62d49f6b2f07580b8a5626f3051600058e834ad3237e5e2c4",
     "ruby/asks.py": "16f25ca535fa17d221a05f427ea0722f8734868bf96204eb5cd1d81cdabcd775",
@@ -3454,7 +3506,7 @@ NOTICES_TRUST: dict[str, str] = {
     "ruby/collectors/travel.py": "1358c633b3b07701b1be0a47fe111135d31e85d02e63c2e17346f741ba46926d",
     "ruby/collectors/weather.py": "1c93a801f0ecf5348ce164c6f0350d433067e39bc9d167198c609868b6c1937d",
     "ruby/commitments.py": "08019bebf6272571685f9c7d852da8ed0fef5092186e81b49feb0fd04b68b95c",
-    "ruby/controls.py": "53ae5b011749b7c27802c7f7c8b319489f4a745222f9d17543e706bb45f446d4",
+    "ruby/controls.py": "bc9923bfa651c7036e60fee45fd3ca6cbad57e6341f3fafee03bcad37aeb5da6",
     "ruby/cooldown.py": "16b381d6b07d80e4086022ac7fc4a84fe9dd70256e1135dc38a02263caf35109",
     "ruby/dayplan/__init__.py": "4f1cc96671541e42ffe29e71079261f97fd0062b8a57ccd4318df4e998c323a2",
     "ruby/dayplan/cadence.py": "59d2c8665b050f6cdc588ae4f9047de68d0b3bea4bb114e3127f031b34c4d16d",
@@ -3465,7 +3517,7 @@ NOTICES_TRUST: dict[str, str] = {
     "ruby/dayplan/replies.py": "a06c96b8f47a11e42967efdc934ed755ddbcfddc741585f4ac105efc2721c192",
     "ruby/dayplan/schema.py": "22c100387e1c00ec904b1f3f16eae9b708b0314fdcc46a8b759b7c1867b3223b",
     "ruby/digest.py": "2f354ba86da6b6c653f1bd2b3b0bbae7413daf5c26751b20441bc4ceafd94ff6",
-    "ruby/dream.py": "19510cf80c48e5ac741fd3799519530b0d10e2cd6df129ef6c18854f59d1fd82",
+    "ruby/dream.py": "41c0d76940d3582ceacd65861fe76c4aa789282bd95c77f3e26a7699ac45bfb9",
     "ruby/extract.py": "9c87d90146ecaf75748eb5b598f269aa709a9911c1487c1ea79be088d007b343",
     "ruby/findings.py": "75f1e590e2ddb6208490a30c7d53734b9aac19e90ceb32ecb686930b4d6c6fca",
     "ruby/followups.py": "30ecc1349e6d7fca8bb655fe4594cb6e6c25e0272515d422eb0a7c422c32e971",
@@ -3475,12 +3527,12 @@ NOTICES_TRUST: dict[str, str] = {
     "ruby/gpulease.py": "7eac6023c5b2fca63902324227e0302ad4e20f2e5d46fd788bd7a015f70ff1eb",
     "ruby/handling.py": "61d73f0adfcfab0604c0250755e4b57f6374ba818c24c16d2e71ced0dbb3f6f5",
     "ruby/hands/__init__.py": "768a98ab973ba6d09bc1b2d57bf19c1ae943261259d67242df05168c9880ea81",
-    "ruby/hands/authority.py": "a815e9da753df21947f47ff1145a1fd8c627a1acd4fa557a1008a24c6e21973b",
+    "ruby/hands/authority.py": "e343d55dcf24e59fed3fab34f9fd08947a9d89629fdbae58f1c9a3eb831ae083",
     "ruby/hands/mission_guard.py": "bfa9bd5c239dfaed9ad3c880d6da444c1858a2e620d296f27629c3bbbbb8af33",
     "ruby/hands/protocol.py": "83335b34f8abc5e2a01daae7bc53d43be6b5078b550ee83f1c3eec4bf6802dd3",
     "ruby/hands/queue.py": "6dfaf35424808a4ecda4a89abf4e263e04abf8dfec4d8ad23c9f360fd1b81a43",
     "ruby/hands/winacl.py": "e370327f8426b9a9611801334b8787509329a81216580d2504263bc1f96d266f",
-    "ruby/hermes_host.py": "d144508c092eaa6ccecd4e89e73786ab05eef5511d90bf8f2069c42d3570a88c",
+    "ruby/hermes_host.py": "b62a458e64a173da797cda194e6f9f96d0aabe3fd4bfc65c3a5c6485236b4c90",
     "ruby/hermes_model.py": "7e517da5994542ef75ccd573f69da0cc499486a81afe09cabbb4f1540da67a03",
     "ruby/hold_lock.py": "45141aa152dcd3fea923b7e40f81a6040e1e8d9b63ddc5c5245bc13691efd206",
     "ruby/host_relay.py": "233344f693c6c2c46fe7f28694c934d888e361aaf404c919c4468660f5f2e343",
@@ -3519,9 +3571,10 @@ NOTICES_TRUST: dict[str, str] = {
     "ruby/outage.py": "3edb36399443d41429b91013990292553fd42ff5490f089cdbb68996b57761e5",
     "ruby/outbound_http.py": "b1952013155d4efcabb6a0befb0c321cd41b4a0c1c8e56990e32840e1debd989",
     "ruby/outcomes.py": "78677ac58cef4708ecca6bd4cb68e0138fbc0a2e5718a5015e42036c4844afda",
-    "ruby/paths.py": "69b577e85cf3fd3726f2ffbba73ee76ec3d1259cd62eca6eeb1c10145eefc63c",
+    "ruby/paths.py": "8a29bca7bea313fa85f0a455d00da8b240b0bff6ad9c8bdef08326bd0b155c25",
     "ruby/patterns.py": "6dc47abf70fb0464da5eabd19fc078cbd0169dcf9e675cdcf0a6b7829a6e4c4e",
-    "ruby/phone.py": "2fec5b9e4c4ecbfecb23470da051605f64c3967237b7ec1a3450a119afa9a5b9",
+    "ruby/phone.py": "fb4e1a6a08767f19fc2b2e5a53fa33c4a7f62df41a8bcac34fc643a48a8b33ab",
+    "ruby/review_epoch.py": "842fe967256840808a56f452b8b19da689f049eaf86402c1a78695817e76dd58",
     "ruby/planning_boundary.py": "64ea20bbedf9b09ec38527f72189bf06f1fbc377fde7f5d91815142b2d9599b5",
     "ruby/planning_dates.py": "2155c0f9d7dd2ed3d0051621c2e3cd36f55cb4bffc2f71d64a4c4e7113e66e1c",
     "ruby/planning_drafts.py": "c5be52c00395cc93de4d2a447d3a68569827af7c298a4392c1e0b1c6fd9a06af",
@@ -3556,7 +3609,7 @@ NOTICES_TRUST: dict[str, str] = {
     "ruby/support_budget.py": "8d4931b0c66d64f42293e195dfe009561d3e9f8285fc7b17c8e430863ac0fb68",
     "ruby/task_sources.py": "eb361afe7f3df374d154d1dd30b0a77636cd77957aa047d2ca279d3eff50efb4",
     "ruby/threads.py": "8ddaac092825be6651fc09c2d953066532ca08ae49c4340ab5d70af4341f2411",
-    "ruby/tick.py": "183b9e8c10e97b21360d73aec99ce71db063b4b82d99341f3384b2e88bc55e9d",
+    "ruby/tick.py": "102164bef87bd220582f24cb16ca28ba4a340a333e26cfe5fbcef5f70d17ce61",
     "ruby/validate.py": "919d10e98020b10c32d4a7dbc6b6da5a97e3023dc1ed89d61ffd08c08aa0f774",
     "ruby/verbatim.py": "939655dd4f849b51647a97cf22a8bf3c52936b6ace04c6746df9caf510f089d6",
     "ruby/wake.py": "170a1ecd5a3dcb67b7b207377444598d6c05819cf82da184f0bbebb0b4a5b805",
@@ -3950,7 +4003,7 @@ async def output_feedback(request: Request):
 
 # Offline developer preview. Independent snapshots: never load the other engine.
 PERSONAL_PREVIEW_TRUST = {
-    "ruby/__init__.py": "d267ee32ec4a2756b768315ad80076b3c462a030449a58282acb248da744eef0",
+    "ruby/__init__.py": "2574dcbffd304117291e5e9889e78d25c2315b109a3c56cde886b8a96cd32537",
     "ruby/preview_controls.py": "7bad7a1105fc6fd938458b070ea60b247eeb0041a76e7eb88b89187512fde5ca",
     "ruby/win_io.py": "8bf300ad51c41cb7ea85ee920a349e285e6fea7ec58363e2c8c14c2c4c47fb2d",
     "ruby/missions/__init__.py": "a357ffc544ad410724c9c3879e0f3deb4328a0fc80e9979d96f80a60852ef71f",
@@ -3958,7 +4011,7 @@ PERSONAL_PREVIEW_TRUST = {
     "ruby/personal.py": "c2167e294a20265869afec53e63d5c65df1d3676a0b1ee8d6ece8944a85257b5",
 }
 COMMUNITY_PREVIEW_TRUST = {
-    "ruby/__init__.py": "d267ee32ec4a2756b768315ad80076b3c462a030449a58282acb248da744eef0",
+    "ruby/__init__.py": "2574dcbffd304117291e5e9889e78d25c2315b109a3c56cde886b8a96cd32537",
     "ruby/preview_controls.py": "7bad7a1105fc6fd938458b070ea60b247eeb0041a76e7eb88b89187512fde5ca",
     "ruby/win_io.py": "8bf300ad51c41cb7ea85ee920a349e285e6fea7ec58363e2c8c14c2c4c47fb2d",
     "ruby/missions/__init__.py": "a357ffc544ad410724c9c3879e0f3deb4328a0fc80e9979d96f80a60852ef71f",
@@ -4081,7 +4134,7 @@ async def _preview_change(doc):
 
 # Practice has its own complete stdlib-only closure. No agent imports, provider pins or mission trust fallback.
 WATCH_TRUST = {
-    "ruby/__init__.py": "d267ee32ec4a2756b768315ad80076b3c462a030449a58282acb248da744eef0",
+    "ruby/__init__.py": "2574dcbffd304117291e5e9889e78d25c2315b109a3c56cde886b8a96cd32537",
     "ruby/responsibilities.py": "09d3850afe5e4b6530bb0db3ecaaf2ddaabc0b41eb566a5298cb452237f448c3",
     "ruby/watch_health.py": "bf5d814b54af86f4c49ba782f974bf5590c4fb8d3554c85030279ab4ff35d71d",
     "ruby/watch_controls.py": "bb9ef2a5b94a5569364c42dcaded96042f1fb1b62ca7f7fc369ffe910c0c3bbf",
@@ -4170,7 +4223,7 @@ async def practice_change(request: Request):
 # Quote comparisons (Ruby's docs/design/assignments-v1.md). Its own stdlib-only closure, one process per request; Ruby
 # validates every field and keeps the state. ``assignments_unavailable`` on a POST means the outcome is not known.
 ASSIGNMENTS_TRUST = {
-    "ruby/__init__.py": "d267ee32ec4a2756b768315ad80076b3c462a030449a58282acb248da744eef0",
+    "ruby/__init__.py": "2574dcbffd304117291e5e9889e78d25c2315b109a3c56cde886b8a96cd32537",
     "ruby/assignments/__init__.py": "a35fc90af3fb56fb977378bfaad6d2a0bb6fdd544f331f185551b64c356367a4",
     "ruby/assignments/lifecycle.py": "e3831c0037f354aaf3d2fcaf19e6f85e39c2a2dc398361e3d4afcb5cea107c30",
 }
@@ -4242,7 +4295,7 @@ async def assignments_change(request: Request):
 TICKTICK_TRUST = {
     "ruby/deadline_evidence.py": "f2b88201b0a6c85b1559aec7bb1fef6d16fed3af8c7cfb0186f6a7832e784ce4",
     "ruby/schedule_evidence.py": "2139e2a49b6b41ddd5b18c5e12063f4a8141bbd746457ac168da80406307371b",
-    "ruby/__init__.py": "d267ee32ec4a2756b768315ad80076b3c462a030449a58282acb248da744eef0",
+    "ruby/__init__.py": "2574dcbffd304117291e5e9889e78d25c2315b109a3c56cde886b8a96cd32537",
     "ruby/acting.py": "f8cda8d78c7cac7a350c4a1c57fbe4cb563d52fb391413a3e216ed3e7cdc3fb6",
     "ruby/actions.py": "4916310c84cad1c62d49f6b2f07580b8a5626f3051600058e834ad3237e5e2c4",
     "ruby/am_dates.py": "54fa05b47600196d564fcd3dcc884c7abe49dc3382772fdc20255a8afb3d6247",
@@ -4275,7 +4328,7 @@ TICKTICK_TRUST = {
     "ruby/collectors/travel.py": "1358c633b3b07701b1be0a47fe111135d31e85d02e63c2e17346f741ba46926d",
     "ruby/collectors/weather.py": "1c93a801f0ecf5348ce164c6f0350d433067e39bc9d167198c609868b6c1937d",
     "ruby/commitments.py": "08019bebf6272571685f9c7d852da8ed0fef5092186e81b49feb0fd04b68b95c",
-    "ruby/controls.py": "53ae5b011749b7c27802c7f7c8b319489f4a745222f9d17543e706bb45f446d4",
+    "ruby/controls.py": "bc9923bfa651c7036e60fee45fd3ca6cbad57e6341f3fafee03bcad37aeb5da6",
     "ruby/cooldown.py": "16b381d6b07d80e4086022ac7fc4a84fe9dd70256e1135dc38a02263caf35109",
     "ruby/dayplan/__init__.py": "4f1cc96671541e42ffe29e71079261f97fd0062b8a57ccd4318df4e998c323a2",
     "ruby/dayplan/cadence.py": "59d2c8665b050f6cdc588ae4f9047de68d0b3bea4bb114e3127f031b34c4d16d",
@@ -4286,7 +4339,7 @@ TICKTICK_TRUST = {
     "ruby/dayplan/replies.py": "a06c96b8f47a11e42967efdc934ed755ddbcfddc741585f4ac105efc2721c192",
     "ruby/dayplan/schema.py": "22c100387e1c00ec904b1f3f16eae9b708b0314fdcc46a8b759b7c1867b3223b",
     "ruby/digest.py": "2f354ba86da6b6c653f1bd2b3b0bbae7413daf5c26751b20441bc4ceafd94ff6",
-    "ruby/dream.py": "19510cf80c48e5ac741fd3799519530b0d10e2cd6df129ef6c18854f59d1fd82",
+    "ruby/dream.py": "41c0d76940d3582ceacd65861fe76c4aa789282bd95c77f3e26a7699ac45bfb9",
     "ruby/extract.py": "9c87d90146ecaf75748eb5b598f269aa709a9911c1487c1ea79be088d007b343",
     "ruby/findings.py": "75f1e590e2ddb6208490a30c7d53734b9aac19e90ceb32ecb686930b4d6c6fca",
     "ruby/followups.py": "30ecc1349e6d7fca8bb655fe4594cb6e6c25e0272515d422eb0a7c422c32e971",
@@ -4296,12 +4349,12 @@ TICKTICK_TRUST = {
     "ruby/gpulease.py": "7eac6023c5b2fca63902324227e0302ad4e20f2e5d46fd788bd7a015f70ff1eb",
     "ruby/handling.py": "61d73f0adfcfab0604c0250755e4b57f6374ba818c24c16d2e71ced0dbb3f6f5",
     "ruby/hands/__init__.py": "768a98ab973ba6d09bc1b2d57bf19c1ae943261259d67242df05168c9880ea81",
-    "ruby/hands/authority.py": "a815e9da753df21947f47ff1145a1fd8c627a1acd4fa557a1008a24c6e21973b",
+    "ruby/hands/authority.py": "e343d55dcf24e59fed3fab34f9fd08947a9d89629fdbae58f1c9a3eb831ae083",
     "ruby/hands/mission_guard.py": "bfa9bd5c239dfaed9ad3c880d6da444c1858a2e620d296f27629c3bbbbb8af33",
     "ruby/hands/protocol.py": "83335b34f8abc5e2a01daae7bc53d43be6b5078b550ee83f1c3eec4bf6802dd3",
     "ruby/hands/queue.py": "6dfaf35424808a4ecda4a89abf4e263e04abf8dfec4d8ad23c9f360fd1b81a43",
     "ruby/hands/winacl.py": "e370327f8426b9a9611801334b8787509329a81216580d2504263bc1f96d266f",
-    "ruby/hermes_host.py": "d144508c092eaa6ccecd4e89e73786ab05eef5511d90bf8f2069c42d3570a88c",
+    "ruby/hermes_host.py": "b62a458e64a173da797cda194e6f9f96d0aabe3fd4bfc65c3a5c6485236b4c90",
     "ruby/hermes_model.py": "7e517da5994542ef75ccd573f69da0cc499486a81afe09cabbb4f1540da67a03",
     "ruby/hold_lock.py": "45141aa152dcd3fea923b7e40f81a6040e1e8d9b63ddc5c5245bc13691efd206",
     "ruby/host_relay.py": "233344f693c6c2c46fe7f28694c934d888e361aaf404c919c4468660f5f2e343",
@@ -4338,9 +4391,10 @@ TICKTICK_TRUST = {
     "ruby/outage.py": "3edb36399443d41429b91013990292553fd42ff5490f089cdbb68996b57761e5",
     "ruby/outbound_http.py": "b1952013155d4efcabb6a0befb0c321cd41b4a0c1c8e56990e32840e1debd989",
     "ruby/outcomes.py": "78677ac58cef4708ecca6bd4cb68e0138fbc0a2e5718a5015e42036c4844afda",
-    "ruby/paths.py": "69b577e85cf3fd3726f2ffbba73ee76ec3d1259cd62eca6eeb1c10145eefc63c",
+    "ruby/paths.py": "8a29bca7bea313fa85f0a455d00da8b240b0bff6ad9c8bdef08326bd0b155c25",
     "ruby/patterns.py": "6dc47abf70fb0464da5eabd19fc078cbd0169dcf9e675cdcf0a6b7829a6e4c4e",
-    "ruby/phone.py": "2fec5b9e4c4ecbfecb23470da051605f64c3967237b7ec1a3450a119afa9a5b9",
+    "ruby/phone.py": "fb4e1a6a08767f19fc2b2e5a53fa33c4a7f62df41a8bcac34fc643a48a8b33ab",
+    "ruby/review_epoch.py": "842fe967256840808a56f452b8b19da689f049eaf86402c1a78695817e76dd58",
     "ruby/planning_boundary.py": "64ea20bbedf9b09ec38527f72189bf06f1fbc377fde7f5d91815142b2d9599b5",
     "ruby/planning_dates.py": "2155c0f9d7dd2ed3d0051621c2e3cd36f55cb4bffc2f71d64a4c4e7113e66e1c",
     "ruby/planning_drafts.py": "c5be52c00395cc93de4d2a447d3a68569827af7c298a4392c1e0b1c6fd9a06af",
@@ -4375,7 +4429,7 @@ TICKTICK_TRUST = {
     "ruby/support_budget.py": "8d4931b0c66d64f42293e195dfe009561d3e9f8285fc7b17c8e430863ac0fb68",
     "ruby/task_sources.py": "eb361afe7f3df374d154d1dd30b0a77636cd77957aa047d2ca279d3eff50efb4",
     "ruby/threads.py": "8ddaac092825be6651fc09c2d953066532ca08ae49c4340ab5d70af4341f2411",
-    "ruby/tick.py": "183b9e8c10e97b21360d73aec99ce71db063b4b82d99341f3384b2e88bc55e9d",
+    "ruby/tick.py": "102164bef87bd220582f24cb16ca28ba4a340a333e26cfe5fbcef5f70d17ce61",
     "ruby/ticktick_mcp.py": "05142f2ecfddafe430a62ba0de65cdb59377b1b58283f758cd2fcc3a3b374766",
     "ruby/ticktick_payload.py": "ac16795daeaa0e9d3586c5e0e8b8e7c10d43538a64e6122e033e5cd2144cf267",
     "ruby/ticktick_setup.py": "a36e93cccfc3e7e94b52884ced520b881c1d54471d9a75da6dfa08da2ae67958",
@@ -5117,3 +5171,682 @@ async def triage_mode_change(request: Request):
     else:
         return _fail("invalid:payload")
     return await run_in_threadpool(_triage_mode_call, scope["home"], key, value)
+
+
+# ---------- Ruby Spaces (ruby-spaces/v1) ----------
+#
+# * Ruby's ``ruby_spaces.py`` bridge owns the data, the rules, the owner enrollment and the previews. This plugin only
+#   says who is asking and forwards one checked request to it, from a private snapshot of the files pinned in
+#   ``spaces_trust.json``: a flat object {core file: sha256 hex}. No valid pin file = ``spaces_unpinned``.
+# * ``_spaces_who`` is stricter than ``_caller``. ``desktop`` is a verified native owner grant for this very profile, or
+#   the loopback session token presented directly on this machine by something other than a browser. ``web`` is an
+#   unexpired cookie login behind the host's sign-in gate; it is never promoted, and Ruby still refuses it until the
+#   operator enrolls that login locally. Hosted, service-token, deployment-token, bearer and mixed callers are refused.
+# * The operator's operations (enable, disable, grant, revoke, owner) and ``tick`` have no route.
+# * A browser gets the one profile its dashboard serves. An address that names a profile is refused, even Ruby's own.
+#   The Desktop names its profile on every call; the host resolves that name before the scope is checked here.
+# * A browser write must be JSON from this page's own origin. Every answer is ``no-store``. A ``spaces_unavailable``
+#   answer to ``confirm`` means that the outcome is not known.
+
+SPACES_CONTRACT = "ruby-spaces/v1"
+SPACES_ENTRY = "ruby_spaces.py"
+SPACES_TRUST_FILE = Path(__file__).resolve().with_name("spaces_trust.json")
+SPACES_MOBILE_FILE = Path(__file__).resolve().with_name("spaces_mobile.js")
+SPACES_BODY_MAX = 48 * 1024
+SPACES_OUT_MAX = 1024 * 1024
+SPACES_ASSET_MAX = 512 * 1024
+SPACES_TIMEOUT_S = 20.0
+SPACES_CHANGES = ("create", "revise", "add", "update", "remove", "archive", "restore", "duplicate", "undo",
+                  "preferences", "describe", "redesign")
+SPACES_REPLY = {   # op -> the exact keys (and types) of Ruby's answer beside ``ok``; anything else is dropped
+    "assistant": {"result": dict}, "news": {"result": dict},
+    "status": {"enabled": bool, "contract": str}, "list": {"spaces": list}, "show": {"space": dict},
+    "export": {"definition": dict}, "preview": {"token": str, "summary": str, "change": dict, "expires": int},
+    "confirm": {"id": str, "rev": int}, "cancel": {},
+}
+SPACES_HEADERS = {"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer",
+                  "Cross-Origin-Resource-Policy": "same-origin"}
+SPACES_PAGE = """<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<title>Ruby Spaces</title>
+<script src="./mobile.js" nonce="{nonce}" defer></script>
+</head>
+<body>
+<main id="spaces"></main>
+<noscript>Ruby Spaces needs JavaScript.</noscript>
+</body>
+</html>
+"""
+STATUS.update({"needs_spaces": 501, "spaces_unpinned": 501, "spaces_unavailable": 503, "wrong_origin": 403,
+               "wrong_type": 415, "not_enrolled": 403, "row_not_found": 404})
+_spaces_key = secrets.token_bytes(32)   # this process only: a restarted dashboard means a fresh review
+
+
+def _load_spaces_trust(path: Path) -> dict | None:
+    """The validated ``{core file: sha256}`` of ``spaces_trust.json``, else ``None`` (unpinned)."""
+    try:
+        files = _preview_json(_read_pinned(path, MANIFEST_MAX).decode("utf-8"))
+    except (OSError, ValueError, RecursionError):
+        return None
+    if SPACES_ENTRY not in files or len(files) > MISSION_TRUST_MAX_FILES:
+        return None
+    for rel, digest in files.items():
+        if (rel != SPACES_ENTRY and (rel == MISSION_ENTRY or not _mission_rel_ok(rel))
+                or not isinstance(digest, str) or len(digest) != 64 or not set(digest) <= _HEX):
+            return None
+    return files
+
+
+SPACES_TRUST = _load_spaces_trust(SPACES_TRUST_FILE)
+
+
+def _spaces_fail(code: str) -> JSONResponse:
+    out = _fail(code)
+    out.headers.update(SPACES_HEADERS)
+    return out
+
+
+def _spaces_session(*parts) -> str:
+    """An opaque name for the current login: keyed, so neither Ruby nor its store ever holds a token or its hash."""
+    return hmac.new(_spaces_key, json.dumps(parts).encode("utf-8"), hashlib.sha256).hexdigest()
+
+
+def _spaces_who(request: Request, home: Path) -> tuple[str, str, str] | None:
+    """``(actor, caller, session)`` of a caller the host verified for this profile, else ``None``."""
+    caller = _caller(request)
+    if caller is None:
+        return None
+    headers = request.headers
+    grant = getattr(request.state, "native_http_principal", None)
+    session = getattr(request.state, "session", None)
+    if grant is not None:
+        return ("desktop", caller, _spaces_session("native", caller)) if Path(grant["profile_id"]) == home else None
+    if session is not None:
+        expires, token = getattr(session, "expires_at", None), getattr(session, "access_token", None)
+        if (getattr(request.app.state, "auth_required", False) is not True
+                or session.provider in ("", "session-token")   # the deployment's shared token names no person
+                or "authorization" in headers or "x-hermes-session-token" in headers   # not the cookie login
+                or type(expires) is not int or expires <= time.time() or not isinstance(token, str) or not token):
+            return None
+        return "web", caller, _spaces_session("session", caller, token)
+    # ``_caller`` matched the loopback session token. A page on this machine can hold it too, so anything that a browser
+    # or a proxy adds is refused.
+    if (request.client is None or request.client.host not in ("127.0.0.1", "::1")
+            or headers.getlist("sec-fetch-site") not in ([], ["none"])
+            or any(k in ("origin", "cookie", "forwarded", "x-real-ip") or k.startswith("x-forwarded-") for k in headers)):
+        return None
+    return "desktop", caller, _spaces_session("loopback", caller)
+
+
+def _spaces_refusal(request: Request, who: tuple | None) -> str | None:
+    """Why this caller gets nothing here, or ``None``."""
+    if who is None:
+        return "caller_unknown"
+    return "wrong_profile" if who[0] == "web" and "profile" in request.query_params else None
+
+
+def _spaces_origin(value: str) -> tuple | None:
+    """``(scheme, host, port)`` of one serialized http(s) origin, else ``None``."""
+    try:
+        u = urlsplit(value)
+        port = u.port
+    except ValueError:
+        return None
+    if u.scheme not in ("http", "https") or not u.hostname or value.lower() != f"{u.scheme}://{u.netloc}".lower() \
+            or "@" in u.netloc:
+        return None
+    return u.scheme, u.hostname, port or (443 if u.scheme == "https" else 80)
+
+
+def _spaces_own_origin(request: Request) -> bool:
+    """A browser write from this listener's own page: exactly one Origin naming the host the browser addressed. The
+    scheme must match too, unless the browser itself says ``same-origin`` (a TLS proxy in front: the app sees http)."""
+    origins, sites = request.headers.getlist("origin"), request.headers.getlist("sec-fetch-site")
+    if len(origins) != 1 or sites not in ([], ["same-origin"]):
+        return False
+    got = _spaces_origin(origins[0])
+    scheme = got[0] if got and sites else request.url.scheme
+    return got is not None and got == _spaces_origin(f"{scheme}://{request.headers.get('host', '')}")
+
+
+def _spaces_check(doc: dict) -> str | None:
+    """The contract's request shapes a dashboard may send; Ruby checks the contents again."""
+    op = doc.get("op")
+    if op == "assistant":
+        if set(doc) == {"op", "intent"} and type(doc["intent"]) is dict:
+            return None
+        if (set(doc) == {"op", "ticket"} and type(doc["ticket"]) is str
+                and re.fullmatch("[0-9a-f]{32}", doc["ticket"])):
+            return None
+        return "invalid:payload"
+    if op == "news":
+        action = doc.get("action")
+        if type(action) is not str:
+            return "invalid:payload"
+        shape = {"read": {}, "save": {"story": str}, "unsave": {"story": str}, "refresh": {},
+                 "settings_confirm": {"token": str},
+                 "settings_preview": {"focus": str, "daily": bool, "brief": bool, "zone": str}}.get(action)
+        if shape is None:
+            return "invalid:payload"
+        if action == "settings_preview" and "interests" in doc:
+            items = doc["interests"]
+            if type(items) is not list or len(items) > 8 or any(type(v) is not str or not 2 <= len(v) <= 48 for v in items):
+                return "invalid:payload"
+            shape["interests"] = list
+        shape.update(op=str, action=str, id=str)
+        if action not in ("read", "settings_confirm"):
+            shape["version"] = int
+        if (doc.keys() != shape.keys() or any(type(doc[k]) is not typ for k, typ in shape.items())
+                or not 0 < len(doc["id"]) <= 256
+                or action == "settings_confirm" and not re.fullmatch(r"[A-Za-z0-9_-]{43}", doc["token"])):
+            return "invalid:payload"
+        return None
+    fields = {"list": set(), "show": {"id"}, "export": {"id"}, "preview": {"change"}, "confirm": {"token"},
+              "cancel": {"token"}}.get(op) if isinstance(op, str) else None
+    if fields is None:
+        return "invalid:op"
+    optional = {"list": {"archived"}, "show": {"offset"}}.get(op, set())
+    if not fields | {"op"} <= set(doc) <= fields | optional | {"op"}:
+        return "invalid:payload"
+    change = doc.get("change")
+    ok = (all(isinstance(doc[k], str) and 1 <= len(doc[k]) <= 256 for k in fields & {"id", "token"})
+          and type(doc.get("archived", False)) is bool
+          and type(doc.get("offset", 0)) is int and doc.get("offset", 0) >= 0
+          and (op != "preview" or isinstance(change, dict) and change.get("kind") in SPACES_CHANGES))
+    return None if ok else "invalid:payload"
+
+
+def _spaces_call(home: Path, who: tuple, req: dict) -> dict:
+    """Run Ruby's bridge once for this caller; fixed codes only on failure."""
+    if not SPACES_TRUST:
+        return {"ok": False, "code": "spaces_unpinned"}
+    files, bad = _provider_files(home, SPACES_TRUST, optional=SPACES_ENTRY)
+    if bad:
+        return {"ok": False, "code": "needs_spaces" if bad in ("host_absent", "needs_providers") else bad}
+    failed = {"ok": False, "code": "spaces_unavailable"}
+    env = _child_env(home)
+    snap = _mission_snapshot(home, files, prefix="rc-spaces-") if env is not None else None
+    if snap is None:
+        return failed
+    actor, caller, session = who
+    envelope = {"actor": actor, "caller": caller, "session": session, "event": secrets.token_hex(16), "request": req}
+    argv = [_child_python(), "-I", "-B", *(["-X", "utf8"] if _WINDOWS else []), str(snap / SPACES_ENTRY)]
+    try:
+        p = subprocess.run(argv, input=json.dumps(envelope), capture_output=True, env=env, timeout=SPACES_TIMEOUT_S,
+                           cwd=str(home), **{**_child_options(), "encoding": "utf-8"})   # whatever the host's locale
+        if len(p.stdout.encode("utf-8")) > SPACES_OUT_MAX:
+            return failed
+        out = _preview_json(p.stdout)
+    except (OSError, ValueError, RecursionError, subprocess.SubprocessError):
+        return failed
+    finally:
+        shutil.rmtree(snap, ignore_errors=True)
+    if out.get("ok") is False and _code_ok(out.get("code")):
+        return {"ok": False, "code": out["code"]}
+    shape = SPACES_REPLY[req["op"]]
+    if (p.returncode or out.get("ok") is not True or any(type(out.get(k)) is not t for k, t in shape.items())
+            or out.get("contract", SPACES_CONTRACT) != SPACES_CONTRACT):
+        return failed
+    return {"ok": True, **{k: out[k] for k in shape}}
+
+
+async def _spaces_answer(home: Path, who: tuple, req: dict) -> JSONResponse:
+    res = await run_in_threadpool(_spaces_call, home, who, req)
+    return JSONResponse(res, headers=SPACES_HEADERS) if res["ok"] else _spaces_fail(res["code"])
+
+
+@router.get("/spaces/status")
+async def spaces_status(request: Request):
+    scope = _scope()
+    if scope["state"] != "ruby":
+        return _spaces_fail(scope["state"])
+    who = _spaces_who(request, scope["home"])
+    refused = _spaces_refusal(request, who)
+    if refused:
+        return _spaces_fail(refused)
+    if request.headers.getlist("sec-fetch-site") not in ([], ["none"], ["same-origin"]):
+        return _spaces_fail("wrong_origin")
+    return await _spaces_answer(scope["home"], who, {"op": "status"})
+
+
+@router.post("/spaces/request")
+async def spaces_request(request: Request):
+    doc, err = await _body(request, strict=True, limit=SPACES_BODY_MAX)
+    scope = _scope()
+    if scope["state"] != "ruby":
+        return _spaces_fail(scope["state"])
+    who = _spaces_who(request, scope["home"])   # after the body: a login that ran out meanwhile is refused
+    refused = _spaces_refusal(request, who)
+    if refused:
+        return _spaces_fail(refused)
+    if who[0] == "web" and not _spaces_own_origin(request):
+        return _spaces_fail("wrong_origin")
+    if request.headers.get("content-type", "").split(";")[0].strip().lower() != "application/json":
+        return _spaces_fail("wrong_type")
+    bad = err or _spaces_check(doc)
+    if bad:
+        return _spaces_fail(bad)
+    return await _spaces_answer(scope["home"], who, doc)
+
+
+def _spaces_asset(request: Request) -> tuple[bytes | None, JSONResponse | None]:
+    """The mobile script for a signed-in browser on the Ruby profile, else the refusal."""
+    scope = _scope()
+    if scope["state"] != "ruby":
+        return None, _spaces_fail(scope["state"])
+    who = _spaces_who(request, scope["home"])
+    refused = _spaces_refusal(request, who if who and who[0] == "web" else None)
+    if refused:
+        return None, _spaces_fail(refused)
+    try:
+        return _read_pinned(SPACES_MOBILE_FILE, SPACES_ASSET_MAX), None
+    except OSError:
+        return None, _spaces_fail("needs_spaces")
+
+
+@router.get("/spaces/mobile")
+async def spaces_mobile(request: Request):
+    """The page itself holds nothing private: its script asks ``/spaces/status`` and ``/spaces/request``."""
+    _, fail = _spaces_asset(request)
+    if fail:
+        return fail
+    from fastapi.responses import HTMLResponse   # here: scripts/rc_plugin_loader.py stands in for JSONResponse only
+    nonce = secrets.token_urlsafe(24)
+    policy = (f"default-src 'none'; script-src 'nonce-{nonce}'; style-src 'nonce-{nonce}'; img-src data:; connect-src 'self'; "
+              "base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+    # Under ``no-referrer`` a browser sends ``Origin: null`` with the page's own writes. ``same-origin`` keeps the real
+    # origin there and still tells other sites nothing.
+    return HTMLResponse(SPACES_PAGE.format(nonce=nonce), headers={
+        **SPACES_HEADERS, "Referrer-Policy": "same-origin", "Content-Security-Policy": policy})
+
+
+@router.get("/spaces/mobile.js")
+async def spaces_mobile_script(request: Request):
+    body, fail = _spaces_asset(request)
+    if fail:
+        return fail
+    if request.headers.getlist("sec-fetch-site") not in ([], ["none"], ["same-origin"]):
+        return _spaces_fail("wrong_origin")
+    from fastapi.responses import Response
+    return Response(body, media_type="text/javascript", headers=SPACES_HEADERS)
+
+
+# ---------- Conversation memory: only the native profile owner or direct local Desktop ----------
+_CM_REVIEWS = {}
+_CM_LOCK = threading.Lock()
+_CM_TTL = 120
+
+
+def _cm_response(body, status=200):
+    return JSONResponse(body, status_code=status, headers={"Cache-Control": "no-store", "Vary": "Authorization"})
+
+
+def _cm_refuse(code, status=409):
+    return _cm_response({"ok": False, "code": code}, status)
+
+
+def _cm_admit(request, home):
+    caller = _caller(request)
+    if not caller or getattr(request.state, "session", None) is not None:
+        return None
+    grant = getattr(request.state, "native_http_principal", None)
+    if grant is not None:
+        return caller if grant.get("profile_id") == str(home) else None
+    if (not request.client or request.client.host not in {"127.0.0.1", "::1"}
+            or any(k in ("origin", "cookie", "sec-fetch-site", "forwarded", "x-real-ip")
+                   or k.startswith("x-forwarded-") for k in request.headers)):
+        return None
+    return caller
+
+
+def _cm_dispatch(home, caller, op, doc):
+    with _CM_LOCK:
+        try:
+            if _scope() != {"profile": TARGET_PROFILE, "target": TARGET_PROFILE, "home": home, "state": "ruby"}:
+                return _cm_refuse("wrong_profile", 403)
+            now = time.monotonic()
+            for key, row in list(_CM_REVIEWS.items()):
+                if row[0] <= now:
+                    del _CM_REVIEWS[key]
+            if op == "preview":
+                keys = {"mode", "revision"}
+                if doc.get("mode") == "custom":
+                    keys.update(("window", "threshold"))
+                if (set(doc) != keys or type(doc["mode"]) is not str or type(doc["revision"]) is not str
+                        or any(type(doc[k]) is not int for k in keys & {"threshold", "window"})):
+                    return _cm_refuse("invalid_request", 400)
+                plan = _cm_run(home, op, doc)
+                if len(_CM_REVIEWS) >= 64:
+                    return _cm_refuse("busy")
+                token = secrets.token_hex(32)
+                _CM_REVIEWS[token] = (time.monotonic() + _CM_TTL, home, caller, dict(doc), dict(plan))
+                return _cm_response({"ok": True, **plan, "review": token, "expires": int(time.time()) + _CM_TTL})
+            if op == "confirm":
+                if set(doc) != {"review"} or type(doc["review"]) is not str or not re.fullmatch("[a-f0-9]{64}", doc["review"]):
+                    return _cm_refuse("invalid_request", 400)
+                row = _CM_REVIEWS.get(doc["review"])
+                if row is None or row[1:3] != (home, caller):
+                    return _cm_refuse("expired")
+                del _CM_REVIEWS[doc["review"]]
+                state = _cm_run(home, op, row[3], row[4], row[0])
+            else:
+                state = _cm_run(home, op)
+            return _cm_response({"ok": True, **state, "usage": _cm_usage(home)})
+        except ValueError as exc:
+            code = str(exc)
+            if code in {"stale_revision", "config_changed", "stale", "expired"}:
+                return _cm_refuse(code)
+            if code == "unsupported_host" and op == "state":
+                return _cm_refuse(code, 404)
+            if code in _CM_CODES and code not in {"write_failed", "verify_failed"}:
+                return _cm_refuse(code, 400)
+            return _cm_refuse("unavailable", 503)
+        except Exception:  # The details of a config failure can include unrelated private fields.
+            return _cm_refuse("unavailable", 503)
+
+
+async def _cm_http(request, op):
+    scope = _scope()
+    if scope["state"] != "ruby":
+        return _cm_refuse("wrong_profile", 403)
+    who = _cm_admit(request, scope["home"])
+    if not who:
+        return _cm_refuse("caller_unknown", 403)
+    doc = {}
+    if op != "state":
+        if request.headers.get("content-type", "").split(";")[0].strip().lower() != "application/json":
+            return _cm_refuse("invalid_request", 400)
+        doc, error = await _body(request, strict=True)
+        if error:
+            return _cm_refuse("invalid_request", 400)
+    return await run_in_threadpool(_cm_dispatch, scope["home"], who, op, doc)
+
+
+@router.get("/conversation-memory")
+async def conversation_memory_state(request: Request):
+    return await _cm_http(request, "state")
+
+
+@router.post("/conversation-memory/preview")
+async def conversation_memory_preview(request: Request):
+    return await _cm_http(request, "preview")
+
+
+@router.post("/conversation-memory/confirm")
+async def conversation_memory_confirm(request: Request):
+    return await _cm_http(request, "confirm")
+
+
+# Every code this engine can report or raise. Anything else (a host error may quote a value) becomes unsupported_host.
+_CM_CODES = frozenset({
+    "unsafe_path", "config_missing", "config_unreadable", "config_read_only", "config_changed", "bad_config",
+    "config_aliases", "config_ignored", "managed", "unsupported_host", "unsupported_engine", "compression_disabled",
+    "model_unset", "provider_unresolved", "route_ambiguous", "capacity_unknown", "catalog_unreadable",
+    "below_host_minimum",
+    "invalid_payload", "stale_revision", "unsupported_mode", "automatic_unavailable", "invalid_window",
+    "invalid_threshold", "threshold_not_effective", "config_busy", "write_failed", "verify_failed"})
+_CM_HELPER = "9b83c270b98cdd4025ec0ad238669d5194a9846590804b9c688b5d2660253724"
+
+
+def _cm_run(home, op, doc=None, plan=None, until=None):
+    """Invoke only the matching Ruby adapter, never the profile's mutable script in place."""
+    import hermes_constants
+    script = home / "scripts/ruby/conversation_memory.py"
+    env = _child_env(home)
+    try:
+        if env is None or not _real_dir(script.parent.lstat()) or not _single_file(script):
+            raise ValueError("unsupported_host")
+        body = _read_pinned(script, 128 * 1024)
+    except OSError:
+        raise ValueError("unsupported_host") from None
+    if hashlib.sha256(body).hexdigest() != _CM_HELPER:
+        raise ValueError("unsupported_host")
+    root = Path(hermes_constants.__file__).resolve().parent
+    env.update(HERMES_DISABLE_LAZY_INSTALLS="1", UV_OFFLINE="1", PIP_NO_INDEX="1", RUBY_NO_NETWORK="1")
+    for key in ("HERMES_MANAGED", "HERMES_MANAGED_DIR", "HERMES_IGNORE_USER_CONFIG", "HERMES_CONFIG_BACKEND"):
+        if key in os.environ:
+            env[key] = os.environ[key]
+    snap = _mission_snapshot(home, {"memory.py": body}, prefix="rc-memory-")
+    if snap is None:
+        raise ValueError("unsafe_path")
+    try:
+        res = subprocess.run(_child_argv(snap / "memory.py", str(root)), cwd=snap, env=env,
+                             input=json.dumps({"op": op, "doc": doc, "plan": plan, "until": until}),
+                             capture_output=True, timeout=20, **_child_options())
+        if res.returncode or len(res.stdout) > 32768:
+            raise ValueError("verify_failed")
+        out = json.loads(res.stdout)
+        if "error" in out:
+            raise ValueError(out["error"])
+        return out["result"]
+    finally:
+        shutil.rmtree(snap, ignore_errors=True)
+
+
+# ---------- conversation memory: Bot Chat context usage (ruby-context/v1 ``usage``) ----------
+#
+# Numbers only, from the metadata Hermes stores beside Ruby's own Bot Chat. The store is opened in a short-lived child
+# process, never here: closing a second descriptor in the dashboard process would drop the POSIX locks Hermes holds on
+# the same file. The child neither creates nor changes a SQLite sidecar (``readonly_shm`` beside a WAL it has locked in
+# place, ``immutable`` only when no sidecar exists). Its authorizer refuses every table and column not listed below, so
+# messages, prompts and routing stay unreadable. Session ids never leave the child.
+
+_CM_USAGE_TIMEOUT_S = 6.0
+_CM_USAGE_HISTORY_MAX = 50
+_CM_USAGE_MAX_INT = 10 ** 9
+_CM_USAGE_WORKER = r'''
+import fcntl, json, os, resource, signal, sqlite3, sys
+
+signal.alarm(5)
+resource.setrlimit(resource.RLIMIT_CPU, (3, 3))
+resource.setrlimit(resource.RLIMIT_FSIZE, (0, 0))   # no regular file can be written by this process
+READS = {
+    "sessions": {"id", "title", "archived", "chat_id", "chat_type", "session_key", "user_id", "profile_name", "source",
+                 "parent_session_id", "ended_at", "end_reason", "model", "model_config", "compression_count"},
+    "state_meta": {"key", "value"},
+    "session_model_usage": {"session_id", "task", "last_seen", "api_call_count"},
+}
+
+
+def authorize(action, a, b, db, trigger):
+    if action in (sqlite3.SQLITE_SELECT, sqlite3.SQLITE_FUNCTION):
+        return sqlite3.SQLITE_OK
+    if action == sqlite3.SQLITE_READ and b in READS.get(a, ()):
+        return sqlite3.SQLITE_OK
+    return sqlite3.SQLITE_DENY
+
+
+def one(sql, *args):
+    rows = c.execute(sql, args).fetchmany(2)
+    return rows[0] if len(rows) == 1 else None
+
+
+def optional(sql, *args):
+    """A column or table an older store does not have reads as unknown."""
+    try:
+        row = one(sql, *args)
+    except sqlite3.OperationalError:
+        return None
+    return row[0] if row else None
+
+
+def bot_chat():
+    """The current transcript of the one live, receipt-bound, local Bot Chat of this profile, else None."""
+    named = one("SELECT id, chat_id FROM sessions WHERE title = 'Bot Chat' AND archived = 0")
+    if named is None or not named[1]:
+        return None
+    owner = named[1]
+    receipt = one("SELECT json_extract(value, '$.session_id'), json_extract(value, '$.principal_id'), "
+                  "json_extract(value, '$.route'), json_extract(value, '$.entry.session_id'), "
+                  "json_extract(value, '$.lineage') FROM state_meta WHERE key = ? AND json_valid(value)",
+                  "gateway.local_policy.v1:" + owner)
+    if receipt is None or receipt[0] != owner or not all(isinstance(v, str) for v in receipt[1:4]):
+        return None
+    _, principal, route, tip, stored = receipt
+    lineage = json.loads(stored) if isinstance(stored, str) else [owner]
+    if not isinstance(lineage, list) or named[0] not in lineage or lineage[-1] != tip:
+        return None
+    if not route.startswith(("agent:ruby:local:", "agent:main:local:")):
+        return None
+    row = one("SELECT chat_id, session_key, user_id, chat_type, profile_name, archived, end_reason "
+              "FROM sessions WHERE id = ?", tip)
+    if row is None or row[:4] != (owner, route, principal, "dm") or row[4] not in (None, "", "ruby"):
+        return None
+    return None if row[5] or row[6] == "compression" else tip
+
+
+def rotations(tip):
+    """When each older-style compression closed the previous part of this transcript, newest first."""
+    found, seen = [], {tip}
+    while len(seen) < 1000:
+        row = one("SELECT p.id, p.ended_at FROM sessions s JOIN sessions p ON p.id = s.parent_session_id "
+                  "WHERE s.id = ? AND p.end_reason = 'compression' AND COALESCE(s.source, '') != 'tool' "
+                  "AND (s.model_config IS NULL OR (json_valid(s.model_config) "
+                  "AND COALESCE(json_extract(s.model_config, '$._branched_from'), '') != p.id "
+                  "AND COALESCE(json_extract(s.model_config, '$._delegate_from'), '') != p.id "
+                  "AND COALESCE(json_extract(s.model_config, '$._reset_from'), '') != p.id))", tip)
+        if row is None or row[0] in seen:
+            break
+        tip = row[0]
+        seen.add(tip)
+        found.append(row[1])
+    return found
+
+
+def read():
+    tip = bot_chat()
+    if tip is None:
+        return None
+    keys = ("_usage_anchor.prompt_tokens", "_usage_anchor.base_count", "_usage_anchor.base_last_fp",
+            "_usage_anchor.base_prefix_fp", "_context_route.model", "_context_route.context_length",
+            "_proactive_prune_cold_credit")
+    row = one("SELECT model, " + ", ".join("json_extract(model_config, '$.%s')" % k for k in keys)
+              + " FROM sessions WHERE id = ? AND json_valid(model_config)", tip)
+    model, prompt, base, last_fp, prefix_fp, ran, window, credit = row or (None,) * 8
+    priced = bool(base and isinstance(last_fp, str) and last_fp and isinstance(prefix_fp, str) and prefix_fp)
+    return {
+        "used": prompt if priced else None,
+        "repriced": bool(credit),
+        "limit": window if model and ran == model else None,
+        "as_of": optional("SELECT MAX(last_seen) FROM session_model_usage WHERE session_id = ? AND task = ''", tip),
+        "compressions": optional("SELECT compression_count FROM sessions WHERE id = ?", tip),
+        "summarized": bool(optional("SELECT SUM(api_call_count) FROM session_model_usage "
+                                    "WHERE session_id = ? AND task = 'compression'", tip)),
+        "rotations": rotations(tip),
+    }
+
+
+try:
+    if len(sys.argv) > 2:
+        # SQLite's own SHARED lock range, held until exit: the last writer to close cannot remove the WAL meanwhile,
+        # and a read that finds no WAL would create an empty one.
+        held = os.open(sys.argv[2], os.O_RDONLY | os.O_NOFOLLOW)
+        fcntl.lockf(held, fcntl.LOCK_SH | fcntl.LOCK_NB, 510, 0x40000002)
+        for suffix in ("-wal", "-shm"):
+            os.lstat(sys.argv[2] + suffix)
+    c = sqlite3.connect(sys.argv[1], uri=True, timeout=0.5)
+    c.execute("PRAGMA query_only=ON")
+    c.execute("PRAGMA temp_store=MEMORY")
+    c.execute("BEGIN")   # one snapshot for every query
+    c.set_authorizer(authorize)
+    sys.stdout.write(json.dumps(read()))
+except Exception:
+    sys.exit(1)
+'''
+
+
+def _cm_usage_files(home):
+    """Identity of Ruby's ``state.db`` and its sidecars by ``lstat`` alone, or ``None`` when one is unsafe."""
+    import stat
+    found = {}
+    if not stat.S_ISDIR(home.lstat().st_mode):
+        return None
+    for suffix in ("", "-wal", "-shm", "-journal"):
+        try:
+            st = (home / ("state.db" + suffix)).lstat()
+        except FileNotFoundError:
+            continue
+        if not stat.S_ISREG(st.st_mode) or st.st_nlink != 1:
+            return None
+        found[suffix] = (st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns)
+    return found if "" in found else None
+
+
+def _cm_usage_target(home, live) -> list:
+    """The child's arguments: a live WAL is read under a lock on the file, a closed store as an unchanging file."""
+    db = home / "state.db"
+    return [db.as_uri() + "?mode=ro&readonly_shm=1", str(db)] if live else [db.as_uri() + "?mode=ro&immutable=1"]
+
+
+def _cm_usage_read(home) -> "dict | None":
+    """The child's answer, or ``None`` for anything that is not a consistent, side-effect free read."""
+    import json
+    import os
+    import subprocess
+    import sys
+    if os.name == "nt" or home.name != "ruby" or home.parent.name != "profiles":
+        return None   # Windows: the child's write limits above do not exist there
+    try:
+        before = _cm_usage_files(home)
+        if before is None:
+            return None
+        live = set(before) == {"", "-wal", "-shm"}
+        if not live and set(before) != {""}:
+            return None   # a rollback journal or half a WAL: reading it needs a recovery write
+        got = subprocess.run([sys.executable, "-I", "-S", "-B", "-c", _CM_USAGE_WORKER, *_cm_usage_target(home, live)],
+                             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                             timeout=_CM_USAGE_TIMEOUT_S, env={"PATH": "/usr/bin:/bin"}, check=False)
+        after = _cm_usage_files(home)
+        if got.returncode != 0 or after is None:
+            return None
+        # A live WAL has its own snapshot; only a replaced file matters. ``immutable`` has none: nothing may move.
+        if (any(after.get(k, ())[:2] != v[:2] for k, v in before.items()) if live else after != before):
+            return None
+        doc = json.loads(got.stdout)
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
+    return doc if isinstance(doc, dict) else None
+
+
+def _cm_usage(home: "Path") -> dict:
+    """``usage`` of ``GET /conversation-memory``: what Hermes last measured in Ruby's own Bot Chat.
+
+    ``used`` is the prompt size the provider reported for the last kept reply (``estimate`` once Hermes has adjusted
+    such a figure itself), never a running total; it is null from a compression until the next reply. ``as_of`` is the
+    time of the last recorded reply. ``limit`` is the window Hermes confirmed for the model it last ran. Each
+    ``history`` item is ``count`` compressions that completed at ``at``; Hermes dates only the older kind, which moved
+    the chat to a new session, so the list can be shorter than ``compressions``. Anything unproven is null."""
+    import math
+    import time
+    out = {"used": None, "limit": None, "as_of": None, "compressions": None, "history": [], "basis": "unknown"}
+    doc = _cm_usage_read(home)
+    if doc is None:
+        return out
+
+    def whole(value, low=1):
+        return value if type(value) is int and low <= value <= _CM_USAGE_MAX_INT else None
+
+    def when(value):
+        ok = type(value) in (int, float) and math.isfinite(value) and 0 < value <= time.time() + 60
+        return int(value) if ok else None
+
+    used, as_of, limit = whole(doc.get("used")), when(doc.get("as_of")), whole(doc.get("limit"))
+    if used is not None and as_of is not None:   # an undated figure may have been copied from an earlier session
+        out.update(used=used, as_of=as_of, basis="estimate" if doc.get("repriced") else "prompt")
+    if limit is not None and (out["used"] is None or out["used"] <= limit):
+        out["limit"] = limit
+    rotations = doc.get("rotations") or []
+    count = whole(doc.get("compressions"), 0)
+    # Hermes started storing the count late and defaults it to 0: a figure its own records contradict is unknown.
+    if count is not None and count >= len(rotations) and not (count == 0 and doc.get("summarized")):
+        out["compressions"] = count
+    events: dict = {}
+    for at in map(when, rotations):
+        if at is not None:
+            events[at] = events.get(at, 0) + 1
+    out["history"] = [{"at": at, "count": events[at]} for at in sorted(events)[-_CM_USAGE_HISTORY_MAX:]]
+    return out

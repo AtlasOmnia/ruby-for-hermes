@@ -1,8 +1,14 @@
-# Dependencies, third-party material and provenance (Ruby for Hermes Beta 15.5 source preview: beta on macOS and Linux, practice preview on Windows)
+# Dependencies, third-party material and provenance (Ruby for Hermes Beta 16 source preview: beta on macOS and Linux, practice preview on Windows)
 
 Status: prepared from an offline, read-only inspection of this tree. It is not legal advice. Licence values come from
 the locally installed package metadata of one host. Ruby does not pin those versions, and nothing here was checked
 online. Values marked (*) come from general knowledge and still need confirmation.
+
+## Optional news artwork
+
+The Tech News worker uses Pillow (`PIL`) to shrink and re-encode publisher images. Without it, no image is requested and the
+reader shows built-in illustrations. Nothing installs it for you. Headlines, summaries and images belong to their publishers.
+None of them is distributed with Ruby.
 
 ## Licensing of this repository
 
@@ -18,7 +24,7 @@ online. Values marked (*) come from general knowledge and still need confirmatio
 
 | Component | Used by | Declared licence | Notes |
 |---|---|---|---|
-| Hermes Agent | core, controls | MIT ("Copyright (c) 2025 Nous Research", installed `LICENSE`) | Imported at run time: `hermes_constants`, `cron`, `pm`; and `hermes_cli`, `agent`, `gateway` and `tools` for the in-process host binding, native delivery targets, web look-ups and the optional TickTick connection. Tests and harness also import `hermes_cli`. The desktop host supplies `@hermes/plugin-sdk`, `react` and `react/jsx-runtime` to `controls/desktop/plugin.js`. |
+| Hermes Agent | core, controls | MIT ("Copyright (c) 2025 Nous Research", installed `LICENSE`) | Imported at run time: `hermes_constants`, `cron`, `pm`; `providers` for Conversation Memory provider profiles; and `hermes_cli`, `agent`, `gateway` and `tools` for the in-process host binding, native delivery targets, web look-ups and the optional TickTick connection. Tests and harness also import `hermes_cli`. The desktop host supplies `@hermes/plugin-sdk`, `react` and `react/jsx-runtime` to `controls/desktop/plugin.js`. |
 | Python >= 3.11 | core, controls | PSF-2.0 (*) | Otherwise only the standard library. |
 | macOS | collectors, sender | proprietary (*) | `osascript`, `osacompile`, `/usr/bin/open`. |
 
@@ -26,6 +32,7 @@ online. Values marked (*) come from general knowledge and still need confirmatio
 
 | Package | Observed version | Declared licence | Where | Required? |
 |---|---|---|---|---|
+| Pillow | 12.3.0 | MIT-CMU | `PIL` in `core/ruby/spaces/feeds.py` | Optional, only for publisher thumbnails |
 | PyYAML | 6.0.3 | MIT | `core/ruby/asks.py`, `core/ruby/questions.py`, `core/rubyctl.py`, `core/ruby/ticktick_mcp.py` | No: `ruamel.yaml` is used when it is missing |
 | ruamel.yaml | 0.18.17 | MIT | `core/ruby/yamlcompat.py` | Yes, when PyYAML is missing |
 | mcp | 2.0.0 | MIT | `core/ruby/ticktick_mcp.py`, `core/ruby/collectors/notes_mcp.py` | Only for the optional TickTick, Notion and Evernote connections |
@@ -78,8 +85,12 @@ shipped. `controls/dashboard/manifest.json` names the host icon `SlidersHorizont
 | Google OAuth token service and Google Keep API | `https://oauth2.googleapis.com/token`, `https://keep.googleapis.com/v1/notes` | `core/ruby/collectors/notes_keep_workspace.py` (optional; signs with the `cryptography` package from Hermes' own environment, nothing installed) | Google APIs Terms of Service; the Workspace administrator's authorization |
 | Nominatim (OpenStreetMap) | `https://nominatim.openstreetmap.org/search` | `core/ruby/collectors/travel.py` | ODbL attribution and the usage policy (*). The User-Agent `Ruby-heartbeat/0.2 (local, read-only)` (`core/ruby/collectors/http.py:8`) has no contact detail. |
 | OSRM public demo server | `https://router.project-osrm.org/route/v1` | `core/ruby/collectors/travel.py` | Demo-server terms (*). `core/config/collectors.example.json:15` enables it by default. |
+| Publishers' public feeds and story images: TechCrunch, The Verge, Ars Technica, Engadget | fixed lists `SOURCES` and `IMAGE_HOSTS` | `core/ruby/spaces/feeds.py` (optional Tech News worker; nothing schedules it) | Each publisher's feed and image terms |
 | OpenAI-compatible model endpoints | user-configured | `core/ruby/router.py` | Each provider's terms |
 | The web search and page-text providers you configured for the `ruby-prep` profile in Hermes (`web.search_backend`, `web.extract_backend`, `web.backend`) | chosen by you in Hermes, none in Ruby's code | `core/ruby/prep/adapters.py` through Hermes' `web_search_tool` / `web_extract_tool` (optional `ruby-prep` worker) | The chosen providers' terms and pricing |
+
+[Chat links](docs/SPACES-MOBILE.md) also need an HTTPS address, a certificate and a reverse proxy that you run yourself. Ruby
+doesn't include, install or choose any of them.
 
 ## 6. Optional local data sources (interoperability only; no code copied)
 

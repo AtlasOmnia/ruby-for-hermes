@@ -103,6 +103,13 @@ def run(cmd: str, payload: dict) -> dict:
         res = controls.save(data, payload.get("settings"), base_revision=payload.get("base_revision"), now=now,
                             digest=payload.get("digest"), allow_downgrade=payload.get("allow_downgrade", False))
         return {"ok": True, **res}
+    # Separate verbs: an older entry must reject a checked lift, not ignore
+    # an unfamiliar field on the legacy one-shot control command.
+    if cmd == "resume-intent":
+        return {"ok": True, "revision": controls.resume_revision(data)}
+    if cmd == "resume-checked":
+        return {"ok": True, **controls.control(data, "resume", now=now,
+                                                resume_revision_expected=payload.get("revision"))}
     if cmd == "control":
         return {"ok": True, **controls.control(data, payload.get("action"), now=now, hours=payload.get("hours"))}
     return {"ok": False, "code": "unknown_command"}

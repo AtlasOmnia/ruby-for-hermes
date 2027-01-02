@@ -29,7 +29,7 @@ mkdir -p "$ROOT/profiles/ruby/scripts"
 chmod 700 "$ROOT/profiles/ruby/workspace"
 ENTRIES="ruby ruby_tick.py ruby_controls.py"
 # #45 optional profile setup is shipped with Ruby; old candidates retain their original entry set.
-for F in calendarctl.py rubyctl.py scripts/ruby_calendar.py; do [ -f "$CAND/$F" ] && ENTRIES="$ENTRIES $F"; done
+for F in calendarctl.py rubyctl.py scripts/ruby_calendar.py ruby_spaces.py; do [ -f "$CAND/$F" ] && ENTRIES="$ENTRIES $F"; done
 if [ -n "${RC_RUBY_WORKTREE:-}" ]; then
   for F in ruby_goals.py ruby_controls_goals.py ruby_ideas_run.py ruby_notice.py ruby_goal_check.py; do [ -f "$CAND/$F" ] && ENTRIES="$ENTRIES $F"; done
   (cd "$CAND" && tar -cf - --exclude __pycache__ --exclude '*.pyc' $ENTRIES) | tar -xf - -C "$ROOT/profiles/ruby/scripts"
@@ -59,7 +59,7 @@ cd "$HERE"
 RC=0
 for LAUNCH in ruby assistant; do
   echo "== launch profile: $LAUNCH"
-  env -i HOME="$ROOT/home" PATH=/usr/bin:/bin LANG=en_US.UTF-8 TMPDIR="$ROOT/tmp" \
+  env -i HERMES_DISABLE_LAZY_INSTALLS=1 UV_OFFLINE=1 PIP_NO_INDEX=1 HOME="$ROOT/home" PATH=/usr/bin:/bin LANG=en_US.UTF-8 TMPDIR="$ROOT/tmp" \
     HERMES_HOME="$ROOT/profiles/$LAUNCH" HERMES_KANBAN_HOME="$ROOT/kanban" HERMES_GATEWAY_LOCK_DIR="$ROOT/locks" \
     HERMES_RUNTIME_DIR="$ROOT/runtime" PYTHONPATH="$CORE" RC_SYNTH_ROOT="$ROOT" RC_RUBY_CORE="$CAND" RUBY_NO_NETWORK=1 \
     "$PY" -B -m pytest -p no:cacheprovider --basetemp="$ROOT/basetemp/$LAUNCH" -q -rs tests "$@" || RC=1

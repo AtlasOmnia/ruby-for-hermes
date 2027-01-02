@@ -594,6 +594,15 @@ def _run_loaded(now, data, rec, cfg, ccfg, dcfg, icfg, rcfg, dpcfg, jcfg, judge_
             planning_gaps.step(conn, rec, data=data, ccfg=ccfg, now=now)
             if slot is not None and not dnd:  # Beta 4: opt-in Google companion; never changes or stores into rec
                 _google_step(data, rcfg, now + _elapsed(clock, t_start))
+            if slot is not None and not dnd and not rt.messages_fenced:
+                try:
+                    if (data / "spaces" / "state.sqlite3").is_file():
+                        from .spaces.contract import Context
+                        from .spaces.service import handle
+                        handle(Context(data, "tick", "ruby", "tick", uuid.uuid4().hex,
+                                       lambda: int((now + _elapsed(clock, t_start)).timestamp())), {"op": "tick"})
+                except (OSError, ImportError):  # optional local view; no change to notifications
+                    pass
             if slot is not None and not dnd:  # Beta 15+: opt-in autonomy loop (no-op when all toggles are off)
                 try:
                     from . import autonomy_loop, autonomy_mode

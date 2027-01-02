@@ -1,6 +1,8 @@
 """ruby_feedback — Hermes plugin for the ``ruby`` profile only (installed there by ``rubyctl install``).
 
-Three supported extension points, nothing else (no tools, no commands, no platform actions, no Hermes core edits):
+Hooks, the /spaces command and the ``ruby_spaces`` tool (no platform actions or Hermes core edits). Neither can read or
+change a saved Space: they draft, or hand a request to the owner's signed-in page (``ruby.spaces.bot``). The tool is
+offered, and /spaces hands over, only while ``workspace/controls/spaces_chat.json`` names that page's address:
 
 - ``gateway_platform_event`` (observer; the gateway has already authorized the actor): a Telegram ``reaction``
   on one of Ruby's messages becomes a feedback label (spec §7a). The callback always returns ``None``: a reaction
@@ -560,7 +562,34 @@ def post_gateway_admission(platform=None, source=None, message_id=None, text=Non
 LAST_CHANNEL_OUTCOME: str | None = None   # content-free code of the last admitted private-channel event (diagnostics)
 
 
+def _spaces_draft(text: str) -> str:
+    # A session creator is not necessarily the sender. No access to saved Spaces here.
+    home = _ruby_home()
+    if home is not None:
+        try:
+            bot = _pkg_module(home, "spaces.bot")
+            if bot.ready(home / "workspace"):
+                return bot.reply(home / "workspace", text)
+        except (ImportError, OSError, AttributeError):
+            pass
+        try:
+            return _pkg_module(home, "spaces.session").draft(text)
+        except (ImportError, OSError, AttributeError):
+            pass
+    return "Spaces drafting is unavailable. Check the Ruby profile and installed version."
+
+
 def register(ctx) -> None:
+    # Observer-only contexts may deliberately reject dynamic attribute lookup.
+    from inspect import getattr_static
+    if getattr_static(ctx, "register_command", None) is not None and _ruby_home() is not None:
+        ctx.register_command("spaces", _spaces_draft, description="Draft a new Ruby Space without reading saved data",
+                             args_hint="<description>")
+    if getattr_static(ctx, "register_tool", None) is not None and (home := _ruby_home()) is not None:
+        try:
+            _pkg_module(home, "spaces.bot").register(ctx, home / "workspace")
+        except Exception as exc:  # noqa: BLE001 -- the hooks below must register without the Spaces tool
+            log.debug("ruby_feedback spaces tool not registered: %s", type(exc).__name__)
     ctx.register_hook("gateway_platform_event", on_platform_event)
     ctx.register_hook("pre_gateway_dispatch", pre_gateway_dispatch)
     ctx.register_hook("post_gateway_admission", post_gateway_admission)

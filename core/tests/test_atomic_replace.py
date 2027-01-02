@@ -60,7 +60,9 @@ ALLOWED = {   # (file, enclosing function, call): (how many, why it is not a ret
     ("core/handsctl.py", "uninstall", "shutil.move"): (1, ARCHIVE),
     ("core/prepctl.py", "uninstall", "shutil.move"): (1, ARCHIVE),
     ("core/rubyctl.py", "_archive_one", "shutil.move"): (1, ARCHIVE),
-    ("core/rubyctl.py", "_archive_one", "os.rename"): (2, "Windows branch of the same archive move"),
+    ("core/rubyctl.py", "_archive_one", "os.rename"): (
+        3, "Two Windows archive moves plus the checked Spaces directory move on every platform: "
+           "fail on rename errors rather than copying and deleting shared workspace state"),
     ("controls/scripts/install_package.py", "install", "os.rename"): (
         1, "renames a new directory into place and must not replace anything"),
 }

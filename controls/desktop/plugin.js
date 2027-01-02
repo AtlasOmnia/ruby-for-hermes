@@ -46,6 +46,7 @@ const REASON_LABEL = { quiet: 'quiet hours', held: 'paused or held', controls_dn
 const TOPOLOGY_TEXT = 'This review was made by a different dashboard process (the dashboard restarted, or it runs more than one worker). Nothing was changed. Reload the page and review again; if it keeps happening, run the dashboard as a single process.'
 const CONTRACT_TEXT = 'Ruby and Ruby Controls no longer agree on the controls contract. Nothing was changed. Update Ruby or Ruby Controls so they match, then reload the page.'
 const CODE_TEXT = {
+  resume_failed: () => 'Ruby could not resume safely. Check the hold status and available disk space before retrying.',
   unsupported_topology: () => `${TOPOLOGY_TEXT} (unsupported_topology)`,
   contract_mismatch: () => `${CONTRACT_TEXT} (contract_mismatch)`,
   digest_required: () => 'Ruby needs the previewed version before it saves Max support (digest_required). Review again.',
@@ -678,6 +679,236 @@ const CSS = `
 .rc .rc-c>.rc-grid>.rc-msg>.rc-c-fold{margin:4px 0 0}
 .rc .rc-c-picker>.rc-c-fold{margin:0 0 8px}
 .rc-shell .rc :is(.rc-chat-idea,.rc-b2-idea) button[aria-expanded]{color:color-mix(in srgb,var(--rc-hue) 35%,var(--ui-text-primary));border-color:color-mix(in srgb,var(--rc-hue) 38%,var(--ui-stroke-secondary));background:color-mix(in srgb,var(--rc-hue) 9%,transparent);font-weight:600}
+/* Conversation Memory (Setup). Its own meter and slider scale; everything else is the shared kit. */
+.rc .rc-mem h3{font-size:14px;font-weight:600;margin:18px 0 6px}
+.rc .rc-mem>p{margin:6px 0 0}
+.rc .rc-mem-use{margin:12px 0 0;padding:12px 14px;border:1px solid var(--ui-stroke-tertiary);border-radius:10px;background:var(--ui-bg-editor)}
+.rc .rc-mem-use h3{margin:0}
+.rc .rc-mem-use p{margin:4px 0 0}
+.rc .rc-mem-num{font-size:16px;font-weight:600;font-variant-numeric:tabular-nums}
+.rc .rc-mem-meter{position:relative;height:10px;margin:10px 0 6px;border-radius:5px;background:color-mix(in srgb,var(--ui-text-secondary) 20%,transparent)}
+.rc .rc-mem-meter i{display:block;height:100%;min-width:4px;border-radius:5px;background:color-mix(in srgb,var(--rc-hue,var(--ui-accent)) 75%,var(--ui-text-primary))}
+.rc .rc-mem-meter b{position:absolute;top:-3px;bottom:-3px;width:2px;border-radius:1px;background:var(--ui-text-primary)}
+.rc .rc-mem .rc-seg{margin:2px 0 4px}
+.rc .rc-mem-pick{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 10px;margin:12px 0 0}
+.rc .rc-mem-pick strong{font-size:18px;letter-spacing:-.01em}
+.rc .rc-mem-slide{margin:8px 0 0;--rc-thumb:16px}
+.rc .rc-mem-slide input{display:block;box-sizing:border-box;margin:0;min-height:28px;cursor:pointer}
+.rc .rc-mem-slide[data-idle=true] input:not(:disabled){opacity:.65}
+.rc .rc-mem-scale{position:relative;height:34px;margin:0 calc(var(--rc-thumb)/2);font-size:12px;line-height:1.3;color:var(--ui-text-secondary)}
+.rc .rc-mem-scale span{position:absolute;top:0;left:var(--rc-at);transform:translateX(-50%);text-align:center;white-space:nowrap}
+.rc .rc-mem-scale span:first-child{transform:none;text-align:left;margin-left:calc(var(--rc-thumb)/-2)}
+.rc .rc-mem-scale span:last-child{transform:translateX(-100%);text-align:right;margin-left:calc(var(--rc-thumb)/2)}
+.rc .rc-mem-scale span[data-on=true]{font-weight:650;color:var(--ui-text-primary)}
+.rc .rc-mem-scale small{display:block;font-size:11px;font-weight:400}
+.rc .rc-mem-impact{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:10px 0 0}
+.rc .rc-mem-impact>div{min-width:0;padding:10px 12px;border-radius:10px;background:color-mix(in srgb,var(--rc-hue,var(--ui-accent)) 7%,transparent)}
+.rc .rc-mem-impact dt{font-size:12px;color:var(--ui-text-secondary)}
+.rc .rc-mem-impact dd{margin:2px 0 0;font-weight:600}
+.rc .rc-mem-custom{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:12px 0 0}
+.rc .rc-mem-custom>div{display:flex;flex-direction:column;gap:4px;min-width:0}
+.rc .rc-mem-custom label{font-weight:600}
+.rc .rc-mem-custom input{box-sizing:border-box;width:100%;min-height:36px;padding:7px 9px;border:1px solid var(--ui-stroke-secondary);border-radius:6px;background:var(--ui-bg-editor);color:var(--ui-text-primary);font-variant-numeric:tabular-nums}
+.rc .rc-mem-custom input[aria-invalid=true]{border-color:var(--ui-danger)}
+.rc .rc-mem-acts{margin:14px 0 0}
+.rc .rc-mem>:is(.rc-msg,.rc-confirm){margin:12px 0 0}
+.rc .rc-mem>.rc-msg:focus{outline:none}
+.rc .rc-mem>.rc-msg:focus-visible{outline:2px solid var(--ui-text-primary);outline-offset:2px}
+@container rcpane (max-width:610px){
+.rc-shell .rc .rc-mem .rc-seg{display:flex}
+.rc-shell .rc .rc-mem-scale span:not(:first-child,:last-child,[data-on=true]){display:none}
+.rc-shell .rc .rc-mem-scale[data-mid=true] span:is(:first-child,:last-child) small{display:none}
+.rc-shell .rc .rc-mem-impact{grid-template-columns:minmax(0,1fr);gap:6px}
+.rc-shell .rc .rc-mem-impact>div{display:grid;grid-template-columns:112px minmax(0,1fr);gap:8px;padding:8px 10px}
+.rc-shell .rc .rc-mem-impact dd{margin:0}
+.rc-shell .rc .rc-mem-custom{grid-template-columns:minmax(0,1fr)}
+.rc-shell .rc .rc-mem-acts>button{flex:1 1 auto;min-height:40px}}
+/* Spaces */
+.rc-shell [data-section=spaces],.rc-shell[data-view=spaces]{--rc-hue:var(--ui-cyan,var(--rc-blue))}
+.rc-shell .rc-sp{display:flex;flex-direction:column;gap:12px}
+.rc-shell .rc-sp>*{margin-top:0;margin-bottom:0;min-width:0}
+.rc-shell .rc-sp>.rc-link{align-self:flex-start}
+.rc .rc-sp-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px 16px}
+.rc .rc-sp-head>div:first-child{flex:1 1 260px;min-width:0}
+.rc .rc-sp-head h1:focus{outline:none}
+.rc .rc-sp-head .rc-pills{margin:0}
+.rc .rc-sp-tools{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.rc .rc-sp-tools :is(button,select){min-height:34px}
+.rc .rc-sp-show{display:inline-flex;align-items:center;gap:8px}
+.rc ul.rc-sp-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px;margin:0;padding:0;list-style:none}
+.rc .rc-card ul.rc-sp-grid{margin-top:12px}
+.rc details>ul.rc-sp-grid{margin-top:8px}
+.rc button.rc-sp-tile{display:flex;flex-direction:column;align-items:flex-start;gap:4px;box-sizing:border-box;width:100%;height:100%;min-height:76px;padding:14px;text-align:left;border-radius:12px;background:var(--ui-bg-card);border-left:4px solid color-mix(in srgb,var(--rc-hue) 70%,var(--ui-stroke-secondary))}
+.rc .rc-sp-tile strong{font-size:15px;font-weight:620}
+.rc .rc-sp-tile span{font-size:13px;color:var(--ui-text-secondary)}
+.rc .rc-sp-parts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;align-items:start}
+.rc .rc-sp-parts>*{min-width:0;margin:0}
+.rc .rc-sp-parts>[data-wide=true]{grid-column:1/-1}
+.rc.rc-sp h3{font-size:14px;font-weight:600;margin:0 0 6px}
+.rc .rc-sp-empty{margin:4px 0}
+.rc .rc-sp-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px 12px}
+.rc .rc-sp-field{display:flex;flex-direction:column;gap:3px;min-width:0}
+.rc .rc-sp-field[data-type=note]{grid-column:1/-1}
+.rc.rc-sp :is(label,legend){font-size:13px;font-weight:600;color:var(--ui-text-secondary)}
+.rc.rc-sp :is(input:not([type=checkbox]),select,textarea){box-sizing:border-box;min-width:0;max-width:100%;min-height:36px;padding:7px 9px;border:1px solid var(--ui-stroke-secondary);border-radius:7px;background:var(--ui-bg-editor);color:var(--ui-text-primary);font:inherit}
+.rc.rc-sp :is(.rc-sp-field,.rc-sp-quiz,.rc-sp-words) :is(input:not([type=checkbox]),select,textarea){width:100%}
+.rc.rc-sp input[type=checkbox]{flex:none;width:18px;height:18px;margin:0}
+.rc.rc-sp [aria-invalid=true]{border-color:var(--rc-red)}
+.rc .rc-sp-bad{margin:4px 0 0;font-size:13px;font-weight:600;color:color-mix(in srgb,var(--rc-red) 55%,var(--ui-text-primary))}
+.rc .rc-sp-list{margin:0;padding:0;list-style:none}
+.rc .rc-sp-list>li{padding:6px 0;border-top:1px solid var(--ui-stroke-tertiary)}
+.rc .rc-sp-list>li:first-child{border-top:0}
+.rc label.rc-sp-tick{display:flex;align-items:center;gap:10px;min-height:32px;font-size:14px;font-weight:500;color:var(--ui-text-primary);cursor:pointer}
+.rc li[data-done=true]>.rc-sp-tick>span{text-decoration:line-through;color:var(--ui-text-secondary)}
+.rc .rc-sp-count{display:flex;align-items:center;gap:8px;min-height:36px}
+.rc .rc-sp-count>span:first-child{flex:1;min-width:0}
+.rc .rc-sp-count button{min-width:36px;min-height:36px;padding:0;font-size:18px;line-height:1}
+.rc .rc-sp-count output{min-width:44px;text-align:center;font-size:18px;font-weight:650;font-variant-numeric:tabular-nums}
+.rc .rc-sp-count output[data-changed=true]{text-decoration:underline;text-underline-offset:4px}
+.rc .rc-sp-big{margin:0 0 6px;font-size:15px}
+.rc .rc-sp-big strong{font-size:28px;font-weight:650;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+.rc .rc-sp-bars{display:grid;gap:8px;margin:0;padding:0;list-style:none}
+.rc .rc-sp-bars li{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,5fr) auto;align-items:center;gap:10px}
+.rc .rc-sp-bars strong{text-align:right;font-variant-numeric:tabular-nums}
+.rc .rc-sp-bar{display:block;height:12px;border-radius:6px;overflow:hidden;background:color-mix(in srgb,var(--ui-text-secondary) 14%,transparent)}
+.rc .rc-sp-bar i{display:block;height:100%;border-radius:6px;background:color-mix(in srgb,var(--rc-hue) 75%,var(--ui-text-primary))}
+.rc .rc-sp-bar i[data-neg=true]{background:color-mix(in srgb,var(--rc-red) 75%,var(--ui-text-primary))}
+.rc .rc-sp-note{padding:10px 0;border-top:1px solid var(--ui-stroke-tertiary)}
+.rc .rc-sp-note:first-child{border-top:0;padding-top:0}
+.rc .rc-sp-pre{margin:0 0 4px;white-space:pre-wrap}
+.rc .rc-sp-board{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(180px,1fr);gap:10px;overflow-x:auto;padding-bottom:4px}
+.rc .rc-sp-col{display:flex;flex-direction:column;gap:8px;min-width:0;padding:10px;border:1px solid transparent;border-radius:10px;background:color-mix(in srgb,var(--rc-hue) 6%,var(--ui-bg-editor))}
+.rc .rc-sp-col[data-over=true]{border-color:var(--rc-hue)}
+.rc .rc-sp-cardlet{display:flex;flex-direction:column;gap:4px;min-width:0;padding:10px;border:1px solid var(--ui-stroke-secondary);border-radius:9px;background:var(--ui-bg-card)}
+.rc .rc-sp-cardlet[draggable=true]{cursor:grab}
+.rc-shell .rc table.rc-sp-table{margin:0}
+.rc-shell .rc table.rc-sp-table :is(th,td){padding:8px;vertical-align:top;overflow-wrap:break-word}
+.rc .rc-sp-table td>span{display:-webkit-box;max-width:34ch;max-height:6em;overflow:hidden;-webkit-box-orient:vertical;-webkit-line-clamp:4;white-space:pre-wrap}
+.rc .rc-sp-table td:is([data-type=text],[data-type=note])>span{min-width:130px}
+.rc .rc-sp-table :is(th,td):is([data-type=number],[data-type=money]){text-align:right}
+.rc .rc-sp-table td:is([data-type=number],[data-type=money],[data-type=date])>span{display:inline;white-space:nowrap}
+.rc button.rc-sp-sort{min-height:32px;padding:2px 0;border:0;background:transparent;font-weight:600;white-space:nowrap;color:var(--ui-text-secondary)}
+.rc .rc-sp-acts{white-space:nowrap}
+.rc td.rc-sp-acts{text-align:right}
+.rc .rc-sp-acts button{min-height:32px;padding:3px 10px;margin-left:6px}
+.rc-shell .rc table.rc-sp-table td.rc-sp-under{font-weight:400;padding:12px;background:color-mix(in srgb,var(--rc-hue) 5%,transparent)}
+/* A wide table scrolls; the form and review under a row stay in view, as wide as the part. */
+.rc .rc-sp-scroll{container-type:inline-size}
+.rc .rc-sp-under>div{position:sticky;left:12px;box-sizing:border-box;width:calc(100cqi - 24px)}
+.rc .rc-sp-summary{max-height:min(60vh,480px);overflow:auto;margin:0 0 8px;padding:10px 12px;border:1px solid var(--ui-stroke-secondary);border-radius:8px;background:var(--ui-bg-editor);font-size:13px;line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere}
+.rc .rc-sp-change{max-height:320px;overflow:auto;white-space:pre-wrap}
+.rc .rc-sp-editor{display:flex;flex-direction:column;gap:14px;margin-top:12px}
+.rc .rc-sp-editor fieldset{min-width:0;margin:0;padding:0;border:0}
+.rc .rc-sp-editor legend{padding:0;font-size:15px;color:var(--ui-text-primary)}
+.rc .rc-sp-line{display:grid;grid-template-columns:repeat(2,minmax(0,1fr)) auto;gap:8px 12px;align-items:end;margin:8px 0;padding:10px 12px;border:1px solid var(--ui-stroke-tertiary);border-radius:10px;background:var(--ui-bg-editor)}
+.rc .rc-sp-line>.rc-sp-field:has(textarea){grid-column:1/-1}
+.rc .rc-sp-words{margin-top:12px}
+.rc .rc-sp-words label{font-size:15px;color:var(--ui-text-primary)}
+.rc .rc-sp-words p{margin:2px 0 8px}
+.rc button.rc-sp-eg{border-radius:999px;font-size:13px}
+.rc label.rc-sp-question{display:block;margin:6px 0;font-size:18px;font-weight:620;color:var(--ui-text-primary)}
+.rc .rc-sp-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.rc-shell .rc-sp :focus-visible{outline:2px solid var(--ui-text-primary);outline-offset:2px}
+@container rcpane (max-width:610px){
+.rc-shell .rc .rc-sp-parts{grid-template-columns:minmax(0,1fr)}
+.rc-shell .rc .rc-sp-line{grid-template-columns:minmax(0,1fr)}
+.rc-shell .rc .rc-sp-tools>button{flex:1 1 auto;min-height:40px}
+.rc-shell .rc.rc-sp :is(input:not([type=checkbox]),select,textarea){min-height:40px;font-size:16px}
+.rc-shell .rc .rc-sp-bars li{grid-template-columns:minmax(0,1fr) auto}.rc-shell .rc .rc-sp-bars .rc-sp-bar{grid-column:1/-1;order:1}
+.rc-shell .rc .rc-sp-board{grid-auto-columns:minmax(200px,78%)}
+.rc-shell .rc.rc-sp .rc-seg{flex-wrap:wrap}.rc-shell .rc.rc-sp .rc-seg button{flex:1 1 45%;min-height:40px}}
+/* Spaces: asking in plain words, and the Tech News page */
+.rc .rc-ask label{display:block;margin:0 0 2px;font-size:15px;color:var(--ui-text-primary)}
+.rc .rc-ask-line{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}
+.rc .rc-ask-line input{flex:1 1 240px}
+.rc .rc-ask-pick{margin-top:10px;padding:12px;border:1px solid var(--ui-stroke-secondary);border-radius:10px;background:color-mix(in srgb,var(--rc-hue) 6%,var(--ui-bg-editor))}
+.rc .rc-ask-pick:focus{outline:none}
+.rc .rc-ask-pick ul{display:flex;flex-direction:column;gap:8px;margin:8px 0;padding:0;list-style:none}
+.rc .rc-ask-pick li button{width:100%;min-height:40px;text-align:left;white-space:normal;overflow-wrap:anywhere}
+.rc .rc-news-nav{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 12px}
+.rc .rc-news-nav>div{display:flex;flex-wrap:wrap;gap:4px 12px}
+.rc .rc-news-opts{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:10px 12px;border:1px solid var(--ui-stroke-tertiary);border-radius:10px}
+.rc .rc-news-opts>*{margin:0}
+.rc .rc-news{display:flex;flex-direction:column;gap:12px;min-width:0}
+.rc .rc-news>*{margin-top:0;margin-bottom:0;min-width:0}
+.rc .rc-news p{margin:0}
+.rc .rc-news-top{display:flex;flex-wrap:wrap;align-items:end;justify-content:space-between;gap:8px 16px;padding-bottom:10px;border-bottom:3px double var(--ui-stroke-secondary)}
+.rc .rc-news-top>div:first-child{flex:1 1 300px;min-width:0}
+.rc .rc-news-name{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 12px}
+.rc .rc-news-name h1{font-size:26px;line-height:1.15;font-weight:720;letter-spacing:-.025em}
+.rc .rc-news-name h1:focus{outline:none}
+.rc .rc-news-date{font-size:14px;font-weight:600}
+.rc .rc-news-meta{font-size:13px;color:var(--ui-text-secondary)}
+.rc .rc-news-find{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 16px}
+.rc .rc-news-find>input{flex:1 1 190px;max-width:300px}
+.rc .rc-news-find .rc-seg button{min-height:34px;padding:4px 11px;font-size:13px}
+.rc .rc-news-where{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 12px}
+.rc .rc-news-kicker{font-size:12px;font-weight:700;color:color-mix(in srgb,var(--rc-topic) 55%,var(--ui-text-primary))}
+.rc button.rc-news-open{display:inline;min-height:0;padding:0;border:0;background:transparent;color:inherit;font:inherit;text-align:left;white-space:normal;overflow-wrap:anywhere;cursor:pointer}
+.rc button.rc-news-open:hover{text-decoration:underline;text-underline-offset:3px}
+.rc .rc-news [data-topic]{--rc-topic:var(--rc-blue)}
+.rc .rc-news [data-topic=ai]{--rc-topic:var(--rc-plum)}
+.rc .rc-news [data-topic=startups]{--rc-topic:var(--rc-amber)}
+.rc .rc-news [data-topic=gadgets]{--rc-topic:var(--ui-cyan,var(--rc-blue))}
+.rc .rc-news [data-topic=funding]{--rc-topic:var(--rc-green)}
+.rc .rc-news-art{display:block;position:relative;overflow:hidden;aspect-ratio:4/3;border-radius:8px;background:color-mix(in srgb,var(--rc-topic) 15%,var(--ui-bg-editor))}
+.rc .rc-news-art :is(img,svg){display:block;position:absolute;inset:0;width:100%;height:100%;max-width:none;object-fit:cover}
+.rc-news-art .a{fill:color-mix(in srgb,var(--rc-topic) 82%,var(--ui-bg-editor))}
+.rc-news-art .b{fill:color-mix(in srgb,var(--rc-topic) 38%,var(--ui-text-primary))}
+.rc-news-art .c{fill:color-mix(in srgb,var(--rc-topic) 6%,var(--ui-bg-editor))}
+.rc-news-art .d{fill:color-mix(in srgb,var(--rc-topic) 45%,var(--ui-bg-editor))}
+.rc-news-art .e{fill:color-mix(in srgb,var(--rc-topic) 27%,var(--ui-bg-editor))}
+.rc-news-art :is(.l,.m){fill:none;stroke-width:4;stroke-linecap:round;stroke-linejoin:round}
+.rc-news-art .l{stroke:color-mix(in srgb,var(--rc-topic) 38%,var(--ui-text-primary))}
+.rc-news-art .m{stroke:color-mix(in srgb,var(--rc-topic) 6%,var(--ui-bg-editor))}
+.rc .rc-news-front{display:grid;grid-template-columns:minmax(0,1fr);gap:16px 24px;align-items:start}
+.rc .rc-news-front[data-two=true]{grid-template-columns:minmax(0,2fr) minmax(200px,1fr)}
+.rc .rc-news-lead{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr);gap:8px 18px;align-items:start;min-width:0}
+.rc .rc-news-lead .rc-news-art{border-radius:10px}
+.rc .rc-news-front[data-two=false] .rc-news-art{aspect-ratio:16/10}
+.rc .rc-news-lead>div{display:flex;flex-direction:column;gap:6px;min-width:0}
+.rc.rc-sp .rc-news-lead h2{margin:0;font-size:24px;line-height:1.18;font-weight:700;letter-spacing:-.02em}
+.rc.rc-sp .rc-news-front[data-two=true] .rc-news-lead h2{font-size:21px}
+.rc .rc-news-sum{display:-webkit-box;overflow:hidden;-webkit-box-orient:vertical;-webkit-line-clamp:2;font-size:13.5px;line-height:1.45;color:var(--ui-text-secondary);overflow-wrap:anywhere}
+.rc .rc-news-lead .rc-news-sum{-webkit-line-clamp:3;font-size:15px}
+.rc .rc-news-why{padding-left:10px;border-left:3px solid var(--rc-hue);font-size:14px}
+.rc .rc-news-match{display:flex;flex-direction:column;gap:10px;min-width:0;padding:12px 14px;border-radius:10px;background:color-mix(in srgb,var(--rc-hue) 8%,var(--ui-bg-card))}
+.rc .rc-news-match h2{margin:0;font-size:15px}
+.rc .rc-news-match ul{display:flex;flex-direction:column;gap:10px;margin:0;padding:0;list-style:none}
+.rc .rc-news-match li+li{padding-top:10px;border-top:1px solid var(--ui-stroke-tertiary)}
+.rc .rc-news-match li strong{display:block;font-size:14px;line-height:1.3;font-weight:650}
+.rc .rc-news-match li p{margin-top:3px;font-size:13.5px;line-height:1.45}
+.rc .rc-news-match .rc-news-meta{font-size:12px}
+.rc .rc-news-match>button{align-self:flex-start}
+.rc .rc-news-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 24px}
+.rc .rc-news-item{display:grid;grid-template-columns:104px minmax(0,1fr);gap:0 12px;align-items:start;min-width:0;padding:12px 0;border-top:1px solid var(--ui-stroke-tertiary)}
+.rc .rc-news-item>div{display:flex;flex-direction:column;gap:3px;min-width:0}
+.rc.rc-sp .rc-news-item h3{margin:0;font-size:15px;line-height:1.3;font-weight:650}
+.rc .rc-news-foot{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12px}
+.rc .rc-news-foot>span{min-width:0;color:var(--ui-text-secondary)}
+.rc .rc-news-foot button{flex:none;min-height:30px;padding:2px 10px}
+.rc .rc-news-foot button[aria-pressed=true]{border-color:var(--rc-hue);font-weight:650;background:color-mix(in srgb,var(--rc-hue) 12%,transparent)}
+.rc .rc-news button[aria-disabled=true]{opacity:.55;cursor:default}
+.rc .rc-news-start{display:flex;flex-direction:column;align-items:flex-start;gap:8px;padding:16px;border-radius:12px;background:color-mix(in srgb,var(--rc-hue) 8%,var(--ui-bg-card))}
+.rc .rc-news-start h2{margin:0}
+.rc .rc-news-settings{display:flex;flex-direction:column;gap:12px}
+.rc .rc-news-settings .rc-opts{margin:0}
+.rc .rc-news-topics{display:flex;flex-direction:column;gap:6px}
+.rc .rc-news-topics>div:first-of-type{display:flex;gap:8px}
+.rc.rc-sp .rc-news-topics input{flex:1 1 auto;width:auto}
+.rc .rc-news-topics .rc-pills{margin:0}
+.rc .rc-news-topics .rc-pill{white-space:normal;overflow-wrap:anywhere}
+.rc .rc-news-topics .rc-pill button{min-width:24px;min-height:24px}
+@container rcpane (max-width:610px){
+.rc-shell .rc .rc-news-lead{grid-template-columns:minmax(0,1fr)}
+.rc-shell .rc .rc-news-front .rc-news-lead>.rc-news-art{aspect-ratio:21/9}
+.rc-shell .rc.rc-sp .rc-news-lead h2{font-size:21px}
+.rc-shell .rc .rc-news-grid{grid-template-columns:minmax(0,1fr)}
+.rc-shell .rc .rc-news-item{grid-template-columns:88px minmax(0,1fr)}
+.rc-shell .rc .rc-news-front{grid-template-columns:minmax(0,1fr)}
+.rc-shell .rc .rc-news-find>input{flex:1 1 130px;max-width:none}
+.rc-shell .rc.rc-sp .rc-news-find .rc-seg button{flex:1 1 auto}
+.rc-shell .rc .rc-news-foot button{min-height:40px}}
 `
 
 // ---------- pure helpers (exported for tests) ----------
@@ -1217,7 +1448,7 @@ export function ControlsPage({ ctx, place = 'home', hosted = false, onCaps = nul
       const r = await ctx.rest('/control', { method: 'POST', body: { target_profile: TARGET, action, intent: it.intent } })
       if (!alive(t)) return
       const text = { hold_set: action === 'pause_1h' ? `Paused until ${fmtTime(r.expires_at)}.` : `Stopped until ${fmtTime(r.expires_at)}; pending asks cancelled.`,
-        hold_kept: 'An operator hold is already on; nothing changed.', lifted: 'Resumed.', none: 'Ruby was not paused.',
+        hold_kept: r.stop ? 'Ruby kept the existing hold and cancelled pending questions.' : 'Ruby kept the existing hold.', lifted: 'Resumed.', none: 'Ruby was not paused.',
         refused: 'Held by the operator \u2014 only rubyctl on the Mac can lift it.' }[r.outcome] || r.outcome
       setMsg({ tone: r.outcome === 'refused' || r.outcome === 'hold_kept' ? 'warn' : 'ok', text })
       setPendingAction(null)
@@ -1937,6 +2168,7 @@ const A_RETRY = new Set(['intent_expired', 'intent_invalid', 'unsupported_topolo
 // Plain sentences for the codes Ruby (or the backend) refuses settings or a Pause with. The code itself is shown only
 // inside a closed "Technical details" (aCodeBox).
 const A_REFUSAL = {
+  resume_failed: CODE_TEXT.resume_failed(),
   'invalid:hours': 'Each day needs a start time before its end time, at least 30 minutes apart. Change the hours.',
   'invalid:intensity_outside_hours': 'One of your busier or calmer times falls outside that day\u2019s hours. Change the hours or that time.',
   'invalid:intensity_schedule': 'Two of your busier or calmer times overlap, or one ends before it starts. Change or remove one.',
@@ -2025,7 +2257,7 @@ export function heroText(st, tz, plan = null, nowMs = Date.now()) {
     const back = hold.expires_at ? rt12(hold.expires_at, tz, nowMs) : null
     if (hold.by === 'operator') return { state: 'held', title: 'Ruby is on hold', sub: 'The operator put Ruby on hold. Nothing is sent until the operator lifts it.', facts: [], resume }
     return { state: 'held', title: hold.command === 'stop_today' ? 'Ruby is off for the rest of today' : 'Ruby is paused',
-      sub: `${back ? `Back at ${back}. ` : ''}Nothing is sent until then.`, facts: [], resume }
+      sub: back ? `Back at ${back}. Nothing is sent until then.` : 'Nothing is sent while Ruby is paused.', facts: [], resume }
   }
   const facts = []
   if (typeof c.counted_today === 'number' && typeof c.day_cap === 'number') facts.push(`${c.counted_today} of up to ${c.day_cap} texts sent today`)
@@ -2454,7 +2686,7 @@ export function V4Board({ ctx, desc, st, reload, place = 'home', wide = true, fo
       const r = await ctx.rest('/control', { method: 'POST', body: { ...body, intent: it.intent } })
       if (!live.current) return
       const text = { hold_set: action === 'stop_today' ? `Ruby is off until ${rt12(r.expires_at, tz)}. The questions it was waiting on are cancelled.` : `Paused until ${rt12(r.expires_at, tz)}.`,
-        hold_kept: 'The operator already has Ruby on hold; nothing changed.', lifted: 'Ruby is back on.', none: 'Ruby was not paused.',
+        hold_kept: r.stop ? 'Ruby kept the existing hold and cancelled pending questions.' : 'Ruby kept the existing hold.', lifted: 'Ruby is back on.', none: 'Ruby was not paused.',
         refused: 'The operator has Ruby on hold. Only the operator can lift it, on the Mac.' }[r.outcome]
       if (text) setMsg({ tone: r.outcome === 'refused' || r.outcome === 'hold_kept' ? 'warn' : 'ok', text })
       else setMsg({ tone: 'warn', text: 'Ruby answered in a way this page does not know. The line above shows what Ruby is doing now.', code: String(r.outcome) })
@@ -2925,6 +3157,7 @@ function sectionIcon(id) {
     schedule: 'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 7v5l3 2',
     helps: 'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0M12 12h.1',
     style: 'M4 5h16v11H9l-5 4z',
+    spaces: 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM16.5 13v7M13 16.5h7',
     setup: 'M4 7h9m6 0h1M4 17h3m6 0h7M18.5 7a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0M12.5 17a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0',
     goals: 'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0M12 12h.1',
     ideas: 'M9 17c0-4-4-4-4-9a7 7 0 0 1 14 0c0 5-4 5-4 9zM9 20h6m-4 2h2',
@@ -2941,9 +3174,11 @@ function sectionIcon(id) {
 // Steering -> style, Activity and Choices -> setup.
 export const PLACES = [['home', 'Home'], ['schedule', 'Schedule'], ['helps', 'Goals & routines'], ['style', 'Style'], ['setup', 'Setup']]
 export const HELP_SUBS = [['goals', 'Goals'], ['routines', 'Routines'], ['prep', 'Prep work']]
-export function placesFor({ v4 = false, v5 = false, missions = false, providers = false } = {}) {
-  const on = { home: true, schedule: v4, helps: v5 || missions, style: v4 || v5, setup: v5 || providers }
-  return PLACES.map(([id]) => id).filter((id) => on[id])
+// Spaces is the optional sixth place, between Goals & routines and Style, offered only while Ruby says it is on.
+export const SPACES_PLACE = ['spaces', 'Spaces']
+export function placesFor({ v4 = false, v5 = false, missions = false, providers = false, spaces = false } = {}) {
+  const on = { home: true, schedule: v4, helps: v5 || missions, spaces, style: v4 || v5, setup: v5 || providers }
+  return PLACES.toSpliced(3, 0, SPACES_PLACE).map(([id]) => id).filter((id) => on[id])
 }
 export const helpSubsFor = ({ v5 = false, missions = false } = {}) => HELP_SUBS.map(([id]) => id).filter((id) => (id === 'prep' ? missions : v5))
 // One sentence per code that Goals, the notes, Routines and Prep work all get from Ruby. They fit a press that had
@@ -3250,6 +3485,7 @@ export function ControlsRoot({ ctx }) {
   const [sub, setSub] = useState('goals')      // the Goals & routines sub-section asked for
   const [caps, setCaps] = useState(null)       // { v4 } from the settings read; null until it has answered
   const page = useRef(null)                    // ControlsPage's { load }: the settings read, polled from here
+  const memory = useRef(null)                  // ConversationMemory's { poll } while it is on screen
   const quotes = useRef(null)                  // AssignmentsPanel's { poll } while it is on screen
   const onCaps = useCallback((v) => setCaps((c) => { const v4 = v === null ? !!(c && c.v4) : v; return c && c.v4 === v4 ? c : { v4 } }), [])
   const [v5, setV5] = useState(null)
@@ -3312,6 +3548,22 @@ export function ControlsRoot({ ctx }) {
       setPvs((cur) => (cur ? { ...cur, stale: x.code || 'unreachable' } : null))
     } finally { pflight.current -= 1 }
   }, [ctx])
+  // Spaces: offered only while its own route says it is on. A backend without the route, or with Spaces off, has no such
+  // place; a read that gets no answer leaves things as they are. Asked on opening, then only while the place is open.
+  const [spacesLive, setSpacesLive] = useState(false)
+  const spaces = useRef(null)   // SpacesPanel's { poll } while it is on screen
+  const sseq = useRef(0)
+  const loadSpaces = useCallback(async () => {
+    if (host.state.profile.get() !== TARGET) return
+    const n = ++sseq.current
+    try {
+      const r = await ctx.rest('/spaces/status')
+      if (n === sseq.current && host.state.profile.get() === TARGET) setSpacesLive(spacesOn(r))
+    } catch (err) {
+      const { status } = parseRestError(err)
+      if (n === sseq.current && status > 0 && status < 500) setSpacesLive(false)
+    }
+  }, [ctx])
   // Issue #3: { fresh, running } from the settings read: may the first-run step ask for the time zone, and the zone
   // Ruby runs on now. null while unknown. Kept only when it changes, so a poll does not redraw the shell.
   const [zinfo, setZinfo] = useState(null)
@@ -3323,15 +3575,17 @@ export function ControlsRoot({ ctx }) {
     seq.current += 1
     mseq.current += 1
     pseq.current += 1
+    sseq.current += 1
+    setSpacesLive(false)
     setTab('home')
     setSub('goals')
     setCaps(null)
     setV5(null)
     setMs(null)
     setPvs(null)
-    if (profile === TARGET) { load5(); loadMs(); loadPv() }
+    if (profile === TARGET) { load5(); loadMs(); loadPv(); loadSpaces() }
     return undefined
-  }, [profile, load5, loadMs, loadPv])
+  }, [profile, load5, loadMs, loadPv, loadSpaces])
   const live5 = !!(v5 && !v5.off)
   const night = useNight({ ctx, on: live5, profile })
   const loadNight = night.load
@@ -3342,12 +3596,13 @@ export function ControlsRoot({ ctx }) {
   const v4 = !!(caps && caps.v4)
   // Until v5 and the settings read have both answered (ok or not) the tab bar is not drawn, so it never grows under
   // the pointer. A bar that would hold Home alone is not drawn either: an older Ruby keeps its page as it was.
-  const list = profile === TARGET && v5 !== null && caps !== null ? placesFor({ v4, v5: live5, missions: liveMs, providers: livePv }) : ['home']
+  const list = profile === TARGET && v5 !== null && caps !== null ? placesFor({ v4, v5: live5, missions: liveMs, providers: livePv, spaces: spacesLive }) : ['home']
   const hosted = list.length > 1
   const shown = list.includes(tab) ? tab : 'home'
   const subs = helpSubsFor({ v5: live5, missions: liveMs })
   const shownSub = shown !== 'helps' ? null : subs.includes(sub) ? sub : subs[0]
   const onPrep = shownSub === 'prep'
+  const onSpaces = shown === 'spaces'
   // What the visible place needs from Ruby: the settings read (/state) everywhere it draws settings; v5 for Goals,
   // Routines, Steering and Activity; Missions for Prep work; provider choices for Setup.
   // The settings read runs on every place once Ruby describes v4: the Save bar is on all of them, and a read that
@@ -3378,11 +3633,14 @@ export function ControlsRoot({ ctx }) {
       needs5 || retry5 ? load5() : null,
       onPrep ? loadMs(true) : null,
       quotes.current ? quotes.current.poll() : null,
+      memory.current ? memory.current.poll() : null,
+      onSpaces ? loadSpaces() : null,
+      onSpaces && spaces.current ? spaces.current.poll() : null,
       needsNight ? loadNight(true) : null,
       needsNight ? loadAbout(true) : null,
       needsPv ? loadPv(true) : null]), POLL_MS)
     return () => { if (typeof stop === 'function') stop() }
-  }, [hosted, needsState, needs5, retry5, onPrep, needsPv, needsNight, ctx, load5, loadMs, loadPv, loadNight, loadAbout])
+  }, [hosted, needsState, needs5, retry5, onPrep, onSpaces, needsPv, needsNight, ctx, load5, loadMs, loadPv, loadSpaces, loadNight, loadAbout])
 
   const alerts = live5 ? (v5.st.activity && v5.st.activity.alerts) || 0 : 0
   const nightN = night.p && live5 && !v5.stale && !night.stale ? night.p.ideas.length : 0
@@ -3396,7 +3654,7 @@ export function ControlsRoot({ ctx }) {
   const label = (pairs, id) => pairs.find(([x]) => x === id)[1]
   const bar = hosted ? e('div', { className: 'rc-tabs', role: 'tablist', 'aria-label': 'Ruby Controls sections', onKeyDown: tabKeys(list, shown, setTab, 'data-section') },
     ...list.map((id) => e('button', { key: id, type: 'button', role: 'tab', 'data-section': id, 'aria-selected': String(shown === id), tabIndex: shown === id ? 0 : -1, onClick: () => setTab(id) },
-      sectionIcon(id), e('span', { className: 'rc-tab-label' }, label(PLACES, id)), id === 'setup' ? problems : id === 'helps' ? ready() : null))) : null
+      sectionIcon(id), e('span', { className: 'rc-tab-label' }, label([...PLACES, SPACES_PLACE], id)), id === 'setup' ? problems : id === 'helps' ? ready() : null))) : null
   // One live sub-section needs no sub-bar.
   const subBar = hosted && shown === 'helps' && subs.length > 1 ? e('div', { className: 'rc-subtabs' },
     e('div', { className: 'rc-seg', role: 'tablist', 'aria-label': 'Goals & routines sections', onKeyDown: tabKeys(subs, shownSub, setSub, 'data-sub') },
@@ -3417,8 +3675,9 @@ export function ControlsRoot({ ctx }) {
     shownSub === 'routines' && live5 && !onPrep ? e(DayPicks, { key: 'picks', ctx }) : null,
     onPrep ? null : v5Panel(shownSub === 'routines' ? 'ideas' : 'goals'),
     shownSub === 'goals' && live5 ? e(AssignmentsPanel, { key: 'assignments', ctx, api: quotes, goals: v5.st.goals && v5.st.goals.ok ? v5.st.goals.goals : null }) : null, settings]
+    : onSpaces ? [e(SpacesPanel, { key: 'spaces', ctx, api: spaces, onOff: loadSpaces }), settings]
     : shown === 'style' ? [settings, v5Panel('steering')]
-      : shown === 'setup' ? [e(CollectorsSetupSection, { key: 'collectors-setup', ctx }), live5 && v5.desc?.conversations_contract?.schema === 'ruby-controls/v5-conversations' ? e(ConversationsPanel, { key: 'conversations', ctx }) : null, live5 ? e(StartSetup, { key: 'start', start }) : null, live5 ? e(CalendarSetup, { key: 'calendar', ctx }) : null, v5Panel('activity'), livePv ? e(ProvidersPanel, { key: 'pv', ctx, p: pvs.p, stale: pvs.stale || null, reload: loadPv }) : null, settings]
+      : shown === 'setup' ? [e(ConversationMemory, { key: 'memory', ctx, api: memory }), e(CollectorsSetupSection, { key: 'collectors-setup', ctx }), live5 && v5.desc?.conversations_contract?.schema === 'ruby-controls/v5-conversations' ? e(ConversationsPanel, { key: 'conversations', ctx }) : null, live5 ? e(StartSetup, { key: 'start', start }) : null, live5 ? e(CalendarSetup, { key: 'calendar', ctx }) : null, v5Panel('activity'), livePv ? e(ProvidersPanel, { key: 'pv', ctx, p: pvs.p, stale: pvs.stale || null, reload: loadPv }) : null, settings]
         : [hosted && live5 ? e(StartHome, { key: 'start', start, go }) : null, settings]
   return e('div', hosted ? { className: 'rc-shell', 'data-view': shown, 'data-sub': shownSub || undefined } : {}, bar, head, subBar, off,
     e('div', { className: 'rc-place', 'data-place': shown }, kids.filter(Boolean)))
@@ -7396,6 +7655,364 @@ export function ProvidersPanel({ ctx, p, stale = null, reload }) {
 
 
 
+// ---------------------------------------------------------------- Conversation Memory (Setup; optional route)
+// GET /conversation-memory (ruby-context/v1) says how much of a chat Hermes keeps in view for the Ruby profile and when it
+// summarizes older messages. A change is always preview -> confirm with Ruby's own one-use review; nothing here is
+// written by moving the slider. It has nothing to do with how often Ruby texts. An older backend without the route
+// shows no card at all. Sizes are tokens; 1K = 1,024.
+const MEMORY_CONTRACT = 'ruby-context/v1'
+const MEMORY_NAMED = ['light', 'standard', 'balanced', 'extended', 'deep', 'maximum']
+export const MEMORY_LABEL = { automatic: 'Automatic', light: 'Light', standard: 'Standard', balanced: 'Balanced', extended: 'Extended', deep: 'Deep', maximum: 'Maximum', custom: 'Custom' }
+export const MEMORY_MIN_WINDOW = 8192
+export const MEMORY_MIN_THRESHOLD = 4096
+const MEMORY_RECOMMENDED_MAX = 96 * 1024
+const MEMORY_HISTORY_ROWS = 20
+const MEMORY_SAFE_CODE = /^[a-z][a-z0-9_]{0,63}$/
+const memCount = (v) => Number.isSafeInteger(v) && v >= 0
+const memSize = (v) => Number.isSafeInteger(v) && v > 0
+const memOr = (test, v) => v === null || test(v)
+const memNumber = (n) => String(n).replace(/\B(?=(\d{3})+$)/g, ',')
+export const memTokens = (n) => (n >= 1024 && n % 1024 === 0 ? `${memNumber(n / 1024)}K` : memNumber(n))
+// The highest summarizing point Ruby accepts for a size: 85% of it, rounded down (whole-number arithmetic).
+export const memThresholdMax = (window) => Math.floor((window * 85) / 100)
+
+// The HTTP status decides before the body does: a refused sign-in is a refusal even with an empty or broken body, and
+// Electron may put its own words in front of the status. A page instead of JSON is how a backend without the route answers.
+export function memoryError(err) {
+  const text = String((err && err.message) || err || '')
+  const m = /^(?:Error invoking remote method '[^']*': (?:Error: )?)?(\d{3}):/.exec(text)
+  const status = m ? Number(m[1]) : /but got HTML \(status 200\)/.test(text) ? 404 : 0
+  let code = null
+  try { const b = JSON.parse(text.slice(text.indexOf('{'))); if (b && typeof b.code === 'string' && MEMORY_SAFE_CODE.test(b.code)) code = b.code } catch { /* the status is enough */ }
+  return { status, code }
+}
+
+// Ruby's answer, or null when any part of it is not what the contract says: then the settings are unknown, never guessed.
+export function memoryStatus(v) {
+  if (!v || v.ok !== true || v.contract !== MEMORY_CONTRACT || typeof v.revision !== 'string' || !v.revision) return null
+  if (![v.window, v.threshold, v.capacity].every((x) => memOr(memSize, x)) || !Number.isFinite(v.ratio)) return null
+  if (typeof v.enabled !== 'boolean' || typeof v.writable !== 'boolean' || typeof v.reason !== 'string') return null
+  if (!['provider', 'model', 'configured', 'unknown'].includes(v.source) || !Object.hasOwn(MEMORY_LABEL, v.mode)) return null
+  if (!Array.isArray(v.options) || !v.options.every((o) => o && MEMORY_NAMED.includes(o.mode) && memSize(o.window) && memSize(o.threshold) && o.threshold < o.window)) return null
+  if (new Set(v.options.map((o) => o.mode)).size !== v.options.length) return null
+  const u = v.usage
+  if (!u || ![u.used, u.as_of, u.compressions].every((x) => memOr(memCount, x)) || !memOr(memSize, u.limit)) return null
+  if (!['prompt', 'estimate', 'unknown'].includes(u.basis) || !Array.isArray(u.history) || !u.history.every((h) => h && memCount(h.at) && memCount(h.count))) return null
+  const options = [...v.options].sort((a, b) => a.window - b.window || MEMORY_NAMED.indexOf(a.mode) - MEMORY_NAMED.indexOf(b.mode))
+  return { ...v, options }
+}
+
+// Automatic needs a limit Ruby knows apart from the size already set here; otherwise it could only repeat that size.
+export const memoryCanAuto = (st) => memSize(st.capacity) && (st.source === 'provider' || st.source === 'model')
+// What "Restore recommended" asks for: Automatic, or else the largest offered size up to 96K (a named size before Maximum).
+export function memoryRecommended(st, autoOk = memoryCanAuto(st)) {
+  if (autoOk) return { mode: 'automatic' }
+  const fit = st.options.filter((o) => o.window <= MEMORY_RECOMMENDED_MAX)
+  const named = fit.filter((o) => o.mode !== 'maximum')
+  const best = (named.length ? named : fit).at(-1)
+  return best ? { mode: best.mode } : null
+}
+const memTyped = (s) => { const t = String(s).replace(/[,\s]/g, ''); return /^\d{1,12}$/.test(t) ? Number(t) : null }
+// What is wrong with the typed numbers: { field, text }, or null.
+export function memoryCustomProblem(window, threshold, capacity, minimum = 64000) {
+  const w = memTyped(window)
+  const t = memTyped(threshold)
+  if (w === null) return { field: 'window', text: 'Enter the conversation size as a whole number of tokens.' }
+  if (w < minimum || w > capacity) return { field: 'window', text: `The conversation size must be from ${memNumber(minimum)} to ${memNumber(capacity)} tokens.` }
+  if (t === null) return { field: 'threshold', text: 'Enter the summarizing point as a whole number of tokens.' }
+  if (t < MEMORY_MIN_THRESHOLD || t > memThresholdMax(w)) return { field: 'threshold', text: `For this size, the summarizing point must be from ${memNumber(MEMORY_MIN_THRESHOLD)} to ${memNumber(memThresholdMax(w))} tokens (85% of the size).` }
+  return null
+}
+// Direction only, from the size alone: no prices, no speeds, nothing measured.
+export function memoryImpact(window) {
+  if (!window) return null
+  const at = window <= 48 * 1024 ? 0 : window <= 96 * 1024 ? 1 : window <= 160 * 1024 ? 2 : 3
+  return [['Remembers', ['Mostly recent messages', 'A good stretch of a chat', 'Long chats in detail', 'Very long chats in detail'][at]],
+    ['Cost and wait', ['Lowest in long chats', 'Moderate in long chats', 'Higher in long chats', 'Highest in long chats'][at]],
+    ['Summarizes', ['Often', 'Sometimes', 'Less often', 'Least often'][at]]]
+}
+const MEMORY_SOURCE = {
+  provider: (c) => `The connection\u2019s settings in Hermes list a limit of ${c} for this model.`,
+  model: (c) => `Hermes\u2019s model information lists a limit of ${c}.`,
+  configured: (c) => `The only limit Ruby knows is the one already set here (${c}), so nothing larger is offered.`,
+  unknown: (c) => `Ruby has a limit of ${c} but does not know where it comes from.`
+}
+const MEMORY_UNPROVEN = 'A listed limit does not prove that the server can handle it. A model on your own computer also needs enough memory for a larger size.'
+const MEMORY_OPEN_CHATS = 'Chats already open may keep their old settings. If you change only the summary point, restart the Ruby runtime for it to take effect.'
+const memSizes = (window, threshold) => (window === null ? 'Hermes chooses the size from the model\u2019s limit' : `${memTokens(window)} tokens${threshold === null ? '' : `, summarizes at or before ${memTokens(threshold)}`}`)
+const memStamp = (s) => { const d = new Date(s * 1000); return Number.isNaN(d.getTime()) ? 'an unknown time' : bStamp(d.toISOString()) }
+// Does Ruby's answer say what was asked for? Two names can stand for the same size (Maximum and Extended on a 128K model).
+const memMatches = (x, want) => (want.mode === 'automatic' ? x.mode === 'automatic' : x.mode !== 'automatic' && x.window === want.window && x.threshold === want.threshold)
+const memEpoch = () => (typeof gatewayActivationEpoch === 'function' ? gatewayActivationEpoch() : 0)
+
+function memoryUsage(st) {
+  const configured = st.usage.limit === null && st.window !== null
+  const u = configured ? { ...st.usage, limit: st.window } : st.usage
+  const both = u.used !== null && u.limit !== null
+  const pct = both ? Math.round((100 * u.used) / u.limit) : null
+  const mark = both && st.enabled && st.threshold !== null && u.limit === st.window && st.threshold < u.limit ? (100 * st.threshold) / u.limit : null
+  const how = { prompt: 'Counted from the last request to the model.', estimate: 'This is an estimate, not an exact count.', unknown: 'Ruby does not know how this was counted.' }[u.basis]
+  const shown = [...u.history].sort((a, b) => b.at - a.at).slice(0, MEMORY_HISTORY_ROWS)
+  return e('div', { className: 'rc-mem-use', role: 'group', 'aria-label': 'Ruby\u2019s chat now', 'data-rc': 'memory-usage' },
+    e('h3', null, 'Ruby\u2019s chat now'),
+    u.used === null ? e('p', { 'data-rc': 'memory-used' }, 'How full the chat is has not been reported.')
+      : e('p', { className: 'rc-mem-num', 'data-rc': 'memory-used' }, both ? `${u.basis === 'prompt' ? '' : 'About '}${memTokens(u.used)} of ${memTokens(u.limit)} tokens (${pct}%)${configured ? "; configured size, chat limit not reported" : ""}` : `${u.basis === 'prompt' ? '' : 'About '}${memTokens(u.used)} tokens; the limit was not reported`),
+    both ? e('div', { className: 'rc-mem-meter', role: 'meter', 'aria-label': 'How full Ruby\u2019s chat is', 'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-valuenow': Math.min(100, pct), 'aria-valuetext': `${pct}% of ${memTokens(u.limit)} tokens` },
+      e('i', { style: { width: `${Math.min(100, pct)}%` } }), mark === null ? null : e('b', { 'data-rc': 'memory-mark', style: { left: `${mark}%` } })) : null,
+    mark === null ? null : e('p', { className: 'rc-muted' }, `The line marks ${memTokens(st.threshold)}, the configured summary point. Hermes can summarize earlier.`),
+    u.used === null ? null : e('p', { className: 'rc-muted', 'data-rc': 'memory-basis' }, `${how} ${u.as_of === null ? 'When it was counted was not reported.' : `Reported ${memStamp(u.as_of)}.`}`),
+    both && st.window !== null && u.limit !== st.window ? e('p', { className: 'rc-muted', 'data-rc': 'memory-differs' }, `The chat reports a limit of ${memTokens(u.limit)}, not the ${memTokens(st.window)} in your settings. An open chat can keep an earlier size.`) : null,
+    e('p', { 'data-rc': 'memory-compressions' }, u.compressions === null ? 'How often this chat was summarized has not been reported.' : u.compressions === 0 ? 'This chat has not been summarized yet.' : `This chat has been summarized ${u.compressions === 1 ? 'once' : `${memNumber(u.compressions)} times`}.`),
+    cFold('Summary history', 'memory-history',
+      shown.length ? e('table', { className: 'rc-table' }, e('thead', null, e('tr', null, e('th', { scope: 'col' }, 'When'), e('th', { scope: 'col' }, 'Summaries at that time'))),
+        e('tbody', null, ...shown.map((h, i) => e('tr', { key: String(i) }, e('td', null, memStamp(h.at)), e('td', null, memNumber(h.count)))))) : e('p', { className: 'rc-muted' }, 'No dated history was reported.'),
+      u.history.length > shown.length ? e('p', { className: 'rc-muted' }, `Showing the latest ${shown.length} of ${u.history.length}.`) : null))
+}
+
+export function ConversationMemory({ ctx, api = null }) {
+  const profile = useValue(host.state.profile)
+  const epoch = memEpoch()
+  const [view, setView] = useState(null)       // { phase: ready | failed | denied | absent, st, stale, epoch }; null while first read
+  const [draft, setDraft] = useState(null)     // null: as saved. { kind: automatic } | { kind: size, mode } | { kind: custom, window, threshold }
+  const [review, setReview] = useState(null)   // { pv, want, from }: Ruby's one-use review, never sent twice
+  const [busy, setBusy] = useState(null)       // null | review | save
+  const [msg, setMsg] = useState(null)         // { tone, text, code }
+  const [noAuto, setNoAuto] = useState(null)   // the revision Ruby refused Automatic for
+  const [, setTick] = useState(0)
+  const seq = useRef(0)                        // the newest request; an older answer is dropped
+  const reading = useRef(0)                    // the read still running: a poll never stacks another
+  const working = useRef(false)
+  const now = useRef({})
+  now.current = { view, review }
+  const boxRef = useFocusOnOpen(review ? review.pv.review : null)
+  const msgRef = useRef(null)
+
+  const wipe = () => { setDraft(null); setReview(null); setMsg(null); setNoAuto(null) }
+  const ticket = () => {
+    const n = ++seq.current
+    const at = memEpoch()
+    return { n, at, ok: () => n === seq.current && host.state.profile.get() === TARGET && memEpoch() === at }
+  }
+  // Access lost: everything Ruby said goes off the page at once, unsent choices included, and polling stops.
+  const deny = (at) => { wipe(); setView({ phase: 'denied', epoch: at }) }
+  const show = (st, at) => {
+    const was = now.current
+    if (was.review && was.review.from !== st.revision) {
+      setReview(null)
+      setMsg({ tone: 'warn', text: 'These settings changed since you reviewed them, so the review was withdrawn. Nothing was saved. Review again.' })
+    }
+    setView({ phase: 'ready', st, stale: false, epoch: at })
+  }
+  const load = useCallback(async () => {
+    if (host.state.profile.get() !== TARGET) return
+    const t = ticket()
+    reading.current = t.n
+    try {
+      const st = memoryStatus(await ctx.rest('/conversation-memory'))
+      if (!t.ok()) return
+      if (!st) throw new Error('unusable')
+      show(st, t.at)
+    } catch (err) {
+      if (!t.ok()) return
+      const x = memoryError(err)
+      if (x.status === 401 || x.status === 403) { deny(t.at); return }
+      if (x.status === 404) { wipe(); setView({ phase: 'absent', epoch: t.at }); return }
+      if (now.current.review) {
+        setReview(null)
+        setMsg({ tone: 'warn', text: 'The review was withdrawn because Ruby could not be reached. Nothing was saved.' })
+      }
+      setView((cur) => (cur && cur.phase === 'ready' && cur.epoch === t.at ? { ...cur, stale: true } : { phase: 'failed', epoch: t.at }))
+    } finally { if (reading.current === t.n) reading.current = 0 }
+  }, [ctx])
+  useEffect(() => {
+    wipe(); setView(null); setBusy(null)
+    working.current = false
+    reading.current = 0
+    if (profile === TARGET) load()
+    return () => { seq.current += 1 }
+  }, [profile, epoch, load])
+  // The shell's one interval calls poll() while Setup is on screen. Nothing is read for a hidden window, while a review
+  // or save is running, or once the route or the access is gone.
+  const poll = useCallback(() => {
+    const v = now.current.view
+    if (v && v.epoch !== memEpoch()) { setTick((n) => n + 1); return undefined }
+    if (working.current || reading.current || !v || v.phase === 'absent' || v.phase === 'denied' || document.hidden) return undefined
+    return load()
+  }, [load])
+  useEffect(() => {
+    if (!api) return undefined
+    const mine = { poll }
+    api.current = mine
+    return () => { if (api.current === mine) api.current = null }
+  }, [api, poll])
+  useEffect(() => {
+    const seen = () => { if (!document.hidden) poll() }
+    document.addEventListener('visibilitychange', seen)
+    return () => document.removeEventListener('visibilitychange', seen)
+  }, [poll])
+  const expired = (r) => Date.now() >= r.pv.expires * 1000
+  useEffect(() => {
+    if (!review || typeof ctx.setTimeout !== 'function') return undefined
+    const stop = ctx.setTimeout(() => setTick((n) => n + 1), Math.min(2147483647, Math.max(0, review.pv.expires * 1000 - Date.now()) + 50))
+    return () => { if (typeof stop === 'function') stop() }
+  }, [review])
+  // An answer takes focus only when the button that asked for it has gone or cannot hold it.
+  useEffect(() => {
+    if (msg && msgRef.current && (!document.activeElement || document.activeElement === document.body)) msgRef.current.focus()
+  }, [msg])
+
+  if (profile !== TARGET || (view && (view.epoch !== epoch || view.phase === 'absent')) || !view) return null
+  const wrap = (pill, ...kids) => e('div', { className: 'rc rc-c', role: 'region', 'aria-label': 'Conversation Memory' },
+    e('section', { className: 'rc-card rc-mem', 'aria-label': 'Conversation Memory settings', 'data-rc': 'memory', 'data-state': view.stale ? 'stale' : view.phase },
+      e('div', { className: 'rc-b-top' }, e('h2', null, 'Conversation Memory'), pill), ...kids))
+  const again = (text) => e('div', { className: 'rc-row' }, e('button', { type: 'button', 'data-rc': 'memory-retry', onClick: () => { setMsg(null); load() } }, text))
+  if (view.phase === 'denied') {
+    return wrap(cPill('No access', 'bad', 'memory-state'),
+      e('p', { role: 'alert' }, 'Ruby Controls is not allowed to read this right now, so nothing is shown. Sign in to Hermes again, then check.'), again('Check again'))
+  }
+  if (view.phase === 'failed') {
+    return wrap(cPill('Not known', 'warn', 'memory-state'),
+      e('p', { role: 'alert' }, 'Ruby Controls could not read these settings. They are unknown, and nothing can be changed here until Ruby answers.'), again('Read again'))
+  }
+
+  const { st, stale } = view
+  const autoOk = memoryCanAuto(st) && noAuto !== st.revision
+  const minimum = memSize(st.minimum) ? Math.max(MEMORY_MIN_WINDOW, st.minimum) : 64000
+  const canCustom = memSize(st.capacity) && st.capacity >= minimum
+  const open = st.enabled && st.writable
+  const locked = !open || stale || !!busy || !!review
+  const typed = { kind: 'custom', window: st.window === null ? '' : String(st.window), threshold: st.threshold === null ? '' : String(st.threshold) }
+  const saved = st.mode === 'automatic' && autoOk ? { kind: 'automatic' } : ['automatic', 'custom'].includes(st.mode) ? typed : { kind: 'size', mode: st.mode }
+  const pick = draft && open && !(draft.kind === 'size' && !st.options.some((o) => o.mode === draft.mode)) && !(draft.kind === 'automatic' && !autoOk) ? draft : saved
+  // The slider stands at the picked size, or at the largest offered size that is not above what is in force.
+  const near = Math.max(0, st.options.findLastIndex((o) => st.window !== null && o.window <= st.window))
+  const exact = pick.kind === 'size' ? st.options.findIndex((o) => o.mode === pick.mode) : -1
+  const idx = exact < 0 ? near : exact
+  const problem = pick.kind === 'custom' && canCustom ? memoryCustomProblem(pick.window, pick.threshold, st.capacity, minimum) : null
+  const size = pick.kind === 'size' ? st.options[exact] || { window: st.window, threshold: st.threshold }
+    : pick.kind === 'custom' ? (problem ? { window: null, threshold: null } : { window: memTyped(pick.window), threshold: memTyped(pick.threshold) })
+      : st.mode === 'automatic' ? { window: st.window, threshold: st.threshold } : { window: null, threshold: null }
+  const mode = pick === saved ? st.mode : pick.kind === 'size' ? pick.mode : pick.kind
+  const want = { mode, window: size.window, threshold: size.threshold }
+  const changed = pick !== saved && !problem && !memMatches(st, want)
+  const choose = (d) => { if (!locked) { setDraft(d); setMsg(null) } }
+
+  const ask = async (w) => {
+    if (locked || working.current) return
+    working.current = true
+    const t = ticket()
+    const from = st.revision
+    setBusy('review'); setMsg(null)
+    const end = () => { if (t.ok()) { working.current = false; setBusy(null) } }
+    try {
+      const pv = await ctx.rest('/conversation-memory/preview', { method: 'POST', body: { revision: from, mode: w.mode, ...(w.mode === 'custom' ? { window: w.window, threshold: w.threshold } : {}) } })
+      if (!t.ok()) return
+      const good = pv && pv.ok === true && typeof pv.review === 'string' && pv.review && memSize(pv.expires) && memOr(memSize, pv.window) && memOr(memSize, pv.threshold) && Object.hasOwn(MEMORY_LABEL, pv.mode) && memMatches(pv, w)
+      if (!good) setMsg({ tone: 'bad', text: 'Ruby\u2019s review did not match this choice, so it cannot be confirmed. Nothing was saved.' })
+      else if (Date.now() >= pv.expires * 1000) setMsg({ tone: 'warn', text: 'The review had already run out when it arrived. Nothing was saved. Check that this computer\u2019s clock is right, then review again.' })
+      else setReview({ pv, want: w, from })
+      end()
+    } catch (err) {
+      if (!t.ok()) return
+      const x = memoryError(err)
+      if (x.status === 401 || x.status === 403) { working.current = false; setBusy(null); deny(t.at); return }
+      if (x.status === 409) setMsg({ tone: 'warn', text: 'These settings changed since this page read them. Nothing was saved. Look at the current settings, then review again.', code: x.code })
+      else if (x.status >= 400 && x.status < 500) {
+        if (w.mode === 'automatic') setNoAuto(from)
+        setMsg({ tone: 'bad', text: w.mode === 'automatic' ? 'Ruby cannot use Automatic here because it has no safe limit for this model. Nothing was saved. Choose a size instead.' : 'Ruby did not accept this choice. Nothing was saved.', code: x.code })
+      } else setMsg({ tone: 'bad', text: 'Ruby could not review this just now. Nothing was saved.', code: x.code })
+      end()
+      if (x.status === 409) await load()
+    }
+  }
+  // One press, one request. Whatever comes back, the review is used up and is never sent again.
+  const save = async () => {
+    if (!review || working.current || !open || stale) return
+    if (expired(review)) { setTick((n) => n + 1); return }
+    working.current = true
+    const { pv, want: w } = review
+    const t = ticket()
+    setBusy('save'); setMsg(null)
+    const end = () => { working.current = false; now.current = { ...now.current, review: null }; setBusy(null); setReview(null) }
+    let x = { status: 0, code: null }
+    try {
+      const got = memoryStatus(await ctx.rest('/conversation-memory/confirm', { method: 'POST', body: { review: pv.review } }))
+      if (!t.ok()) return
+      if (got) {
+        end()
+        setView({ phase: 'ready', st: got, stale: false, epoch: t.at })
+        setDraft(null)
+        setMsg(memMatches(got, w) ? { tone: 'ok', text: `Saved for the Ruby profile: ${MEMORY_LABEL[w.mode]}. ${MEMORY_OPEN_CHATS}` }
+          : { tone: 'warn', text: 'Ruby answered, but the settings it read back are not the ones you confirmed. This card shows what Ruby reports now.' })
+        return
+      }
+    } catch (err) {
+      if (!t.ok()) return
+      x = memoryError(err)
+    }
+    end()
+    if (x.status === 401 || x.status === 403) { deny(t.at); return }
+    setMsg(x.status === 409 ? { tone: 'warn', text: 'The settings changed or the review ran out, so Ruby did not save it. Look at the current settings, then review again.', code: x.code }
+      : { tone: 'bad', text: 'Ruby did not confirm whether this was saved. It will not be sent again. Check the current settings before you try again.', code: x.code })
+    await load()
+  }
+
+  const segs = [autoOk ? ['automatic', 'Automatic'] : null, st.options.length ? ['size', 'Choose a size'] : null, canCustom ? ['custom', 'Custom'] : null].filter(Boolean)
+  const toKind = (k) => choose(k === saved.kind ? null : k === 'automatic' ? { kind: k } : k === 'size' ? { kind: k, mode: st.options[idx].mode }
+    : { ...typed, window: String(size.window || st.window || ''), threshold: String(size.threshold || st.threshold || '') })
+  const field = (key, label, hint) => {
+    const bad = !!(problem && problem.field === key)
+    return e('div', null, e('label', { htmlFor: `rc-mem-${key}` }, label),
+      e('input', { id: `rc-mem-${key}`, name: `memory-${key}`, type: 'text', inputMode: 'numeric', autoComplete: 'off', maxLength: 15, value: pick[key], disabled: locked,
+        'aria-invalid': bad ? 'true' : undefined, 'aria-describedby': bad ? `rc-mem-${key}-hint rc-mem-problem` : `rc-mem-${key}-hint`, onChange: (ev) => choose({ ...pick, [key]: ev.target.value }) }),
+      e('span', { id: `rc-mem-${key}-hint`, className: 'rc-muted' }, hint))
+  }
+  const stops = st.options
+  const slider = pick.kind !== 'custom' && stops.length > 1 ? e('div', { className: 'rc-mem-slide', 'data-idle': String(exact < 0) },
+    e('input', { id: 'rc-mem-slider', name: 'memory-size', type: 'range', min: 0, max: stops.length - 1, step: 1, value: String(idx), disabled: locked, 'aria-label': 'Conversation size',
+      'aria-valuetext': exact < 0 ? `${MEMORY_LABEL[mode]} is chosen. Move to choose a size yourself.` : `${MEMORY_LABEL[stops[idx].mode]}: ${memSizes(stops[idx].window, stops[idx].threshold)}`,
+      onChange: (ev) => { const o = stops[Number(ev.target.value)]; if (o) choose({ kind: 'size', mode: o.mode }) } }),
+    e('div', { className: 'rc-mem-scale', 'aria-hidden': 'true', 'data-mid': String(exact > 0 && exact < stops.length - 1) }, ...stops.map((o, i) => e('span', { key: o.mode, 'data-on': String(i === exact), style: { '--rc-at': `${(100 * i) / (stops.length - 1)}%` } },
+      MEMORY_LABEL[o.mode], e('small', null, memTokens(o.window)))))) : null
+  const impact = st.enabled ? memoryImpact(size.window) : null   // with summaries off, no size summarizes more or less
+  const best = memoryRecommended(st, autoOk)
+  const bestSize = best && (best.mode === 'automatic' ? { window: null, threshold: null } : stops.find((o) => o.mode === best.mode))
+  const atBest = best && memMatches(st, { ...bestSize, ...best })
+  const late = review && expired(review)
+  const larger = review && review.pv.window !== null && (st.window === null || review.pv.window > st.window)
+  return wrap(cPill(stale ? 'Out of date' : MEMORY_LABEL[st.mode], stale ? 'warn' : 'none', 'memory-state'),
+    e('p', { className: 'rc-sub' }, 'How much of a conversation Ruby keeps in view before Hermes summarizes the older part. This does not change how often Ruby texts you.'),
+    stale ? e('div', { className: 'rc-msg', 'data-tone': 'warn', role: 'alert', 'data-rc': 'memory-stale' }, 'Ruby did not answer the last check. What you see may be out of date, and changes are paused until Ruby answers again.') : null,
+    memoryUsage(st),
+    e('h3', null, 'Conversation size'),
+    !st.enabled ? e('p', { className: 'rc-msg', 'data-tone': 'warn', 'data-rc': 'memory-readonly' }, 'Automatic summaries are switched off in Hermes for this profile. Ruby Controls leaves that as it is, so the size can only be viewed here.')
+      : !st.writable ? e('div', { className: 'rc-msg', 'data-tone': 'warn', 'data-rc': 'memory-readonly' }, 'Ruby Controls can show this setting but cannot change it here.',
+        MEMORY_SAFE_CODE.test(st.reason) ? cTech('memory-reason', [`Code: ${st.reason}`]) : null) : null,
+    segs.length > 1 ? uiSegmented({ label: 'How the size is chosen', name: 'memory-kind', value: pick.kind, options: segs, onChange: toKind, disabled: locked }) : null,
+    e('p', { className: 'rc-mem-pick', 'data-rc': 'memory-pick' }, e('strong', null, MEMORY_LABEL[mode]),
+      problem ? null : e('span', null, memSizes(size.window, st.enabled ? size.threshold : null)), changed ? cPill('Not saved yet', 'warn', 'memory-unsaved') : null),
+    slider,
+    pick.kind === 'custom' && canCustom ? e('div', { className: 'rc-mem-custom' },
+      field('window', 'Conversation size (tokens)', `From ${memNumber(minimum)} to ${memNumber(st.capacity)}`),
+      field('threshold', 'Summarize at (tokens)', problem && problem.field === 'window' ? 'Up to 85% of the size' : `From ${memNumber(MEMORY_MIN_THRESHOLD)} to ${memNumber(memThresholdMax(memTyped(pick.window)))}`)) : null,
+    e('p', { id: 'rc-mem-problem', role: 'status', 'data-rc': 'memory-problem' }, problem ? problem.text : ''),
+    impact ? e('dl', { className: 'rc-mem-impact', 'data-rc': 'memory-impact' }, ...impact.map(([k, v]) => e('div', { key: k }, e('dt', null, k), e('dd', null, v)))) : null,
+    impact ? e('p', { className: 'rc-muted' }, 'A general guide, not a measurement. Cost and speed depend on your model and how long the chat gets.') : null,
+    e('p', { className: 'rc-muted', 'data-rc': 'memory-capacity' }, st.capacity === null ? 'This model\u2019s limit is not known.' : `${MEMORY_SOURCE[st.source](`${memTokens(st.capacity)} tokens`)} ${MEMORY_UNPROVEN}`),
+    autoOk ? null : e('p', { className: 'rc-muted', 'data-rc': 'memory-no-auto' }, 'Automatic is not offered because Ruby cannot confirm this model\u2019s limit independently.'),
+    msg ? e('div', { className: 'rc-msg', 'data-tone': msg.tone, role: msg.tone === 'ok' ? 'status' : 'alert', tabIndex: -1, ref: msgRef, 'data-rc': 'memory-msg' }, e('span', null, msg.text), msg.code ? cTech('memory-code', [`Code: ${msg.code}`]) : null) : null,
+    review ? uiConfirm({ label: 'Review Conversation Memory change', name: 'memory', title: `Change Conversation Memory to ${MEMORY_LABEL[review.want.mode]}?`, boxRef,
+      lines: [`Now: ${MEMORY_LABEL[st.mode]} (${memSizes(st.window, st.threshold)})`, `After: ${MEMORY_LABEL[review.want.mode]} (${memSizes(review.pv.window, review.pv.threshold)})`,
+        'Applies to the whole Ruby profile, including Bot Chat. Other profiles stay as they are.',
+        'If you use a hosted model, a larger setting may send more of your chat history to its provider.', MEMORY_OPEN_CHATS, larger ? MEMORY_UNPROVEN : null].filter(Boolean),
+      confirmLabel: busy === 'save' ? 'Saving\u2026' : 'Save this change', busy: !!busy, blocked: late || stale || !open, onConfirm: save, onCancel: () => { if (!working.current) setReview(null) } },
+    e('p', { className: 'rc-muted', role: 'status', 'data-rc': 'memory-expiry' }, late ? 'This review has run out. Nothing was saved. Cancel it, then review again.' : `Nothing is saved yet. You can confirm until ${memStamp(review.pv.expires)}.`)) : null,
+    open ? e('div', { className: 'rc-row rc-mem-acts' },
+      e('button', { type: 'button', 'data-kind': 'primary', 'data-rc': 'memory-review', disabled: locked || !changed, onClick: () => ask(want) }, busy === 'review' ? 'Checking\u2026' : 'Review change'),
+      draft && !review ? e('button', { type: 'button', 'data-rc': 'memory-undo', disabled: locked, onClick: () => choose(null) }, 'Undo') : null,
+      best ? e('button', { type: 'button', 'data-rc': 'memory-restore', disabled: locked || atBest, onClick: () => ask({ ...bestSize, ...best }) }, best.mode === 'automatic' ? 'Restore recommended settings' : `Restore recommended (${MEMORY_LABEL[best.mode]}, ${memTokens(bestSize.window)})`) : null) : null,
+    e('p', { className: 'rc-muted' }, `Applies to the whole Ruby profile, including Bot Chat. ${MEMORY_OPEN_CHATS} 1K = 1,024 tokens.`))
+}
 // Optional route: no city lookup until Search is pressed, no automatic save.
 export function CollectorsSetupSection({ ctx }) {
   const [view, setView] = useState(null)
@@ -8622,6 +9239,1507 @@ export function NoticesSection({ ctx, refresh = null, stale = null, messages = n
     msg && msg.code ? cTech('notices-msg-tech', [`Code: ${msg.code}`]) : null,
     msg && msg.cli ? noticesCliBox() : null,
     reviewBox)
+}
+
+// ---------------------------------------------------------------- Asking in plain words, and Tech News (Spaces v2)
+// Two more bodies for POST /spaces/request. assistant: the user's words, or a choice Ruby offered, become a list, a
+// Space to open, a question, or a review; it never saves, and a review is confirmed like any other. news: the saved
+// front page of a Tech News Space and the user's own presses on it, each bound to the version on screen. Everything
+// from Ruby is checked whole and drawn as text; articles open only through the host, only over https. Every headline
+// and update time is the computer's own; the saved time zone is for the 7:00 am schedule alone.
+const spaceAsk = (intent) => ({ op: 'assistant', intent })
+const spaceNews = (id, action, more = {}) => ({ op: 'news', id, action, ...more })
+// Each action and the one kind of change it may come back as (null: any of them, or none).
+const ASK_KIND = { ask: null, list: null, open: null, create: 'create', news: 'create', redesign: 'revise', chart: 'revise', add: 'add', update: 'update', remove: 'remove', undo: 'undo' }
+const ASK_KINDS = new Set(Object.values(ASK_KIND).filter(Boolean))
+const ASK_EXAMPLES = ['Make a Space about tech news', 'Make a Space for AI news only', 'Show my Spaces']
+const ASK_SAYS = {
+  ambiguous: 'Ruby could not tell what to do with that. Name the Space and say one thing at a time. Nothing was changed.',
+  unsupported: 'Ruby cannot do that in a Space. She can show, make, change and undo Spaces and their entries. Nothing was changed.',
+  not_found: 'Ruby found no Space by that name. Nothing was changed.',
+  row_not_found: 'Ruby found no such entry in that Space. Nothing was changed.'
+}
+const NEWS_FOCUS = [['top', 'Daily top headlines', 'The main technology stories of the day'], ['ai_only', 'AI only', 'Models, research and AI products, without general startup funding'],
+  ['ai_startups', 'AI and startups', 'Models, research, new companies and funding'], ['gadgets', 'Big Tech, gadgets and deals', 'Devices, large companies and offers']]
+const NEWS_FOCUS_NAME = Object.fromEntries(NEWS_FOCUS)
+const NEWS_KIND = { ai: 'AI', startups: 'Startups', tech: 'Tech', gadgets: 'Gadgets', funding: 'Funding' }
+const NEWS_OLD_S = 36 * 3600
+
+const askError = (code, unsure) => (Object.hasOwn(ASK_SAYS, code) ? ASK_SAYS[code] : spaceError(code, unsure))
+const askIntentOk = (x) => spObj(x) && spOnly(x, ['action', 'target', 'row', 'values', 'text', 'focus']) && isStr(x.action) && Object.hasOwn(ASK_KIND, x.action) &&
+  ['target', 'row', 'text'].every((k) => x[k] === undefined || isStr(x[k])) && (x.values === undefined || spObj(x.values)) && (x.focus === undefined || (isStr(x.focus) && Object.hasOwn(NEWS_FOCUS_NAME, x.focus)))
+// Ruby's answer to the words, or null when it is not one of the four this page knows.
+export function spaceAskResult(r) {
+  if (!spObj(r)) return null
+  if (r.type === 'list') return Array.isArray(r.spaces) && r.spaces.every(spaceSummaryOk) ? r : null
+  if (r.type === 'open') return isStr(r.id) && SPACE_ID_RE.test(r.id) ? r : null
+  if (r.type === 'review') return spObj(r.review) && r.review.ok === true && spObj(r.review.change) ? r : null
+  if (r.type !== 'choose' || !spWords(r.question) || !spFits(r.question, SPACE_MAX.text) || !Array.isArray(r.choices) || !r.choices.length || r.choices.length > 100) return null
+  return r.choices.every((c) => spObj(c) && spWords(c.label) && spFits(c.label, SPACE_MAX.text) && askIntentOk(c.intent)) ? r : null
+}
+
+// A Tech News Space is an ordinary definition of exactly this shape; anything else keeps the ordinary page.
+export function spaceIsNews(d) {
+  const [f, w] = [d.fields[0], d.widgets[0]]
+  return d.title === 'Tech News' && d.fields.length === 1 && d.widgets.length === 1 && f.type === 'text' && f.label === 'Coverage' && f.key.startsWith('tech_news_') && Object.hasOwn(NEWS_FOCUS_NAME, f.key.slice(10)) &&
+    w.type === 'table' && w.title === 'Headlines' && w.field === undefined && w.group === undefined
+}
+function newsUrlOk(t) {
+  if (!isStr(t) || t.length > 2048 || !/^https:\/\/[^\s\\]+$/.test(t)) return false
+  try { const u = new URL(t); return u.protocol === 'https:' && !u.username && !u.password && !u.port && u.hostname.includes('.') } catch { return false }
+}
+const newsStoryOk = (s) => spObj(s) && isStr(s.id) && /^[0-9a-f]{64}$/.test(s.id) && spWords(s.title) && spFits(s.title, SPACE_MAX.text) && isStr(s.summary) && spFits(s.summary, SPACE_MAX.note) &&
+  isStr(s.category) && Object.hasOwn(NEWS_KIND, s.category) && spWords(s.source) && spFits(s.source, SPACE_MAX.text) && newsUrlOk(s.url) && spInt(s.published)
+const newsStoriesOk = (a) => Array.isArray(a) && a.length <= 2000 && a.every(newsStoryOk) && new Set(a.map((s) => s.id)).size === a.length
+// Up to 8 short, plain names of projects or topics.
+const NEWS_TOPICS = { most: 8, min: 2, max: 48 }
+const newsTopicsOk = (a) => Array.isArray(a) && a.length <= NEWS_TOPICS.most && a.every((t) => spWords(t) && spFits(t, NEWS_TOPICS.max)) && new Set(a.map(newsFold)).size === a.length
+// A picture only as base64 of a whole JPEG, spelled the one canonical way; anything else gets Ruby's own artwork.
+const NEWS_PIC_MAX = 16000
+function newsPicOk(t) {
+  if (!isStr(t) || t.length > NEWS_PIC_MAX || !/^[A-Za-z0-9+/]+={0,2}$/.test(t)) return false
+  try { const b = atob(t); return btoa(b) === t && b.startsWith('\xff\xd8\xff') && b.endsWith('\xff\xd9') } catch { return false }
+}
+// The saved front page exactly as the contract describes it, or null. An older Ruby sends no interests, highlights,
+// thumbnails or zone_set. A highlight or picture that does not fit is left out; interests that cannot be read refuse
+// the page, because saving settings sends them back.
+export function spaceFeed(f) {
+  if (!(spObj(f) && isStr(f.focus) && Object.hasOwn(NEWS_FOCUS_NAME, f.focus) && typeof f.daily === 'boolean' && typeof f.brief === 'boolean' && typeof f.pending === 'boolean' &&
+    isStr(f.zone) && f.zone.length > 0 && f.zone.length <= 64 && spInt(f.version) && spInt(f.updated) && isStr(f.error) && /^[a-z0-9_:]{0,80}$/.test(f.error) && newsStoriesOk(f.stories) && newsStoriesOk(f.saved) &&
+    (f.interests === undefined || newsTopicsOk(f.interests)))) return null
+  const here = new Set(f.stories.map((s) => s.id))
+  const highlights = []
+  for (const h of Array.isArray(f.highlights) ? f.highlights.slice(0, 3) : []) if (spObj(h) && here.delete(h.id) && spWords(h.reason) && spFits(h.reason, 400)) highlights.push({ id: h.id, reason: h.reason })
+  const pics = spObj(f.thumbnails) ? f.thumbnails : {}
+  const thumbnails = new Map([...f.stories, ...f.saved].filter((s) => Object.hasOwn(pics, s.id) && newsPicOk(pics[s.id])).map((s) => [s.id, pics[s.id]]))
+  return { ...f, highlights, thumbnails, zone_set: typeof f.zone_set === 'boolean' ? f.zone_set : null }
+}
+
+const newsDate = (s, zone, how) => new Date(s * 1000).toLocaleString('en-US', { ...how, timeZone: formats(zone) ? zone : 'UTC' })
+const NEWS_AT = { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short' }
+function newsWhen(s, zone) {
+  const m = Math.floor((Date.now() / 1000 - s) / 60)
+  if (!s) return ''
+  const at = newsDate(s, zone, NEWS_AT)
+  return m < 0 || m >= 1440 ? at : `${m < 60 ? `${Math.max(1, m)} min ago` : `${Math.floor(m / 60)} h ago`} \u00b7 ${at}`
+}
+// What the clock here says when it is next 7:00 am in the schedule's zone; null when that is the same zone.
+function newsSeven(zone, here) {
+  if (zone === here || !formats(zone)) return null
+  const there = new Intl.DateTimeFormat('en-US', { timeZone: zone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
+  const start = Math.ceil(Date.now() / 900000) * 900
+  for (let s = start; s < start + 90000; s += 900) if (there.format(s * 1000) === '07:00') return newsDate(s, here, { hour: 'numeric', minute: '2-digit', timeZoneName: 'short' })
+  return null
+}
+const newsFold = (t) => t.normalize('NFKC').toLowerCase()
+// zone '' : none was ever chosen. Ruby keeps UTC until then; an older Ruby cannot say, so UTC with nothing scheduled counts.
+const newsSettings = (f) => ({ focus: f.focus, daily: f.daily, brief: f.brief, zone: f.zone === 'UTC' && !f.zone_set && !f.daily && !f.brief ? '' : f.zone, interests: f.interests || [] })
+const newsOnOff = (on) => (on ? 'On' : 'Off')
+function newsSettingLines(a, b) {
+  const row = (name, x, y) => (x === y ? null : `${name}: ${x} \u2192 ${y}`)
+  return [row('Coverage', NEWS_FOCUS_NAME[a.focus], NEWS_FOCUS_NAME[b.focus]), row('Daily update at 7:00 am', newsOnOff(a.daily), newsOnOff(b.daily)), row('Short morning brief', newsOnOff(a.brief), newsOnOff(b.brief)), row('Schedule time zone', a.zone || 'not chosen yet', b.zone || 'not chosen yet'),
+    row('Your interests', a.interests.join(', ') || 'none', b.interests.join(', ') || 'none')].filter(Boolean)
+}
+// The list with what was typed added (commas separate), or what is wrong with it.
+function newsTopicsWith(list, typed) {
+  const out = [...list]
+  for (const part of typed.split(',')) {
+    const t = part.normalize('NFKC').trim().replace(/\s+/g, ' ')
+    if (!t || out.some((x) => newsFold(x) === newsFold(t))) continue
+    const n = [...t].length
+    if (n < NEWS_TOPICS.min || n > NEWS_TOPICS.max) return { bad: `Use ${NEWS_TOPICS.min} to ${NEWS_TOPICS.max} characters for each interest.` }
+    if (!/\p{L}/u.test(t) || t.split(' ').some((w) => w !== '&' && !/^\.net$/i.test(w) && !/^[\p{L}\p{N}][\p{L}\p{M}\p{N}.+#&'’/-]*$/u.test(w)) || /\/\/|\bwww\.|\.\w{2,}\/|\.(com|org|gov|edu|info|dev|app|xyz)\b|[A-Za-z0-9+/-]{25,}/i.test(t)) return { bad: 'Use a plain project or topic name, such as local models or iOS. No links, codes or commands.' }
+    out.push(t)
+  }
+  return out.length > NEWS_TOPICS.most ? { bad: `Ruby keeps up to ${NEWS_TOPICS.most} interests. Remove one first.` } : { list: out }
+}
+const newsCode = (code) => (code ? e('details', { className: 'rc-more rc-code' }, e('summary', null, 'Technical details'), e('p', null, `Code: ${String(code).slice(0, 80)}`)) : null)
+
+// Ruby's own artwork for a story without a picture: [shape, tone, geometry] on a 160 by 100 canvas, the subject in the
+// middle so a narrow crop keeps it. A word in the headline picks the subject, else its topic does.
+const NEWS_ART = {
+  model: [['path', 'l', 'M48 30 80 50 48 72M80 50 114 26M80 50 114 74M48 30V72M114 26V74'], ['circle', 'b', 48, 30, 8], ['circle', 'd', 48, 72, 8], ['circle', 'a', 80, 50, 13], ['circle', 'd', 114, 26, 8], ['circle', 'b', 114, 74, 8], ['circle', 'c', 80, 50, 5]],
+  chat: [['rect', 'b', 72, 46, 54, 32, 10], ['path', 'b', 'M108 74v14L94 74z'], ['rect', 'a', 36, 18, 62, 38, 11], ['path', 'a', 'M48 52v16l16-16z'], ['circle', 'c', 54, 37, 4], ['circle', 'c', 67, 37, 4], ['circle', 'c', 80, 37, 4]],
+  chip: [['path', 'l', 'M66 22v-8M80 22v-8M94 22v-8M66 86v-8M80 86v-8M94 86v-8M52 36h-8M52 50h-8M52 64h-8M116 36h-8M116 50h-8M116 64h-8'], ['rect', 'b', 52, 22, 56, 56, 9], ['rect', 'a', 63, 33, 34, 34, 5], ['path', 'm', 'M72 58V46h16M80 58v-4M88 58v-2']],
+  robot: [['path', 'l', 'M80 30V18'], ['circle', 'a', 80, 15, 5], ['rect', 'b', 42, 44, 12, 18, 4], ['rect', 'b', 106, 44, 12, 18, 4], ['rect', 'a', 50, 28, 60, 48, 13], ['circle', 'c', 68, 48, 7], ['circle', 'c', 92, 48, 7], ['circle', 'b', 69, 48, 3], ['circle', 'b', 93, 48, 3], ['path', 'm', 'M70 64h20']],
+  code: [['rect', 'b', 34, 18, 92, 64, 9], ['rect', 'c', 39, 32, 82, 45, 4], ['circle', 'd', 43, 25, 2.5], ['circle', 'd', 51, 25, 2.5], ['path', 'l', 'M64 44 53 54l11 10M96 44l11 10-11 10M85 42l-10 25']],
+  laptop: [['rect', 'b', 46, 20, 68, 48, 6], ['rect', 'd', 51, 25, 58, 38, 2], ['rect', 'a', 57, 31, 20, 14, 2], ['rect', 'c', 82, 32, 20, 4, 2], ['rect', 'c', 82, 41, 14, 4, 2], ['rect', 'c', 57, 52, 45, 4, 2], ['path', 'a', 'M34 72h92l-7 9H41z']],
+  globe: [['circle', 'a', 80, 50, 33], ['path', 'm', 'M47 50h66M80 17c-20 18-20 48 0 66M80 17c20 18 20 48 0 66M53 33c16 8 38 8 54 0M53 67c16-8 38-8 54 0'], ['circle', 'b', 108, 27, 7]],
+  phone: [['rect', 'd', 84, 22, 34, 62, 7], ['rect', 'b', 52, 12, 42, 76, 8], ['rect', 'c', 57, 18, 32, 60, 3], ['rect', 'a', 61, 23, 11, 11, 3], ['rect', 'd', 75, 23, 11, 11, 3], ['rect', 'a', 61, 39, 25, 18, 3], ['rect', 'd', 61, 62, 25, 4, 2], ['rect', 'd', 61, 69, 16, 4, 2]],
+  sound: [['path', 'l', 'M48 60V50a32 32 0 0 1 64 0v10'], ['rect', 'a', 40, 54, 20, 30, 8], ['rect', 'a', 100, 54, 20, 30, 8], ['rect', 'b', 55, 56, 7, 26, 3], ['rect', 'b', 98, 56, 7, 26, 3], ['path', 'l', 'M74 62v12M80 56v24M86 62v12']],
+  watch: [['rect', 'd', 64, 4, 32, 92, 8], ['rect', 'b', 54, 24, 52, 52, 15], ['circle', 'a', 80, 50, 19], ['path', 'm', 'M80 39v11l8 5']],
+  rocket: [['path', 'd', 'M69 68h22L80 95z'], ['path', 'b', 'M64 46 48 68l17 2zM96 46l16 22-17 2z'], ['path', 'a', 'M80 8c18 14 22 38 16 62H64C58 46 62 22 80 8z'], ['circle', 'c', 80, 38, 9], ['circle', 'b', 80, 38, 4]],
+  office: [['rect', 'a', 84, 38, 36, 48, 3], ['rect', 'b', 44, 16, 46, 70, 4], ['path', 'm', 'M55 30h6M73 30h6M55 44h6M73 44h6M55 58h6M73 58h6M102 52h6M102 66h6'], ['path', 'l', 'M34 86h92']],
+  growth: [['rect', 'd', 40, 62, 18, 22, 3], ['rect', 'd', 66, 50, 18, 34, 3], ['rect', 'a', 92, 36, 18, 48, 3], ['path', 'l', 'M40 46l26-16 14 7 32-21M98 14h16v15'], ['circle', 'b', 49, 74, 5]],
+  shield: [['path', 'a', 'M80 10l34 12v25c0 21-15 35-34 43-19-8-34-22-34-43V22z'], ['path', 'b', 'M80 10l34 12v25c0 21-15 35-34 43z'], ['path', 'm', 'M65 50l11 11 20-23']],
+  car: [['path', 'a', 'M34 68V58c0-7 4-10 12-12l11-16c2-3 5-5 9-5h25c4 0 8 2 11 5l13 16c8 1 13 5 13 12v10z'], ['path', 'c', 'M58 46l8-12h11v12zM83 34h9l11 12H83z'], ['circle', 'b', 54, 69, 11], ['circle', 'b', 107, 69, 11], ['circle', 'd', 54, 69, 4], ['circle', 'd', 107, 69, 4]],
+  tag: [['path', 'd', 'M52 30h32l38 32-28 30-44-32z'], ['path', 'a', 'M42 16h34l42 38-32 34-46-40z'], ['circle', 'c', 55, 30, 6], ['path', 'm', 'M73 62l16-20M75 46h.1M87 58h.1']],
+  lab: [['path', 'd', 'M70 14h20v26l24 40a7 7 0 0 1-6 10H52a7 7 0 0 1-6-10l24-40z'], ['path', 'a', 'M62 54h36l16 26a7 7 0 0 1-6 10H52a7 7 0 0 1-6-10z'], ['path', 'l', 'M65 14h30'], ['circle', 'c', 72, 74, 5], ['circle', 'c', 88, 66, 3.5]]
+}
+const NEWS_ART_WORDS = [['shield', /\b(security|hack\w*|breach\w*|malware|privacy|ransomware|vulnerabilit\w+|passwords?)\b/i], ['robot', /\b(robot\w*|humanoids?|drones?)\b/i], ['chip', /\b(chips?|chipmakers?|gpus?|cpus?|semiconductors?|processors?)\b/i],
+  ['car', /\b(cars?|evs?|vehicles?|robotaxis?|self-driving)\b/i], ['watch', /\b(watch|watches|wearables?|smartwatch\w*)\b/i], ['phone', /\b(phones?|smartphones?|iphones?|android|pixel|ios)\b/i], ['sound', /\b(headphones?|earbuds|airpods|speakers?|audio|music)\b/i],
+  ['laptop', /\b(laptops?|macbooks?|pcs?|windows|tablets?|ipads?)\b/i], ['code', /\b(code|coding|developers?|programming|github|open.source|software)\b/i], ['chat', /\b(chatbots?|chatgpt|assistants?|claude|gemini)\b/i],
+  ['lab', /\b(research\w*|stud(y|ies)|scien\w+|labs?)\b/i], ['tag', /\b(deals?|sales?|discounts?|\d+% off)\b/i], ['growth', /\b(raises?|funding|ipo|valuation|revenue|shares)\b/i]]
+const NEWS_ART_KIND = { ai: ['model', 'chat'], startups: ['rocket', 'office'], tech: ['laptop', 'globe'], gadgets: ['phone', 'sound'], funding: ['growth', 'office'] }
+const NEWS_ART_BACK = [[['circle', 'e', 128, 16, 46], ['circle', 'e', 26, 92, 30]], [['path', 'e', 'M0 100 70 0h34L34 100zM92 100 160 2v46l-36 52z']], [['path', 'e', 'M0 66c30-18 54 14 84-2s50-20 76-8v44H0z'], ['circle', 'e', 32, 24, 13]]]
+const newsShape = ([tag, tone, ...g], i) => e(tag, { key: i, className: tone, ...(tag === 'path' ? { d: g[0] } : tag === 'circle' ? { cx: g[0], cy: g[1], r: g[2] } : { x: g[0], y: g[1], width: g[2], height: g[3], rx: g[4] }) })
+// Decoration only: the headline beside it says everything, so neither kind is announced.
+function NewsArt({ story, pic }) {
+  const [bad, setBad] = useState(null)   // the picture that would not draw
+  const n = parseInt(story.id.slice(-4), 16)
+  const word = NEWS_ART_WORDS.find(([, re]) => re.test(story.title))
+  const art = word ? word[0] : NEWS_ART_KIND[story.category][n % 2]
+  return e('span', { className: 'rc-news-art', 'aria-hidden': true, 'data-art': pic && pic !== bad ? 'photo' : art },
+    pic && pic !== bad ? e('img', { src: `data:image/jpeg;base64,${pic}`, alt: '', decoding: 'async', draggable: false, onError: () => setBad(pic) })
+      : e('svg', { viewBox: '0 0 160 100', preserveAspectRatio: 'xMidYMid slice', focusable: 'false' }, e('g', null, ...NEWS_ART_BACK[(n >> 1) % 3].map(newsShape)), e('g', null, ...NEWS_ART[art].map(newsShape))))
+}
+
+// ask, run: the panel's own request and its one-write-at-a-time guard, so HOLD, lost access or another connection
+// clears this page like any other Space. held: a review is open, or the panel waits for Ruby. title: the Space's own
+// heading, kept in one place so it holds the focus while the news arrives.
+function SpaceNewsPage({ ctx, id, title, ask, run, held, api }) {
+  const uid = React.useId()
+  const [feed, setFeed] = useState(null)
+  const [fail, setFail] = useState(null)       // { code, keep }: keep = the last good page is still shown, locked
+  const [msg, setMsg] = useState(null)
+  const [only, setOnly] = useState('all')      // all | one category | saved
+  const [find, setFind] = useState('')
+  const [edit, setEdit] = useState(null)       // the settings touched so far; the others follow Ruby's
+  const [review, setReview] = useState(null)   // { from, to }: the settings it was made from, and the ones to save
+  const [topic, setTopic] = useState('')       // an interest still being typed
+  const [topicBad, setTopicBad] = useState(null)
+  const [allFor, setAllFor] = useState(false)  // every match for the reader, not only the first
+  const page = useRef(null)
+  // The token never enters render state. Retire it synchronously before sending, closing or replacing a review.
+  const ticket = useRef(null)
+  const [checking, setChecking] = useState(false)
+  const forget = useCallback(() => {
+    const old = ticket.current
+    ticket.current = null
+    if (old) { old.token = null; if (old.cancel) old.cancel() }
+    setChecking(false); setReview(null)
+  }, [])
+  useEffect(() => { if (held) forget() }, [held, forget])
+  const topicBox = useRef(null)
+  const toTopic = useRef(false)
+  const alive = useRef(false)
+  const seq = useRef(0)                        // only the newest request may draw
+  const live = useRef(null)
+  live.current = feed
+  const told = useRef(null)
+  const box = useFocusOnOpen(review ? 'news-settings' : null)
+
+  const load = useCallback(async () => {
+    const n = ++seq.current
+    const r = await ask(spaceNews(id, 'read'))
+    if (r.gone || !alive.current || n !== seq.current) return null
+    const f = r.ok === true ? spaceFeed(r.result) : null
+    const active = ticket.current
+    if (active && (!f || active.version !== f.version || newsSettingLines(active.from, newsSettings(f)).length)) {
+      forget()
+      setMsg({ tone: 'warn', text: 'These settings may have changed somewhere else in the meantime. Check them and review again.' })
+    }
+    if (f) { live.current = f; setFeed(f); setFail(null); return f }
+    const keep = (r.ok === true || r.unsure) && !!live.current
+    if (!keep) { setFeed(null); setEdit(null); setReview(null); setMsg(null); setTopic('') }
+    setFail({ code: r.ok === true ? 'unreadable_answer' : r.code, keep })
+    return null
+  }, [ask, id, forget])
+  useEffect(() => {
+    alive.current = true; load()
+    return () => {
+      alive.current = false; seq.current += 1
+      if (ticket.current) {
+        ticket.current.token = null
+        if (ticket.current.cancel) ticket.current.cancel()
+        ticket.current = null
+      }
+    }
+  }, [load])
+  useEffect(() => { api.current = { poll: load }; return () => { api.current = null } }, [api, load])
+  useEffect(() => { const a = document.activeElement; if (msg && told.current && (!a || a === document.body)) told.current.focus({ preventScroll: true }) }, [msg])
+  useEffect(() => { if (toTopic.current && topicBox.current) { toTopic.current = false; topicBox.current.focus() } })
+
+  // One press: sent once with the version on screen. It counts as done only when Ruby's own page shows it.
+  const press = (action, more, shows, text, next = false) => {
+    if (held || fail || !live.current) return
+    run(async () => {
+      if (action === 'settings_confirm' && (!review || ticket.current?.review !== review)) return
+      forget()
+      seq.current += 1
+      setMsg(null)
+      const r = await ask(spaceNews(id, action, action === 'settings_confirm' ? more : { ...more, version: live.current.version }))
+      if (r.gone || !alive.current) return
+      let f = r.ok === true ? spaceFeed(r.result) : null
+      if (f) { setFeed(f); setFail(null) } else f = await load()
+      if (!alive.current) return
+      const unsure = r.ok === true || r.unsure
+      if (action === 'settings_confirm' && unsure && f && shows(f)) setEdit(null)
+      if (unsure && f && shows(f)) setMsg({ tone: 'ok', text, next })
+      else if (unsure) setMsg({ tone: 'warn', text: f ? 'Ruby did not confirm this. What is shown is what she has now; check it before trying again.' : 'Ruby did not confirm this, so it may or may not be saved. Check again when she answers.', code: r.ok !== true ? r.code : spaceFeed(r.result) ? null : 'unreadable_answer' })
+      else setMsg({ tone: 'bad', text: spaceError(r.code), code: r.code })
+    })
+  }
+  const open = async (s) => {
+    let ok = false
+    try { ok = !!(ctx.os && typeof ctx.os.openExternal === 'function') && (await ctx.os.openExternal(s.url)) === true } catch { /* said below */ }
+    if (alive.current) setMsg(ok ? null : { tone: 'warn', text: `The article could not be opened from here. Its address is ${s.url}` })
+  }
+  const failed = fail ? e('div', { className: 'rc-msg rc-b-msg', 'data-tone': 'warn', role: 'alert', 'data-rc': 'news-fail' }, e('p', null, fail.keep ? `${spaceError(fail.code, true)} These are the headlines she last sent.` : spaceError(fail.code)),
+    e('button', { type: 'button', onClick: () => load() }, 'Read the news again'), newsCode(fail.code)) : null
+  const clock = startComputerZone()
+  const here = clock.zone || (clock.raw && formats(clock.raw) ? clock.raw : feed ? feed.zone : 'UTC')   // for reading; the schedule has its own
+  const top = (date, meta, tools) => e('div', { key: 'top', className: 'rc-news-top' }, e('div', null, e('div', { className: 'rc-news-name' }, title, date), meta), tools)
+  if (!feed) return e('section', { className: 'rc-news', 'data-rc': 'news', 'aria-label': 'Tech News' }, top(null, null, null), failed || e('p', { role: 'status' }, 'Opening the news\u2026'))
+
+  const off = held || !!fail
+  const kinds = Object.keys(NEWS_KIND).filter((k) => feed.stories.some((s) => s.category === k))
+  const shown = only === 'saved' || kinds.includes(only) ? only : 'all'
+  const words = newsFold(find).split(/\s+/).filter(Boolean)
+  const list = (shown === 'saved' ? feed.saved : feed.stories).filter((s) => (shown === 'all' || shown === 'saved' || s.category === shown) && words.every((w) => newsFold(`${s.title} ${s.summary} ${s.source}`).includes(w)))
+  const kept = new Set(feed.saved.map((s) => s.id))
+  const front = shown === 'all' && !words.length
+  const lead = shown !== 'saved' && !words.length ? list[0] : null
+  const why = front && lead ? feed.highlights.find((h) => h.id === lead.id) : null
+  const link = (s) => e('button', { type: 'button', role: 'link', className: 'rc-news-open', title: s.url, onClick: () => open(s) }, s.title)
+  const byline = (s) => [s.source, newsWhen(s.published, here)].filter(Boolean).join(' \u00b7 ')
+  const story = (s) => {
+    const on = kept.has(s.id)
+    return e('article', { key: s.id, className: s === lead ? 'rc-news-lead' : 'rc-news-item', 'data-story': s.id, 'data-topic': s.category },
+      e(NewsArt, { story: s, pic: feed.thumbnails.get(s.id) }),
+      e('div', null, e('p', { className: 'rc-news-kicker' }, s === lead ? `Top story \u00b7 ${NEWS_KIND[s.category]}` : NEWS_KIND[s.category]),
+        e(s === lead ? 'h2' : 'h3', { dir: 'auto' }, link(s)),
+        s.summary ? e('p', { className: 'rc-news-sum', dir: 'auto' }, s.summary) : null,
+        s === lead && why ? e('p', { className: 'rc-news-why', 'data-rc': 'news-why', dir: 'auto' }, e('strong', null, 'Why it matters to you: '), why.reason) : null,
+        e('div', { className: 'rc-news-foot' }, e('span', { dir: 'auto' }, byline(s)),
+          e('button', { type: 'button', 'aria-pressed': String(on), 'aria-label': `Save ${s.title}`, disabled: off,
+            onClick: () => press(on ? 'unsave' : 'save', { story: s.id }, (f) => f.saved.some((x) => x.id === s.id) !== on, on ? 'Removed from Saved.' : 'Saved.') }, on ? 'Saved' : 'Save'))))
+  }
+
+  const at = feed.updated
+  const now = newsSettings(feed)
+  const want = { ...now, zone: now.zone || clock.zone || 'UTC', ...edit }
+  const still = off || !!review || checking
+  const touch = (x) => { if (still) return; setMsg(null); setEdit((o) => ({ ...o, ...x })) }
+  const openSettings = () => { if (still) return; setMsg(null); setEdit((o) => o || {}); toTopic.current = true }
+  const closeSettings = () => { forget(); setEdit(null); setMsg(null); setTopic(''); setTopicBad(null) }
+  const refresh = () => { if (!feed.pending) press('refresh', {}, (f) => f.pending || f.updated > at, 'Refresh asked for.') }
+  const addTopic = () => {
+    if (still) return null
+    const got = newsTopicsWith(want.interests, topic)
+    setTopicBad(got.bad || null)
+    if (got.bad) return null
+    setTopic('')
+    if (got.list.length !== want.interests.length) touch({ interests: got.list })
+    return got.list
+  }
+  const propose = (ev) => {
+    ev.preventDefault()
+    if (still || ticket.current || live.current !== feed) return
+    const interests = addTopic()   // what is still in the field counts too
+    if (!interests) { if (topicBox.current) topicBox.current.focus(); return }
+    const to = { ...want, interests }
+    if (!newsSettingLines(now, to).length) { setMsg({ tone: 'bad', text: 'Nothing is different yet.' }); return }
+    if (!formats(to.zone)) { setMsg({ tone: 'bad', text: 'Choose a time zone from the list first.' }); return }
+    run(async () => {
+      const active = { version: feed.version, from: now }
+      ticket.current = active
+      const until = Date.now() + 120000
+      seq.current += 1
+      setMsg(null); setChecking(true)
+      const r = await ask(spaceNews(id, 'settings_preview', { ...to, version: feed.version }))
+      if (!alive.current || ticket.current !== active) return
+      setChecking(false)
+      const result = r.ok === true && r.result
+      const proposed = spObj(result) && result.settings
+      if (r.gone || !spObj(proposed) || Object.keys(result).length !== 3 || Object.keys(proposed).length !== 5 ||
+        !isStr(result.token) || !result.token.trim() || result.version !== feed.version || Date.now() >= until ||
+        !isStr(proposed.focus) || !Object.hasOwn(NEWS_FOCUS_NAME, proposed.focus) || proposed.daily !== to.daily || proposed.brief !== to.brief ||
+        !isStr(proposed.zone) || !formats(proposed.zone) || !newsTopicsOk(proposed.interests)) {
+        forget()
+        if (!r.gone) setMsg({ tone: 'bad', text: r.ok === false ? spaceError(r.code) : 'Ruby could not review these settings. Nothing was saved.' })
+        if (r.code === 'stale') await load()
+        return
+      }
+      active.review = { from: now, to: proposed, until }
+      active.token = result.token
+      active.cancel = ctx.setTimeout(() => {
+        if (ticket.current !== active) return
+        forget(); setMsg({ tone: 'warn', text: 'This review expired. Review your settings again.' })
+      }, until - Date.now())
+      setReview(active.review)
+    })
+  }
+  const save = () => {
+    if (!review || ticket.current?.review !== review || off || !alive.current) return
+    const { from, to, until } = review
+    if (Date.now() >= until || ticket.current.version !== live.current.version || newsSettingLines(from, newsSettings(live.current)).length) {
+      forget(); setMsg({ tone: 'warn', text: 'This review is out of date. Check your settings and review again.' }); return
+    }
+    press('settings_confirm', { token: ticket.current.token }, (f) => !newsSettingLines(to, { ...newsSettings(f), zone: f.zone }).length, 'Settings saved.', from.focus !== to.focus)
+  }
+  const local = newsDate(Date.now() / 1000, here, { timeZoneName: 'short' }).split(' ').pop()
+  const settings = () => e('form', { className: 'rc-card rc-news-settings', 'data-rc': 'news-settings', 'aria-label': 'News settings', noValidate: true, onSubmit: propose },
+    e('h2', null, 'News settings'),
+    uiOptionCards({ label: 'Coverage', value: want.focus, name: 'news-focus', columns: 2, disabled: still, options: NEWS_FOCUS.map(([value, name, hint]) => ({ value, title: name, hint })), onChange: (focus) => touch({ focus }) }),
+    e('div', { className: 'rc-news-topics', 'data-rc': 'news-interests' }, e('label', { htmlFor: `${uid}-i` }, `Your interests (${want.interests.length} of ${NEWS_TOPICS.most})`),
+      e('div', null, e('input', { id: `${uid}-i`, ref: topicBox, type: 'text', autoComplete: 'off', placeholder: 'Add a topic, for example robotics', value: topic, disabled: still, 'aria-describedby': `${uid}-ih`, 'aria-invalid': topicBad ? 'true' : undefined,
+        onChange: (ev) => { if (still) return; setTopicBad(null); setTopic(ev.target.value) }, onKeyDown: (ev) => { if (ev.key === 'Enter' && topic.trim() && !ev.nativeEvent.isComposing) { ev.preventDefault(); addTopic() } } }),
+      e('button', { type: 'button', disabled: still || !topic.trim(), onClick: addTopic }, 'Add')),
+      topicBad ? e('p', { role: 'alert', className: 'rc-sp-bad' }, topicBad) : null,
+      want.interests.length ? e('div', { className: 'rc-pills' }, ...want.interests.map((t) => uiPill(t, { key: t, disabled: still, onRemove: () => { touch({ interests: want.interests.filter((x) => x !== t) }); toTopic.current = true } }))) : null,
+      e('p', { id: `${uid}-ih`, className: 'rc-muted' }, 'Plain project or topic names. Ruby keeps them with this Space and uses them only to point out headlines; they are not sent to news sites or chat.')),
+    uiSwitchRow({ label: 'Daily update at 7:00 am', name: 'news-daily', checked: want.daily, disabled: still, onChange: (daily) => touch({ daily }), hint: 'New headlines every morning at about 7:00 am in the schedule time zone.' }),
+    uiSwitchRow({ label: 'Short morning brief', name: 'news-brief', checked: want.brief, disabled: still, onChange: (brief) => touch({ brief }), hint: 'Refreshes at about 7:00 am even with daily updates off. The brief is kept in this Space, not sent in chat.' }),
+    e('div', { className: 'rc-sp-field' }, e('label', { htmlFor: `${uid}-z` }, 'Schedule time zone'),
+      e('select', { id: `${uid}-z`, value: want.zone, disabled: still, 'aria-describedby': `${uid}-zh`, onChange: (ev) => touch({ zone: ev.target.value }) }, ...hoursZones(want.zone).map((z) => e('option', { key: z, value: z }, z))),
+      e('p', { id: `${uid}-zh`, className: 'rc-muted', 'data-rc': 'news-zone-about' }, `Only for the 7:00 am update and brief. Headlines always show this computer\u2019s local time (${local}).`,
+        now.zone ? null : clock.zone ? ' No schedule time zone was chosen yet, so this computer\u2019s is filled in; it counts once you save.' : ' This computer\u2019s time zone could not be used, so choose yours from the list.',
+        now.zone === 'UTC' && feed.zone_set === false ? ' Ruby uses UTC because none was chosen.' : null)),
+    formats(want.zone) ? null : e('p', { role: 'alert', className: 'rc-sp-bad' }, `This computer does not know the time zone ${want.zone}, so the 7:00 am schedule cannot be shown. Choose one from the list.`),
+    clock.zone && clock.zone !== want.zone ? e('button', { type: 'button', className: 'rc-link', disabled: still, onClick: () => touch({ zone: clock.zone }) }, `Use this computer\u2019s time zone (${clock.zone})`) : null,
+    review ? uiConfirm({ label: 'Save these news settings?', title: 'Save these news settings?', name: 'news', tone: 'info', lines: newsSettingLines(review.from, review.to), confirmLabel: 'Save settings', blocked: off, boxRef: box, onConfirm: save, onCancel: () => { if (ticket.current?.review === review) forget() } },
+      e('p', null, `Coverage: ${NEWS_FOCUS_NAME[review.to.focus]}. Daily update: ${newsOnOff(review.to.daily)}. Short morning brief: ${newsOnOff(review.to.brief)}. Schedule time zone: ${review.to.zone}. Your interests: ${review.to.interests.join(', ') || 'none'}.`),
+      review.from.focus === review.to.focus ? null : e('p', { 'data-rc': 'news-focus-about' }, 'The headlines from the old coverage go; saved ones stay.'),
+      e('p', { className: 'rc-muted' }, 'Nothing is saved until you confirm.'))
+      : e('div', { className: 'rc-row' }, e('button', { type: 'submit', 'data-kind': 'primary', disabled: still }, checking ? 'Checking settings…' : 'Review settings'), e('button', { type: 'button', onClick: closeSettings }, 'Close')))
+
+  // The reader's own matches. The lead is already at the top of the page, so its reason stands there instead.
+  const basis = [now.interests.length ? 'the interests you listed' : null, feed.saved.length ? 'the headlines you saved' : null].filter(Boolean).join(' and ')
+  const personalize = e('button', { type: 'button', className: 'rc-link', disabled: still, onClick: openSettings }, 'Personalize')
+  const matches = () => {
+    const rest = feed.highlights.filter((h) => h !== why)
+    const see = allFor ? rest : rest.slice(0, 1)
+    return e('section', { key: 'match', className: 'rc-news-match', 'data-rc': 'news-match', 'aria-labelledby': `${uid}-m` }, e('h2', { id: `${uid}-m` }, 'What matters to you today'),
+      see.length ? e('ul', { id: `${uid}-ml` }, ...see.map((h) => { const s = feed.stories.find((x) => x.id === h.id); return e('li', { key: h.id, 'data-match': h.id }, e('strong', { dir: 'auto' }, link(s)), e('p', { dir: 'auto' }, h.reason), e('p', { className: 'rc-news-meta', dir: 'auto' }, byline(s))) })) : null,
+      rest.length > 1 ? e('button', { type: 'button', className: 'rc-link', 'aria-expanded': String(allFor), 'aria-controls': `${uid}-ml`, onClick: () => setAllFor(!allFor) }, allFor ? 'Show fewer' : `Show ${rest.length - 1} more`) : null,
+      why && !rest.length ? e('p', null, 'Your match today is the top story.') : null,
+      feed.highlights.length ? basis ? e('p', { className: 'rc-news-meta', 'data-rc': 'news-basis' }, `Based only on ${basis}.`) : null
+        : e(React.Fragment, null, e('p', null, basis ? `No headline today matches ${basis}.` : 'Name the projects and topics you follow, and Ruby points out the headlines that touch them.'), personalize))
+  }
+  const forYou = front && lead && (feed.interests !== undefined || feed.highlights.length > 0)
+  const toFront = () => {
+    setOnly('all'); setFind('')
+    const b = page.current && page.current.querySelector('[data-rc=seg-news] [data-value=all]')
+    if (b) b.focus()
+  }
+
+  const seven = feed.daily || feed.brief ? newsSeven(feed.zone, here) : null
+  const old = at > 0 && Date.now() / 1000 - at > NEWS_OLD_S
+  const line = (rc, ...kids) => e('p', { className: 'rc-muted', 'data-rc': rc, role: rc === 'news-off' ? undefined : 'status' }, ...kids)
+  return e('section', { className: 'rc-news', 'data-rc': 'news', 'aria-label': 'Tech News', ref: page },
+    top(e('p', { className: 'rc-news-date' }, at ? newsDate(at, here, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }) : 'No headlines yet'),
+      e('p', { className: 'rc-news-meta', 'data-rc': 'news-meta' }, [NEWS_FOCUS_NAME[feed.focus], at ? `updated ${newsDate(at, here, NEWS_AT)}, ${clock.raw ? 'your local time' : 'not your local time'}` : null,
+        feed.daily ? `daily at 7:00 am, ${feed.zone}` : null, feed.brief ? `morning brief on${feed.daily ? '' : `, 7:00 am ${feed.zone}`}` : null, seven ? `${seven} here` : null].filter(Boolean).join(' \u00b7 ')),
+      e('div', { className: 'rc-sp-tools' }, e('button', { type: 'button', 'data-kind': 'primary', disabled: off, 'aria-disabled': feed.pending ? 'true' : undefined, onClick: refresh }, 'Refresh'),
+        e('button', { type: 'button', disabled: off, 'aria-expanded': String(!!edit), onClick: () => { if (review) return; if (edit) closeSettings(); else { setEdit({}); setMsg(null) } } }, 'News settings'))),
+    !feed.pending ? line('news-queue-info', 'Refresh queues a request for up to an hour. A separate worker can fetch headlines and publisher images.') : null,
+    failed,
+    msg ? e('div', { className: 'rc-msg rc-b-msg', 'data-rc': 'news-msg', 'data-tone': msg.tone, ref: told, tabIndex: -1, role: msg.tone === 'bad' ? 'alert' : 'status' }, e('span', null, msg.text),
+      msg.next && !feed.pending ? e('p', { 'data-rc': 'news-next' }, `Nothing was fetched yet for ${NEWS_FOCUS_NAME[feed.focus]}. `, e('button', { type: 'button', className: 'rc-link', disabled: off, onClick: refresh }, 'Refresh now')) : null, newsCode(msg.code)) : null,
+    feed.pending ? line('news-pending', 'A refresh is waiting for up to an hour. A separate worker fetches headlines and optional publisher images.') : null,
+    feed.error ? e('div', { className: 'rc-msg rc-b-msg', 'data-tone': 'warn', 'data-rc': 'news-error', role: 'status' }, e('span', null, feed.stories.length ? 'The last update did not work. These are the headlines from before it.' : 'Ruby could not get the news. Try Refresh again later.'), newsCode(feed.error)) : null,
+    old && !feed.error ? line('news-old', 'These headlines are more than a day old.') : null,
+    edit ? settings() : null,
+    feed.brief && typeof feed.inbox?.text === 'string' ? e('details', null, e('summary', null, 'Latest morning brief'), ...feed.inbox.text.split('\n').map((t, i) => e('p', { key: i }, t))) : null,
+    feed.stories.length || feed.saved.length ? e('div', { className: 'rc-news-find' },
+      uiSegmented({ label: 'Show', name: 'news', value: shown, options: [['all', 'All'], ...kinds.map((k) => [k, NEWS_KIND[k]]), ['saved', `Saved (${feed.saved.length})`]], onChange: setOnly }),
+      e('label', { className: 'rc-sp-sr', htmlFor: `${uid}-q` }, 'Search headlines'), e('input', { id: `${uid}-q`, type: 'search', autoComplete: 'off', placeholder: 'Search headlines', value: find, onChange: (ev) => setFind(ev.target.value) })) : null,
+    front ? null : e('div', { className: 'rc-news-where' }, words.length ? line('news-count', `${list.length} ${list.length === 1 ? 'headline' : 'headlines'} found.`) : e('p', { className: 'rc-muted' }, shown === 'saved' ? 'Kept until you remove them.' : `${NEWS_KIND[shown]} headlines`),
+      e('button', { type: 'button', className: 'rc-link', onClick: toFront }, '\u2190 Front page')),
+    lead ? e('div', { className: 'rc-news-front', 'data-two': String(!!forYou) }, story(lead), forYou ? matches() : null) : null,
+    list.length > (lead ? 1 : 0) ? e('div', { className: 'rc-news-grid' }, ...list.filter((s) => s !== lead).map(story)) : null,
+    list.length || words.length ? null : shown === 'saved' ? spEmpty('Nothing saved yet. Press Save on a headline to keep it here.')
+      : e('section', { className: 'rc-news-start', 'data-rc': 'news-start', 'aria-labelledby': `${uid}-s` }, e('h2', { id: `${uid}-s` }, feed.pending ? 'Refresh queued' : 'Fill your front page'),
+        e('p', null, `${feed.pending ? '' : 'Press Refresh above for today\u2019s headlines. '}${now.interests.length ? 'Ruby will point out the ones that touch your interests.' : 'You can also name the projects and topics you follow, so Ruby can point out what matters to you.'}`),
+        now.interests.length || feed.interests === undefined ? null : personalize),
+    feed.daily || feed.brief || edit ? null : line('news-off', 'Daily updates are off. Press Refresh to queue an update. News settings has the 7:00 am update and the short morning brief.'))
+}
+
+// The one line for plain words, above the list and above every Space. The words live in the panel, so they survive
+// moving between the two and go when access does.
+function SpaceAskBar({ words, setWords, pick, onPick, onClose, locked, onSubmit, examples, children }) {
+  const uid = React.useId()
+  const [say, setSay] = useState(null)
+  const box = useFocusOnOpen(pick ? pick.n : null)
+  const send = (ev) => {
+    ev.preventDefault()
+    const text = words.trim()
+    if (locked || !text) return
+    const bad = spFits(text, SPACE_MAX.describe) ? null : spLong(SPACE_MAX.describe)
+    setSay(bad)
+    if (!bad) onSubmit({ action: 'ask', text })
+  }
+  return e('section', { className: 'rc-card rc-ask', 'data-rc': 'spaces-ask', 'aria-label': 'Ask Ruby about Spaces' },
+    e('form', { onSubmit: send }, e('label', { htmlFor: uid }, 'Tell Ruby what you want'),
+      e('p', { id: `${uid}-h`, className: 'rc-muted' }, 'For example: add Netflix at $24.99 a month to Subscriptions. You review every change before it is saved.'),
+      e('div', { className: 'rc-ask-line' }, e('input', { id: uid, type: 'text', autoComplete: 'off', value: words, disabled: locked, 'aria-describedby': `${uid}-h`, onChange: (ev) => { setSay(null); setWords(ev.target.value) } }),
+        e('button', { type: 'submit', 'data-kind': 'primary', disabled: locked || !words.trim() }, 'Ask Ruby')),
+      examples ? e('div', { className: 'rc-pills' }, ...ASK_EXAMPLES.map((x) => e('button', { key: x, type: 'button', className: 'rc-sp-eg', disabled: locked, onClick: () => setWords(x) }, x))) : null,
+      say ? e('p', { role: 'alert', className: 'rc-sp-bad' }, say) : null),
+    pick ? e('div', { className: 'rc-ask-pick', role: 'group', 'aria-label': pick.question, 'data-rc': 'spaces-choose', tabIndex: -1, ref: box }, e('strong', { dir: 'auto' }, pick.question),
+      e('ul', null, ...pick.choices.map((c, i) => e('li', { key: String(i) }, e('button', { type: 'button', dir: 'auto', disabled: locked, onClick: () => onPick(c.intent) }, c.label)))),
+      e('button', { type: 'button', className: 'rc-link', disabled: locked, onClick: onClose }, 'Never mind')) : null,
+    children)
+}
+
+// ---------------------------------------------------------------- Spaces (ruby-spaces/v1)
+// Small tools the user describes once: named fields plus a fixed list of parts (table, board, chart, ...). Ruby owns
+// the records; this page keeps none. Two routes: GET /spaces/status, and POST /spaces/request whose body is exactly
+// one contract request. Every change is preview -> the user reads the exact change -> confirm with Ruby's one-use
+// token. Titles, labels and values are only ever drawn as text. Without the route, or with Spaces off, no place shows.
+const SPACES_CONTRACT = 'ruby-spaces/v1'
+const SPACE_PAGE = 50
+const SPACE_REVIEW_MS = 120000
+const SPACE_MAX = { fields: 24, widgets: 12, name: 100, text: 2000, note: 8000, template: 32768, describe: 2000 }
+const SPACE_KEY_RE = /^[a-z][a-z0-9_]{0,31}$/
+const SPACE_ID_RE = /^[A-Za-z0-9_-]{1,64}$/
+const SPACE_DATE_RE = /^(\d{4})-(\d{2})-(\d{2})$/
+const SPACE_KEY_AVOID = /^(constructor|prototype|valueof|tostring|class|function|import|eval|exec|script|return|id|row|rev)$/
+const SPACE_TYPES = [['text', 'Short text'], ['note', 'Long note'], ['number', 'Number'], ['money', 'Money'], ['date', 'Date'], ['bool', 'Yes or no'], ['enum', 'Choice']]
+const SPACE_TYPE_NAME = Object.fromEntries(SPACE_TYPES)
+// Each part: its name, what it is for, which field types it reads, and whether that field is required.
+export const SPACE_PARTS = {
+  table: { name: 'Table', hint: 'Every entry, in rows' },
+  form: { name: 'Form', hint: 'Add a new entry' },
+  checklist: { name: 'Checklist', hint: 'Tick entries off', field: ['bool'], need: true },
+  note: { name: 'Notes', hint: 'Read and write longer text', field: ['note'], need: true },
+  board: { name: 'Board', hint: 'A column for each choice', field: ['enum'], need: true },
+  chart: { name: 'Chart', hint: 'Compare amounts', field: ['number', 'money'], need: true, group: ['text', 'enum', 'date'] },
+  summary: { name: 'Summary', hint: 'A total, or a count', field: ['number', 'money'] },
+  counter: { name: 'Counter', hint: 'Count up and down', field: ['number'], need: true },
+  progress: { name: 'Progress', hint: 'How much is done', field: ['bool'], need: true },
+  quiz: { name: 'Quiz', hint: 'Practise questions and answers', field: ['text'], need: true, group: ['text'], needGroup: true }
+}
+const SPACE_VIS = [['always', 'Every day'], ['weekdays', 'Weekdays'], ['weekends', 'Weekends'], ['hidden', 'Hidden']]
+const SPACE_VIS_NAME = Object.fromEntries(SPACE_VIS)
+const SPACE_SOURCE = { goals: 'your goals', research: 'your research' }
+
+const spObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v)
+const spOnly = (o, keys) => Object.keys(o).every((k) => keys.includes(k))
+// Lengths are counted in characters (code points), as Ruby counts them: never in UTF-16 units, so never by maxlength.
+const spFits = (t, max) => t.length <= max || (t.length <= max * 2 && [...t].length <= max)
+const spLong = (max) => `Keep this under ${max.toLocaleString('en-US')} characters.`
+const spWords = (v) => isStr(v) && v.trim() !== ''
+const spShort = (v) => spFits(v.trim(), SPACE_MAX.name)
+const spName = (v) => spWords(v) && spShort(v)
+const spInt = (v, min = 0) => Number.isSafeInteger(v) && v >= min
+const spGet = (values, key) => (Object.hasOwn(values, key) && values[key] !== null ? values[key] : undefined)
+const spTypes = (types) => types.map((t) => SPACE_TYPE_NAME[t].toLowerCase()).join(' or ')
+
+export const spacesOn = (r) => spObj(r) && r.ok === true && r.enabled === true && r.contract === SPACES_CONTRACT
+// What is wrong with a definition, as one sentence for the person editing it, or null. Ruby checks it again.
+export function spaceProblem(doc) {
+  if (!spObj(doc) || doc.schema !== SPACES_CONTRACT || !Array.isArray(doc.fields) || !Array.isArray(doc.widgets)) return 'This is not a Space template.'
+  if (!spOnly(doc, ['schema', 'title', 'fields', 'widgets'])) return 'This has something a Space template cannot contain.'
+  if (!spName(doc.title)) return `Give the Space a name of up to ${SPACE_MAX.name} characters.`
+  if (!doc.fields.length || doc.fields.length > SPACE_MAX.fields) return `A Space needs 1 to ${SPACE_MAX.fields} fields.`
+  if (!doc.widgets.length || doc.widgets.length > SPACE_MAX.widgets) return `A Space needs 1 to ${SPACE_MAX.widgets} parts.`
+  const types = new Map()
+  for (const f of doc.fields) {
+    if (!spObj(f) || !spOnly(f, ['key', 'label', 'type', 'options']) || !isStr(f.key) || !SPACE_KEY_RE.test(f.key)) return 'One of the fields is not valid.'
+    if (!spWords(f.label)) return 'Give every field a name.'
+    if (!spShort(f.label)) return `Keep every field name within ${SPACE_MAX.name} characters.`
+    if (types.has(f.key)) return 'Two fields are the same.'
+    if (!Object.hasOwn(SPACE_TYPE_NAME, f.type)) return `\u201c${f.label}\u201d has a type this page does not know.`
+    if (f.type === 'enum') {
+      if (!Array.isArray(f.options) || !f.options.length || !f.options.every(spWords)) return `\u201c${f.label}\u201d needs at least one choice, one on each line.`
+      if (!f.options.every(spShort)) return `Keep every choice of \u201c${f.label}\u201d within ${SPACE_MAX.name} characters.`
+      if (new Set(f.options).size !== f.options.length) return `\u201c${f.label}\u201d lists the same choice twice.`
+    } else if (f.options !== undefined) return `\u201c${f.label}\u201d cannot have choices.`
+    types.set(f.key, f.type)
+  }
+  for (const w of doc.widgets) {
+    if (!spObj(w) || !spOnly(w, ['type', 'title', 'field', 'group']) || !Object.hasOwn(SPACE_PARTS, w.type)) return 'One of the parts is not one this page knows.'
+    const p = SPACE_PARTS[w.type]
+    if (!spWords(w.title)) return `Give the ${p.name.toLowerCase()} part a title.`
+    if (!spShort(w.title)) return `Keep the title of the ${p.name.toLowerCase()} part within ${SPACE_MAX.name} characters.`
+    if (w.field === undefined ? p.need : !(p.field || []).includes(types.get(w.field))) return p.field ? `\u201c${w.title}\u201d needs a field of type ${spTypes(p.field)}.` : `\u201c${w.title}\u201d cannot use a field.`
+    if (w.group === undefined ? p.needGroup : !(p.group || []).includes(types.get(w.group))) return p.group ? `\u201c${w.title}\u201d needs a ${w.type === 'quiz' ? 'second' : 'grouping'} field of type ${spTypes(p.group)}.` : `\u201c${w.title}\u201d cannot be grouped.`
+    if (w.type === 'quiz' && w.field === w.group) return `\u201c${w.title}\u201d needs two different fields: the question and the answer.`
+  }
+  return null
+}
+function spaceValueOk(f, v) {
+  if (v === null || v === undefined) return true
+  if (f.type === 'bool') return typeof v === 'boolean'
+  if (f.type === 'number') return typeof v === 'number' && Number.isFinite(v)
+  if (f.type === 'money') return Number.isSafeInteger(v)
+  return isStr(v)
+}
+const spaceSummaryOk = (s) => spObj(s) && isStr(s.id) && SPACE_ID_RE.test(s.id) && spName(s.title) && spInt(s.rev, 1) &&
+  typeof s.archived === 'boolean' && typeof s.pinned === 'boolean' && Object.hasOwn(SPACE_VIS_NAME, s.visibility)
+const spaceRowIdOk = (id) => (isStr(id) && id.length > 0 && id.length <= 128) || spInt(id)
+// One page of a Space exactly as the contract describes it, or null. A half-understood answer is never drawn.
+export function spaceDetail(s, id, offset = 0) {
+  if (!spaceSummaryOk(s) || s.id !== id || spaceProblem(s.definition) || !Array.isArray(s.rows) || s.rows.length > SPACE_PAGE ||
+      !spInt(s.total) || !spInt(s.updated) || s.offset !== offset) return null
+  const fields = s.definition.fields
+  const seen = new Set()
+  for (const r of s.rows) {
+    if (!spObj(r) || !spaceRowIdOk(r.id) || seen.has(r.id) || !spObj(r.values) || !fields.every((f) => spaceValueOk(f, spGet(r.values, f.key)))) return null
+    seen.add(r.id)
+  }
+  const p = s.projection
+  if (p !== null && !(spObj(p) && isStr(p.source) && spInt(p.as_of) && Array.isArray(p.items) && p.items.every((x) => spObj(x) && isStr(x.title) && isStr(x.status)))) return null
+  return s
+}
+
+// Money is whole cents end to end: typed text becomes cents without passing through a fraction.
+export const spaceMoney = (c) => (Number.isSafeInteger(c) ? `${c < 0 ? '\u2212' : ''}${Math.floor(Math.abs(c) / 100).toLocaleString('en-US')}.${String(Math.abs(c) % 100).padStart(2, '0')}` : 'Too large to show')
+const spaceNumber = (n) => n.toLocaleString('en-US', { maximumFractionDigits: 10 }).replace('-', '\u2212')
+const spaceDay = (iso) => { const m = SPACE_DATE_RE.exec(iso); return m ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : iso }
+export function spaceText(f, v) {
+  if (v === undefined || v === null || v === '') return ''
+  if (f.type === 'bool') return v ? 'Yes' : 'No'
+  if (f.type === 'money') return spaceMoney(v)
+  if (f.type === 'number') return spaceNumber(v)
+  return f.type === 'date' ? spaceDay(v) : v
+}
+const spaceWhen = (s) => new Date(s * 1000).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
+const spaceRaw = (f, v) => {
+  if (f.type === 'bool') return v === true
+  if (v === undefined || v === null) return ''
+  if (f.type === 'money') return `${v < 0 ? '-' : ''}${Math.floor(Math.abs(v) / 100)}.${String(Math.abs(v) % 100).padStart(2, '0')}`
+  return String(v)
+}
+// Typed text -> { v } (null: left empty) or { error }.
+export function spaceParse(f, raw) {
+  if (f.type === 'bool') return { v: raw === true }
+  const t = f.type === 'note' ? raw : raw.trim()
+  if (t.trim() === '') return { v: null }
+  if (f.type === 'number' || f.type === 'money') {
+    const n = /^[+-]?\d{1,3}(,\d{3})+(\.\d*)?$/.test(t) ? t.replaceAll(',', '') : t
+    if (f.type === 'number') {
+      if (!/^[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d{1,3})?$/i.test(n)) return { error: 'Enter a number, like 12 or 3.5.' }
+      const v = Number(n)
+      return Number.isFinite(v) && (!Number.isInteger(v) || Number.isSafeInteger(v)) ? { v } : { error: 'This number is too large.' }
+    }
+    const m = /^([+-]?)(\d+)(?:\.(\d{1,2}))?$/.exec(n)
+    if (!m) return { error: 'Enter an amount, like 12 or 12.50.' }
+    const v = Number(m[2]) * 100 + Number((m[3] || '').padEnd(2, '0'))
+    return Number.isSafeInteger(v) ? { v: m[1] === '-' && v ? -v : v } : { error: 'This amount is too large.' }
+  }
+  if (f.type === 'date') {
+    const m = SPACE_DATE_RE.exec(t)
+    const d = m && new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])))
+    return d && d.toISOString().slice(0, 10) === t ? { v: t } : { error: 'Enter a date.' }
+  }
+  if (f.type === 'enum') return f.options.includes(t) ? { v: t } : { error: 'Pick one of the choices.' }
+  const max = f.type === 'note' ? SPACE_MAX.note : SPACE_MAX.text
+  return spFits(t, max) ? { v: t } : { error: spLong(max) }
+}
+export function spaceKey(label, taken) {
+  let base = label.normalize('NFKD').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^[^a-z]+|_+$/g, '').slice(0, 28).replace(/_+$/, '') || 'field'
+  if (SPACE_KEY_AVOID.test(base)) base = `${base}_field`
+  let key = base
+  for (let n = 2; taken.has(key); n++) key = `${base}_${n}`
+  return key
+}
+export const spaceToday = (s, day = new Date().getDay()) => s.visibility === 'always' || (s.visibility === 'weekdays' && day > 0 && day < 6) || (s.visibility === 'weekends' && (day === 0 || day === 6))
+function spaceRowName(d, row) {
+  const f = d.definition.fields.find((x) => x.type === 'text' && spGet(row.values, x.key)) || d.definition.fields.find((x) => x.type !== 'bool' && spaceText(x, spGet(row.values, x.key)))
+  const t = f ? spaceText(f, spGet(row.values, f.key)) : ''
+  return t ? (spFits(t, 80) ? t : `${[...t].slice(0, 79).join('')}\u2026`) : 'Unnamed entry'
+}
+
+// The bars of a chart: one per entry, or the total of each group. At most 12: many dates are added up by month and the
+// latest kept; otherwise the largest are shown and the rest added up in one bar, so nothing is dropped silently.
+export function spaceChart(d, w) {
+  const field = d.definition.fields.find((f) => f.key === w.field)
+  const group = w.group ? d.definition.fields.find((f) => f.key === w.group) : null
+  const rows = d.rows.filter((r) => spGet(r.values, w.field) !== undefined)
+  let bars = rows.map((r) => ({ label: spaceRowName(d, r), value: spGet(r.values, w.field) }))
+  let note = null
+  if (group) {
+    const add = (keyOf) => { const m = new Map(); for (const r of rows) { const k = keyOf(spGet(r.values, group.key)); m.set(k, (m.get(k) || 0) + spGet(r.values, w.field)) } return m }
+    let sums = add((v) => (v === undefined ? '' : v))
+    if (group.type === 'date') {
+      const monthly = sums.size > 12
+      if (monthly) sums = add((v) => (v === undefined ? '' : v.slice(0, 7)))
+      const keys = [...sums.keys()].sort()
+      if (monthly) note = keys.length > 12 ? 'Added up by month; the latest 12 are shown.' : 'Added up by month.'
+      const name = (k) => (!k ? 'No date' : monthly ? new Date(Number(k.slice(0, 4)), Number(k.slice(5, 7)) - 1, 1).toLocaleDateString('en-US', { month: 'short', year: 'numeric' }) : spaceDay(k))
+      return { field, bars: keys.slice(-12).map((k) => ({ label: name(k), value: sums.get(k) })), note }
+    }
+    const order = group.type === 'enum' ? [...group.options, ...[...sums.keys()].filter((k) => !group.options.includes(k))].filter((k) => sums.has(k)) : [...sums.keys()]
+    bars = order.map((k) => ({ label: k || 'Not set', value: sums.get(k) }))
+  }
+  if (bars.length > 12) {
+    const top = [...bars].sort((a, b) => Math.abs(b.value) - Math.abs(a.value))
+    note = `The 11 largest are shown; the other ${top.length - 11} are added together.`
+    bars = [...top.slice(0, 11), { label: `${top.length - 11} others`, value: top.slice(11).reduce((a, b) => a + b.value, 0) }]
+  }
+  return { field, bars, note }
+}
+export function spaceStats(d, key) {
+  const v = d.rows.map((r) => spGet(r.values, key)).filter((x) => x !== undefined)
+  return v.length ? { n: v.length, total: v.reduce((a, b) => a + b, 0), min: v.reduce((a, b) => Math.min(a, b)), max: v.reduce((a, b) => Math.max(a, b)) } : { n: 0 }
+}
+
+const spPartLine = (w, name) => `${SPACE_PARTS[w.type].name} \u201c${w.title}\u201d${w.field ? `, using ${name(w.field)}` : ''}${w.group ? (w.type === 'quiz' ? ` and ${name(w.group)}` : `, by ${name(w.group)}`) : ''}`
+const spFieldLine = (f) => `${f.label} (${SPACE_TYPE_NAME[f.type].toLowerCase()}${f.type === 'enum' ? `: ${f.options.join(', ')}` : ''})`
+const spNamer = (def) => (key) => { const f = def.fields.find((x) => x.key === key); return f ? f.label : key }
+// The exact change Ruby will make, in words. Built from Ruby's normalized change, never from what was typed.
+export function spaceChangeLines(c, d) {
+  if (c.kind === 'create' || c.kind === 'revise') {
+    const to = c.definition
+    const was = c.kind === 'revise' ? d.definition : null
+    const parts = (def) => def.widgets.map((w) => spPartLine(w, spNamer(def)))
+    if (!was) return [`Name: ${to.title}`, ...to.fields.map((f) => `Field: ${spFieldLine(f)}`), ...parts(to).map((x) => `Part: ${x}`)]
+    const out = was.title === to.title ? [] : [`Name: ${was.title} \u2192 ${to.title}`]
+    for (const f of to.fields) {
+      const o = was.fields.find((x) => x.key === f.key)
+      if (!o) out.push(`New field: ${spFieldLine(f)}`)
+      else if (spFieldLine(o) !== spFieldLine(f)) out.push(`Field: ${spFieldLine(o)} \u2192 ${spFieldLine(f)}`)
+    }
+    for (const o of was.fields) if (!to.fields.some((f) => f.key === o.key)) out.push(`Removed field: ${spFieldLine(o)}`)
+    const [a, b] = [parts(was), parts(to)]
+    const left = [...a]
+    for (const x of b) { const at = left.indexOf(x); if (at < 0) out.push(`New part: ${x}`); else left.splice(at, 1) }
+    for (const x of left) out.push(`Removed part: ${x}`)
+    const order = (x, y) => JSON.stringify(x) !== JSON.stringify(y)
+    if (!out.length && order(was, to)) out.push('The order of the fields or parts changes.')
+    return out.length ? out : ['Nothing would look different.']
+  }
+  if (c.kind === 'preferences') return [`Pinned: ${c.pinned ? 'Yes' : 'No'}`, `Shown: ${SPACE_VIS_NAME[c.visibility]}`]
+  if (c.kind === 'archive') return ['It moves to Archived and stops updating. Its entries are kept.']
+  if (c.kind === 'restore') return ['It comes back to your list with its entries.']
+  if (c.kind === 'duplicate') return ['The copy gets your own entries. Anything Ruby is allowed to add here is not carried over.']
+  if (c.kind === 'undo') return []
+  const row = c.row === undefined ? null : d.rows.find((r) => r.id === c.row)
+  const { fields } = d.definition
+  if (c.kind === 'remove') return row ? fields.filter((f) => spaceText(f, spGet(row.values, f.key))).map((f) => `${f.label}: ${spaceText(f, spGet(row.values, f.key))}`) : []
+  const shown = (f, v) => spaceText(f, v) || 'empty'
+  const lines = fields.filter((f) => Object.hasOwn(c.values, f.key)).map((f) => (c.kind === 'add' ? `${f.label}: ${shown(f, c.values[f.key])}`
+    : `${f.label}: ${row ? shown(f, spGet(row.values, f.key)) : 'not known'} \u2192 ${shown(f, c.values[f.key])}`))
+  return row ? [`Entry: ${spaceRowName(d, row)}`, ...lines] : lines
+}
+// Ruby's answer to a preview, or null when it is not a review of exactly what was asked (then nothing can be confirmed).
+export function spaceReview(r, asked, d, askedAt) {
+  const c = r && r.change
+  const kind = { describe: 'create', redesign: 'revise' }[asked.kind] || asked.kind
+  if (!spObj(c) || !isStr(r.token) || r.token.length < 16 || r.token.length > 512 || !isStr(r.summary) || !spInt(r.expires, 1) || c.kind !== kind) return null
+  if (kind === 'undo' && !r.summary.trim()) return null   // only Ruby can say what an undo puts back
+  if (kind !== 'create' && (!d || c.id !== asked.id || c.id !== d.id || c.rev !== asked.rev)) return null
+  if ((kind === 'create' || kind === 'revise') && spaceProblem(c.definition)) return null
+  if ((kind === 'update' || kind === 'remove') && c.row !== asked.row) return null
+  if (kind === 'preferences' && (c.pinned !== asked.pinned || c.visibility !== asked.visibility)) return null
+  if (kind === 'add' || kind === 'update') {
+    const { fields } = d.definition
+    if (!spObj(c.values) || !Object.keys(c.values).every((k) => { const f = fields.find((x) => x.key === k); return f && spaceValueOk(f, c.values[k]) })) return null
+  }
+  return { token: r.token, summary: r.summary, change: c, until: Math.min(r.expires * 1000, askedAt + SPACE_REVIEW_MS) }
+}
+
+// Ruby's fixed refusal codes (service, builder, schema and the Controls route), each with what to do about it. Whole
+// codes only: a code not listed gets the general sentence, and the code itself is always offered.
+const SPACE_ERRORS = [
+  ['stale', 'This Space changed somewhere else since you opened it. Nothing was changed; check it and try again.'],
+  ['expired unknown_token new_event_required cancelled', 'That review is no longer valid. Nothing was changed; review it again.'],
+  ['already_applied', 'This was already saved, so it was not done a second time.'],
+  ['held', 'Ruby is paused or stopped, so Spaces is closed for now. Resume Ruby, then try again.'],
+  ['disabled', 'Spaces is switched off in Ruby.'],
+  ['secret', 'This looks like it contains a password, key or token. Take it out and try again.'],
+  ['private_content', 'A name in this Space holds an email address, or a phone or account number, so it cannot become a template. Rename that first.'],
+  ['data_loss would_lose_data', 'That would lose something your entries already hold, so Ruby refused it. Nothing was changed. Keep those fields and choices, or empty them first.'],
+  ['limit', 'Something here is too long, or there are too many fields, parts or choices. Nothing was changed; shorten it and try again.'],
+  ['too_large', 'This is too large to send in one go. Nothing was changed; make it shorter and try again.'],
+  ['space_limit', 'Ruby keeps up to 50 Spaces, archived ones included, and you have reached that. Nothing was changed.'],
+  ['row_limit', 'This Space is full: it holds up to 2,000 entries. Remove some, or start another Space.'],
+  ['storage_full', 'The disk Ruby uses is full. Free some space on it, then try again.'],
+  ['response_too_large', 'Ruby\u2019s answer was too large to show here.'],
+  ['ambiguous', 'Ruby could not tell what to build from that. Say it more simply, or set up the fields and parts by hand.'],
+  ['unsupported', 'A Space only records and shows things, so Ruby cannot build part of that. Leave that part out, or set up the fields and parts by hand.'],
+  ['needs_fields', 'Ruby needs to know what each entry should remember. Name a few things, such as a name, a cost and a date.'],
+  ['needs_options', 'A board needs a field with choices. Say what the choices are, or set up the fields and parts by hand.'],
+  ['no_change', 'This Space is already like that. Nothing was changed.'],
+  ['not_found', 'Ruby no longer has this. Nothing was changed.'],
+  ['row_not_found', 'That entry is no longer there. Nothing was changed.'],
+  ['archived', 'This Space is archived. Restore it first, then change it.'],
+  ['not_archived', 'This Space is not archived, so there is nothing to restore.'],
+  ['nothing_to_undo', 'There is nothing to undo.'],
+  ['source_unavailable', 'Ruby cannot add anything from there right now. Nothing was changed.'],
+  ['forbidden not_enrolled caller_unknown session_unverified wrong_profile not_ruby_profile wrong_origin actor_not_allowed op_not_allowed invalid_identity invalid_context bad_context',
+    'Ruby did not accept this connection for Spaces. Nothing was changed. Connect to Ruby\u2019s own profile again, then try again.'],
+  ['needs_spaces spaces_unpinned contract_mismatch ruby_not_installed', 'The Ruby on this computer does not match these controls, so Spaces is closed. Update Ruby, then try again.'],
+  ['invalid_definition', 'Ruby cannot keep this layout. Give every field and choice a different name, in plain words without links or code.'],
+  ['invalid_interests', 'Use up to 8 short topic names, 2–48 characters each, without links, commands or private keys.'],
+  ['invalid_values', 'Ruby cannot keep one of these values. Use plain text, and numbers and dates that fit their field.'],
+  ['invalid_change invalid_request invalid:payload invalid:op bad_request bad_json wrong_type unknown_op', 'Ruby did not understand this page. Nothing was changed. Update Ruby and Ruby Controls to the same version.'],
+  ['store_corrupt unsupported_store unsafe_storage unsafe_path no_workspace', 'Ruby cannot safely open where she keeps Spaces. Check Ruby\u2019s setup on this computer.'],
+  ['storage_error internal unavailable', 'Ruby ran into a problem of her own. Try again in a moment.'],
+  ['unreachable spaces_unavailable ruby_unavailable busy', 'Ruby did not answer. Try again in a moment.'],
+  ['unreadable_answer', 'Ruby\u2019s answer could not be read.']
+]
+const SPACE_SAYS = new Map(SPACE_ERRORS.flatMap(([codes, text]) => codes.split(' ').map((c) => [c, text])))
+export const spaceError = (code, unsure = false) => SPACE_SAYS.get(code) || (unsure ? SPACE_SAYS.get('unreachable') : 'Ruby did not accept this. Nothing was changed.')
+// HOLD, Spaces off, or no right to it: nothing private may stay on the page, whichever request found out.
+const SPACE_SHUT = new Set(SPACE_ERRORS.filter(([c]) => /^(held|disabled|forbidden|needs_spaces)\b/.test(c)).flatMap(([c]) => c.split(' ')))
+// Trouble on Ruby's side rather than a refusal: a confirm that ends like this may still have been saved.
+const SPACE_UNSURE = new Set(['busy', 'internal', 'storage_error', 'storage_full', 'unavailable'])
+const SPACE_ASK = {
+  create: ['Create this Space?', 'Create Space', 'Created.'], revise: ['Change this Space?', 'Save changes', 'Saved.'],
+  add: ['Add this entry?', 'Add entry', 'Added.'], update: ['Change this entry?', 'Save change', 'Saved.'],
+  remove: ['Remove this entry?', 'Remove entry', 'Removed.'], archive: ['Archive this Space?', 'Archive', 'Archived.'],
+  restore: ['Bring this Space back?', 'Restore', 'Restored.'], duplicate: ['Make a copy of this Space?', 'Make a copy', 'This is the copy.'],
+  undo: ['Undo the last change?', 'Undo it', 'Undone.'], preferences: ['Change how this Space is listed?', 'Save', 'Saved.']
+}
+
+const spDef = (title, fields, widgets) => ({ schema: SPACES_CONTRACT, title,
+  fields: fields.map(([key, label, type, options]) => ({ key, label, type, ...(options ? { options } : {}) })),
+  widgets: widgets.map(([type, t, field, group]) => ({ type, title: t, ...(field ? { field } : {}), ...(group ? { group } : {}) })) })
+export const SPACE_TEMPLATES = [
+  ['Leads and clients, stage by stage', spDef('Client pipeline', [['name', 'Name', 'text'], ['stage', 'Stage', 'enum', ['New', 'Talking', 'Proposal', 'Won', 'Lost']], ['worth', 'Worth', 'money'], ['next_step', 'Next step', 'text'], ['due', 'Due', 'date']],
+    [['board', 'Pipeline', 'stage'], ['summary', 'Total worth', 'worth'], ['chart', 'Worth by stage', 'worth', 'stage'], ['form', 'Add a client'], ['table', 'All clients']])],
+  ['What you pay for, and when it renews', spDef('Subscriptions', [['name', 'Name', 'text'], ['cost', 'Monthly cost', 'money'], ['category', 'Category', 'enum', ['Home', 'Work', 'Fun', 'Health', 'Other']], ['renews', 'Renews on', 'date']],
+    [['summary', 'Each month', 'cost'], ['chart', 'Cost by category', 'cost', 'category'], ['form', 'Add a subscription'], ['table', 'All subscriptions']])],
+  ['Findings and open questions on a topic', spDef('Research watch', [['name', 'Finding', 'text'], ['insight', 'Insight', 'note'], ['status', 'Status', 'enum', ['Open', 'Reading', 'Settled']], ['seen', 'Seen on', 'date']],
+    [['board', 'Where things stand', 'status'], ['note', 'Insights', 'insight'], ['form', 'Add a finding']])],
+  ['Tick things off before you go', spDef('Packing list', [['name', 'Item', 'text'], ['packed', 'Packed', 'bool']],
+    [['progress', 'Packed so far', 'packed'], ['checklist', 'To pack', 'packed'], ['form', 'Add an item']])],
+  ['Keep score for a game night', spDef('Scorekeeper', [['name', 'Player', 'text'], ['points', 'Points', 'number']],
+    [['counter', 'Scores', 'points'], ['chart', 'Standings', 'points'], ['form', 'Add a player']])],
+  ['Questions and answers to practise', spDef('Quiz cards', [['question', 'Question', 'text'], ['answer', 'Answer', 'text']],
+    [['quiz', 'Practise', 'question', 'answer'], ['form', 'Add a card'], ['table', 'All cards']])]
+]
+const SPACE_EXAMPLES = ['A client pipeline', 'Track my subscriptions with cost and renewal date', 'A packing checklist for my trip']
+
+function spaceInput(f, id, value, onChange, disabled, bad) {
+  const p = { id, name: `space_${f.key}`, disabled, 'aria-invalid': bad ? 'true' : undefined, 'aria-describedby': bad ? `${id}-bad` : undefined }
+  const typed = { ...p, value, onChange: (ev) => onChange(ev.target.value) }
+  if (f.type === 'bool') return e('input', { ...p, type: 'checkbox', checked: value === true, onChange: (ev) => onChange(ev.target.checked) })
+  if (f.type === 'note') return e('textarea', { ...typed, className: 'rc-short' })
+  if (f.type === 'enum') return e('select', typed, e('option', { value: '' }, 'Not set'), ...[...new Set([...f.options, ...(value ? [value] : [])])].map((o) => e('option', { key: o, value: o }, o)))
+  if (f.type === 'date') return e('input', { ...typed, type: 'date' })
+  return e('input', { ...typed, type: 'text', autoComplete: 'off', inputMode: f.type === 'text' ? undefined : 'decimal', placeholder: f.type === 'money' ? '0.00' : undefined })
+}
+// One entry: a new one (row null) or an edit, which sends only what was changed. If the entry changed elsewhere while
+// this form was open, the first press says so instead of writing over it.
+function SpaceEntry({ sp, fields, row = null, slot, submit, onCancel = null }) {
+  const uid = React.useId()
+  const [typed, setTyped] = useState({})   // { key: { raw, was } }: touched fields only, so the others follow the entry
+  const now = (f) => (row ? spGet(row.values, f.key) : undefined)
+  const rawOf = (f) => (typed[f.key] ? typed[f.key].raw : spaceRaw(f, now(f)))
+  const [bad, setBad] = useState({})
+  const [say, setSay] = useState(null)
+  const send = (ev) => {
+    ev.preventDefault()
+    if (sp.locked) return
+    const errors = {}
+    const values = {}
+    const clash = []
+    let some = false
+    for (const f of fields) {
+      if (row && rawOf(f) === spaceRaw(f, now(f))) continue
+      const p = spaceParse(f, rawOf(f))
+      if (p.error) { errors[f.key] = p.error; continue }
+      if (!row && p.v === null) continue
+      if (row && now(f) !== typed[f.key].was) clash.push(f)
+      values[f.key] = p.v
+      if (row || f.type !== 'bool' || p.v) some = true
+    }
+    setBad(errors)
+    if (Object.keys(errors).length) { setSay('Check the marked fields.'); return }
+    if (!some) { setSay(row ? 'Nothing is different yet.' : 'Fill in at least one field.'); return }
+    if (clash.length) {
+      setTyped((m) => ({ ...m, ...Object.fromEntries(clash.map((f) => [f.key, { raw: m[f.key].raw, was: now(f) }])) }))
+      setSay(`Changed somewhere else in the meantime: ${clash.map((f) => `${f.label} is now ${spaceText(f, now(f)) || 'empty'}`).join('; ')}. Press again to use what you typed.`)
+      return
+    }
+    setSay(null)
+    sp.change(slot, row ? { kind: 'update', row: row.id, values } : { kind: 'add', values })
+  }
+  return e('form', { className: 'rc-sp-form', onSubmit: send, noValidate: true, 'aria-label': row ? `Edit ${spaceRowName(sp.d, row)}` : 'New entry' },
+    e('div', { className: 'rc-sp-fields' }, ...fields.map((f) => {
+      const id = `${uid}-${f.key}`
+      return e('div', { key: f.key, className: 'rc-sp-field', 'data-type': f.type }, e('label', { htmlFor: id }, f.label),
+        spaceInput(f, id, rawOf(f), (v) => setTyped((m) => ({ ...m, [f.key]: { raw: v, was: m[f.key] ? m[f.key].was : now(f) } })), sp.locked, bad[f.key]),
+        bad[f.key] ? e('p', { id: `${id}-bad`, className: 'rc-sp-bad' }, bad[f.key]) : null)
+    })),
+    say ? e('p', { role: 'alert', className: 'rc-sp-bad' }, say) : null,
+    e('div', { className: 'rc-row' }, e('button', { type: 'submit', 'data-kind': 'primary', disabled: sp.locked }, submit),
+      onCancel ? e('button', { type: 'button', disabled: sp.locked, onClick: onCancel }, 'Close') : null))
+}
+const spEmpty = (text) => e('p', { className: 'rc-muted rc-sp-empty' }, text)
+const spPartial = (sp) => (sp.d.rows.length < sp.d.total ? e('p', { className: 'rc-muted' }, `Only the first ${sp.d.rows.length} of ${sp.d.total} entries are counted here.`) : null)
+// A row editor closes itself once Ruby has saved the change it asked for.
+function useSpaceEdit(sp, slot) {
+  const [edit, setEdit] = useState(null)
+  useEffect(() => { if (sp.done.slot && sp.done.slot.startsWith(`${slot}:`)) setEdit(null) }, [sp.done, slot])
+  return [edit, setEdit]
+}
+
+function SpaceTable({ sp, w, slot }) {
+  const [edit, setEdit] = useSpaceEdit(sp, slot)
+  const [sort, setSort] = useState(null)   // { key, down }: how this page lists the rows; nothing is saved
+  const { fields } = sp.d.definition
+  const by = sort && fields.find((f) => f.key === sort.key)
+  const rows = [...sp.d.rows]
+  if (by) {
+    rows.sort((a, b) => {
+      const [x, y] = [spGet(a.values, by.key), spGet(b.values, by.key)]
+      if (x === undefined || y === undefined) return (x === undefined) - (y === undefined)   // empty last, either way
+      const n = by.type === 'enum' ? by.options.indexOf(x) - by.options.indexOf(y) : isStr(x) ? x.localeCompare(y, undefined, { numeric: true }) : x - y
+      return sort.down ? -n : n
+    })
+  }
+  if (!rows.length) return spEmpty('No entries yet.')
+  return e('div', { className: 'rc-scroll rc-sp-scroll', tabIndex: 0, role: 'group', 'aria-label': `${w.title}, scrolls sideways` },
+    e('table', { className: 'rc-table rc-sp-table', 'aria-label': w.title },
+      e('thead', null, e('tr', null, ...fields.map((f) => e('th', { key: f.key, scope: 'col', 'data-type': f.type, 'aria-sort': by === f ? (sort.down ? 'descending' : 'ascending') : undefined },
+        e('button', { type: 'button', className: 'rc-sp-sort', onClick: () => setSort(by === f ? (sort.down ? null : { key: f.key, down: true }) : { key: f.key, down: false }) }, f.label,
+          e('span', { 'aria-hidden': true }, by === f ? (sort.down ? ' \u2193' : ' \u2191') : '')))),
+        sp.fixed ? null : e('th', { scope: 'col' }, e('span', { className: 'rc-sp-sr' }, 'Actions')))),
+      e('tbody', null, ...rows.flatMap((r) => {
+        const at = `${slot}:${r.id}`
+        const name = spaceRowName(sp.d, r)
+        return [e('tr', { key: `r${r.id}`, 'data-row': r.id }, ...fields.map((f) => e('td', { key: f.key, 'data-type': f.type }, e('span', { dir: 'auto' }, spaceText(f, spGet(r.values, f.key)) || '\u2014'))),
+          sp.fixed ? null : e('td', { className: 'rc-sp-acts' }, e('button', { type: 'button', 'aria-label': `Edit ${name}`, 'aria-expanded': String(edit === r.id), disabled: sp.locked, onClick: () => setEdit(edit === r.id ? null : r.id) }, 'Edit'),
+            e('button', { type: 'button', 'data-kind': 'danger', 'aria-label': `Remove ${name}`, disabled: sp.locked, onClick: () => sp.change(at, { kind: 'remove', row: r.id }) }, 'Remove'))),
+        edit === r.id || sp.at(at) ? e('tr', { key: `e${r.id}` }, e('td', { colSpan: fields.length + 1, className: 'rc-sp-under' }, e('div', null,
+          edit === r.id ? e(SpaceEntry, { sp, fields, row: r, slot: at, submit: 'Review change', onCancel: () => setEdit(null) }) : null, sp.box(at)))) : null]
+      }))))
+}
+function SpaceChecklist({ sp, w, slot }) {
+  if (!sp.d.rows.length) return spEmpty('Nothing to tick off yet.')
+  return e('ul', { className: 'rc-sp-list' }, ...sp.d.rows.map((r) => {
+    const on = spGet(r.values, w.field) === true
+    const at = `${slot}:${r.id}`
+    return e('li', { key: r.id, 'data-done': String(on) },
+      e('label', { className: 'rc-sp-tick' }, e('input', { type: 'checkbox', checked: on, disabled: sp.locked || sp.fixed, onChange: () => sp.change(at, { kind: 'update', row: r.id, values: { [w.field]: !on } }) }),
+        e('span', { dir: 'auto' }, spaceRowName(sp.d, r))), sp.box(at))
+  }))
+}
+function SpaceNotes({ sp, w, slot }) {
+  const [edit, setEdit] = useSpaceEdit(sp, slot)
+  const field = sp.d.definition.fields.find((f) => f.key === w.field)
+  const rows = sp.d.rows.filter((r) => spGet(r.values, w.field))
+  return e('div', null, rows.length ? null : spEmpty('No notes yet.'),
+    ...rows.map((r) => {
+      const at = `${slot}:${r.id}`
+      const name = spaceRowName(sp.d, r)
+      return e('article', { key: r.id, className: 'rc-sp-note', 'aria-label': name },
+        sp.d.definition.fields.some((f) => f.type === 'text') ? e('h3', { dir: 'auto' }, name) : null,
+        edit === r.id ? e(SpaceEntry, { sp, fields: [field], row: r, slot: at, submit: 'Review change', onCancel: () => setEdit(null) })
+          : e('p', { dir: 'auto', className: 'rc-sp-pre' }, spGet(r.values, w.field)),
+        edit === r.id || sp.fixed ? null : e('button', { type: 'button', className: 'rc-link', 'aria-label': `Edit note: ${name}`, disabled: sp.locked, onClick: () => setEdit(r.id) }, 'Edit'), sp.box(at))
+    }),
+    sp.fixed ? null : edit === 'new' ? e('div', null, e(SpaceEntry, { sp, fields: [...sp.d.definition.fields.filter((f) => f.type === 'text').slice(0, 1), field], slot: `${slot}:new`, submit: 'Review note', onCancel: () => setEdit(null) }), sp.box(`${slot}:new`))
+      : e('button', { type: 'button', disabled: sp.locked, onClick: () => setEdit('new') }, 'Write a note'))
+}
+function SpaceBoard({ sp, w, slot }) {
+  const drag = useRef(null)
+  const [over, setOver] = useState(null)
+  const field = sp.d.definition.fields.find((f) => f.key === w.field)
+  const rest = sp.d.definition.fields.filter((f) => f.key !== w.field && f.type !== 'note')
+  const of = (r) => { const v = spGet(r.values, w.field); return v === undefined ? '' : v }
+  const extra = [...new Set(sp.d.rows.map(of))].filter((v) => !field.options.includes(v))
+  const free = !sp.locked && !sp.fixed
+  const move = (r, to) => { if (free && r && of(r) !== to) sp.change(`${slot}:${r.id}`, { kind: 'update', row: r.id, values: { [w.field]: to || null } }) }
+  return e('div', { className: 'rc-sp-board', tabIndex: 0, role: 'group', 'aria-label': `${w.title}, scrolls sideways` }, ...[...field.options, ...extra].map((col) => {
+    const rows = sp.d.rows.filter((r) => of(r) === col)
+    const drop = field.options.includes(col)
+    return e('section', { key: col, className: 'rc-sp-col', 'aria-label': `${col || 'Not set'}, ${rows.length}`, 'data-over': over === col ? 'true' : undefined,
+      onDragOver: (ev) => { if (drop && free && drag.current !== null) { ev.preventDefault(); if (over !== col) setOver(col) } },
+      onDragLeave: (ev) => { if (!ev.currentTarget.contains(ev.relatedTarget)) setOver(null) },
+      onDrop: (ev) => { ev.preventDefault(); const r = sp.d.rows.find((x) => x.id === drag.current); drag.current = null; setOver(null); if (drop) move(r, col) } },
+    e('h3', null, col || 'Not set', ' ', e('span', { className: 'rc-muted' }, String(rows.length))),
+    ...rows.map((r) => {
+      const name = spaceRowName(sp.d, r)
+      const facts = rest.map((f) => [f, spaceText(f, spGet(r.values, f.key))]).filter(([, t]) => t && t !== name).slice(0, 3)
+      return e('div', { key: r.id, className: 'rc-sp-cardlet', 'data-row': r.id, draggable: free,
+        onDragStart: (ev) => { drag.current = r.id; if (ev.dataTransfer) { ev.dataTransfer.effectAllowed = 'move'; ev.dataTransfer.setData('text/plain', '') } }, onDragEnd: () => { drag.current = null; setOver(null) } },
+      e('strong', { dir: 'auto' }, name), ...facts.map(([f, t]) => e('span', { key: f.key, className: 'rc-muted', dir: 'auto' }, `${f.label}: ${t}`)),
+      sp.fixed ? null : e('select', { 'aria-label': `Move ${name} to`, value: col, disabled: sp.locked, onChange: (ev) => move(r, ev.target.value) },
+        ...[...field.options, ...(drop ? [] : [col])].map((o) => e('option', { key: o, value: o }, o || 'Not set'))), sp.box(`${slot}:${r.id}`))
+    }))
+  }))
+}
+function SpaceBars({ sp, w }) {
+  const { field, bars, note } = spaceChart(sp.d, w)
+  if (!bars.length) return spEmpty('Nothing to chart yet.')
+  const top = Math.max(...bars.map((b) => Math.abs(b.value))) || 1
+  return e('div', null, e('ul', { className: 'rc-sp-bars' }, ...bars.map((b, i) => e('li', { key: String(i) },
+    e('span', { className: 'rc-sp-bar-name', dir: 'auto' }, b.label), e('span', { className: 'rc-sp-bar', 'aria-hidden': true },
+      e('i', { 'data-neg': b.value < 0 ? 'true' : undefined, style: { width: `${Math.round(Math.abs(b.value) / top * 1000) / 10}%` } })), e('strong', null, spaceText(field, b.value))))),
+  note ? e('p', { className: 'rc-muted' }, note) : null, spPartial(sp))
+}
+function SpaceTotals({ sp, w }) {
+  if (!w.field) return e('p', { className: 'rc-sp-big' }, e('strong', null, String(sp.d.total)), ' ', sp.d.total === 1 ? 'entry' : 'entries')
+  const field = sp.d.definition.fields.find((f) => f.key === w.field)
+  const s = spaceStats(sp.d, w.field)
+  if (!s.n) return spEmpty(`No ${field.label.toLowerCase()} yet.`)
+  const avg = field.type === 'money' ? Math.round(s.total / s.n) : s.total / s.n
+  return e('div', null, e('p', { className: 'rc-sp-big' }, e('strong', null, spaceText(field, s.total)), ' total'),
+    e('p', { className: 'rc-muted' }, `Average ${spaceText(field, avg)} \u00b7 lowest ${spaceText(field, s.min)} \u00b7 highest ${spaceText(field, s.max)} \u00b7 ${s.n} ${s.n === 1 ? 'entry' : 'entries'}`), spPartial(sp))
+}
+// Presses add up on the page; one review saves the result. Presses that may already be saved are dropped: Ruby's number
+// is read again and may include them.
+function SpaceCounter({ sp, w, slot }) {
+  const [steps, setSteps] = useState({})
+  useEffect(() => { const s = sp.done.slot || sp.done.unsure; if (s && s.startsWith(`${slot}:`)) setSteps((m) => ({ ...m, [s.slice(slot.length + 1)]: 0 })) }, [sp.done, slot])
+  if (!sp.d.rows.length) return spEmpty('Nothing to count yet.')
+  return e('ul', { className: 'rc-sp-list' }, ...sp.d.rows.map((r) => {
+    const name = spaceRowName(sp.d, r)
+    const by = steps[r.id] || 0
+    const now = Number(((spGet(r.values, w.field) || 0) + by).toPrecision(15))
+    const step = (n) => setSteps((m) => ({ ...m, [r.id]: (m[r.id] || 0) + n }))
+    return e('li', { key: r.id }, e('div', { className: 'rc-sp-count', role: 'group', 'aria-label': name }, e('span', { dir: 'auto' }, name),
+      sp.fixed ? null : e('button', { type: 'button', 'aria-label': `One less for ${name}`, disabled: sp.locked, onClick: () => step(-1) }, '\u2212'),
+      e('output', { 'data-changed': String(by !== 0) }, spaceNumber(now)),
+      sp.fixed ? null : e('button', { type: 'button', 'aria-label': `One more for ${name}`, disabled: sp.locked, onClick: () => step(1) }, '+')),
+    by && !sp.at(`${slot}:${r.id}`) ? e('div', { className: 'rc-row' }, e('button', { type: 'button', 'data-kind': 'primary', disabled: sp.locked, onClick: () => sp.change(`${slot}:${r.id}`, { kind: 'update', row: r.id, values: { [w.field]: now } }) }, 'Review change'),
+      e('button', { type: 'button', disabled: sp.locked, onClick: () => step(-by) }, 'Reset')) : null, sp.box(`${slot}:${r.id}`))
+  }))
+}
+function SpaceProgress({ sp, w }) {
+  const all = sp.d.rows.length
+  if (!all) return spEmpty('Nothing to measure yet.')
+  const done = sp.d.rows.filter((r) => spGet(r.values, w.field) === true).length
+  return e('div', null, e('p', { className: 'rc-sp-big' }, e('strong', null, `${Math.floor(done / all * 100)}%`), ` ${done} of ${all} done`),
+    e('div', { className: 'rc-sp-bar', role: 'progressbar', 'aria-label': w.title, 'aria-valuemin': 0, 'aria-valuemax': all, 'aria-valuenow': done, 'aria-valuetext': `${done} of ${all} done` }, e('i', { style: { width: `${done / all * 100}%` } })), spPartial(sp))
+}
+const spAnswer = (t) => t.normalize('NFKC').toLowerCase().replace(/\s+/g, ' ').replace(/[.!?]+\s*$/, '').trim()
+// Practice only: answers are checked here and nothing about them is saved.
+function SpaceQuiz({ sp, w }) {
+  const cards = sp.d.rows.filter((r) => spGet(r.values, w.field) && spGet(r.values, w.group))
+  const [at, setAt] = useState(0)
+  const [typed, setTyped] = useState('')
+  const [told, setTold] = useState(null)   // null | 'right' | 'wrong' | 'shown'
+  const [score, setScore] = useState(0)
+  const uid = React.useId()
+  if (!cards.length) return spEmpty('Add a question and its answer to start.')
+  if (at >= cards.length) return e('div', { role: 'status' }, e('p', { className: 'rc-sp-big' }, e('strong', null, `${Math.min(score, cards.length)} of ${cards.length}`), ' right'),
+    e('button', { type: 'button', onClick: () => { setAt(0); setScore(0); setTyped(''); setTold(null) } }, 'Start again'))
+  const c = cards[at]
+  const answer = spGet(c.values, w.group)
+  const check = (ev) => { ev.preventDefault(); if (told || !typed.trim()) return; const ok = spAnswer(typed) === spAnswer(answer); setTold(ok ? 'right' : 'wrong'); if (ok) setScore((n) => n + 1) }
+  return e('form', { onSubmit: check, className: 'rc-sp-quiz' }, e('p', { className: 'rc-muted' }, `Question ${at + 1} of ${cards.length} \u00b7 nothing here is saved`),
+    e('label', { htmlFor: uid, dir: 'auto', className: 'rc-sp-question' }, spGet(c.values, w.field)),
+    e('input', { id: uid, type: 'text', autoComplete: 'off', value: typed, readOnly: !!told, onChange: (ev) => setTyped(ev.target.value) }),
+    e('p', { role: 'status' }, told ? e('strong', null, told === 'right' ? 'Right. ' : told === 'wrong' ? 'Not quite. ' : '') : null, told ? `The answer is ${answer}` : null),
+    e('div', { className: 'rc-row' }, told ? e('button', { key: 'n', type: 'button', 'data-kind': 'primary', onClick: () => { setAt(at + 1); setTyped(''); setTold(null) } }, at + 1 < cards.length ? 'Next question' : 'See the result')
+      : e('button', { key: 'c', type: 'submit', 'data-kind': 'primary', disabled: !typed.trim() }, 'Check'), told ? null : e('button', { type: 'button', onClick: () => setTold('shown') }, 'Show the answer')))
+}
+const SPACE_VIEWS = { table: SpaceTable, checklist: SpaceChecklist, note: SpaceNotes, board: SpaceBoard, chart: SpaceBars, summary: SpaceTotals, counter: SpaceCounter, progress: SpaceProgress, quiz: SpaceQuiz,
+  form: ({ sp, slot }) => (sp.fixed ? spEmpty('Restore this Space to add entries.') : e('div', null, e(SpaceEntry, { key: sp.done.by[slot] || 0, sp, fields: sp.d.definition.fields, slot, submit: 'Review entry' }), sp.box(slot))) }
+
+// Fields and parts, edited by hand. Parts point at fields by this form's own ids, so renaming a field keeps them; a
+// field Ruby already has keeps its key whatever it is called.
+let spUid = 0
+const spNew = (x) => ({ uid: ++spUid, ...x })
+function spEditorState(def) {
+  const fields = def.fields.map((f) => spNew({ key: f.key, label: f.label, type: f.type, options: (f.options || []).join('\n') }))
+  const ref = (key) => { const f = fields.find((x) => x.key === key); return f ? String(f.uid) : '' }
+  return { title: def.title, fields, widgets: def.widgets.map((w) => spNew({ type: w.type, title: w.title, field: ref(w.field), group: ref(w.group) })) }
+}
+function spEditorDoc(s) {
+  const taken = new Set(s.fields.map((f) => f.key).filter(Boolean))
+  const keys = new Map(s.fields.map((f) => { const key = f.key || spaceKey(f.label, taken); taken.add(key); return [String(f.uid), { key, type: f.type }] }))
+  const ref = (uid, types) => { const k = types && keys.get(uid); return k && types.includes(k.type) ? k.key : undefined }
+  return { schema: SPACES_CONTRACT, title: s.title.trim(),
+    fields: s.fields.map((f) => ({ key: keys.get(String(f.uid)).key, label: f.label.trim(), type: f.type, ...(f.type === 'enum' ? { options: f.options.split('\n').map((x) => x.trim()).filter(Boolean) } : {}) })),
+    widgets: s.widgets.map((w) => { const p = SPACE_PARTS[w.type]; const [a, b] = [ref(w.field, p.field), ref(w.group, p.group)]; return { type: w.type, title: w.title.trim(), ...(a ? { field: a } : {}), ...(b ? { group: b } : {}) } }) }
+}
+const SPACE_BLANK = spDef('', [['name', 'Name', 'text']], [['table', 'All entries'], ['form', 'Add an entry']])
+function SpaceEditor({ start = null, locked, onSubmit, submit, onCancel = null }) {
+  const uid = React.useId()
+  const first = useRef(start)
+  const [s, setS] = useState(() => spEditorState(start || SPACE_BLANK))
+  const [say, setSay] = useState(null)
+  const moved = !!start && JSON.stringify(start) !== JSON.stringify(first.current)
+  const put = (list, i, x) => setS((o) => ({ ...o, [list]: o[list].map((y, n) => (n === i ? { ...y, ...x } : y)) }))
+  const swap = (list, i, by) => setS((o) => { const a = [...o[list]]; [a[i], a[i + by]] = [a[i + by], a[i]]; return { ...o, [list]: a } })
+  const cut = (list, i) => setS((o) => ({ ...o, [list]: o[list].filter((_, n) => n !== i) }))
+  const send = (ev) => {
+    ev.preventDefault()
+    if (locked || moved) return
+    const doc = spEditorDoc(s)
+    const bad = spaceProblem(doc) || (start && JSON.stringify(doc) === JSON.stringify(start) ? 'Nothing is different yet.' : null)
+    setSay(bad)
+    if (!bad) onSubmit(doc)
+  }
+  const tools = (list, i, name) => e('div', { className: 'rc-sp-acts' },
+    e('button', { type: 'button', 'aria-label': `Move ${name} up`, disabled: locked || i === 0, onClick: () => swap(list, i, -1) }, '\u2191'),
+    e('button', { type: 'button', 'aria-label': `Move ${name} down`, disabled: locked || i === s[list].length - 1, onClick: () => swap(list, i, 1) }, '\u2193'),
+    e('button', { type: 'button', 'aria-label': `Remove ${name}`, disabled: locked || s[list].length === 1, onClick: () => cut(list, i) }, '\u00d7'))
+  const pick = (id, label, value, options, onChange) => e('div', { className: 'rc-sp-field' }, e('label', { htmlFor: id }, label), e('select', { id, value, disabled: locked, onChange: (ev) => onChange(ev.target.value) }, ...options.map(([v, t]) => e('option', { key: v, value: v }, t))))
+  const text = (id, label, value, onChange, props = {}) => e('div', { className: 'rc-sp-field' }, e('label', { htmlFor: id }, label), e(props.rows ? 'textarea' : 'input', { id, value, disabled: locked, autoComplete: 'off', onChange: (ev) => onChange(ev.target.value), ...props }))
+  const refs = (types, blank) => [['', blank], ...s.fields.filter((f) => types.includes(f.type)).map((f) => [String(f.uid), f.label || 'Unnamed field'])]
+  const held = (ref, types) => (s.fields.some((f) => String(f.uid) === ref && types.includes(f.type)) ? ref : '')
+  return e('form', { className: 'rc-sp-editor', onSubmit: send, noValidate: true, 'data-rc': 'space-editor' },
+    text(`${uid}-t`, 'Name of the Space', s.title, (title) => setS((o) => ({ ...o, title }))),
+    e('fieldset', null, e('legend', null, 'Fields'), e('p', { className: 'rc-muted' }, 'What each entry remembers.'),
+      ...s.fields.map((f, i) => e('div', { key: f.uid, className: 'rc-sp-line', 'data-rc': 'space-field' },
+        text(`${uid}-f${f.uid}`, 'Field name', f.label, (label) => put('fields', i, { label })),
+        pick(`${uid}-y${f.uid}`, 'Kind', f.type, SPACE_TYPES, (type) => put('fields', i, { type })), tools('fields', i, f.label || 'this field'),
+        f.type === 'enum' ? text(`${uid}-o${f.uid}`, 'Choices, one on each line', f.options, (options) => put('fields', i, { options }), { rows: 4, className: 'rc-short' }) : null)),
+      e('button', { type: 'button', disabled: locked || s.fields.length >= SPACE_MAX.fields, onClick: () => setS((o) => ({ ...o, fields: [...o.fields, spNew({ label: '', type: 'text', options: '' })] })) }, 'Add a field')),
+    e('fieldset', null, e('legend', null, 'Parts'), e('p', { className: 'rc-muted' }, 'What you see on the page, from top to bottom. All parts share the same entries.'),
+      ...s.widgets.map((w, i) => {
+        const p = SPACE_PARTS[w.type]
+        return e('div', { key: w.uid, className: 'rc-sp-line', 'data-rc': 'space-part' },
+          pick(`${uid}-w${w.uid}`, 'Part', w.type, Object.entries(SPACE_PARTS).map(([v, x]) => [v, `${x.name}: ${x.hint.toLowerCase()}`]), (type) => put('widgets', i, { type })),
+          text(`${uid}-n${w.uid}`, 'Title', w.title, (title) => put('widgets', i, { title })), tools('widgets', i, w.title || 'this part'),
+          p.field ? pick(`${uid}-a${w.uid}`, w.type === 'quiz' ? 'Question' : 'Uses the field', held(w.field, p.field), refs(p.field, p.need ? `Pick a field (${spTypes(p.field)})` : 'None: count entries'), (field) => put('widgets', i, { field })) : null,
+          p.group ? pick(`${uid}-g${w.uid}`, w.type === 'quiz' ? 'Answer' : 'Grouped by', held(w.group, p.group), refs(p.group, p.needGroup ? 'Pick a field' : 'Not grouped'), (group) => put('widgets', i, { group })) : null)
+      }),
+      e('button', { type: 'button', disabled: locked || s.widgets.length >= SPACE_MAX.widgets, onClick: () => setS((o) => ({ ...o, widgets: [...o.widgets, spNew({ type: 'summary', title: '', field: '', group: '' })] })) }, 'Add a part')),
+    moved ? e('div', { className: 'rc-msg', 'data-tone': 'warn', role: 'alert' }, 'This layout was changed somewhere else while you were editing. ',
+      e('button', { type: 'button', onClick: () => { first.current = start; setS(spEditorState(start)); setSay(null) } }, 'Start from the current layout')) : null,
+    say ? e('p', { role: 'alert', className: 'rc-sp-bad' }, say) : null,
+    e('div', { className: 'rc-row' }, e('button', { type: 'submit', 'data-kind': 'primary', disabled: locked || moved }, submit), onCancel ? e('button', { type: 'button', disabled: locked, onClick: onCancel }, 'Close') : null))
+}
+function SpaceWords({ label, hint, examples = [], submit, locked, onSubmit }) {
+  const uid = React.useId()
+  const [text, setText] = useState('')
+  const [say, setSay] = useState(null)
+  const send = (ev) => {
+    ev.preventDefault()
+    const t = text.trim()
+    if (locked || !t) return
+    const bad = spFits(t, SPACE_MAX.describe) ? null : spLong(SPACE_MAX.describe)
+    setSay(bad)
+    if (!bad) onSubmit(t)
+  }
+  return e('form', { className: 'rc-sp-words', onSubmit: send },
+    e('label', { htmlFor: uid }, label), e('p', { className: 'rc-muted', id: `${uid}-h` }, hint),
+    e('textarea', { id: uid, className: 'rc-short', value: text, disabled: locked, 'aria-describedby': `${uid}-h`, onChange: (ev) => setText(ev.target.value) }),
+    examples.length ? e('div', { className: 'rc-pills' }, ...examples.map((x) => e('button', { key: x, type: 'button', className: 'rc-sp-eg', disabled: locked, onClick: () => setText(x) }, x))) : null,
+    say ? e('p', { role: 'alert', className: 'rc-sp-bad' }, say) : null,
+    e('div', { className: 'rc-row' }, e('button', { type: 'submit', 'data-kind': 'primary', disabled: locked || !text.trim() }, submit)))
+}
+function SpacePaste({ locked, onSubmit }) {
+  const uid = React.useId()
+  const [text, setText] = useState('')
+  const [say, setSay] = useState(null)
+  const send = (ev) => {
+    ev.preventDefault()
+    if (locked) return
+    let doc = null
+    try { doc = new TextEncoder().encode(text).length <= SPACE_MAX.template ? JSON.parse(text) : null } catch { /* said below */ }
+    const bad = spaceProblem(doc)
+    setSay(bad)
+    if (!bad) onSubmit(doc)
+  }
+  return e('form', { className: 'rc-sp-words', onSubmit: send }, e('label', { htmlFor: uid }, 'Template text'),
+    e('p', { className: 'rc-muted' }, 'Paste a template copied from another Space. A template is only a layout: it has no entries and gives Ruby no permissions.'),
+    e('textarea', { id: uid, className: 'rc-short', value: text, disabled: locked, spellCheck: false, onChange: (ev) => setText(ev.target.value) }),
+    say ? e('p', { role: 'alert', className: 'rc-sp-bad' }, say) : null,
+    e('div', { className: 'rc-row' }, e('button', { type: 'submit', 'data-kind': 'primary', disabled: locked || !text.trim() }, 'Review template')))
+}
+const SPACE_WAYS = [['describe', 'Describe it'], ['templates', 'Templates'], ['build', 'Build it yourself'], ['paste', 'Paste']]
+
+export function SpacesPanel({ ctx, api = null, onOff = null }) {
+  const [view, setView] = useState({ at: 'list' })   // { at: 'list' } | { at: 'new' } | { at: 'space', id }
+  const [way, setWay] = useState('describe')
+  const [list, setList] = useState(null)             // { items, old } : old = archived ones, null until asked for
+  const [space, setSpace] = useState(null)           // the contract's detail, with every page read so far in rows
+  const [fail, setFail] = useState(null)             // { code, keep } : keep = the last good answer is still on screen
+  const [review, setReview] = useState(null)
+  const [late, setLate] = useState(false)
+  const [msg, setMsg] = useState(null)
+  const [busy, setBusy] = useState(false)
+  const [done, setDone] = useState({ slot: null, by: {} })   // the change saved last (unsure: one that may be saved), and how many each place has saved (a form empties on its own)
+  const [open, setOpen] = useState(null)             // the Space's own tools: null | 'customize' | 'template'
+  const [template, setTemplate] = useState(null)
+  const [words, setWords] = useState('')             // what is typed for Ruby, until it is done or access is lost
+  const [pick, setPick] = useState(null)             // { n, question, choices } : what Ruby asked back
+  const [more, setMore] = useState(null)             // what the Tech News page keeps folded away: null | 'ask' | 'options'
+  const news = useRef(null)      // the Tech News page's { poll } while it is on screen
+  const alive = useRef(false)
+  const seq = useRef(0)          // reads: only the newest may draw
+  const work = useRef(false)     // one write conversation at a time
+  const shuts = useRef(0)        // times access was lost: answers asked for before that are dropped
+  const maybe = useRef([])       // the change whose confirm got no answer (as asked, as reviewed), so asking for it again says so
+  const epoch = useRef(outputEpoch())
+  const live = useRef({})
+  live.current = { view, space, list, review }
+  const head = useRef(null)
+  const toHead = useRef(false)
+  const told = useRef(null)
+  const box = useFocusOnOpen(review ? review.token : null)
+
+  const shut = useCallback((r) => {
+    seq.current += 1; shuts.current += 1; maybe.current = []
+    setWords(''); setPick(null); setReview(null); setSpace(null); setList(null); setTemplate(null); setOpen(null)
+    setMsg((m) => (m && m.unsure ? { ...m, slot: 'top' } : null))
+    setView((v) => (v.at === 'new' ? { at: 'list' } : v))
+    setFail({ code: r.code, said: SPACE_SHUT.has(r.code) ? r.code : 'forbidden', keep: false })
+    if (onOff) onOff()
+  }, [onOff])
+  // One contract request. gone: the page, profile or connection moved on, or access was lost (then the page is already
+  // cleared), so there is nothing left to do with the answer.
+  const ask = useCallback(async (body) => {
+    if (host.state.profile.get() !== TARGET) return { gone: true }
+    const at = outputEpoch()
+    const before = shuts.current
+    let r
+    let status = 0
+    try { r = await ctx.rest('/spaces/request', { method: 'POST', body }) } catch (err) {
+      const x = parseRestError(err)
+      const bare = x.status ? null : /^(401|403)\b/.exec(String((err && err.message) || err || ''))   // a refusal without a body
+      status = bare ? Number(bare[1]) : x.status
+      r = { ok: false, code: bare ? `http_${status}` : isStr(x.code) ? x.code : 'error', unsure: status === 0 || status >= 500 }
+    }
+    if (!alive.current || host.state.profile.get() !== TARGET || outputEpoch() !== at || shuts.current !== before) return { gone: true }
+    if (spObj(r) && r.ok === true) return r
+    if (!spObj(r) || r.ok !== false || !isStr(r.code)) return { ok: false, code: 'unreadable_answer', unsure: true }
+    if (status === 401 || status === 403 || SPACE_SHUT.has(r.code)) { shut(r); return { gone: true } }
+    return { ok: false, code: r.code, unsure: r.unsure === true || SPACE_UNSURE.has(r.code) }
+  }, [ctx, shut])
+  // A Space with at least `want` entries (all pages up to there, or up to entry `row`), read at one version: a change
+  // half-way starts over.
+  const read = useCallback(async (id, want, row = null) => {
+    let d = null
+    for (let tries = 0; tries < 3;) {
+      const offset = d ? d.rows.length : 0
+      const r = await ask(offset ? { op: 'show', id, offset } : { op: 'show', id })
+      if (r.gone || r.ok !== true) return r
+      if (d && spObj(r.space) && r.space.rev !== d.rev) { d = null; tries += 1; continue }
+      const s = spaceDetail(r.space, id, offset)
+      if (!s || (d && s.rows.some((x) => d.rows.some((y) => y.id === x.id)))) return { ok: false, code: 'unreadable_answer', unsure: true }
+      d = { ...s, offset: 0, rows: d ? [...d.rows, ...s.rows] : s.rows }
+      if (!s.rows.length || d.rows.length >= s.total || (row === null ? d.rows.length >= want : d.rows.some((x) => x.id === row))) return { ok: true, d }
+    }
+    return { ok: false, code: 'busy', unsure: true }
+  }, [ask])
+  // A refused read takes what was shown off the page (access may have been withdrawn); no answer keeps it, locked.
+  const refused = useCallback((r, had) => {
+    if (r.unsure && had) { setFail({ code: r.code, keep: true }); return }
+    setPick(null); setSpace(null); setList(null); setTemplate(null)
+    setFail({ code: r.code, keep: false })
+    if (onOff) onOff()
+  }, [onOff])
+  const loadList = useCallback(async (old = false) => {
+    const n = ++seq.current
+    const had = live.current.list
+    const r = await ask({ op: 'list' })
+    if (r.gone || n !== seq.current) return
+    const good = (x) => x.ok === true && Array.isArray(x.spaces) && x.spaces.every(spaceSummaryOk)
+    if (!good(r)) { refused(r.ok ? { code: 'unreadable_answer', unsure: true } : r, had); return }
+    let away = null
+    if (old || (had && had.old)) {
+      const a = await ask({ op: 'list', archived: true })
+      if (a.gone || n !== seq.current) return
+      if (!good(a)) { refused(a.ok ? { code: 'unreadable_answer', unsure: true } : a, had); return }
+      away = a.spaces.filter((s) => s.archived)
+    }
+    setFail(null)
+    setList({ items: r.spaces.filter((s) => !s.archived), old: away })
+  }, [ask, refused])
+  const loadSpace = useCallback(async (id, want = SPACE_PAGE) => {
+    const n = ++seq.current
+    const had = live.current.space && live.current.space.id === id
+    const r = await read(id, want)
+    if (r.gone || n !== seq.current) return
+    if (r.ok !== true) {
+      if (!r.unsure && /not_found|missing/.test(r.code)) {
+        setSpace(null); setView({ at: 'list' }); setMsg({ slot: 'top', tone: 'warn', text: 'Ruby no longer has that Space.', code: r.code }); loadList(); return
+      }
+      refused(r, had); return
+    }
+    setFail(null)
+    setSpace(r.d)
+  }, [read, refused, loadList])
+  const drop = useCallback((rv) => { if (rv && rv.epoch === outputEpoch()) ask({ op: 'cancel', token: rv.token }) }, [ask])   // best effort: it also runs out by itself
+  // The connection now leads to another Ruby: nothing on this page belongs to it.
+  const reset = useCallback(() => {
+    epoch.current = outputEpoch()
+    seq.current += 1; work.current = false; maybe.current = []
+    setBusy(false); setWords(''); setPick(null); setReview(null); setMsg(null); setSpace(null); setList(null); setTemplate(null); setOpen(null); setFail(null); setView({ at: 'list' })
+    loadList()
+  }, [loadList])
+  const moved = useCallback(() => { if (outputEpoch() === epoch.current) return false; reset(); return true }, [reset])
+  useEffect(() => {
+    alive.current = true
+    loadList()
+    return () => { drop(live.current.review); alive.current = false; seq.current += 1 }
+  }, [loadList, drop])
+  // The shell's one interval calls this while the place is on screen; never under an open review. One that ran out may
+  // stand for hours, so then Ruby is only asked whether this page may still show anything (ask clears it if not).
+  const poll = useCallback(async () => {
+    if (moved() || work.current) return
+    if (live.current.review) { if (Date.now() >= live.current.review.until) await ask({ op: 'list' }); return }
+    const { view: v, space: d } = live.current
+    if (v.at === 'list') { await loadList(); return }
+    if (v.at !== 'space') return
+    if (!d) { await loadSpace(v.id); return }
+    const n = ++seq.current
+    const r = await ask({ op: 'show', id: d.id })
+    if (r.gone || n !== seq.current) return
+    const s = r.ok === true ? spaceDetail(r.space, d.id) : null
+    if (s && s.rev === d.rev) { setFail(null); setSpace({ ...s, rows: s.total === d.total ? d.rows : s.rows }) } else await loadSpace(d.id, Math.max(SPACE_PAGE, d.rows.length))
+    if (news.current && !work.current) await news.current.poll()
+  }, [ask, loadList, loadSpace, moved])
+  useEffect(() => { if (!api) return undefined; api.current = { poll }; return () => { api.current = null } }, [api, poll])
+  useEffect(() => {
+    setLate(false)
+    if (!review) return undefined
+    const stop = ctx.setTimeout(() => setLate(true), Math.max(0, review.until - Date.now()))
+    return () => { if (typeof stop === 'function') stop() }
+  }, [review, ctx])
+  useEffect(() => { if (toHead.current && head.current) { toHead.current = false; head.current.focus() } })
+  // The control that asked may be gone once the change is made (a removed entry, a closed editor): then focus goes to
+  // what came of it, a moment after useFocusOnOpen has had its chance to give it back.
+  useEffect(() => {
+    if (busy || !msg) return undefined
+    const stop = ctx.setTimeout(() => { const a = document.activeElement; if (told.current && (!a || a === document.body)) told.current.focus({ preventScroll: true }) }, 250)
+    return () => { if (typeof stop === 'function') stop() }
+  }, [busy, msg, ctx])
+
+  const go = (next, keep = false) => {
+    if (work.current || moved()) return
+    drop(live.current.review)
+    seq.current += 1; toHead.current = true
+    setPick(null); setReview(null); if (!keep) setMsg(null)
+    setOpen(null); setMore(null); setTemplate(null); setSpace(null); setFail(null); setView(next)
+    if (next.at === 'space') loadSpace(next.id); else if (next.at === 'list') loadList()
+  }
+  const say = (slot, r) => setMsg({ slot, tone: 'bad', text: spaceError(r.code, r.unsure), code: r.code })
+  const same = ({ rev, ...c }) => JSON.stringify(c, (k, v) => (spObj(v) ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : 1))) : v))
+  const twice = (...changes) => changes.some((c) => maybe.current.includes(same(c)))
+  const busyWith = async (fn) => {
+    if (work.current || host.state.profile.get() !== TARGET || moved()) return
+    work.current = true; setBusy(true)
+    try { await fn() } finally { work.current = false; if (alive.current) setBusy(false) }
+  }
+  const propose = (slot, change) => busyWith(async () => {
+    const d = live.current.space
+    drop(live.current.review)
+    seq.current += 1   // a read still on its way must not redraw what is being reviewed
+    setMsg(null); setReview(null)
+    const at = Date.now()
+    const r = await ask({ op: 'preview', change })
+    if (r.gone) return
+    if (r.ok !== true) {
+      say(slot, r)
+      if (['stale', 'not_found', 'row_not_found', 'archived', 'not_archived'].includes(r.code) && d) await loadSpace(d.id, Math.max(SPACE_PAGE, d.rows.length))
+      return
+    }
+    const rv = spaceReview(r, change, d, at)
+    if (!rv) {
+      if (isStr(r.token)) drop({ token: r.token, epoch: outputEpoch() })
+      setMsg({ slot, tone: 'bad', text: 'Ruby\u2019s check did not match what you asked for, so it cannot be confirmed. Nothing was changed.', code: 'review_mismatch' })
+      return
+    }
+    setReview({ ...rv, slot, asked: change, about: slot === 'ask' && d && change.kind !== 'create' ? d.title : null, epoch: outputEpoch(), lines: spaceChangeLines(rv.change, d), twice: twice(change, rv.change) })
+  })
+  // Plain words, or a choice Ruby offered. Nothing is saved here: a change comes back as a review, shown with the Space
+  // it is about, as Ruby has it now, and is confirmed like any other.
+  const converse = (intent) => busyWith(async () => {
+    setMsg(null); setPick(null)
+    const asked = Date.now()
+    const r = await ask(spaceAsk(intent))
+    if (r.gone) return
+    const bad = (code, unsure = false, text = askError(code, unsure)) => setMsg({ slot: 'ask', tone: 'bad', text, code })
+    if (r.ok !== true) { bad(r.code, r.unsure); return }
+    const got = spaceAskResult(r.result)
+    if (!got) {
+      const t = spObj(r.result) && spObj(r.result.review) && r.result.review.token
+      if (isStr(t)) drop({ token: t, epoch: outputEpoch() })
+      bad('unreadable_answer'); return
+    }
+    if (got.type === 'choose') { setPick({ n: asked, question: got.question, choices: got.choices }); return }
+    const leave = () => { seq.current += 1; setOpen(null); setTemplate(null); setFail(null) }
+    if (got.type === 'list') {
+      leave(); toHead.current = true
+      setWords(''); setSpace(null); setView({ at: 'list' }); setList((l) => ({ items: got.spaces.filter((s) => !s.archived), old: l ? l.old : null }))
+      return
+    }
+    if (got.type === 'open') {
+      leave(); toHead.current = true
+      setWords(''); setSpace(null); setView({ at: 'space', id: got.id })
+      await loadSpace(got.id)
+      return
+    }
+    const c = got.review.change
+    const no = (code, unsure, text) => { if (isStr(got.review.token)) drop({ token: got.review.token, epoch: outputEpoch() }); bad(code, unsure, text) }
+    const mismatch = () => no('review_mismatch', false, 'Ruby\u2019s check did not match what you asked for, so it cannot be confirmed. Nothing was changed.')
+    if (!ASK_KINDS.has(c.kind) || (ASK_KIND[intent.action] && c.kind !== ASK_KIND[intent.action])) { mismatch(); return }
+    let d = null
+    if (c.kind !== 'create') {
+      const row = c.kind === 'update' || c.kind === 'remove' ? c.row : null
+      if (!isStr(c.id) || !SPACE_ID_RE.test(c.id) || row === undefined) { mismatch(); return }
+      const x = await read(c.id, SPACE_PAGE, row)
+      if (x.gone) return
+      if (x.ok !== true) { no(x.code, x.unsure); return }
+      d = x.d
+      if (d.rev !== c.rev) { no('stale'); return }
+      if (row !== null && !d.rows.some((y) => y.id === row)) { no('row_not_found'); return }
+    }
+    const rv = spaceReview(got.review, c, d, asked)
+    if (!rv) { mismatch(); return }
+    if (d) { leave(); setSpace(d); setView({ at: 'space', id: d.id }) } else seq.current += 1
+    setReview({ ...rv, slot: 'ask', asked: c, about: d ? d.title : null, epoch: outputEpoch(), lines: spaceChangeLines(c, d), twice: twice(c) })
+  })
+  const change = (slot, c) => { const d = live.current.space; if (d) propose(slot, { ...c, id: d.id, rev: d.rev }) }
+  const confirm = () => busyWith(async () => {
+    const rv = live.current.review
+    if (!rv) return
+    if (Date.now() >= rv.until) { setLate(true); return }
+    const d = live.current.space
+    seq.current += 1
+    const r = await ask({ op: 'confirm', token: rv.token })
+    if (r.gone) return
+    setReview(null)
+    const kind = rv.change.kind
+    const makes = kind === 'create' || kind === 'duplicate'
+    const saved = r.ok === true ? isStr(r.id) && SPACE_ID_RE.test(r.id) && spInt(r.rev, 1) && (makes || (d && r.id === d.id)) : r.code === 'already_applied' && !makes
+    const text = saved ? SPACE_ASK[kind][2] : null
+    if (saved) { maybe.current = []; if (rv.slot === 'ask') setWords('') }
+    if (saved && makes) {
+      toHead.current = true
+      setOpen(null); setTemplate(null); setSpace(null); setView({ at: 'space', id: r.id }); setMsg({ slot: 'space', tone: 'ok', text })
+      await loadSpace(r.id)
+      return
+    }
+    if (saved) {   // read first, so "Saved" never stands beside the old value
+      await loadSpace(d.id, Math.max(SPACE_PAGE, d.rows.length))
+      if (!alive.current || live.current.view.id !== d.id) return
+      setDone((x) => ({ slot: rv.slot, by: { ...x.by, [rv.slot]: (x.by[rv.slot] || 0) + 1 } }))
+      if (kind === 'revise') setOpen(null)
+      setMsg({ slot: kind === 'revise' ? 'space' : rv.slot, tone: 'ok', text })
+      return
+    }
+    if (r.ok === true || r.unsure) {
+      maybe.current = [same(rv.asked), same(rv.change)]
+      setDone((x) => ({ slot: null, by: x.by, unsure: rv.slot }))
+      setMsg({ slot: rv.slot, tone: 'warn', unsure: true, text: 'Ruby did not confirm this, so it may or may not be saved. Check what is shown before trying again.', code: r.ok ? 'unreadable_answer' : r.code })
+    } else say(rv.slot, r)
+    if (d) await loadSpace(d.id, Math.max(SPACE_PAGE, d.rows.length)); else await loadList()
+  })
+  const cancel = () => { if (!work.current) { drop(review); setReview(null) } }
+  const again = () => { const { slot, asked } = review; if (asked.id) { const { id, rev, ...c } = asked; change(slot, c) } else propose(slot, asked) }
+  const showTemplate = () => {
+    if (open === 'template') { setOpen(null); return }
+    busyWith(async () => {
+      setMsg(null)
+      const r = await ask({ op: 'export', id: live.current.space.id })
+      if (r.gone) return
+      if (r.ok !== true || spaceProblem(r.definition)) { say('space', r.ok ? { code: 'unreadable_answer' } : r); return }
+      setTemplate({ text: JSON.stringify(r.definition, null, 2), copied: null }); setOpen('template')
+    })
+  }
+  const copy = async () => {
+    let ok = false
+    try {
+      if (ctx.os && typeof ctx.os.writeClipboard === 'function') ok = (await ctx.os.writeClipboard(template.text)) === true
+      else if (typeof navigator !== 'undefined' && navigator.clipboard) { await navigator.clipboard.writeText(template.text); ok = true }
+    } catch { /* said below: copy by hand */ }
+    if (alive.current) setTemplate((t) => (t ? { ...t, copied: ok } : t))
+  }
+
+  const locked = busy || !!review || !!(fail && fail.keep)
+  const note = (m) => e('div', { className: 'rc-msg rc-b-msg', 'data-rc': 'spaces-msg', 'data-tone': m.tone, ref: told, tabIndex: -1, role: m.tone === 'bad' ? 'alert' : 'status' }, e('span', null, m.text),
+    m.code ? e('details', { className: 'rc-more rc-code' }, e('summary', null, 'Technical details'), e('p', null, `Code: ${String(m.code).slice(0, 80)}`)) : null)
+  const reviewBox = () => {
+    const [title, yes] = SPACE_ASK[review.change.kind]
+    const gone = ['remove', 'archive'].includes(review.change.kind)
+    return uiConfirm({ label: title, title, name: 'spaces', tone: gone ? 'warn' : 'info', danger: review.change.kind === 'remove', confirmLabel: yes, onConfirm: confirm, onCancel: cancel, busy, blocked: late, boxRef: box },
+      review.about ? e('p', null, 'Space: ', e('strong', { dir: 'auto' }, review.about)) : null,
+      review.change.kind === 'undo' ? e('div', { className: 'rc-sp-summary', 'data-rc': 'spaces-summary', role: 'group', tabIndex: 0, 'aria-label': 'Everything the undo changes', dir: 'auto' }, review.summary)
+        : review.summary ? e('p', { dir: 'auto' }, review.summary) : null,
+      review.twice ? e('p', { role: 'alert' }, 'Ruby did not answer when you confirmed this before, so it may already be saved. Check first: confirming could do it twice.') : null,
+      review.lines.length ? e('ul', { className: 'rc-list rc-sp-change', 'data-rc': 'spaces-change' }, ...review.lines.map((t, i) => e('li', { key: String(i), dir: 'auto' }, t))) : null,
+      review.change.kind === 'create' && spaceIsNews(review.change.definition) ? e('p', { 'data-rc': 'news-about' }, 'This makes the page only; nothing is fetched or sent yet. Once it is open, press Refresh for headlines. The 7:00 am daily update and the short morning brief start off: turn on either in News settings.') : null,
+      late ? e('p', { role: 'alert' }, 'This review ran out. ', e('button', { type: 'button', disabled: busy, onClick: again }, 'Review it again')) : e('p', { className: 'rc-muted' }, 'Nothing is saved until you confirm. This review lasts two minutes.'))
+  }
+  // A review stands where its change was asked for; what came of it stands at the top of that part.
+  const at = (slot) => !!review && review.slot === slot
+  const boxAt = (slot) => (at(slot) ? reviewBox() : null)
+  const msgAt = (slot) => (msg && msg.slot && msg.slot.split(':')[0] === slot ? note(msg) : null)
+  const failed = fail ? e('div', { className: 'rc-msg rc-b-msg', 'data-tone': 'warn', role: 'alert', 'data-rc': 'spaces-fail' }, e('p', null, fail.keep ? `${spaceError(fail.code, true)} This is what she last sent; changes wait until she answers.` : spaceError(fail.said || fail.code)),
+    e('button', { type: 'button', disabled: busy, onClick: () => { if (!moved()) (view.at === 'space' ? loadSpace(view.id) : loadList()) } }, 'Try again'),
+    e('details', { className: 'rc-more rc-code' }, e('summary', null, 'Technical details'), e('p', null, `Code: ${String(fail.code).slice(0, 80)}`))) : null
+  const h1 = (text) => e('h1', { ref: head, tabIndex: -1, dir: 'auto', className: 'rc-title' }, text)
+  const wrap = (...kids) => e('section', { className: 'rc rc-sp', role: 'region', 'aria-label': 'Ruby Spaces', 'data-rc': 'spaces', 'data-at': view.at, 'aria-busy': String(busy) }, ...kids)
+  const back = e('button', { type: 'button', className: 'rc-link', disabled: busy, onClick: () => go({ at: 'list' }) }, '\u2190 All Spaces')
+  const askBar = (examples) => e(SpaceAskBar, { key: 'ask', words, setWords, pick, onPick: converse, onClose: () => setPick(null), locked, onSubmit: converse, examples }, msgAt('ask'), boxAt('ask'))
+
+  if (view.at === 'new') {
+    const make = (c) => propose('new', c)
+    return wrap(back, e('div', { className: 'rc-sp-head' }, e('div', null, h1('New Space'), e('p', { className: 'rc-lead' }, 'You see exactly what will be made before anything is created.'))),
+      e('section', { className: 'rc-card', 'aria-label': 'New Space' }, uiSegmented({ label: 'How to start', value: way, options: SPACE_WAYS, disabled: locked, onChange: (v) => { setWay(v); setMsg(null) }, name: 'spaces-way' }),
+        msgAt('new'),
+        way === 'describe' ? e(SpaceWords, { key: 'd', label: 'What do you want to keep track of?', hint: 'Say what each entry should remember and how you want to see it.', examples: SPACE_EXAMPLES, submit: 'Review Space', locked, onSubmit: (text) => make({ kind: 'describe', text }) })
+          : way === 'templates' ? e('ul', { key: 't', className: 'rc-sp-grid' }, ...SPACE_TEMPLATES.map(([about, def]) => e('li', { key: def.title }, e('button', { type: 'button', className: 'rc-sp-tile', disabled: locked, 'data-template': def.title, onClick: () => make({ kind: 'create', definition: def }) },
+            e('strong', null, def.title), e('span', null, about), e('span', { className: 'rc-muted' }, [...new Set(def.widgets.map((w) => SPACE_PARTS[w.type].name))].join(' \u00b7 '))))))
+            : way === 'build' ? e(SpaceEditor, { key: 'b', locked, submit: 'Review Space', onSubmit: (definition) => make({ kind: 'create', definition }) })
+              : e(SpacePaste, { key: 'p', locked, onSubmit: (definition) => make({ kind: 'create', definition }) }),
+        boxAt('new')))
+  }
+
+  if (view.at === 'space') {
+    if (!space) return wrap(back, msgAt('top'), failed || e('p', { role: 'status' }, 'Opening\u2026'))
+    const d = space
+    const { fields, widgets } = d.definition
+    const sp = { d, locked, fixed: d.archived, change, at, box: boxAt, done }
+    const wide = (t) => ['table', 'board', 'form', 'note'].includes(t)
+    const has = (t) => widgets.some((w) => w.type === t)
+    const tool = (text, onClick, more = {}) => e('button', { type: 'button', disabled: locked, onClick, ...more }, text)
+    const visId = 'rc-sp-visibility'
+    const want = (n) => busyWith(() => loadSpace(d.id, n))
+    const isNews = spaceIsNews(d.definition)   // its own page instead of the table; its settings live there
+    const paper = isNews && !d.archived   // the news leads: asking and the Space's own tools fold away above it
+    const asking = more === 'ask' || !!pick || at('ask') || !!(msg && msg.slot === 'ask')
+    const about = e('p', { className: 'rc-lead' }, `Version ${d.rev} \u00b7 changed ${spaceWhen(d.updated)} \u00b7 ${d.total} ${d.total === 1 ? 'entry' : 'entries'}`)
+    const pills = e('div', { className: 'rc-pills' }, d.archived ? uiPill('Archived', { tone: 'none' }) : null, d.pinned ? uiPill('Pinned') : null, d.visibility === 'always' ? null : uiPill(SPACE_VIS_NAME[d.visibility], { tone: 'none' }))
+    const tools = e('div', { className: 'rc-sp-tools', role: 'group', 'aria-label': 'Space tools' },
+      d.archived ? tool('Restore', () => change('space', { kind: 'restore' }), { 'data-kind': 'primary' }) : [
+        isNews ? null : tool('Customize', () => setOpen(open === 'customize' ? null : 'customize'), { key: 'c', 'aria-expanded': String(open === 'customize') }),
+        tool('Undo last change', () => change('space', { kind: 'undo' }), { key: 'u' }),
+        tool(d.pinned ? 'Unpin' : 'Pin', () => change('space', { kind: 'preferences', pinned: !d.pinned, visibility: d.visibility }), { key: 'p' }),
+        e('span', { key: 'v', className: 'rc-sp-show' }, e('label', { htmlFor: visId }, 'Show'), e('select', { id: visId, value: d.visibility, disabled: locked, onChange: (ev) => change('space', { kind: 'preferences', pinned: d.pinned, visibility: ev.target.value }) }, ...SPACE_VIS.map(([v, t]) => e('option', { key: v, value: v }, t))))],
+      tool('Make a copy', () => change('space', { kind: 'duplicate' })), tool('Template', showTemplate, { 'aria-expanded': String(open === 'template') }),
+      d.archived ? null : tool('Archive', () => change('space', { kind: 'archive' })))
+    const fold = (id, text, on, was) => e('button', { type: 'button', className: 'rc-link', 'aria-expanded': String(on), 'aria-controls': `rc-news-${id}`, onClick: () => { setMore(!on ? id : more === id ? null : more); if (on && was) was() } }, text)
+    return wrap(...(paper ? [
+      e('div', { className: 'rc-news-nav' }, back, e('div', null, fold('ask', 'Ask for a change', asking, () => setMsg((m) => (m && m.slot === 'ask' ? null : m))), fold('options', 'Space options', more === 'options'))),
+      e('div', { id: 'rc-news-ask', hidden: !asking }, askBar(false)),
+      e('div', { id: 'rc-news-options', hidden: more !== 'options' }, e('div', { className: 'rc-news-opts' }, about, pills, tools))]
+      : [back, askBar(false), e('div', { className: 'rc-sp-head' }, e('div', null, h1(d.title), about), pills), tools]),
+      failed, msgAt('space'), boxAt('space'),
+      open === 'customize' && !d.archived ? e('section', { className: 'rc-card', 'aria-label': 'Customize' }, e('h2', null, 'Customize'),
+        e(SpaceWords, { label: 'Say what to change', hint: 'For example: add a due date, or show it as a board. Your entries are kept.', submit: 'Review change', locked, onSubmit: (text) => change('customize', { kind: 'redesign', text }) }),
+        msgAt('customize'), boxAt('customize'),
+        e('details', { className: 'rc-b-more', 'data-rc': 'space-by-hand' }, e('summary', null, 'Change fields and parts by hand'),
+          e(SpaceEditor, { start: d.definition, locked, submit: 'Review changes', onSubmit: (definition) => change('customize', { kind: 'revise', definition }) }))) : null,
+      open === 'template' && template ? e('section', { className: 'rc-card', 'aria-label': 'Template' }, e('h2', null, 'Template'),
+        e('p', null, 'This is the layout only. It has none of your entries, schedules or permissions. Use Paste under New Space to start another one from it.'),
+        e('textarea', { readOnly: true, className: 'rc-short', 'aria-label': 'Template text', value: template.text, spellCheck: false }),
+        e('div', { className: 'rc-row' }, e('button', { type: 'button', onClick: copy }, 'Copy template'), e('span', { role: 'status', className: 'rc-muted' }, template.copied === null ? '' : template.copied ? 'Copied.' : 'Could not copy. Select the text and copy it yourself.'))) : null,
+      isNews ? (d.archived ? spEmpty('Restore this Space to see its news.') : e(SpaceNewsPage, { key: `news-${d.id}-${d.rev}`, ctx, id: d.id, title: h1(d.title), ask, run: busyWith, held: !!review || !!(fail && fail.keep), api: news })) : null,
+      d.rows.length < d.total ? e('div', { className: 'rc-msg rc-b-msg', 'data-rc': 'spaces-pages', role: 'status' }, e('p', null, `Showing ${d.rows.length} of ${d.total} entries. Totals and charts cover only these.`),
+        e('div', { className: 'rc-row' }, tool('Show 50 more', () => want(d.rows.length + SPACE_PAGE)), tool('Show all', () => want(d.total)))) : null,
+      isNews && !d.total ? null : e('div', { className: 'rc-sp-parts' }, ...widgets.map((w, i) => e('section', { key: `${i}-${w.type}`, className: 'rc-card', 'data-widget': w.type, 'data-wide': wide(w.type) ? 'true' : undefined, 'aria-label': w.title },
+        e('h2', { dir: 'auto' }, w.title), msgAt(`w${i}`), e(SPACE_VIEWS[w.type], { sp, w, slot: `w${i}` }))),
+      d.projection ? e('section', { key: 'projection', className: 'rc-card', 'data-wide': 'true', 'data-rc': 'spaces-projection', 'aria-label': 'Added by Ruby' }, e('h2', null, 'Added by Ruby'),
+        e('p', { className: 'rc-muted' }, `From ${Object.hasOwn(SPACE_SOURCE, d.projection.source) ? SPACE_SOURCE[d.projection.source] : d.projection.source}, as of ${spaceWhen(d.projection.as_of)}. Kept apart from your own entries.`),
+        d.projection.items.length ? e('ul', { className: 'rc-sp-list' }, ...d.projection.items.map((x, i) => e('li', { key: String(i) }, e('div', { className: 'rc-sp-count' }, e('span', { dir: 'auto' }, x.title), uiPill(x.status, { tone: 'none' }))))) : spEmpty('Nothing right now.')) : null,
+      isNews || (has('table') && has('form')) ? null : e('details', { key: 'entries', className: 'rc-card rc-fold', 'data-wide': 'true', 'data-rc': 'spaces-entries' }, e('summary', null, e('h2', null, has('table') ? 'Add an entry' : 'All entries')),
+        e('div', null, msgAt('entries'), msgAt('add'),
+          has('table') ? null : e(SpaceTable, { sp, w: { title: 'All entries' }, slot: 'entries' }), has('form') || d.archived ? null : e('div', null, e('h3', null, 'Add an entry'), e(SPACE_VIEWS.form, { sp, slot: 'add' }))))))
+  }
+
+  const card = (s) => e('li', { key: s.id }, e('button', { type: 'button', className: 'rc-sp-tile', 'data-space': s.id, disabled: busy, onClick: () => go({ at: 'space', id: s.id }) },
+    e('strong', { dir: 'auto' }, s.title), e('span', { className: 'rc-muted' }, [s.pinned ? 'Pinned' : null, s.visibility === 'always' ? null : SPACE_VIS_NAME[s.visibility], `Version ${s.rev}`].filter(Boolean).join(' \u00b7 '))))
+  const grid = (items) => e('ul', { className: 'rc-sp-grid' }, ...items.map(card))
+  const items = list ? [...list.items].sort((a, b) => Number(b.pinned) - Number(a.pinned)) : []
+  const now = items.filter((s) => spaceToday(s))
+  const later = items.filter((s) => s.visibility !== 'hidden' && !spaceToday(s))
+  const hidden = items.filter((s) => s.visibility === 'hidden')
+  const fold = (name, rc, inside, props = {}) => e('details', { className: 'rc-b-more', 'data-rc': rc, ...props }, e('summary', null, name), inside)
+  return wrap(e('div', { className: 'rc-sp-head' }, e('div', null, h1('Spaces'), e('p', { className: 'rc-lead' }, 'Small tools you describe once and keep using. Ruby keeps them on this computer.')),
+    list ? e('button', { type: 'button', 'data-kind': 'primary', className: 'rc-big', 'data-rc': 'spaces-new', disabled: locked, onClick: () => go({ at: 'new' }) }, 'New Space') : null),
+  failed, msgAt('top'), list ? askBar(true) : null, !list && !fail ? e('p', { role: 'status' }, 'Reading your Spaces\u2026') : null,
+  list && !items.length ? e('section', { className: 'rc-card rc-sp-first' }, e('h2', null, 'Nothing here yet'), e('p', null, 'Track clients, subscriptions, a trip, a score, or anything else you would put in a small list. Choose New Space to describe it or start from a template.')) : null,
+  now.length ? grid(now) : items.length ? spEmpty('None of your Spaces are set to show today.') : null,
+  later.length ? fold(`Not shown today (${later.length})`, 'spaces-later', grid(later)) : null,
+  hidden.length ? fold(`Hidden (${hidden.length})`, 'spaces-hidden', grid(hidden)) : null,
+  list ? fold('Archived', 'spaces-archived', list.old ? (list.old.length ? grid(list.old) : spEmpty('Nothing is archived.')) : e('p', { role: 'status' }, 'Reading\u2026'),
+    { onToggle: (ev) => { if (ev.currentTarget.open && !list.old && !fail) loadList(true) } }) : null)
 }
 
 export default {

@@ -250,6 +250,15 @@ test('Rest of today keeps an explicit confirm that names the cancelled questions
   assert.equal(q(el, '.rc-msg[role=status]').textContent, 'Ruby is off until 8 am tomorrow. The questions it was waiting on are cancelled.')
 })
 
+test('A failed resume never claims the hold was lifted', async () => {
+  const ctx = controlCtx(held(), { '/control': () => restError(409, { ok: false, code: 'resume_failed' }) })
+  const { el } = await mount(ctx)
+  await click(q(el, '[data-rc=resume]'))
+  assert.match(el.textContent, /Ruby could not resume safely/)
+  assert.doesNotMatch(el.textContent, /Ruby is back on/)
+  assert.equal(writes(ctx).length, 2)
+})
+
 test('Resume now is one press (exact intent -> control pair) and is offered only when Ruby says the hold can be lifted here', async () => {
   const ctx = controlCtx(held())
   const { el } = await mount(ctx)
@@ -300,12 +309,21 @@ test('lock: busy. While a Pause is being sent every Pause control is locked and 
   assert.deepEqual(posts(ctx, '/control').map((c) => c.body.hours), [1])
 })
 
+test('a retained hold does not hide a stop that cancelled pending questions', async () => {
+  const ctx = controlCtx(ACTIVE(), { '/control': { ok: true, outcome: 'hold_kept', stop: true } })
+  const { el } = await mount(ctx)
+  await click(q(el, '[data-rc=pause]'))
+  await click(q(el, '[data-rc=pause-rest]'))
+  await click(q(el, '[data-rc=confirm-yes]'))
+  assert.equal(q(el, '.rc-msg[data-tone=warn]').textContent, 'Ruby kept the existing hold and cancelled pending questions.')
+})
+
 test('refusals: an operator hold and a failed request are said in plain words; nothing else is sent', async () => {
   let ctx = controlCtx(ACTIVE(), { '/control': { ok: true, outcome: 'hold_kept' } })
   let m = await mount(ctx)
   await click(q(m.el, '[data-rc=pause]'))
   await click(q(m.el, '[data-rc=pause-hours][data-hours="1"]'))
-  assert.equal(q(m.el, '.rc-msg[data-tone=warn]').textContent, 'The operator already has Ruby on hold; nothing changed.')
+  assert.equal(q(m.el, '.rc-msg[data-tone=warn]').textContent, 'Ruby kept the existing hold.')
 
   document.body.innerHTML = ''
   ctx = controlCtx(held(), { '/control': { ok: true, outcome: 'refused' } })

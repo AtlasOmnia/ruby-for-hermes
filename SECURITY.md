@@ -11,7 +11,7 @@ consent. Follow [the shutdown order](docs/MISSIONS.md#stopping-and-rolling-back)
 
 ## Supported versions
 
-Ruby for Hermes is a pre-release beta. Only the latest source preview (Beta 15.5: Ruby 0.25.5, Controls 0.15.5)
+Ruby for Hermes is a pre-release beta. Only the latest source preview (Beta 16: Ruby 0.26.0, Controls 0.16.0)
 receives fixes. The last tagged prerelease, `v0.1.0-beta.5`, no longer does.
 
 ## Reporting a vulnerability
@@ -121,6 +121,66 @@ so reminders survive a collector outage. What is kept, and for how long (`core/r
   item and every row about it at once. A source that still has the item brings it back as a new item on its next
   report; `dismiss <key> --forever` keeps it closed instead.
 
+## Optional Spaces, chat links and Tech News
+
+All of this is off until you turn it on in a terminal. [Spaces](docs/SPACES.md) · [Chat links](docs/SPACES-MOBILE.md) ·
+[News worker](docs/NEWS-WORKER.md)
+
+**What the code enforces**
+
+- **Setup stays in the terminal.** Turning Spaces on, approving a browser account, connecting goals or research and setting the
+  address for chat links have no route in Ruby Controls and no chat command.
+- **What needs confirmation.** Space edits, manual entries and Tech News settings require a review and explicit
+  confirmation with a single-use token within two minutes, by the same caller in the same session and surface.
+- **Three direct Tech News actions.** Trusted Desktop and the approved signed-in browser can use `refresh`, `save`
+  and `unsave` in one press. Ruby checks access and the current feed version, not a review token. Saving or removing
+  a bookmark is local. Refresh queues a request for up to an hour. A separately run worker can then fetch public
+  feeds and optional pictures even with daily updates and the morning brief off. It enables neither and starts no worker.
+- **The browser page needs two things:** a signed-in browser session of a dashboard that requires sign-in, and the one account
+  you approved. A shared session token isn't accepted there, because it doesn't say who is asking. Writes must come from the
+  page's own address, and a request that names another profile is refused.
+- **Chat cannot read saved entries.** It builds the preview from the message alone. Link creation checks the store’s authorization metadata, not saved entries. A change link carries a random
+  one-time code after `#`. It can be redeemed once within 15 minutes by the approved browser account or trusted Desktop.
+  It is not a sign-in or a confirmation. Chat stores a pending proposal, not an edit. Turning Spaces off, changing the account, a STOP or a HOLD ends it.
+- **The address file is private or refused.** `workspace/controls/spaces_chat.json` and its folder must be closed to other
+  accounts. Ruby doesn't repair permissions or fall back to another address. `links status` never prints the address.
+- **The news worker** sends plain requests to the fixed publishers below, without cookies and without following redirects.
+  Nothing about you, your topics or your bookmarks is in them. It treats every feed as untrusted text.
+
+**What it can't protect**
+
+- **The rest of the dashboard.** Approving an account for Spaces protects Spaces only. Anyone who can sign in to that dashboard
+  can reach other Ruby Controls features and Hermes' own pages. Conversation Memory rejects browser sessions.
+  Use this setup only if you are the only person who signs in.
+- **Your network.** Ruby doesn't create or check your address, certificate, proxy, sign-in or network rules. You confirm these
+  yourself, and Ruby takes your word for it. Hermes switches profiles on a `profile` parameter, so your HTTPS front end must
+  refuse one.
+- **Loopback is a deployment assumption.** For Spaces and Conversation Memory, a header denylist catches some
+  proxies, not a local forwarder that sends none of those headers. A remote holder of the required session token
+  could then look local. Never forward the token-authenticated loopback listener.
+- **What you type in chat.** Your message, Ruby's preview, the link and your host name are visible to the chat service. In
+  ordinary chat the chat model set for the `ruby` profile sees them too, and it may be hosted.
+- **A lost phone.** `owner --clear` closes Spaces, but the phone stays signed in to Hermes. Set a new dashboard password as well.
+  [All the steps](docs/SPACES-MOBILE.md#if-a-phone-is-lost)
+- **A restored backup.** It brings back old approvals, and can bring back ended sign-ins and an old password. Keep Hermes' current
+  sign-in files and clear the old permissions while Ruby is on hold. [Steps](docs/SPACES-MOBILE.md#go-back)
+- **Other programs running as you.** Spaces, headlines and briefs aren't encrypted, and any program running as your account on
+  the computer can read them.
+
+Not checked: a real phone, a real private network, sign-ins other than Hermes' username and password, Linux and Windows.
+
+## Conversation Memory
+
+The card in Ruby Controls changes three Hermes settings of the `ruby` profile, and only after you review and confirm: the
+conversation size and two that decide when older messages are summarized. It may also store the earlier limit in the
+plugin's own settings. The adapter makes no model or network request of its own. Checking model limits can still run
+provider code through [normal Hermes plugin discovery](docs/PROVIDER-RUNTIME.md#which-plugins-can-run-during-setup).
+A larger size can send more of the chat to your chat model with each message.
+
+The dashboard checks review expiry itself. The helper also checks the dashboard's deadline under the configuration
+lock. That second check assumes `time.monotonic()` readings share a clock across both processes on the same host;
+without a common clock origin, the helper's comparison is unreliable.
+
 ## Optional web lookups (`ruby-prep`)
 
 None of this has been tested against the real search or page-text services. Every test uses fake providers. This
@@ -197,6 +257,8 @@ Ruby opens a connection only to what you configure:
 | Google sign-in, `oauth2.googleapis.com`, and Google Keep, `keep.googleapis.com` | Google Keep for Google Workspace is set up (`notes.keepworkspace`): one token request signed with the administrator's service-account key, then read-only list requests for the one configured address |
 | OpenStreetMap Nominatim and OSRM (travel time) | the travel collector is configured to use them |
 | The local Hermes gateway on 127.0.0.1 | look-up-only questions to other assistant profiles are configured (`asks.json`) |
+| `techcrunch.com`, `www.theverge.com`, `feeds.arstechnica.com` and `www.engadget.com` | only when you run or schedule the Tech News worker and an update is due: the publishers' public feeds |
+| `techcrunch.com`, `platform.theverge.com`, `cdn.arstechnica.net` and `s.yimg.com` | the same run, for at most 10 small story pictures, and only if Pillow is installed |
 | The home channel you name, through `hermes send` | the check monitor is on (`rubyctl.py monitor enable`, off by default): one fixed text per outage, and `monitor test` |
 
 The optional `ruby-prep` worker adds these destinations. They are contacted from the `ruby-prep` profile, never from

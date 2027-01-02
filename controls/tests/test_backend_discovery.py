@@ -250,8 +250,8 @@ def test_unreviewed_host_code_is_never_run(host, checkout, toolsets, damage):
     target = checkout / ("ruby/hermes_host.py" if damage != "missing_dependency" else "ruby/task_sources.py")
     body = target.read_bytes()
     if damage == "tampered":    # a host that would claim every reviewed tool is exposed
-        gate = b"return entry.check_fn is None or bool(entry.check_fn())"
-        assert gate in body
+        gate = b"return callable(check) and bool(check())"
+        assert body.count(gate) == 1
         target.write_bytes(body.replace(gate, b"return True"))
     elif damage == "crlf":
         target.write_bytes(body.replace(b"\n", b"\r\n"))

@@ -7,10 +7,12 @@ repeated whitespace ignored) from the home chat, from a non-bot sender whose id 
 
 - ``stop``        HOLD (phone, no expiry) + STOP marker.
 - ``stop today``  HOLD (phone, expires at the next local 04:00) + STOP marker.
-- ``pause Nh``    HOLD (phone, expires in N hours, 1 <= N <= 24); no STOP marker (pending work is held, not voided).
-- ``resume``      lifts only a phone-set HOLD; a Mac / CLI / auto-stop HOLD needs ``rubyctl unhold``.
+- ``pause Nh``    HOLD (phone, expires in N hours, 1 <= N <= 24); no STOP marker (pending work is held, not voided,
+                  except Spaces reviews and one-use links: those end with every HOLD, see :func:`_remove_hold`).
+- ``resume``      lifts only a phone or Controls HOLD; a Mac / CLI / auto-stop HOLD needs ``rubyctl unhold``. A lift that
+                  cannot be finished safely leaves HOLD on and says so.
 
-A phone command never overwrites a non-phone HOLD. The STOP marker is a persistent epoch: executors void pending
+A phone command never overwrites an operator HOLD or shortens a stronger HOLD. The STOP marker is a persistent epoch: executors void pending
 work once per ``stop_id`` and refuse any request / grant from before it, so consent given before a STOP never revives
 after ``resume``. Ruby's own open ask offers are voided too (:func:`void_pending`). Confirmations are fixed texts
 (:data:`CONFIRM`) sent through the existing sender, bounded by ``caps.CONFIRM_PER_HOUR``.
@@ -18,16 +20,20 @@ after ``resume``. Ruby's own open ask offers are voided too (:func:`void_pending
 from __future__ import annotations
 
 import json
+import logging
 import os
 import re
 import secrets
-from datetime import datetime, time, timedelta
+import stat
+from datetime import datetime, time, timedelta, timezone
 from pathlib import Path
 
 from . import caps, hold_lock, paths, store, win_io
 from .hands import authority
 from .schedule import current_zone, to_local
 from . import hours as _h
+
+log = logging.getLogger("ruby.phone")
 
 USER_HOLD_BY = ("phone", "ui")  # Controls v0.1: the user's own pause from the phone or the desktop UI
 PAUSE_RE = re.compile(r"pause ([0-9]{1,3})h", re.ASCII)
@@ -36,10 +42,13 @@ CONFIRM = {
     "stop": "Stopped. Ruby is on hold and pending actions are cancelled. Reply resume to start again.",
     "stop_today": "Stopped for today. Ruby is on hold until 04:00 and pending actions are cancelled.",
     "pause": "Paused for {hours} h. Nothing will be sent or changed until then. Reply resume to start sooner.",
+    "pause_kept": "Pause not applied. The existing hold remains in place.",
+    "stop_kept": "The existing hold remains in place. Pending actions are cancelled.",
     "pause_invalid": "Pause takes 1h to 24h, for example: pause 2h. Nothing changed.",
     "resume": "Resumed. Earlier approvals stay cancelled; reply go again to anything you still want.",
     "resume_refused": "Ruby was put on hold from the Mac; resume it there. Nothing changed.",
     "resume_none": "Ruby is not on hold. Nothing changed.",
+    "resume_failed": "Ruby could not resume safely, so it stays on hold. Reply resume to try again.",
 }
 
 
@@ -83,6 +92,23 @@ def _atomic_write(path: Path, text: str) -> None:
         raise
 
 
+def workspace_present(data: Path) -> bool:
+    """Like ``is_dir``, but only a missing entry proves absence: an I/O or permission error is raised."""
+    try:
+        return stat.S_ISDIR(os.stat(data).st_mode)
+    except (FileNotFoundError, NotADirectoryError):
+        return False
+
+
+def hold_present(data: Path) -> bool:
+    """Like ``lexists``, but only a missing entry proves absence: an I/O or permission error is raised."""
+    try:
+        os.lstat(paths.hold_path(Path(data)))
+    except FileNotFoundError:
+        return False
+    return True
+
+
 def read_hold(data: Path):
     """``None`` (no HOLD), the phone HOLD document, or ``"other"`` (a Mac / CLI / auto-stop / unreadable HOLD)."""
     path = paths.hold_path(Path(data))
@@ -101,14 +127,71 @@ def _write_user_hold(data: Path, doc: dict, now: datetime) -> None:
     _atomic_write(paths.hold_path(Path(data)), json.dumps(doc, sort_keys=True))
 
 
+def effective_expiry(doc: dict, now: datetime) -> str | None:
+    """Latest applicable deadline, never an automatic return for an indefinite or ambiguous HOLD.
+
+    Read both clocks from one snapshot. Keep the original timestamp and offset for status; in particular,
+    a UI pause can end before *or* after the phone HOLD it retained.
+    """
+    if (type(doc.get("v")) is not int or doc["v"] != 1
+            or (doc.get("by"), doc.get("command")) not in (("phone", "pause"), ("phone", "stop_today"),
+                                                           ("ui", "pause"), ("ui", "pause_1h"), ("ui", "stop_today"))
+            or authority.parse_ts(doc.get("set_at")) is None or not isinstance(doc.get("source"), dict)):
+        return None
+    outer = authority.parse_ts(doc.get("expires_at"))
+    if outer is None:
+        return None
+    try:
+        kept = authority.retained_hold(doc, now)
+    except ValueError:
+        return None
+    if kept is not None:
+        inner = authority.parse_ts(kept["expires_at"])
+        if inner is None:
+            return None
+        if inner > outer:
+            return kept["expires_at"]
+    return doc["expires_at"]
+
+
+def compose_timed_stop(prev, now: datetime, doc: dict) -> dict | None:
+    """Compose a Dream-blocking timed command under the writer lock, using the stored (seconds) clocks.
+
+    A longer plain UI pause still blocks messaging after this command ends. Keep that wrapper, including
+    its original safety cutoff, and extend only its Dream restriction. Never stack nested wrappers.
+    """
+    if prev is None:
+        return doc
+    if not isinstance(prev, dict):
+        return None
+    end = authority.parse_ts(effective_expiry(prev, now))
+    proposed = authority.parse_ts(doc["expires_at"])
+    if end is None or proposed is None:
+        return None  # indefinite or ambiguous
+    if proposed >= end:
+        return doc
+    if prev["by"] != "ui" or prev["command"] not in ("pause", "pause_1h"):
+        return None
+    # effective_expiry validated both clocks. A live retained stop might already cover the request.
+    kept = authority.retained_hold(prev, now)
+    if kept is not None and authority.parse_ts(kept["expires_at"]) >= proposed:
+        return None
+    return {**prev, "keeps": {k: doc[k] for k in ("by", "command", "set_at", "expires_at", "source")}}
+
+
 def write_phone_hold(data: Path, *, command: str, now: datetime, expires_at: datetime | None, source: dict) -> bool:
-    """Write (or replace) a phone HOLD. Never touches a non-phone HOLD; returns False then."""
+    """Never replace an operator HOLD or shorten a user HOLD without explicit Resume."""
     data = Path(data)
     with hold_lock.writing(data):
-        if read_hold(data) == "other":
+        prev = read_hold(data)
+        if prev == "other":
             return False
         doc = {"v": 1, "by": "phone", "command": command, "set_at": now.isoformat(timespec="seconds"),
                "expires_at": expires_at.isoformat(timespec="seconds") if expires_at else None, "source": source}
+        if command != "stop":
+            doc = compose_timed_stop(prev, now, doc)
+            if doc is None:
+                return False
         _write_user_hold(data, doc, now)
         return True
 
@@ -139,11 +222,12 @@ def before_stop(data: Path, at) -> bool:
 
 
 def lift_phone_hold(data: Path, *, now: datetime | None = None) -> str:
-    """``lifted`` | ``none`` | ``refused`` (a non-phone HOLD is never lifted from the phone)."""
-    if not Path(data).is_dir():
+    """``lifted`` | ``none`` | ``refused`` (a non-phone HOLD is never lifted from the phone). Raises when the lift
+    could not be finished; HOLD is then still on."""
+    if not workspace_present(data):
         return "none"
     with hold_lock.locked(data):
-        h = read_hold(data)
+        h = read_hold(data) if hold_present(data) else None
         if h is None:
             return "none"
         if h == "other":
@@ -152,7 +236,11 @@ def lift_phone_hold(data: Path, *, now: datetime | None = None) -> str:
 
 
 def _remove_hold(data, now, expected=None) -> bool:
-    """Caller holds the lock. Only CLI unhold may remove an arbitrary document."""
+    """The only supported way HOLD ends. Caller holds the lock. Only CLI unhold may remove an arbitrary document.
+
+    Before HOLD goes, :mod:`ruby.review_epoch` durably ends every Spaces review and one-use link from before it; if
+    that fails for any reason this raises and HOLD stays. An advance without the unlink is harmless, never the
+    reverse. Imported here, so a missing or broken module cannot stop a pause or a stop."""
     from . import host_relay
     with hold_lock.locked(data) as owner:
         revision = owner.revision
@@ -160,8 +248,11 @@ def _remove_hold(data, now, expected=None) -> bool:
         # Same-thread callbacks during journalling can publish another HOLD,
         # even one with identical bytes. Do not unlink that successor.
         with owner.publish():
-            if owner.revision != revision + 1 or (expected is not None and read_hold(data) != expected):
+            if owner.revision != revision + 1 or not hold_present(data) or \
+                    (expected is not None and read_hold(data) != expected):
                 return False
+            from . import review_epoch
+            review_epoch.advance(Path(data), int((now or datetime.now(timezone.utc)).timestamp()))
             try:
                 os.unlink(paths.hold_path(Path(data)))
             except FileNotFoundError:
@@ -172,34 +263,37 @@ def _remove_hold(data, now, expected=None) -> bool:
 def kept_hold(h, now: datetime) -> dict | None:
     """R6 r2 (review R6 finding 2): the stronger user HOLD an expired Controls pause recorded as ``keeps``
     (``controls.write_ui_hold``), rebuilt as the HOLD document it was, when it is still in force at ``now`` (no expiry
-    = until the user resumes). ``None`` = nothing to put back."""
-    if not (isinstance(h, dict) and h.get("by") == "ui" and h.get("command") in ("pause", "pause_1h")):
-        return None
-    k = h.get("keeps")
-    if not isinstance(k, dict) or k.get("by") not in USER_HOLD_BY or not isinstance(k.get("command"), str):
-        return None
-    doc = {"v": 1, "by": k["by"], "command": k["command"], "set_at": k.get("set_at"),
-           "expires_at": k.get("expires_at"), "source": k.get("source") if isinstance(k.get("source"), dict) else {}}
-    return None if authority.phone_hold_expired(doc, now) else doc
+    = until the user resumes). ``None`` = nothing to put back; ValueError = unsafe to lift."""
+    # Invalid is distinct from absent/ended: never turn an ambiguous restoration into an automatic Resume.
+    kept = authority.retained_hold(h, now) if isinstance(h, dict) else None
+    return {"v": 1, **kept} if kept is not None else None
 
 
 def expire_hold(data: Path, now: datetime) -> bool:
     """Lift an expired phone HOLD (run first in every tick). Only a phone HOLD, only once its expiry has passed.
     R6 r2: an expired Controls pause that recorded a stronger user HOLD still in force (``keeps``: a phone ``stop`` /
     ``pause``, ``stop today``, or the UI "Stop for today") puts that HOLD back instead of lifting it, so a short pause
-    pressed after a ``stop`` does not end the stop."""
+    pressed after a ``stop`` does not end the stop. ``False`` with HOLD left in place when the lift fails: the tick
+    stays held and the next one tries again."""
     h = read_hold(data)
-    if not isinstance(h, dict) or not authority.phone_hold_expired(h, now):
+    if not authority.outer_hold_expired(h, now):
         return False
     with hold_lock.locked(data) as owner:
         if read_hold(data) != h:  # preflight alone never authorizes a lift or restoration
             return False
-        back = kept_hold(h, now)
+        try:
+            back = kept_hold(h, now)
+        except ValueError:
+            return False
         if back is not None:
             with owner.publish():
                 _write_user_hold(data, back, now)
             return True
-        return _remove_hold(data, now, h)
+        try:
+            return _remove_hold(data, now, h)
+        except Exception as exc:  # noqa: BLE001 — a fixed code only; the expired HOLD stays
+            log.warning("ruby expired hold not lifted: %s", type(exc).__name__)
+            return False
 
 
 def void_pending(conn, data: Path, now: datetime) -> int:
@@ -277,17 +371,22 @@ def handle(profile_home: Path, conn, *, ident: dict, chat_id, user_id, from_bot,
             set_ok = write_phone_hold(data, command=name, now=now, expires_at=expires, source=source)
             stop_id = write_stop(data, command=name, now=now, source=source)
         void_pending(conn, data, now)
-        outcome, text_out = ("hold_set" if set_ok else "hold_kept"), CONFIRM[name]
+        outcome, text_out = ("hold_set", CONFIRM[name]) if set_ok else ("hold_kept", CONFIRM["stop_kept"])
     elif name == "pause":
         expires = now + timedelta(hours=hours)
         set_ok = write_phone_hold(data, command="pause", now=now, expires_at=expires, source=source)
-        outcome, text_out = ("hold_set" if set_ok else "hold_kept"), CONFIRM["pause"].format(hours=hours)
+        outcome, text_out = (("hold_set", CONFIRM["pause"].format(hours=hours)) if set_ok
+                             else ("hold_kept", CONFIRM["pause_kept"]))
     elif name == "pause_invalid":
         outcome, text_out = "invalid", CONFIRM["pause_invalid"]
     else:
-        outcome = lift_phone_hold(data, now=now)
+        try:
+            outcome = lift_phone_hold(data, now=now)
+        except Exception as exc:  # noqa: BLE001 — must not reach the gateway hook: "resume" would become a chat turn
+            log.warning("ruby resume failed: %s", type(exc).__name__)
+            outcome = "failed"
         text_out = {"lifted": CONFIRM["resume"], "refused": CONFIRM["resume_refused"],
-                    "none": CONFIRM["resume_none"]}[outcome]
-    _log(conn, now, name, outcome, source, stop_id, expires)
+                    "none": CONFIRM["resume_none"], "failed": CONFIRM["resume_failed"]}[outcome]
+    _log(conn, now, name, outcome, source, stop_id, None if outcome == "hold_kept" else expires)
     sent = confirm(conn, profile_home, text_out, now, transport)
     return {"command": name, "outcome": outcome, "confirm": sent}

@@ -1105,9 +1105,55 @@ def stop_today_end(data: Path, now: datetime) -> datetime:
     return phone.next_0400(now)
 
 
-def control(data: Path, action: str, *, now: datetime, hours: int | None = None) -> dict:
+def _resume_revision_locked(data: Path) -> str:
+    """Compare across child processes, not with the lock owner's process-local revision.
+
+    Supported writers replace markers atomically. Bind the actual files as well as
+    the parsed authority: two pauses can have identical bytes and second stamps.
+    Directory times change for unrelated writes; use only stable IDs there.
+    """
+    from . import phone
+    from .hands import authority
+
+    def identity(path, *, directory=False):
+        st = path.lstat()
+        if not st.st_ino or not (win_io.is_dir_stat(st) if directory else
+                                 win_io.is_reg_stat(st) and st.st_nlink == 1):
+            raise ControlsError("resume_failed")
+        key = (st.st_dev, st.st_ino, getattr(st, "st_birthtime_ns", None))
+        return key if directory else (*key, st.st_ctime_ns, st.st_mtime_ns, st.st_size)
+
+    def marker(name, read):
+        try:
+            instance = identity(data / name)
+        except FileNotFoundError:
+            return None
+        value = read(data)
+        if value is None:
+            raise ControlsError("resume_failed")
+        return instance, value
+
+    state = (str(data.absolute()), identity(data, directory=True), identity(data / ".HOLD.lock"),
+             marker(authority.HOLD, phone.read_hold), marker(authority.STOP, authority.read_stop))
+    return hashlib.sha256(json.dumps(state, sort_keys=True, default=str, allow_nan=False).encode()).hexdigest()
+
+
+def resume_revision(data: Path) -> str:
+    try:
+        with hold_lock.locked(data):
+            return _resume_revision_locked(data)
+    except Exception as exc:  # never return a path or marker on failed observation
+        raise ControlsError("resume_failed") from exc
+
+
+_DIRECT_RESUME = object()  # immediate, single-call controls; never a dashboard fallback
+
+
+def control(data: Path, action: str, *, now: datetime, hours: int | None = None,
+            resume_revision_expected=_DIRECT_RESUME) -> dict:
     """``pause_1h`` / ``stop_today`` = a user HOLD by ``ui`` (stop also writes the STOP epoch and voids open asks);
-    ``resume`` lifts only a user (``ui`` / ``phone``) HOLD. Never overwrites or lifts a CLI / automatic HOLD."""
+    ``resume`` lifts only a user (``ui`` / ``phone``) HOLD. Never overwrites or lifts a CLI / automatic HOLD. A lift
+    that could not be finished is logged as ``failed`` and refused with ``resume_failed``; HOLD is then still on."""
     from . import phone, store
     if action not in CONTROL_ACTIONS_V4:
         raise ControlsError("invalid:action")
@@ -1122,13 +1168,30 @@ def control(data: Path, action: str, *, now: datetime, hours: int | None = None)
     source = {"chat_id": "ui", "message_id": "0", "user_id": "ui"}
     stop_id = expires = None
     if action == "resume":
-        outcome = lift_user_hold(data, now=now)
+        try:
+            if resume_revision_expected is _DIRECT_RESUME:
+                outcome = lift_user_hold(data, now=now)
+            else:
+                # Keep the same owner through the nested phone lift and unlink;
+                # logging / opening the store must stay outside this lock.
+                with hold_lock.locked(data):
+                    if resume_revision_expected != _resume_revision_locked(data):
+                        raise ControlsError("stale_revision")
+                    outcome = lift_user_hold(data, now=now)
+        except ControlsError as exc:
+            if exc.code == "stale_revision":
+                raise
+            outcome = "failed"
+        except Exception:  # noqa: BLE001 — a fixed code only, never a path or a marker
+            outcome = "failed"
     else:
         expires = (now + timedelta(hours=1) if action == "pause_1h" else now + timedelta(hours=hours)
                    if action == "pause" else stop_today_end(data, now))
         with hold_lock.locked(data):
             ok = write_ui_hold(data, command=action, now=now, expires_at=expires)
             outcome = "hold_set" if ok else "hold_kept"
+            if not ok:
+                expires = None  # the requested deadline was not installed
             if action == "stop_today":
                 stop_id = phone.write_stop(data, command="stop_today", now=now, source=source, by="ui")
     conn = store.open_existing(data)
@@ -1140,6 +1203,8 @@ def control(data: Path, action: str, *, now: datetime, hours: int | None = None)
     finally:
         if conn is not None:
             conn.close()
+    if outcome == "failed":
+        raise ControlsError("resume_failed")
     return {"action": action, "outcome": outcome,
             "expires_at": expires.isoformat(timespec="seconds") if expires else None, "stop": bool(stop_id)}
 
@@ -1154,14 +1219,18 @@ def _kept_stop(prev, now: datetime) -> dict | None:
     (``dream.ui_pause``); while the pause is on, messaging is stopped as by any HOLD; R6 r2: when the pause runs out the
     tick puts the kept HOLD back (``phone.expire_hold``), so messaging stays stopped until that HOLD ends."""
     from .hands import authority
-    if not isinstance(prev, dict) or authority.phone_hold_expired(prev, now):
+    if not isinstance(prev, dict):
         return None
-    if prev.get("by") == "ui" and prev.get("command") in UI_PAUSES:
-        k = prev.get("keeps")
-        if not isinstance(k, dict):
-            return None
-        exp = authority.parse_ts(k.get("expires_at")) if k.get("expires_at") is not None else None
-        return None if (exp is not None and now >= exp) else dict(k)
+    if "keeps" in prev or (prev.get("by") == "ui" and prev.get("command") in UI_PAUSES):
+        # The tick may not have restored the underlying HOLD yet. Only its own expiry counts.
+        try:
+            return authority.retained_hold(prev, now)
+        except ValueError as exc:
+            raise ControlsError("invalid:keeps") from exc
+    if prev.get("command") == "stop" and authority.parse_ts(prev.get("expires_at")) is not None:
+        raise ControlsError("invalid:keeps")  # a dated indefinite stop cannot be safely wrapped
+    if authority.phone_hold_expired(prev, now):
+        return None
     return {"by": prev.get("by"), "command": prev.get("command"), "set_at": prev.get("set_at"),
             "expires_at": prev.get("expires_at"), "source": prev.get("source")}
 
@@ -1176,12 +1245,26 @@ def write_ui_hold(data: Path, *, command: str, now: datetime, expires_at: dateti
         doc = {"v": 1, "by": "ui", "command": command, "set_at": now.isoformat(timespec="seconds"),
                "expires_at": expires_at.isoformat(timespec="seconds") if expires_at else None,
                "source": {"chat_id": "ui", "message_id": "0", "user_id": "ui"}}
-        keep = _kept_stop(prev, now) if command in UI_PAUSES else None
-        if keep is not None:          # R6: the pause records the stronger stop it replaced (the dream keeps holding; when
-            doc["keeps"] = keep       # the pause runs out, the tick puts that stop back: phone.expire_hold)
-        if command in UI_PAUSES and isinstance(prev, dict) and prev.get("by") == "ui" and prev.get("command") in UI_PAUSES \
-                and not authority.phone_hold_expired(prev, now):
-            doc["since"] = prev.get("since") or prev.get("set_at")   # R6 r2: a pause over a pause keeps the first start
+        if command == "stop_today":
+            doc = phone.compose_timed_stop(prev, now, doc)
+            if doc is None:
+                return False
+        elif command in UI_PAUSES:
+            try:
+                keep = _kept_stop(prev, now)
+            except ControlsError:
+                return False  # Do not replace a pause whose retained HOLD cannot be identified.
+            if keep is not None:
+                doc["keeps"] = keep
+            if isinstance(prev, dict) and prev.get("by") == "ui" and prev.get("command") in UI_PAUSES:
+                # The inner stop survives independently. Compare the outer UI clocks, not the effective end.
+                outer = authority.parse_ts(prev.get("expires_at"))
+                proposed = authority.parse_ts(doc["expires_at"])
+                if outer is None or proposed is None or proposed < outer:
+                    return False
+                if not authority.outer_hold_expired(prev, now):
+                    doc["since"] = prev.get("since") or prev.get("set_at")
+
         phone._write_user_hold(data, doc, now)
         return True
 
@@ -1193,7 +1276,8 @@ def lift_user_hold(data: Path, *, now: datetime | None = None) -> str:
 
 # ---------- status (read-only, for the UI) ----------
 
-def _hold(data: Path, now: datetime) -> dict:
+def _hold(data: Path, now: datetime, *, effective_deadline=False) -> dict:
+    """Raw outer marker by default; public status and scheduling use the effective deadline."""
     from . import phone
     h = phone.read_hold(data)
     if h is None:
@@ -1201,7 +1285,7 @@ def _hold(data: Path, now: datetime) -> dict:
     if h == "other":
         return {"held": True, "by": "operator", "liftable_from_ui": False, "expires_at": None}
     return {"held": True, "by": h.get("by"), "command": h.get("command"), "liftable_from_ui": True,
-            "expires_at": h.get("expires_at")}
+            "expires_at": phone.effective_expiry(h, now) if effective_deadline else h.get("expires_at")}
 
 
 def next_check(data: Path, now: datetime, conn=None) -> datetime | None:
@@ -1209,12 +1293,11 @@ def next_check(data: Path, now: datetime, conn=None) -> datetime | None:
     ``None`` while an operator HOLD (no expiry) is on or nothing is found within 3 days. Each candidate is computed
     on the day shape (zone) in force at that candidate."""
     with zone_scope(data, now):
-        return _next_check(data, now, conn)
+        return _next_check(data, now, conn, _hold(data, now, effective_deadline=True))
 
 
-def _next_check(data: Path, now: datetime, conn=None) -> datetime | None:
+def _next_check(data: Path, now: datetime, conn, hold) -> datetime | None:
     from . import schedule, store
-    hold = _hold(data, now)
     start = now
     if hold["held"]:
         if not hold.get("expires_at"):
@@ -1311,7 +1394,8 @@ def _status(data: Path, now: datetime) -> dict:
     try:
         if conn is not None:
             counters = caps.global_used(conn, now)
-        nxt = _next_check_shaped(data, now, conn, eff_now)
+        hold = _hold(data, now, effective_deadline=True)
+        nxt = _next_check_shaped(data, now, conn, eff_now, hold)
         behavior = _behavior(conn, data, now)
         model_health = _model_health(conn, now)
     finally:
@@ -1333,7 +1417,7 @@ def _status(data: Path, now: datetime) -> dict:
             "override": {"active": eff_now.override_active, "expired": eff_now.override_expired,
                          "level": (eff_now.override or {}).get("level"),
                          "expires_at": (eff_now.override or {}).get("expires_at")},
-            "dnd_active": eff_now.dnd_active, "hold": _hold(data, now), "counters": counters,
+            "dnd_active": eff_now.dnd_active, "hold": hold, "counters": counters,
             "next_check": nxt.isoformat(timespec="seconds") if nxt else None, "permissions": _permissions(data),
             "support_budget": _support_view(eff_now), "behavior": behavior,
             # sustained model outage: always in v4; v1-v3 status bytes stay identical unless an outage is current
@@ -1405,12 +1489,12 @@ def stop_today_end_for(eff: Effective, now: datetime) -> datetime | None:
     return H.next_start(eff.hours, now, next_day=True)
 
 
-def _next_check_shaped(data, now, conn, eff):
+def _next_check_shaped(data, now, conn, eff, hold):
     from . import schedule
     prev = schedule.get_shape()
     schedule.set_shape(eff.hours if eff.v4 else None)
     try:
-        return next_check(data, now, conn)
+        return _next_check(data, now, conn, hold)
     finally:
         schedule.set_shape(prev)
 

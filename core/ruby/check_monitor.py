@@ -167,10 +167,8 @@ def _last_check(conn, now: datetime) -> tuple[datetime | None, bool]:
 
 
 def _paused(data: Path, now: datetime) -> bool:
-    if authority.hold_state(data, now)[0]:
-        return True
-    hold = phone.read_hold(data)            # an expired pause, which only a check would lift, may cover a kept stop
-    return isinstance(hold, dict) and phone.kept_hold(hold, now) is not None
+    # Authority already checks retained stops, including malformed ones under expired pauses.
+    return authority.hold_state(data, now)[0]
 
 
 def _missed_enough(data: Path, since: datetime, now: datetime) -> bool:

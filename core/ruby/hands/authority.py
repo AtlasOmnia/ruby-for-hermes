@@ -379,12 +379,42 @@ def read_json(path: Path):
         return None
 
 
-def phone_hold_expired(doc, now: datetime) -> bool:
-    """True only for a well-formed user (phone / Controls UI) HOLD with an ``expires_at`` at or before ``now``."""
-    if not isinstance(doc, dict) or doc.get("by") not in ("phone", "ui") or doc.get("v") != 1:
+def outer_hold_expired(doc, now: datetime) -> bool:
+    """Only the outer marker's clock, for restoration and pause continuity. NOT permission to run."""
+    if (not isinstance(doc, dict) or type(doc.get("v")) is not int or doc["v"] != 1
+            or doc.get("by") not in ("phone", "ui") or doc.get("command") == "stop"):
         return False
     expires = parse_ts(doc.get("expires_at"))
     return expires is not None and now >= expires
+
+
+def retained_hold(doc: dict, now: datetime) -> dict | None:
+    """Live inner record, None if absent/expired, ValueError if unrecognizable. Never follow nested wrappers.
+
+    Controls saves just these five fields, without a version. An unreadable expiry on a recognizable record
+    never proves expiry: like an indefinite stop, it must still be restored by the tick.
+    """
+    if "keeps" not in doc:
+        return None
+    kept = doc["keeps"]
+    if (doc.get("by") != "ui" or doc.get("command") not in ("pause", "pause_1h")
+            or not isinstance(kept, dict) or set(kept) != {"by", "command", "set_at", "expires_at", "source"}
+            or (kept["by"], kept["command"]) not in (("phone", "stop"), ("phone", "stop_today"),
+                                                     ("phone", "pause"), ("ui", "stop_today"))
+            or (kept["command"] == "stop" and parse_ts(kept["expires_at"]) is not None)
+            or parse_ts(kept["set_at"]) is None or not isinstance(kept["source"], dict)):
+        raise ValueError("invalid:keeps")
+    return None if outer_hold_expired({**kept, "v": 1}, now) else dict(kept)
+
+
+def phone_hold_expired(doc, now: datetime) -> bool:
+    """Only the expiry of both markers allows work."""
+    if not outer_hold_expired(doc, now):
+        return False
+    try:
+        return retained_hold(doc, now) is None
+    except ValueError:
+        return False
 
 
 def hold_state(control_dir, now: datetime) -> tuple[bool, str]:

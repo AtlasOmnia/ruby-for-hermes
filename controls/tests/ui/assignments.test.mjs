@@ -12,6 +12,11 @@ const React = await import('react'); const { createRoot } = await import('react-
 const mod = await import('../../desktop/plugin.js'); const sdk = await import('@hermes/plugin-sdk')
 const { act } = React
 const tick = async () => act(async () => { await new Promise((r) => setTimeout(r, 0)) })
+test('The same January deadline includes its year only across the year boundary', () => {
+  assert.equal(mod.bDate('2027-01-15', new Date(2026, 11, 31, 12).getTime()), 'Jan 15, 2027')
+  assert.equal(mod.bDate('2027-01-15', new Date(2027, 0, 1, 12).getTime()), 'Jan 15')
+  assert.equal(mod.bStamp(new Date(2027, 0, 7, 10, 10).toISOString(), new Date(2027, 0, 7, 12).getTime()), '10:10 am')
+})
 const GOALS = [{ id: 4, slug: 'studio', title: 'Furnish the studio', status: 'active' }, { id: 5, slug: 'old', title: 'Old goal', status: 'completed' }]
 const Q = (id, vendor, over = {}) => ({ id, vendor, revision: 1, as_of: '2027-01-04', currency: 'USD', goods: '1200.00', delivery_fee: '60.00', tax: '75.60', delivers_by: '2027-01-19', ...over })
 const row = (over = {}) => ({ id: 1, revision: 1, state: 'draft', title: 'Twelve task chairs', goal: null, currency: 'USD', budget: '1500.00', deadline: '2027-01-22',
@@ -50,7 +55,8 @@ const type = async (el, label, value) => {
 }
 const state = (el) => el.querySelector('[data-assignment]').dataset.state
 
-test('Create, review, start, pause and cancel; nothing starts before the review is confirmed', async () => {
+test('Create, review, start, pause and cancel; nothing starts before the review is confirmed', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: new Date(2026, 11, 20, 12).getTime() })
   const m = await mount(); const { el, posts } = m
   await click(button(el, 'New comparison'))
   assert.ok(button(el, 'Save draft').disabled)
@@ -292,7 +298,8 @@ const compared = (over = {}) => row({ state: 'compared', revision: 2, checks_use
   quotes: [Q('q1', 'Alder Supply'), Q('q2', 'Birch Works', { revision: 2, as_of: '2027-01-06', goods: '1150.00', delivery_fee: '95.50', tax: '74.73', delivers_by: '2027-01-22' }), Q('q3', 'Cedar Depot', { goods: '1090.00', delivery_fee: '45.25', tax: '68.11', delivers_by: '2027-01-28' })], ...over })
 const result = (el) => el.querySelector('[data-rc=assignment-result]')
 
-test('The result is dated, says where each figure is from, why a quote is out and what is left to decide', async () => {
+test('The result is dated, says where each figure is from, why a quote is out and what is left to decide', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: new Date(2026, 11, 20, 12).getTime() })
   const { el } = await mount({ items: [compared()] })
   assert.equal(el.querySelectorAll('[data-rc=assignment-result]').length, 1)
   const text = result(el).textContent

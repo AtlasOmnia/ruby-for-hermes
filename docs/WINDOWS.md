@@ -1,6 +1,8 @@
 # Native Windows practice preview
 
-Tested on Windows 11 with Python 3.14.2. Start with the [three-command demo](../README.md#try-ruby-on-windows-11). The demo does not install Ruby.
+Focused tests ran on Windows 11 with Python 3.14.2. We have not tested installing, verifying or uninstalling Beta 16 on Windows with either a standard or an administrator account.
+
+Start with the [three-command demo](../README.md#try-ruby-on-windows-11). The demo does not install Ruby.
 
 ## What you need
 
@@ -57,7 +59,7 @@ The last line of the output is the result:
 
 ## Practice setup with Hermes (optional)
 
-Use a **disposable** Hermes environment without accounts or active jobs. These commands assume the standard Windows layout and a fresh `ruby` profile. Do not reuse an existing Ruby installation. Use the release ZIP or check out with LF endings so contract checksums match.
+**These setup steps are unverified for Beta 16.** Use a disposable Hermes environment without accounts or active jobs. These commands assume the standard Windows layout and a fresh `ruby` profile. Do not reuse an existing Ruby installation. Use the release ZIP or check out with LF endings so contract checksums match.
 
 ```powershell
 $root = Join-Path $env:LOCALAPPDATA 'hermes'
@@ -90,6 +92,11 @@ Use a private, local test directory outside your real Hermes profile. Redirect H
 Windows does not implement the macOS SQLite sandbox. WAL sources that require it remain unavailable; the Windows tests check refusal without modifying those sources. Legacy POSIX rollback tests do not establish Windows rollback support. Protect the workspace with a private parent directory: the broad-group permission checks in the tests do not certify every named account's permissions.
 
 ## What was tested
+
+For Beta 16, the offline demo and focused tests ran in an administrator session. The tests covered the Controls
+backend, selected Spaces behavior, news recovery and retrying a failed brief. Of 1,230 tests, 1,192 passed and
+38 were skipped. This was not the full suite. Neither Ruby nor Controls was installed on Windows for this check.
+These results do not establish support for Spaces on Windows.
 
 Beta 3 was tested on Windows 11 with Python 3.14 in a disposable environment using fictional data. The core suite passed 5,451 tests (179 skipped), the setup and file-handling checks passed 115 (2 skipped), and the Windows Controls backend passed 53 (14 skipped). The offline smoke test passed. These suites overlap. Tests requiring a separate Hermes checkout or platform-specific facilities were not all available. The real plugin-management CLI was excluded.
 

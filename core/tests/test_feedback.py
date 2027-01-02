@@ -258,7 +258,7 @@ def profile(tmp_path, monkeypatch):
 def test_plugin_manifest_declares_only_observer_and_context_hooks():
     text = (REPO / "plugins" / "ruby_feedback" / "plugin.yaml").read_text()
     assert "name: ruby_feedback" in text and "gateway_platform_event" in text and "pre_llm_call" in text
-    assert "provides_tools" not in text
+    assert [line for line in text.splitlines() if line.startswith("provides_tools")] == ["provides_tools: [ruby_spaces]"]
 
 
 def test_plugin_records_reaction_and_never_replies(profile, monkeypatch):

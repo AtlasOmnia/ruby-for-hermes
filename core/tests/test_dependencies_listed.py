@@ -10,7 +10,7 @@ import sys
 from conftest import REPO
 
 DOC = (REPO.parent / "DEPENDENCIES.md").read_text(encoding="utf-8")
-PACKAGE_NAMES = {"yaml": "PyYAML", "ruamel": "ruamel.yaml"}   # import name -> distribution name in the table
+PACKAGE_NAMES = {"yaml": "PyYAML", "ruamel": "ruamel.yaml", "PIL": "Pillow"}   # import name -> distribution name in the table
 
 
 def _runtime_files():

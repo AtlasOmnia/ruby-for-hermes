@@ -10,6 +10,9 @@ contract/controls-contract-v4.md
 dashboard/manifest.json
 dashboard/plugin_api.py
 dashboard/mission_trust.json
+dashboard/spaces_trust.json
+dashboard/spaces_mobile.js
+contract/controls-spaces-v1.md
 desktop/plugin.js
 contract/controls-contract-v5.md
 contract/controls-contract-v5-ideas.md

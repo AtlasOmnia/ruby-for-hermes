@@ -58,6 +58,84 @@ def refs_of(records):
 
 # ---------- the triage behaviour is gone ----------
 
+# GLiDE scores records; it is not the removed acting feature. Pin each reviewed
+# line in its own file, including strings and docstrings, in order and once.
+# A new call (even a duplicate of a reviewed call) must trigger review.
+_GLIDE_LINES = {
+    "ruby/chat_controls.py": [
+        'triage_mode,',
+        '"triage": triage_mode,',
+    ],
+    "ruby/glide_triage.py": [
+        '"""GLiDE 9B local first-stage triage & per-task selector (opt-in, off by default).',
+        'When ``controls/triage_mode.json`` sets ``mode == "glide9_triage"``, this module scores each visible item',
+        'from . import secrets, triage_mode',
+        'f"http://{endpoint}/triage",',
+        'raise ValueError("invalid_triage_score")',
+        'cfg = triage_mode.load(data)',
+        'if cfg["mode"] != "glide9_triage":',
+        'return {"decision": "skip", "reason": "triage_off"}',
+    ],
+    "ruby/judge_tick.py": [
+        'from . import adaptive_goals, adaptive_goals_mode, glide_triage, triage_mode',
+        'if triage_mode.load(data)["mode"] == "glide9_triage":',
+        'triage_res = glide_triage.evaluate(data, list(p.refs.values()), now=cur())',
+        'if triage_res.get("decision") == "silent":',
+        '_finish(rec, "gated_silent", f"glide_triage:{triage_res.get(\'reason\')}", "silent", cur())',
+        'sel_ref = triage_res.get("selected_ref")',
+        'hint = (f"\\n\\nTRIAGE SELECTION: Local GLiDE 9B selected record {sel_ref} "',
+        'f"(score={triage_res.get(\'p_escalate\')}) as the item needing a check-in now. "',
+    ],
+    "ruby/triage_mode.py": [
+        '"""Opt-in GLiDE 9B local triage tier settings — off by default.',
+        '``<workspace>/controls/triage_mode.json``::',
+        '"schema": "ruby-triage-mode/v1",',
+        '- ``off`` (default): existing Ruby check-in path; no triage worker is contacted.',
+        '- ``glide9_triage``: calls the local GLiDE 9B (8-bit) decision worker first (~230 ms on RTX 5070 Ti); if',
+        'SCHEMA = "ruby-triage-mode/v1"',
+        'DIR, FILE = "controls", "triage_mode.json"',
+        'MODES = ("off", "glide9_triage")',
+        '"""Return validated triage_mode dict. Absent or invalid = fail-closed defaults (mode=\'off\')."""',
+        'raise ValueError("triage_mode_key")',
+        'raise ValueError("triage_mode_value")',
+    ],
+    "rubyctl.py": [
+        '"checkins": "own", "research": "own", "adaptive-goals": "own", "autonomy": "own", "triage": "own",',
+        'def triage_cmd(argv: list[str]) -> int:',
+        '"""``triage [status] | mode off|glide9_triage | threshold <0.05-0.80> | endpoint <host:port> | fail-open on|off``."""',
+        'from ruby import controls, triage_mode',
+        'usage = ("usage: rubyctl.py triage [status] | mode off|glide9_triage | threshold <0.05-0.80> | "',
+        'if not triage_mode.valid(k, val):',
+        'triage_mode.save(data, k, val)',
+        'state = triage_mode.load(data)',
+        'print(json.dumps({"ok": True, "triage": state}, sort_keys=True))',
+        'print(f"Triage: mode {state[\'mode\']}, threshold {state[\'threshold\']:.2f}, "',
+        'if sys.argv[1:2] == ["triage"]:',
+        'return triage_cmd(sys.argv[2:])',
+    ],
+}
+
+
+def _unexpected_triage(path, text):
+    if path == "ruby/task_sources.py":
+        # Only the reviewed Hermes Kanban status set is data, not an acting path.
+        literal = 'open_values=frozenset({"triage", "todo", "scheduled", "ready", "running", "blocked", "review"})'
+        text = text.replace(literal, "", 1)
+    pattern = re.compile("triage", re.I)
+    actual = [line.strip() for line in text.splitlines() if pattern.search(line)]
+    return actual != _GLIDE_LINES.get(path, [])
+
+
+@pytest.mark.parametrize("extra", ["from ruby import triage", "acting.Triage()", "glide_triage.act()",
+                                   "triage_mode.execute()", "triage_res = glide_triage.evaluate(data, list(p.refs.values()), now=cur())"])
+def test_triage_guard_rejects_new_paths(extra):
+    path = "ruby/judge_tick.py"
+    reviewed = "\n".join(_GLIDE_LINES[path])
+    assert not _unexpected_triage(path, reviewed)
+    assert _unexpected_triage(path, reviewed + "\n" + extra)
+    assert _unexpected_triage("ruby/acting.py", reviewed)
+
+
 def test_no_triage_module_or_call_path():
     assert importlib.util.find_spec("ruby.triage") is None
     code = [*sorted((REPO / "ruby").rglob("*.py")), REPO / "rubyctl.py", *sorted((REPO / "plugins").rglob("*.py")),
@@ -68,26 +146,21 @@ def test_no_triage_module_or_call_path():
     # store module and nothing in ruby/, plugins, scripts, config, jobs or rubyctl.py refers to it, so the S10
     # acting-triage behaviour stays gone and no tick, job or plugin can reach the dry run.
     dry_run = REPO / "ruby" / "mail_triage.py"
-    def contains_removed_feature(p):
-        text = p.read_text(encoding="utf-8")
-        if p == REPO / "ruby" / "task_sources.py":
-            # Only the reviewed Hermes Kanban status set is data, not an acting path.
-            literal = 'open_values=frozenset({"triage", "todo", "scheduled", "ready", "running", "blocked", "review"})'
-            text = text.replace(literal, "", 1)
-        return re.search(r"triage", text, re.I)
-
-    hits = [str(p.relative_to(REPO)) for p in code if p != dry_run and contains_removed_feature(p)]
+    hits = [str(p.relative_to(REPO)) for p in code if p != dry_run
+            and _unexpected_triage(p.relative_to(REPO).as_posix(), p.read_text(encoding="utf-8"))]
     assert hits == []
-    if dry_run.exists():
+    for module in (dry_run, REPO / "ruby" / "glide_triage.py", REPO / "ruby" / "triage_mode.py"):
+        if module == dry_run and not module.exists():
+            continue
         mods = set()
-        for node in ast.walk(ast.parse(dry_run.read_text(encoding="utf-8"))):
+        for node in ast.walk(ast.parse(module.read_text(encoding="utf-8"))):
             if isinstance(node, ast.ImportFrom):
                 mods.add(node.module or "")
                 mods.update(a.name for a in node.names)
             elif isinstance(node, ast.Import):
                 mods.update(a.name for a in node.names)
-        assert mods.isdisjoint({"acting", "hands", "sender", "actions", "store", "executor", "ruby.acting",
-                                "ruby.hands", "ruby.sender", "ruby.actions", "ruby.store"}), mods
+        roots = {mod.removeprefix("ruby.").split(".")[0] for mod in mods}
+        assert roots.isdisjoint({"acting", "hands", "sender", "actions", "store", "executor"}), mods
     assert "acting.json" not in paths.STATE_NAMES and not (REPO / "config" / "acting.example.json").exists()
 
 

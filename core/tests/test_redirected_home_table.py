@@ -84,6 +84,47 @@ TABLE = [
     ("refuse", MAIN, None, ("notes", "on")),
     ("refuse", MAIN, None, ("notes", "off")),
     ("refuse", MAIN, None, ("goals", "create", "--title", "Run a 10k", "--category", "health")),
+    ("refuse", MAIN, 0, ("checkins",)),
+    ("refuse", MAIN, 0, ("checkins", "status")),
+    ("refuse", MAIN, 0, ("checkins", "prose-mode", "model_first")),
+    ("refuse", MAIN, 0, ("checkins", "max-chars", "600")),
+    ("refuse", MAIN, 0, ("checkins", "multi-item", "on")),
+    ("refuse", MAIN, 0, ("research",)),
+    ("refuse", MAIN, 0, ("research", "status")),
+    ("refuse", MAIN, 0, ("research", "mode", "offer_only")),
+    ("refuse", MAIN, 0, ("research", "sources", "local_docs")),
+    ("refuse", MAIN, 0, ("research", "daily-runs", "3")),
+    ("refuse", MAIN, 0, ("research", "max-budget", "1")),
+    ("refuse", MAIN, 0, ("research", "auto-deliver", "on")),
+    ("refuse", MAIN, 0, ("research", "jobs")),
+    ("refuse", MAIN, 0, ("adaptive-goals",)),
+    ("refuse", MAIN, 0, ("adaptive-goals", "status")),
+    ("refuse", MAIN, 0, ("adaptive-goals", "mode", "suggest")),
+    ("refuse", MAIN, 0, ("adaptive-goals", "max-days", "3")),
+    ("refuse", MAIN, 0, ("adaptive-goals", "step-down", "on")),
+    ("refuse", MAIN, 0, ("adaptive-goals", "spawn-prep", "on")),
+    ("refuse", MAIN, 0, ("adaptive-goals", "list")),
+    ("refuse", MAIN, 2, ("adaptive-goals", "approve", "missing")),
+    ("refuse", MAIN, 2, ("adaptive-goals", "decline", "missing")),
+    ("refuse", MAIN, 2, ("adaptive-goals", "revert", "missing")),
+    ("refuse", MAIN, 0, ("autonomy",)),
+    ("refuse", MAIN, 0, ("autonomy", "status")),
+    ("refuse", MAIN, 0, ("autonomy", "drafts", "ask")),
+    ("refuse", MAIN, 0, ("autonomy", "tasks-calendar", "ask")),
+    ("refuse", MAIN, 0, ("autonomy", "browser", "read_only")),
+    ("refuse", MAIN, 0, ("autonomy", "scans", "on")),
+    ("refuse", MAIN, 0, ("autonomy", "scan-categories", "price_watch")),
+    ("refuse", MAIN, 0, ("autonomy", "risk-review", "on")),
+    ("refuse", MAIN, 0, ("autonomy", "actions")),
+    ("refuse", MAIN, 0, ("autonomy", "opportunities")),
+    ("refuse", MAIN, 2, ("autonomy", "approve", "missing")),
+    ("refuse", MAIN, 2, ("autonomy", "undo", "missing")),
+    ("refuse", MAIN, 0, ("triage",)),
+    ("refuse", MAIN, 0, ("triage", "status")),
+    ("refuse", MAIN, 0, ("triage", "mode", "glide9_triage")),
+    ("refuse", MAIN, 0, ("triage", "threshold", "0.25")),
+    ("refuse", MAIN, 0, ("triage", "endpoint", "127.0.0.1:31826")),
+    ("refuse", MAIN, 0, ("triage", "fail-open", "on")),
     ("refuse", OWN, None, ("channels", "status")),
     ("refuse", OWN, None, ("channels", "select")),
     ("refuse", OWN, None, ("channels", "work-on")),
@@ -186,6 +227,11 @@ TABLE = [
 
 # The verbs of the hand-written dispatchers (no parser choices to read them from), as their code lists them.
 HAND_VERBS = {
+    "checkins": {None, "status", "prose-mode", "max-chars", "multi-item"},
+    "research": {None, "status", "mode", "sources", "daily-runs", "max-budget", "auto-deliver", "jobs"},
+    "adaptive-goals": {None, "status", "mode", "max-days", "step-down", "spawn-prep", "list", "approve", "decline", "revert"},
+    "autonomy": {None, "status", "drafts", "tasks-calendar", "browser", "scans", "scan-categories", "risk-review", "actions", "opportunities", "approve", "undo"},
+    "triage": {None, "status", "mode", "threshold", "endpoint", "fail-open"},
     "facts": {"list", "show", "forget"},
     "mode": {None, "pilot", "shadow"},
     "level": {None, "set"},
@@ -260,7 +306,8 @@ def both_sides(root: Path, sidecars: bool = True) -> dict:
             "link": os.readlink(link) if link.is_symlink() else None}
 
 
-def run(script: str, home: Path, tools: Path, args: tuple, *, tmp: Path) -> subprocess.CompletedProcess:
+def run(script: str, home: Path, tools: Path, args: tuple, *, tmp: Path,
+        home_option: str = "--hermes-home") -> subprocess.CompletedProcess:
     tools.mkdir(parents=True, exist_ok=True)
     exe, log = fake_hermes(tools)
     env = {k: v for k, v in os.environ.items() if k not in STRIP}
@@ -269,7 +316,7 @@ def run(script: str, home: Path, tools: Path, args: tuple, *, tmp: Path) -> subp
     if argv[:1] == ["practice"]:   # no --hermes-home: the profile comes from HERMES_HOME
         env["HERMES_HOME"] = str(home / "profiles" / "ruby")
     else:
-        argv += ["--hermes-home", str(home)]
+        argv += [home_option, str(home)]
     return subprocess.run([sys.executable, "-B", str(REPO / script), *argv], capture_output=True, text=True,
                           input="", timeout=120, cwd=str(tools), env=env)
 
@@ -309,6 +356,26 @@ def test_read_only_command_still_follows_a_redirected_home_and_writes_nothing(tm
     r = run("rubyctl.py", link, tmp_path / "tools", args, tmp=tmp_path)
     assert not refused(r.stdout + r.stderr) and r.returncode == rc, r.stdout + r.stderr
     assert both_sides(tmp_path, sidecars=False) == before
+
+
+@pytest.mark.parametrize("args,filename,key", [
+    (("checkins", "prose-mode", "model_first"), "checkin_mode.json", "prose_mode"),
+    (("research", "mode", "offer_only"), "research_mode.json", "mode"),
+    (("adaptive-goals", "mode", "suggest"), "adaptive_goals.json", "mode"),
+    (("autonomy", "drafts", "ask"), "autonomy_mode.json", "drafts"),
+    (("triage", "mode", "glide9_triage"), "triage_mode.json", "mode"),
+])
+def test_settings_home_alias_refuses_redirect_but_plain_write_persists(tmp_path, args, filename, key):
+    real, link = redirected(tmp_path)
+    target = real / "profiles" / "ruby" / "workspace" / "controls" / filename
+    assert not target.exists()
+    before = both_sides(tmp_path)
+    r = run("rubyctl.py", link, tmp_path / "tools", args, tmp=tmp_path, home_option="--home")
+    assert r.returncode == 2 and MAIN in r.stdout, r.stdout + r.stderr
+    assert both_sides(tmp_path) == before
+    r = run("rubyctl.py", real, tmp_path / "tools", args, tmp=tmp_path, home_option="--home")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert json.loads(target.read_text(encoding="utf-8"))[key] == args[-1]
 
 
 def test_hold_and_unhold_stay_exempt(tmp_path):
