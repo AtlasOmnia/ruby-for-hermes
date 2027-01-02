@@ -9,10 +9,10 @@ of [your goals or research](#show-your-goals-or-research). It never sends messag
 
 | Where | What you can do there |
 | --- | --- |
-| [Ruby Controls](#use-spaces-in-ruby-controls) in Hermes Desktop | Everything except setup |
+| [Ruby Controls](#use-spaces-in-ruby-controls) in Hermes Desktop | Create your first local tracker on a new Mac setup, manage Spaces and choose Tech News settings |
 | [The signed-in browser page](#use-spaces-in-a-browser) | Nearly everything, on a small screen |
 | [Chat with Ruby](#ask-in-chat) | Ask for something and get a draft or a link. Chat can't see or change what you saved |
-| [The terminal](#make-your-first-space) | Setup, and everything except Tech News settings |
+| [The terminal](#make-your-first-space) | Optional local setup, re-enabling a disabled store, browser enrollment, chat links and source permissions |
 
 Spaces is a preview, and it is checked on macOS only. Treat Linux and Windows as unsupported for now.
 

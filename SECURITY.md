@@ -128,7 +128,7 @@ Local first use is separate from browser access, chat links and fetching news. [
 
 **What the code enforces**
 
-- **Creating the first tracker.** A trusted local Desktop session can review and confirm a first Space on a new Mac setup. This does not give chat or a browser the power to enable Spaces, and it cannot reopen a disabled store. Mere suggestions and drafts do not save a tracker.
+- **Creating the first tracker.** On a new Mac setup, confirming the first tracker enables local Spaces. The existing Desktop access rules accept a native owner grant or a local non-browser client with the loopback session token. Keep that listener private; see the loopback limitation below. Neither chat nor a signed-in browser can enable Spaces. First use cannot reopen a disabled store. Mere suggestions and drafts do not save a tracker.
 - **Separate permissions.** Approving a browser account, connecting goals or research and setting the address for chat links remain operator tasks in the terminal.
 - **What needs confirmation.** Space edits, manual entries and Tech News settings require a review and explicit
   confirmation with a single-use token within two minutes, by the same caller in the same session and surface.
